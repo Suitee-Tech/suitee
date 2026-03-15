@@ -1,0 +1,53 @@
+import api from './api';
+
+export interface BrokerDTO {
+  id: string;
+  name: string;
+  role: string;
+  email?: string;
+  avatar?: string;
+  active: boolean;
+  tenant_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateBrokerDTO {
+  name: string;
+  role: string;
+  email?: string;
+  avatar?: string;
+}
+
+export interface UpdateBrokerDTO {
+  name?: string;
+  role?: string;
+  email?: string;
+  avatar?: string;
+}
+
+class BrokerService {
+  private readonly baseUrl = '/brokers';
+
+  async getAll() {
+    return api.get<{ data: BrokerDTO[] }>(this.baseUrl);
+  }
+
+  async getById(id: string) {
+    return api.get<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`);
+  }
+
+  async create(data: CreateBrokerDTO) {
+    return api.post<{ data: BrokerDTO }>(this.baseUrl, data);
+  }
+
+  async update(id: string, data: UpdateBrokerDTO) {
+    return api.put<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`, data);
+  }
+
+  async delete(id: string) {
+    return api.delete(`${this.baseUrl}/${id}`);
+  }
+}
+
+export const brokerService = new BrokerService();

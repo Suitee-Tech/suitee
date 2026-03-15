@@ -121,6 +121,32 @@ func (r *mongoPropertyRepository) GetAll(ctx context.Context, filter property.Pr
 		query["listing_type"] = filter.ListingType
 	}
 
+	if filter.AvailableFor != "" {
+		query["available_for"] = filter.AvailableFor
+	}
+
+	if filter.OwnerID != "" {
+		query["$or"] = []bson.M{
+			{"owner.id": filter.OwnerID},
+			{"owners.id": filter.OwnerID},
+		}
+	}
+
+	if filter.CapturingBrokerID != "" {
+		query["$or"] = []bson.M{
+			{"broker.id": filter.CapturingBrokerID},
+			{"capturing_brokers.id": filter.CapturingBrokerID},
+		}
+	}
+
+	if filter.InterestedLeadID != "" {
+		query["interested_leads.lead_id"] = filter.InterestedLeadID
+	}
+
+	if filter.PartnershipPortfolio != nil {
+		query["partnership_portfolio"] = *filter.PartnershipPortfolio
+	}
+
 	// Price filters
 	if filter.MinPrice != nil || filter.MaxPrice != nil {
 		priceFilter := bson.M{}
@@ -299,8 +325,10 @@ func toModel(p *property.Property) *models.PropertyModel {
 			DeedStatus:         p.Legal.DeedStatus,
 		},
 		Owner: models.OwnerModel{
-			ID:   p.Owner.ID,
-			Type: p.Owner.Type,
+			ID:         p.Owner.ID,
+			Type:       p.Owner.Type,
+			Percentage: p.Owner.Percentage,
+			Since:      p.Owner.Since,
 		},
 		Broker: models.BrokerModel{
 			ID:    p.Broker.ID,
@@ -311,8 +339,15 @@ func toModel(p *property.Property) *models.PropertyModel {
 			BusinessUnitID: p.Company.BusinessUnitID,
 			DivisionID:     p.Company.DivisionID,
 		},
-		Tags: p.Tags,
-		TenantID: p.TenantID,
+		Owners:                   toOwnerModels(p.Owners),
+		CapturingBrokers:         toCapturingBrokerModels(p.CapturingBrokers),
+		AvailableFor:             p.AvailableFor,
+		IntermediationContractID: p.IntermediationContractID,
+		ActiveDealID:             p.ActiveDealID,
+		InterestedLeads:          toInterestedLeadModels(p.InterestedLeads),
+		PartnershipPortfolio:     p.PartnershipPortfolio,
+		Tags:                     p.Tags,
+		TenantID:                 p.TenantID,
 	}
 }
 
@@ -380,8 +415,10 @@ func toDomain(m *models.PropertyModel) *property.Property {
 			DeedStatus:         m.Legal.DeedStatus,
 		},
 		Owner: property.OwnerRef{
-			ID:   m.Owner.ID,
-			Type: m.Owner.Type,
+			ID:         m.Owner.ID,
+			Type:       m.Owner.Type,
+			Percentage: m.Owner.Percentage,
+			Since:      m.Owner.Since,
 		},
 		Broker: property.BrokerRef{
 			ID:    m.Broker.ID,
@@ -392,9 +429,112 @@ func toDomain(m *models.PropertyModel) *property.Property {
 			BusinessUnitID: m.Company.BusinessUnitID,
 			DivisionID:     m.Company.DivisionID,
 		},
-		Tags: m.Tags,
-		TenantID: m.TenantID,
+		Owners:                   toOwnerDomains(m.Owners),
+		CapturingBrokers:         toCapturingBrokerDomains(m.CapturingBrokers),
+		AvailableFor:             m.AvailableFor,
+		IntermediationContractID: m.IntermediationContractID,
+		ActiveDealID:             m.ActiveDealID,
+		InterestedLeads:          toInterestedLeadDomains(m.InterestedLeads),
+		PartnershipPortfolio:     m.PartnershipPortfolio,
+		Tags:                     m.Tags,
+		TenantID:                 m.TenantID,
 	}
+}
+
+// Conversion helpers for new multi-reference types
+
+func toOwnerModels(owners []property.OwnerRef) []models.OwnerModel {
+	if owners == nil {
+		return nil
+	}
+	result := make([]models.OwnerModel, len(owners))
+	for i, o := range owners {
+		result[i] = models.OwnerModel{
+			ID:         o.ID,
+			Type:       o.Type,
+			Percentage: o.Percentage,
+			Since:      o.Since,
+		}
+	}
+	return result
+}
+
+func toOwnerDomains(ms []models.OwnerModel) []property.OwnerRef {
+	if ms == nil {
+		return nil
+	}
+	result := make([]property.OwnerRef, len(ms))
+	for i, m := range ms {
+		result[i] = property.OwnerRef{
+			ID:         m.ID,
+			Type:       m.Type,
+			Percentage: m.Percentage,
+			Since:      m.Since,
+		}
+	}
+	return result
+}
+
+func toCapturingBrokerModels(brokers []property.CapturingBrokerRef) []models.CapturingBrokerModel {
+	if brokers == nil {
+		return nil
+	}
+	result := make([]models.CapturingBrokerModel, len(brokers))
+	for i, b := range brokers {
+		result[i] = models.CapturingBrokerModel{
+			ID:         b.ID,
+			Creci:      b.Creci,
+			Role:       string(b.Role),
+			CapturedAt: b.CapturedAt,
+		}
+	}
+	return result
+}
+
+func toCapturingBrokerDomains(ms []models.CapturingBrokerModel) []property.CapturingBrokerRef {
+	if ms == nil {
+		return nil
+	}
+	result := make([]property.CapturingBrokerRef, len(ms))
+	for i, m := range ms {
+		result[i] = property.CapturingBrokerRef{
+			ID:         m.ID,
+			Creci:      m.Creci,
+			Role:       property.BrokerRole(m.Role),
+			CapturedAt: m.CapturedAt,
+		}
+	}
+	return result
+}
+
+func toInterestedLeadModels(leads []property.InterestedLeadRef) []models.InterestedLeadModel {
+	if leads == nil {
+		return nil
+	}
+	result := make([]models.InterestedLeadModel, len(leads))
+	for i, l := range leads {
+		result[i] = models.InterestedLeadModel{
+			LeadID:       l.LeadID,
+			InterestedAt: l.InterestedAt,
+			Source:       l.Source,
+		}
+	}
+	return result
+}
+
+func toInterestedLeadDomains(ms []models.InterestedLeadModel) []property.InterestedLeadRef {
+	if ms == nil {
+		return nil
+	}
+	result := make([]property.InterestedLeadRef, len(ms))
+	for i, m := range ms {
+		result[i] = property.InterestedLeadRef{
+			LeadID:       m.LeadID,
+			InterestedAt: m.InterestedAt,
+			Source:       m.Source,
+		}
+	}
+	return result
 }
 
 func toMoneyModel(m *property.Money) *models.MoneyModel {

@@ -1,6 +1,6 @@
 import api from './api';
 
-export type LeadStatus = 
+export type LeadStatus =
   | 'NEW'
   | 'CONTACTED'
   | 'QUALIFIED'
@@ -9,13 +9,16 @@ export type LeadStatus =
   | 'CONVERTED'
   | 'LOST';
 
-export type LeadSource = 
+export type LeadSource =
   | 'WEBSITE'
   | 'REFERRAL'
   | 'SOCIAL'
   | 'MANUAL'
   | 'CAMPAIGN'
   | 'OTHER';
+
+/** Role of a lead/client in the real estate process */
+export type ClientRole = 'owner' | 'buyer' | 'tenant' | 'guarantor';
 
 export interface LeadPropertyInterest {
   type?: string;
@@ -59,8 +62,20 @@ export interface ApiLead {
   property_ids?: string[];
   assigned_broker_id?: string;
   history?: LeadHistory[];
-  // Mapeamento frontend
-  avatar?: string; // Não existe no backend, gerado no front
+  avatar?: string;
+
+  // Client segmentation — same ID throughout the lifecycle (lead → client)
+  is_client?: boolean;
+  /** Role after conversion: owner, buyer, tenant, guarantor */
+  role?: ClientRole;
+  /** Contract that converted the lead to a client */
+  contract_id?: string;
+
+  // Captação lead fields
+  /** Property being registered at captação */
+  captacao_property_id?: string;
+  /** Owner lead linked at captação */
+  owner_lead_id?: string;
 }
 
 export interface CreateLeadDTO {
@@ -72,6 +87,10 @@ export interface CreateLeadDTO {
   avatar?: string;
   property_interest?: LeadPropertyInterest;
   assigned_broker_id?: string;
+  role?: ClientRole;
+  is_client?: boolean;
+  captacao_property_id?: string;
+  owner_lead_id?: string;
 }
 
 export interface UpdateLeadDTO {
@@ -82,6 +101,12 @@ export interface UpdateLeadDTO {
   status?: LeadStatus;
   property_interest?: LeadPropertyInterest;
   assigned_broker_id?: string;
+  role?: ClientRole;
+}
+
+export interface ConvertToClientDTO {
+  role: ClientRole;
+  contract_id?: string;
 }
 
 export interface LeadStats {
@@ -141,7 +166,6 @@ export interface RouletteConfig {
   last_index: number;
   updated_at: string;
 
-  // Rules & SLA
   distMethod?: string;
   respectSpecialty?: boolean;
   respectRegion?: boolean;
@@ -151,14 +175,13 @@ export interface RouletteConfig {
   escalation?: EscalationStep[];
   notifChannels?: NotifChannel[];
 
-  // Qualification Forms
   qualFields?: QualField[];
 }
 
 export interface UpdateRouletteConfigDTO {
   enabled?: boolean;
   active_brokers?: string[];
-  
+
   distMethod?: string;
   respectSpecialty?: boolean;
   respectRegion?: boolean;
@@ -167,7 +190,7 @@ export interface UpdateRouletteConfigDTO {
   slaTiers?: SLATier[];
   escalation?: EscalationStep[];
   notifChannels?: NotifChannel[];
-  
+
   qualFields?: QualField[];
 }
 
@@ -190,13 +213,12 @@ class LeadService {
   }
 
   async update(id: string, data: UpdateLeadDTO) {
-    const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data); 
+    const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data);
     return response.data;
   }
-  
+
   async updateStatus(id: string, status: LeadStatus) {
-      // Se não houver endpoint específico, usa o update geral
-      return this.update(id, { status });
+    return this.update(id, { status });
   }
 
   async getStats() {
@@ -209,7 +231,18 @@ class LeadService {
     return response.data;
   }
 
-  // Roulette methods
+  /**
+   * Convert a lead to a client with a specified role.
+   * The lead keeps its unique ID — no data duplication.
+   * Lead → Client, Proposta → Contrato without data loss.
+   */
+  async convertToClient(id: string, data: ConvertToClientDTO) {
+    const response = await api.post<ApiLead>(`${this.baseUrl}/${id}/convert`, data);
+    return response.data;
+  }
+
+  // ── Roulette ───────────────────────────────────────────────────────────────
+
   async getRouletteConfig() {
     const response = await api.get<RouletteConfig>(`${this.baseUrl}/roulette`);
     return response.data;

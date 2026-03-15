@@ -22,10 +22,15 @@ func NewDealService(repo *mongodb.DealRepository, eventBus events.EventBus) *Dea
 	}
 }
 
-func (s *DealService) Create(ctx context.Context, dealType deal.Type, propertyID, ownerID, customerID, brokerID string, value float64, tenantID string) (*deal.Deal, error) {
+func (s *DealService) Create(ctx context.Context, dealType deal.Type, propertyID, ownerID, customerID, brokerID, leadID string, value float64, tenantID string) (*deal.Deal, error) {
 	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Override lead ID if explicitly provided (e.g., after lead/customer separation)
+	if leadID != "" {
+		d.LeadID = leadID
 	}
 
 	if err := s.repo.Create(ctx, d); err != nil {
@@ -197,6 +202,19 @@ func (s *DealService) UpdateSignerStatus(ctx context.Context, dealID, signerID s
 	}
 	d.UpdateSignerStatus(signerID, status, signatureURL)
 	d.AddHistory(d.Status, userID, "Signer status updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// AddBrokerParticipation adds a broker with a role to a deal (idempotent by broker+role).
+func (s *DealService) AddBrokerParticipation(ctx context.Context, dealID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.AddBrokerParticipation(brokerID, role, commission, percentage)
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}

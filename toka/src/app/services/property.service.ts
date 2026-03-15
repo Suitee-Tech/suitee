@@ -1,6 +1,6 @@
 import api from './api';
 
-export type PropertyStatus = 
+export type PropertyStatus =
   | 'prospecting'
   | 'in_portfolio'
   | 'published'
@@ -17,7 +17,8 @@ export type PropertyStatus =
   | 'inactive';
 
 export type PropertyType = 'apartment' | 'house' | 'land' | 'commercial';
-export type ListingType = 'sale' | 'rent';
+export type ListingType = 'sale' | 'rent' | 'exchange';
+export type BrokerRole = 'captador' | 'co_captador' | 'visitador' | 'fechamento';
 
 export interface Address {
   street: string;
@@ -61,9 +62,28 @@ export interface Media {
   images: { url: string; order: number }[];
 }
 
+/** Owner reference — supports multiple owners with percentage */
 export interface OwnerRef {
   id: string;
   type: string;
+  /** Ownership share (0–100) */
+  percentage?: number;
+  since?: string;
+}
+
+/** Capturing broker reference with role and capture date */
+export interface CapturingBrokerRef {
+  id: string;
+  creci?: string;
+  role: BrokerRole;
+  captured_at?: string;
+}
+
+/** Lead that expressed interest in the property */
+export interface InterestedLeadRef {
+  lead_id: string;
+  interested_at: string;
+  source?: string;
 }
 
 export interface PropertyDTO {
@@ -80,7 +100,22 @@ export interface PropertyDTO {
   areas: Areas;
   features: Features;
   media?: Media;
+  /** Legacy single owner (backward compat) */
   owner?: OwnerRef;
+  /** Multiple owners with percentage — single source of truth */
+  owners?: OwnerRef[];
+  /** Capturing brokers with roles — registered at captação */
+  capturing_brokers?: CapturingBrokerRef[];
+  /** Business types the property is available for (sale, rent, exchange) */
+  available_for?: ListingType[];
+  /** Reference to intermediation/administration/brokerage contract */
+  intermediation_contract_id?: string;
+  /** Leads interested in this property */
+  interested_leads?: InterestedLeadRef[];
+  /** Active deal/negotiation ID */
+  active_deal_id?: string;
+  /** Whether this property is in the partnership portfolio */
+  partnership_portfolio?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -90,18 +125,40 @@ export interface PropertyFilter {
   status?: string;
   type?: string;
   listing_type?: string;
+  available_for?: ListingType;
+  owner_id?: string;
+  capturing_broker_id?: string;
+  interested_lead_id?: string;
   min_price?: number;
   max_price?: number;
   min_bedrooms?: number;
   min_bathrooms?: number;
   min_area?: number;
   max_area?: number;
+  partnership_portfolio?: boolean;
   limit?: number;
   offset?: number;
 }
 
 export interface CreatePropertyDTO extends Omit<PropertyDTO, 'id' | 'created_at' | 'updated_at'> {}
 export interface UpdatePropertyDTO extends Partial<CreatePropertyDTO> {}
+
+export interface AddInterestedLeadDTO {
+  lead_id: string;
+  source?: string;
+}
+
+export interface AddCapturingBrokerDTO {
+  broker_id: string;
+  creci?: string;
+  role: BrokerRole;
+}
+
+export interface AddOwnerDTO {
+  owner_id: string;
+  owner_type: 'person' | 'company';
+  percentage?: number;
+}
 
 class PropertyService {
   private readonly baseUrl = '/properties';
@@ -132,6 +189,33 @@ class PropertyService {
 
   async delete(id: string) {
     return api.delete(`${this.baseUrl}/${id}`);
+  }
+
+  // ── Cross-entity linking (single source of truth) ──────────────────────────
+
+  /** Add a lead to the property's interest list */
+  async addInterestedLead(propertyId: string, data: AddInterestedLeadDTO) {
+    return api.post(`${this.baseUrl}/${propertyId}/interested-leads`, data);
+  }
+
+  /** Remove a lead from the property's interest list */
+  async removeInterestedLead(propertyId: string, leadId: string) {
+    return api.delete(`${this.baseUrl}/${propertyId}/interested-leads/${leadId}`);
+  }
+
+  /** Add a capturing broker (captador) to the property */
+  async addCapturingBroker(propertyId: string, data: AddCapturingBrokerDTO) {
+    return api.post(`${this.baseUrl}/${propertyId}/capturing-brokers`, data);
+  }
+
+  /** Add an owner to the property with optional ownership percentage */
+  async addOwner(propertyId: string, data: AddOwnerDTO) {
+    return api.post(`${this.baseUrl}/${propertyId}/owners`, data);
+  }
+
+  /** Link or unlink the active deal/negotiation to a property */
+  async setActiveDeal(propertyId: string, dealId: string | null) {
+    return api.patch(`${this.baseUrl}/${propertyId}/active-deal`, { deal_id: dealId ?? '' });
   }
 }
 
