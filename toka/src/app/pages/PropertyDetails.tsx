@@ -19,7 +19,7 @@ import {
   Save,
   X
 } from "lucide-react";
-import { initialProperties, initialLeads, PropertyStatus, Property } from "../data";
+import { PropertyStatus, Property } from "../data";
 import { clsx } from "clsx";
 
 const getStatusColor = (status: PropertyStatus) => {
@@ -54,8 +54,8 @@ import { useCRM } from "../context/CRMContext";
 export function PropertyDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { properties, updatePropertyStatus, updateProperty } = useCRM();
-  
+  const { properties, leads, updatePropertyStatus, updateProperty } = useCRM();
+
   const originalProperty = properties.find(p => p.id === id);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -79,7 +79,7 @@ export function PropertyDetails() {
     );
   }
 
-  const interestedLeads = initialLeads.filter(l => l.property === property.title);
+  const interestedLeads = leads.filter(l => l.property === property.title);
 
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
 
