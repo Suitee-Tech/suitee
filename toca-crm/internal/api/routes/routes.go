@@ -24,6 +24,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	leadService := service.NewLeadService(leadRepo, rouletteRepo)
 	leadHandler := handlers.NewLeadHandler(leadService)
 
+	brokerRepo := mongodb.NewBrokerRepository(db.DB)
+	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
+
 	// API V1
 	v1 := r.Group("/api/v1")
 
@@ -43,6 +46,18 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 		leads.GET("/stats", leadHandler.GetStats)
 		leads.GET("/:id", leadHandler.GetByID)
 		leads.POST("/:id/notes", leadHandler.AddNote)
+		// Lead → Client conversion (single source of truth: same ID, new role)
+		leads.POST("/:id/convert", leadHandler.ConvertToClient)
+	}
+
+	// Brokers: single registration, reused across properties, leads, and deals
+	brokers := v1.Group("/brokers")
+	{
+		brokers.POST("", brokerHandler.Create)
+		brokers.GET("", brokerHandler.List)
+		brokers.GET("/:id", brokerHandler.GetByID)
+		brokers.PUT("/:id", brokerHandler.Update)
+		brokers.DELETE("/:id", brokerHandler.Delete)
 	}
 
 	return r

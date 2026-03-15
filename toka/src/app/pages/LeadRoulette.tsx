@@ -1,4 +1,5 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
+import { brokerService } from "../services/broker.service";
 import { 
   Users, 
   Clock, 
@@ -30,56 +31,43 @@ import { QualificationFormBuilder } from "../components/QualificationFormBuilder
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { useCRM } from "../context/CRMContext";
 
-const initialBrokersData = [
-  { id: 'A-1', name: 'João Corretor', status: 'online', load: 12, maxLoad: 20, specialty: ['Alto Padrão', 'Venda'], region: 'Zona Sul', lastAssigned: '2 min atrás' },
-  { id: 'A-2', name: 'Maria Silva', status: 'online', load: 18, maxLoad: 20, specialty: ['Locação', 'Comercial'], region: 'Centro', lastAssigned: '15 min atrás' },
-  { id: 'A-3', name: 'Ana Souza', status: 'paused', load: 5, maxLoad: 15, specialty: ['Lançamentos'], region: 'Zona Oeste', lastAssigned: '2 horas atrás' },
-];
-
-const historyData = [
-  { id: 'LD-2026-892', lead: 'Ricardo Mendes', intent: 'Compra - Alto Padrão', broker: 'Carlos Silva', status: 'aceito', time: '10:32', sla: '1m 45s' },
-  { id: 'LD-2026-891', lead: 'Juliana Castro', intent: 'Locação - Comercial', broker: 'Marina Costa', status: 'aguardando', time: '10:45', sla: 'Correndo (3m)' },
-  { id: 'LD-2026-890', lead: 'Empresa XYZ', intent: 'Compra - Galpão', broker: 'Fernando Souza', status: 'redirecionado', time: '09:15', sla: 'Expirado (5m)' },
-  { id: 'LD-2026-889', lead: 'Empresa XYZ', intent: 'Compra - Galpão', broker: 'Marina Costa', status: 'aceito', time: '09:21', sla: '0m 30s' },
-  { id: 'LD-2026-888', lead: 'Lucas Santos', intent: 'Venda - Médio Padrão', broker: 'Ana Oliveira', status: 'aceito', time: '08:50', sla: '2m 10s' },
-];
+type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
 type TabState = 'geral' | 'regras' | 'historico' | 'qualificacao' | 'aovivo';
 
 export function LeadRoulette() {
-  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, agents } = useCRM();
+  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents } = useCRM();
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
-  // const [rouletteActive, setRouletteActive] = useState(true); // Replaced by context
   const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
-  
-  // Merge context agents with mock data for display
-  const [brokers, setBrokers] = useState(initialBrokersData); 
-  
-  // Sync context agents state with local display
-  React.useEffect(() => {
-    // This is a simplification. In a real app, we would fetch broker stats from backend.
-    // Here we map the "active" state from context to the "status" field in UI
-    setBrokers(prev => {
-       // Map existing mock data or create new entries based on real agents
-       return agents.map(agent => {
-         const existing = prev.find(b => b.id === agent.id);
-         const isActive = activeRouletteAgents.includes(agent.id);
-         if (existing) {
-           return { ...existing, status: isActive ? 'online' : 'paused' };
-         }
-         return {
-           id: agent.id,
-           name: agent.name,
-           status: isActive ? 'online' : 'paused',
-           load: 0,
-           maxLoad: 10,
-           specialty: ['Geral'],
-           region: 'Todas',
-           lastAssigned: 'Nunca'
-         };
-       });
-    });
-  }, [agents, activeRouletteAgents]);
+  const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
+
+  // Broker display state — loaded from API and enriched with roulette status
+  const [brokers, setBrokers] = useState<{ id: string; name: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
+
+  // Load brokers from backend and map roulette status from context
+  useEffect(() => {
+    brokerService.getAll().then(res => {
+      const data = res.data?.data || [];
+      setBrokers(data.map(b => ({
+        id: b.id,
+        name: b.name,
+        status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+        load: 0,
+        maxLoad: 10,
+        specialty: [b.role || 'Geral'],
+        region: 'Todas',
+        lastAssigned: 'Nunca',
+      })));
+    }).catch(err => console.error("Erro ao carregar corretores:", err));
+  }, []);
+
+  // Sync roulette status when activeRouletteAgents changes
+  useEffect(() => {
+    setBrokers(prev => prev.map(b => ({
+      ...b,
+      status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+    })));
+  }, [activeRouletteAgents]);
 
   const [liveFeed, setLiveFeed] = useState<any[]>([]);
   const leadCounterRef = useRef(0);

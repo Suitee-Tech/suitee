@@ -24,13 +24,26 @@ type PropertyModel struct {
 	Amenities         []string                   `bson:"amenities,omitempty" json:"amenities,omitempty"`
 	Media             MediaModel                 `bson:"media,omitempty" json:"media,omitempty"`
 	Legal             LegalModel                 `bson:"legal,omitempty" json:"legal,omitempty"`
-	Owner             OwnerModel                 `bson:"owner" json:"owner"`
-	Broker            BrokerModel                `bson:"broker,omitempty" json:"broker,omitempty"`
-	Company           CompanyModel               `bson:"company,omitempty" json:"company,omitempty"`
-	Tags              []string                   `bson:"tags,omitempty" json:"tags,omitempty"`
-	TenantID          string                     `bson:"tenant_id" json:"tenant_id"`
-	CreatedAt         time.Time                  `bson:"created_at" json:"created_at"`
-	UpdatedAt         time.Time                  `bson:"updated_at" json:"updated_at"`
+	// Legacy single owner/broker fields (kept for backward compatibility)
+	Owner   OwnerModel   `bson:"owner" json:"owner"`
+	Broker  BrokerModel  `bson:"broker,omitempty" json:"broker,omitempty"`
+	Company CompanyModel `bson:"company,omitempty" json:"company,omitempty"`
+	// Multi-owner/broker support
+	Owners           []OwnerModel           `bson:"owners,omitempty" json:"owners,omitempty"`
+	CapturingBrokers []CapturingBrokerModel `bson:"capturing_brokers,omitempty" json:"capturing_brokers,omitempty"`
+	// Available business types (sale, rent, exchange)
+	AvailableFor []property.ListingType `bson:"available_for,omitempty" json:"available_for,omitempty"`
+	// Contract and deal references
+	IntermediationContractID string `bson:"intermediation_contract_id,omitempty" json:"intermediation_contract_id,omitempty"`
+	ActiveDealID             string `bson:"active_deal_id,omitempty" json:"active_deal_id,omitempty"`
+	// Interested leads
+	InterestedLeads []InterestedLeadModel `bson:"interested_leads,omitempty" json:"interested_leads,omitempty"`
+	// Partnership portfolio
+	PartnershipPortfolio bool     `bson:"partnership_portfolio,omitempty" json:"partnership_portfolio,omitempty"`
+	Tags                 []string `bson:"tags,omitempty" json:"tags,omitempty"`
+	TenantID             string   `bson:"tenant_id" json:"tenant_id"`
+	CreatedAt            time.Time `bson:"created_at" json:"created_at"`
+	UpdatedAt            time.Time `bson:"updated_at" json:"updated_at"`
 }
 
 type AddressModel struct {
@@ -112,13 +125,28 @@ type LegalModel struct {
 }
 
 type OwnerModel struct {
-	ID   string `bson:"id" json:"id"`
-	Type string `bson:"type" json:"type"`
+	ID         string    `bson:"id" json:"id"`
+	Type       string    `bson:"type" json:"type"`
+	Percentage float64   `bson:"percentage,omitempty" json:"percentage,omitempty"`
+	Since      time.Time `bson:"since,omitempty" json:"since,omitempty"`
 }
 
 type BrokerModel struct {
 	ID    string `bson:"id" json:"id"`
 	Creci string `bson:"creci,omitempty" json:"creci,omitempty"`
+}
+
+type CapturingBrokerModel struct {
+	ID         string    `bson:"id" json:"id"`
+	Creci      string    `bson:"creci,omitempty" json:"creci,omitempty"`
+	Role       string    `bson:"role" json:"role"`
+	CapturedAt time.Time `bson:"captured_at" json:"captured_at"`
+}
+
+type InterestedLeadModel struct {
+	LeadID       string    `bson:"lead_id" json:"lead_id"`
+	InterestedAt time.Time `bson:"interested_at" json:"interested_at"`
+	Source       string    `bson:"source,omitempty" json:"source,omitempty"`
 }
 
 type CompanyModel struct {

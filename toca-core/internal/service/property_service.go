@@ -2,9 +2,9 @@ package service
 
 import (
 	"context"
-
 	"fmt"
-	
+	"time"
+
 	appCtx "github.com/oginoino/toca-core/internal/domain/core/context"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository"
@@ -17,6 +17,13 @@ type PropertyService interface {
 	Update(ctx context.Context, p *property.Property) error
 	Delete(ctx context.Context, id string) error
 	UpdateStatus(ctx context.Context, id string, status property.PropertyStatus) error
+
+	// Cross-entity linking — single source of truth
+	AddInterestedLead(ctx context.Context, propertyID, leadID, source string) error
+	RemoveInterestedLead(ctx context.Context, propertyID, leadID string) error
+	AddCapturingBroker(ctx context.Context, propertyID string, broker property.CapturingBrokerRef) error
+	AddOwner(ctx context.Context, propertyID string, owner property.OwnerRef) error
+	SetActiveDeal(ctx context.Context, propertyID, dealID string) error
 }
 
 type propertyService struct {
@@ -94,6 +101,88 @@ func (s *propertyService) UpdateStatus(ctx context.Context, id string, status pr
 	}
 	
 	p.Status = status
+	return s.Update(ctx, p)
+}
+
+// AddInterestedLead adds a lead to the property's interested leads list (idempotent).
+func (s *propertyService) AddInterestedLead(ctx context.Context, propertyID, leadID, source string) error {
+	p, err := s.GetByID(ctx, propertyID)
+	if err != nil {
+		return err
+	}
+	// Check for duplicates
+	for _, il := range p.InterestedLeads {
+		if il.LeadID == leadID {
+			return nil // already registered, idempotent
+		}
+	}
+	p.InterestedLeads = append(p.InterestedLeads, property.InterestedLeadRef{
+		LeadID:       leadID,
+		InterestedAt: time.Now(),
+		Source:       source,
+	})
+	return s.Update(ctx, p)
+}
+
+// RemoveInterestedLead removes a lead from the property's interested leads list.
+func (s *propertyService) RemoveInterestedLead(ctx context.Context, propertyID, leadID string) error {
+	p, err := s.GetByID(ctx, propertyID)
+	if err != nil {
+		return err
+	}
+	filtered := p.InterestedLeads[:0]
+	for _, il := range p.InterestedLeads {
+		if il.LeadID != leadID {
+			filtered = append(filtered, il)
+		}
+	}
+	p.InterestedLeads = filtered
+	return s.Update(ctx, p)
+}
+
+// AddCapturingBroker adds a capturing broker to the property (idempotent by broker ID).
+func (s *propertyService) AddCapturingBroker(ctx context.Context, propertyID string, broker property.CapturingBrokerRef) error {
+	p, err := s.GetByID(ctx, propertyID)
+	if err != nil {
+		return err
+	}
+	for _, cb := range p.CapturingBrokers {
+		if cb.ID == broker.ID {
+			return nil // already registered, idempotent
+		}
+	}
+	if broker.CapturedAt.IsZero() {
+		broker.CapturedAt = time.Now()
+	}
+	p.CapturingBrokers = append(p.CapturingBrokers, broker)
+	return s.Update(ctx, p)
+}
+
+// AddOwner adds an owner to the property's owners list (idempotent by owner ID).
+func (s *propertyService) AddOwner(ctx context.Context, propertyID string, owner property.OwnerRef) error {
+	p, err := s.GetByID(ctx, propertyID)
+	if err != nil {
+		return err
+	}
+	for _, o := range p.Owners {
+		if o.ID == owner.ID {
+			return nil // already registered, idempotent
+		}
+	}
+	if owner.Since.IsZero() {
+		owner.Since = time.Now()
+	}
+	p.Owners = append(p.Owners, owner)
+	return s.Update(ctx, p)
+}
+
+// SetActiveDeal sets or clears the active deal reference on a property.
+func (s *propertyService) SetActiveDeal(ctx context.Context, propertyID, dealID string) error {
+	p, err := s.GetByID(ctx, propertyID)
+	if err != nil {
+		return err
+	}
+	p.ActiveDealID = dealID
 	return s.Update(ctx, p)
 }
 

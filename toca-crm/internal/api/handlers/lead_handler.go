@@ -30,6 +30,12 @@ type CreateLeadRequest struct {
 	Status           lead.LeadStatus    `json:"status"`
 	PropertyInterest *lead.LeadProperty `json:"property_interest"`
 	AssignedBrokerID string             `json:"assigned_broker_id"`
+	// Client segmentation
+	Role     lead.ClientRole `json:"role,omitempty"`
+	IsClient bool            `json:"is_client,omitempty"`
+	// Captação link
+	CaptacaoPropertyID string `json:"captacao_property_id,omitempty"`
+	OwnerLeadID        string `json:"owner_lead_id,omitempty"`
 }
 
 // Create godoc
@@ -70,6 +76,12 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
+	// Apply captação and client segmentation fields
+	l.Role = req.Role
+	l.IsClient = req.IsClient
+	l.CaptacaoPropertyID = req.CaptacaoPropertyID
+	l.OwnerLeadID = req.OwnerLeadID
+
 	if err := h.service.Create(c.Request.Context(), l); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -86,6 +98,12 @@ type UpdateLeadRequest struct {
 	Status           *lead.LeadStatus   `json:"status"`
 	AssignedBrokerID *string            `json:"assigned_broker_id"`
 	PropertyInterest *lead.LeadProperty `json:"property_interest"`
+	Role             *lead.ClientRole   `json:"role,omitempty"`
+}
+
+type ConvertToClientRequest struct {
+	Role       lead.ClientRole `json:"role" binding:"required,oneof=owner buyer tenant guarantor"`
+	ContractID string          `json:"contract_id,omitempty"`
 }
 
 // Update godoc
@@ -142,6 +160,9 @@ func (h *LeadHandler) Update(c *gin.Context) {
 	}
 	if req.PropertyInterest != nil {
 		l.PropertyInterest = req.PropertyInterest
+	}
+	if req.Role != nil {
+		l.Role = *req.Role
 	}
 
 	if err := h.service.Update(c.Request.Context(), l); err != nil {
@@ -375,4 +396,46 @@ func (h *LeadHandler) AddNote(c *gin.Context) {
 	}
 
 	response.Success(c, "Note added successfully", l)
+}
+
+// ConvertToClient godoc
+// @Summary      Convert lead to client
+// @Description  Promote a lead to a client with a specified role (owner, buyer, tenant, guarantor), preserving the unique ID
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.ConvertToClientRequest true "Convert to Client Request"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/convert [post]
+func (h *LeadHandler) ConvertToClient(c *gin.Context) {
+	id := c.Param("id")
+	var req ConvertToClientRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	l, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	l.ConvertToClient(req.Role, req.ContractID)
+
+	userID, _ := context.GetAccountID(c.Request.Context())
+	converted := lead.LeadStatusConverted
+	l.AddHistory(lead.LeadActionStatusChanged, userID, "Lead converted to client with role: "+string(req.Role), nil, &converted)
+
+	if err := h.service.Update(c.Request.Context(), l); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead converted to client successfully", l)
 }
