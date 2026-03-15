@@ -1,0 +1,378 @@
+basePath: /api/v1
+definitions:
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.Deal:
+    properties:
+      broker_id:
+        type: string
+      commission:
+        type: number
+      created_at:
+        type: string
+      customer_id:
+        description: Buyer or Tenant
+        type: string
+      documents:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Document'
+        type: array
+      history:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.History'
+        type: array
+      id:
+        type: string
+      owner_id:
+        type: string
+      property_id:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Status'
+      tenant_id:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Type'
+      updated_at:
+        type: string
+      value:
+        type: number
+    required:
+    - broker_id
+    - customer_id
+    - owner_id
+    - property_id
+    - status
+    - tenant_id
+    - type
+    type: object
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.Document:
+    properties:
+      deal_id:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.DocumentStatus'
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.DocumentType'
+      uploaded_at:
+        type: string
+      uploaded_by:
+        type: string
+      url:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.DocumentStatus:
+    enum:
+    - PENDING
+    - UPLOADED
+    - APPROVED
+    - REJECTED
+    type: string
+    x-enum-varnames:
+    - DocumentStatusPending
+    - DocumentStatusUploaded
+    - DocumentStatusApproved
+    - DocumentStatusRejected
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.DocumentType:
+    enum:
+    - IDENTITY
+    - INCOME
+    - RESIDENCE
+    - PROPERTY
+    - CONTRACT
+    - SIGNED_CONTRACT
+    - OTHER
+    type: string
+    x-enum-comments:
+      DocumentTypeContract: Minuta do Contrato
+      DocumentTypeIdentity: RG, CPF
+      DocumentTypeIncome: Comprovante de Renda
+      DocumentTypeProperty: Matrícula, IPTU
+      DocumentTypeResidence: Comprovante de Residência
+      DocumentTypeSignedContract: Contrato Assinado
+    x-enum-descriptions:
+    - RG, CPF
+    - Comprovante de Renda
+    - Comprovante de Residência
+    - Matrícula, IPTU
+    - Minuta do Contrato
+    - Contrato Assinado
+    - ""
+    x-enum-varnames:
+    - DocumentTypeIdentity
+    - DocumentTypeIncome
+    - DocumentTypeResidence
+    - DocumentTypeProperty
+    - DocumentTypeContract
+    - DocumentTypeSignedContract
+    - DocumentTypeOther
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.History:
+    properties:
+      deal_id:
+        type: string
+      id:
+        type: string
+      notes:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Status'
+      timestamp:
+        type: string
+      user_id:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.Status:
+    enum:
+    - NEGOTIATION
+    - PROPOSAL
+    - ANALYSIS
+    - CONTRACT
+    - CONVERTED
+    - CANCELLED
+    type: string
+    x-enum-varnames:
+    - StatusNegotiation
+    - StatusProposal
+    - StatusAnalysis
+    - StatusContract
+    - StatusConverted
+    - StatusCancelled
+  github_com_oginoino_toca_toca-deal_internal_domain_deal.Type:
+    enum:
+    - SALE
+    - RENT
+    type: string
+    x-enum-varnames:
+    - TypeSale
+    - TypeRent
+  internal_api_handlers.CreateDealRequest:
+    properties:
+      broker_id:
+        type: string
+      customer_id:
+        type: string
+      owner_id:
+        type: string
+      property_id:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Type'
+      value:
+        type: number
+    required:
+    - broker_id
+    - customer_id
+    - owner_id
+    - property_id
+    - type
+    - value
+    type: object
+  internal_api_handlers.UpdateStatusRequest:
+    properties:
+      notes:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Status'
+    required:
+    - status
+    type: object
+  response.PaginationMeta:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  response.Response:
+    properties:
+      data: {}
+      message:
+        type: string
+      meta:
+        $ref: '#/definitions/response.PaginationMeta'
+      statusCode:
+        type: integer
+      success:
+        type: boolean
+    type: object
+host: localhost:8084
+info:
+  contact:
+    email: support@swagger.io
+    name: API Support
+    url: http://www.swagger.io/support
+  description: Deal service for Toca ecosystem
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: Toca Deal API
+  version: "1.0"
+paths:
+  /deals:
+    get:
+      consumes:
+      - application/json
+      description: List deals with pagination
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Deal'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List deals
+      tags:
+      - deals
+    post:
+      consumes:
+      - application/json
+      description: Create a new deal
+      parameters:
+      - description: Create Deal Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.CreateDealRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Deal'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Create deal
+      tags:
+      - deals
+  /deals/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a deal by its ID
+      parameters:
+      - description: Deal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Deal'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get deal by ID
+      tags:
+      - deals
+  /deals/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Update the status of a deal
+      parameters:
+      - description: Deal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update Status Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.UpdateStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-deal_internal_domain_deal.Deal'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Update deal status
+      tags:
+      - deals
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

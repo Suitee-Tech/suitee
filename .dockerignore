@@ -1,0 +1,13 @@
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+bin/
+vendor/
+node_modules/
+tests/
+postman/
+*.md
+docker-compose.yml
+Makefile

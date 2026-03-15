@@ -1,0 +1,2054 @@
+import React, { useState, useCallback, useMemo } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  Building2,
+  Paintbrush,
+  ShieldCheck,
+  Bell,
+  Link2,
+  Save,
+  Upload,
+  Globe,
+  Mail,
+  Smartphone,
+  CheckCircle2,
+  AlertTriangle,
+  Key,
+  Phone,
+  MapPin,
+  Clock,
+  Plus,
+  Trash2,
+  Copy,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Send,
+  Check,
+  X,
+  Palette,
+  Type,
+  Monitor,
+  Sun,
+  Moon,
+  ExternalLink,
+  Webhook,
+  Zap,
+  Database,
+  Shield,
+  UserPlus,
+  Pencil,
+  ChevronDown,
+  ChevronRight,
+  Settings2,
+  Languages,
+  CalendarDays,
+  Timer,
+  Hash,
+  FileDown,
+  FileUp,
+  RotateCcw,
+  BellRing,
+  BellOff,
+  Volume2,
+  VolumeX,
+  AtSign,
+  MessageSquare,
+  Image,
+} from "lucide-react";
+import { clsx } from "clsx";
+import { toast } from "sonner";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { useTheme, type ThemeSettings } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
+import { useEffect } from "react";
+
+// ============================================================
+// TYPES
+// ============================================================
+
+type SettingsTab = "company" | "appearance" | "permissions" | "notifications" | "integrations" | "general";
+
+interface CompanySettings {
+  razaoSocial: string;
+  nomeFantasia: string;
+  cnpj: string;
+  creci: string;
+  email: string;
+  phone: string;
+  website: string;
+  endereco: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  estado: string;
+  cep: string;
+  horarioAbertura: string;
+  horarioFechamento: string;
+  diasOperacao: string[];
+  logoPreview: string | null;
+}
+
+interface AppearanceSettings {
+  primaryColor: string;
+  accentColor: string;
+  sidebarStyle: "default" | "compact" | "minimal";
+  theme: "light" | "dark" | "auto";
+  showLogoLogin: boolean;
+  darkModeEnabled: boolean;
+  customDomain: string;
+  domainVerified: boolean;
+  loginTagline: string;
+  emailFooter: string;
+  fontFamily: string;
+}
+
+interface PermissionRow {
+  id: string;
+  label: string;
+  module: string;
+  admin: boolean;
+  gerente: boolean;
+  corretor: boolean;
+  assistente: boolean;
+}
+
+interface CustomRole {
+  id: string;
+  name: string;
+  baseRole: string;
+  color: string;
+}
+
+interface NotificationChannel {
+  id: string;
+  label: string;
+  email: boolean;
+  whatsapp: boolean;
+  inApp: boolean;
+  category: string;
+}
+
+interface WebhookEndpoint {
+  id: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  lastTriggered: string | null;
+  secret: string;
+}
+
+interface Integration {
+  id: string;
+  name: string;
+  description: string;
+  status: "connected" | "disconnected" | "error";
+  icon: string;
+  category: string;
+  lastSync: string | null;
+  syncFrequency: string;
+  apiKey?: string;
+}
+
+interface GeneralSettings {
+  timezone: string;
+  dateFormat: string;
+  currency: string;
+  language: string;
+  sessionTimeout: number;
+  twoFactorEnabled: boolean;
+  autoSave: boolean;
+  compactTables: boolean;
+}
+
+// ============================================================
+// INITIAL DATA
+// ============================================================
+
+const TABS: { id: SettingsTab; label: string; icon: typeof Building2; badge?: string }[] = [
+  { id: "company", label: "Empresa", icon: Building2 },
+  { id: "appearance", label: "Aparencia (White-label)", icon: Paintbrush },
+  { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck },
+  { id: "notifications", label: "Notificacoes", icon: Bell },
+  { id: "integrations", label: "Integracoes & APIs", icon: Link2 },
+  { id: "general", label: "Geral & Sistema", icon: Settings2 },
+];
+
+const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sab", "Dom"];
+
+const COLOR_PRESETS = [
+  { name: "TOKA Azul", value: "#355872" },
+  { name: "Indigo", value: "#6366f1" },
+  { name: "Esmeralda", value: "#10b981" },
+  { name: "Violeta", value: "#8b5cf6" },
+  { name: "Rose", value: "#f43f5e" },
+  { name: "Amber", value: "#f59e0b" },
+  { name: "Sky", value: "#0ea5e9" },
+  { name: "Slate", value: "#475569" },
+];
+
+const FONT_OPTIONS = [
+  { value: "DM Sans", label: "DM Sans (Padrao)" },
+  { value: "Inter", label: "Inter" },
+  { value: "Poppins", label: "Poppins" },
+  { value: "Roboto", label: "Roboto" },
+  { value: "Nunito", label: "Nunito" },
+  { value: "Open Sans", label: "Open Sans" },
+];
+
+const INITIAL_PERMISSIONS: PermissionRow[] = [
+  { id: "p1", label: "Ver todos os leads", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
+  { id: "p2", label: "Reatribuir leads entre corretores", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
+  { id: "p3", label: "Importar/exportar leads em massa", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
+  { id: "p4", label: "Criar e editar imoveis", module: "Imoveis", admin: true, gerente: true, corretor: true, assistente: false },
+  { id: "p5", label: "Excluir imoveis do portfolio", module: "Imoveis", admin: true, gerente: false, corretor: false, assistente: false },
+  { id: "p6", label: "Aprovar propostas e negocios", module: "Esteira", admin: true, gerente: true, corretor: false, assistente: false },
+  { id: "p7", label: "Mover negocios na esteira digital", module: "Esteira", admin: true, gerente: true, corretor: true, assistente: false },
+  { id: "p8", label: "Visualizar relatorios financeiros", module: "Financeiro", admin: true, gerente: true, corretor: false, assistente: true },
+  { id: "p9", label: "Exportar relatorios financeiros", module: "Financeiro", admin: true, gerente: false, corretor: false, assistente: false },
+  { id: "p10", label: "Registrar e editar transacoes", module: "Financeiro", admin: true, gerente: true, corretor: false, assistente: true },
+  { id: "p11", label: "Gerar DIMOB e NFS-e", module: "Fiscal", admin: true, gerente: false, corretor: false, assistente: false },
+  { id: "p12", label: "Acessar parametrizacoes do sistema", module: "Sistema", admin: true, gerente: false, corretor: false, assistente: false },
+  { id: "p13", label: "Visualizar audit trail completo", module: "Sistema", admin: true, gerente: true, corretor: false, assistente: false },
+  { id: "p14", label: "Gerenciar contratos de locacao", module: "Locacao", admin: true, gerente: true, corretor: false, assistente: true },
+  { id: "p15", label: "Configurar roleta de leads", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
+];
+
+const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
+  { id: "n1", label: "Novo lead recebido na esteira", email: true, whatsapp: true, inApp: true, category: "Leads" },
+  { id: "n2", label: "Lead atribuido via roleta", email: true, whatsapp: true, inApp: true, category: "Leads" },
+  { id: "n3", label: "Lead sem interacao ha 48h", email: true, whatsapp: false, inApp: true, category: "Leads" },
+  { id: "n4", label: "Proposta aceita pelo proprietario", email: true, whatsapp: true, inApp: true, category: "Negocios" },
+  { id: "n5", label: "Negocio movido para proxima etapa", email: false, whatsapp: false, inApp: true, category: "Negocios" },
+  { id: "n6", label: "Contrato proximo do vencimento (30 dias)", email: true, whatsapp: true, inApp: true, category: "Contratos" },
+  { id: "n7", label: "Reajuste de aluguel programado", email: true, whatsapp: false, inApp: true, category: "Contratos" },
+  { id: "n8", label: "Boleto vencido / inadimplencia", email: true, whatsapp: true, inApp: true, category: "Financeiro" },
+  { id: "n9", label: "Repasse gerado ao proprietario", email: true, whatsapp: false, inApp: true, category: "Financeiro" },
+  { id: "n10", label: "Visita agendada (1h antes)", email: false, whatsapp: true, inApp: true, category: "Agenda" },
+  { id: "n11", label: "Cancelamento de visita pelo cliente", email: true, whatsapp: true, inApp: true, category: "Agenda" },
+  { id: "n12", label: "Nova OS de manutencao criada", email: true, whatsapp: false, inApp: true, category: "Manutencao" },
+  { id: "n13", label: "Relatorio de fechamento semanal", email: true, whatsapp: false, inApp: false, category: "Relatorios" },
+  { id: "n14", label: "Mensagem recebida do cliente no portal", email: false, whatsapp: true, inApp: true, category: "Comunicacao" },
+];
+
+const INITIAL_INTEGRATIONS: Integration[] = [
+  { id: "int-1", name: "ZAP Imoveis", description: "Publicacao automatica de anuncios e captura de leads via XML.", status: "connected", icon: "zap", category: "Portais", lastSync: "12/03/2026 14:30", syncFrequency: "6h", apiKey: "zap_live_k8f2g...x9m1" },
+  { id: "int-2", name: "OLX / Grupo ZAP", description: "Distribuicao de anuncios para OLX e submarcas.", status: "connected", icon: "globe", category: "Portais", lastSync: "12/03/2026 12:00", syncFrequency: "12h" },
+  { id: "int-3", name: "VivaReal", description: "Integracao com o portal VivaReal para anuncios.", status: "disconnected", icon: "home", category: "Portais", lastSync: null, syncFrequency: "24h" },
+  { id: "int-4", name: "RD Station", description: "Automacao de marketing: envie contatos e oportunidades para fluxos.", status: "disconnected", icon: "mail", category: "Marketing", lastSync: null, syncFrequency: "tempo_real" },
+  { id: "int-5", name: "Google Calendar", description: "Sincronize agendamentos e visitas com o Google Calendar.", status: "connected", icon: "calendar", category: "Produtividade", lastSync: "12/03/2026 15:00", syncFrequency: "tempo_real" },
+  { id: "int-6", name: "WhatsApp Business API", description: "Envio de notificacoes e mensagens automaticas via WhatsApp.", status: "connected", icon: "phone", category: "Comunicacao", lastSync: "12/03/2026 15:45", syncFrequency: "tempo_real" },
+  { id: "int-7", name: "Conta Azul", description: "Integracao contabil para emissao de notas e conciliacao.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
+];
+
+const INITIAL_WEBHOOKS: WebhookEndpoint[] = [
+  { id: "wh-1", url: "https://api.suaimobiliaria.com/webhooks/leads", events: ["lead.created", "lead.updated"], active: true, lastTriggered: "12/03/2026 14:22", secret: "whsec_abc123...xyz" },
+  { id: "wh-2", url: "https://n8n.suaimobiliaria.com/webhook/deals", events: ["deal.stage_changed", "deal.won"], active: true, lastTriggered: "11/03/2026 18:45", secret: "whsec_def456...uvw" },
+];
+
+const WEBHOOK_EVENT_OPTIONS = [
+  "lead.created", "lead.updated", "lead.converted", "lead.lost",
+  "deal.created", "deal.stage_changed", "deal.won", "deal.lost",
+  "contract.created", "contract.expired",
+  "transaction.created", "transaction.paid", "transaction.overdue",
+  "property.created", "property.updated",
+];
+
+// ============================================================
+// MAIN COMPONENT
+// ============================================================
+
+export function Settings() {
+  const [activeTab, setActiveTab] = useState<SettingsTab>("company");
+  const [isSaving, setIsSaving] = useState(false);
+  const [hasChanges, setHasChanges] = useState(false);
+
+  const markChanged = useCallback(() => setHasChanges(true), []);
+
+  const handleSave = useCallback(() => {
+    setIsSaving(true);
+    setTimeout(() => {
+      setIsSaving(false);
+      setHasChanges(false);
+      toast.success("Configuracoes salvas com sucesso!");
+    }, 1200);
+  }, []);
+
+  return (
+    <div className="h-full flex flex-col bg-slate-50 dark:bg-slate-900">
+      <div className="flex-1 overflow-auto p-6 lg:p-8">
+        <div className="max-w-6xl mx-auto space-y-6">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Configuracoes</h1>
+              <p className="text-sm text-slate-500 mt-1">Gerencie as parametrizacoes e preferencias do seu sistema TOKA.</p>
+            </div>
+            <div className="flex items-center gap-3">
+              {hasChanges && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="px-3 py-1.5 bg-amber-50 text-amber-700 text-xs font-bold rounded-full border border-amber-200"
+                >
+                  Alteracoes nao salvas
+                </motion.span>
+              )}
+              <button
+                onClick={handleSave}
+                disabled={isSaving || !hasChanges}
+                className={clsx(
+                  "flex items-center gap-2 px-5 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm min-w-[160px] justify-center",
+                  hasChanges
+                    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                    : "bg-slate-100 text-slate-400 cursor-not-allowed"
+                )}
+              >
+                {isSaving ? (
+                  <>
+                    <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Salvando...
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-4 h-4" />
+                    Salvar Alteracoes
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Tab Navigation + Content */}
+          <div className="flex flex-col md:flex-row gap-6 items-start">
+            {/* Sidebar Tabs */}
+            <nav className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-slate-200">
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={clsx(
+                      "flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-colors text-left w-full",
+                      active
+                        ? "bg-indigo-50 text-indigo-700"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    )}
+                  >
+                    <Icon className="w-[18px] h-[18px] shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Tab Content */}
+            <div className="flex-1 min-w-0 w-full">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.15 }}
+                >
+                  {activeTab === "company" && <CompanyTab onChange={markChanged} />}
+                  {activeTab === "appearance" && <AppearanceTab onChange={markChanged} />}
+                  {activeTab === "permissions" && <PermissionsTab onChange={markChanged} />}
+                  {activeTab === "notifications" && <NotificationsTab onChange={markChanged} />}
+                  {activeTab === "integrations" && <IntegrationsTab onChange={markChanged} />}
+                  {activeTab === "general" && <GeneralTab onChange={markChanged} />}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// SHARED UI HELPERS
+// ============================================================
+
+function SectionCard({ title, subtitle, children, delay = 0, actions }: { title: string; subtitle?: string; children: React.ReactNode; delay?: number; actions?: React.ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, delay }}
+      className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+    >
+      <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+        </div>
+        {actions}
+      </div>
+      <div className="p-6">{children}</div>
+    </motion.div>
+  );
+}
+
+function FieldRow({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0 sm:max-w-[60%]">
+        <p className="text-sm font-bold text-slate-800">{label}</p>
+        {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function SettingsInput({ value, onChange, placeholder, type = "text", className = "", mono = false, disabled = false, icon, error }: { value: string; onChange: (v: string) => void; placeholder?: string; type?: string; className?: string; mono?: boolean; disabled?: boolean; icon?: React.ReactNode; error?: string }) {
+  return (
+    <div className="relative">
+      {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-rose-400" : "text-slate-400")}>{icon}</div>}
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        disabled={disabled}
+        className={clsx(
+          "w-full px-3 py-2.5 bg-white border rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors disabled:bg-slate-50 disabled:text-slate-400",
+          error
+            ? "border-rose-400 focus:ring-rose-500/20 focus:border-rose-500 bg-rose-50/30"
+            : "border-slate-200 focus:ring-indigo-500/20 focus:border-indigo-400",
+          icon && "pl-9",
+          mono && "font-mono text-xs",
+          className
+        )}
+      />
+      {error && (
+        <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
+          <AlertTriangle className="w-3 h-3" />
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Toggle({ checked, onChange, size = "md" }: { checked: boolean; onChange: (v: boolean) => void; size?: "sm" | "md" }) {
+  const w = size === "sm" ? "w-9" : "w-11";
+  const h = size === "sm" ? "h-5" : "h-6";
+  const dot = size === "sm" ? "w-3.5 h-3.5" : "w-4.5 h-4.5";
+  const translate = size === "sm" ? "translate-x-4" : "translate-x-5";
+
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      className={clsx(
+        "relative inline-flex shrink-0 rounded-full transition-colors duration-200 ease-in-out cursor-pointer",
+        w, h,
+        checked ? "bg-indigo-600" : "bg-slate-200"
+      )}
+    >
+      <span
+        className={clsx(
+          "inline-block rounded-full bg-white shadow-sm transform transition-transform duration-200 ease-in-out mt-[3px] ml-[3px]",
+          dot,
+          checked ? translate : "translate-x-0"
+        )}
+      />
+    </button>
+  );
+}
+
+function SettingsSelect({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"
+    >
+      {options.map((opt) => (
+        <option key={opt.value} value={opt.value}>{opt.label}</option>
+      ))}
+    </select>
+  );
+}
+
+function Badge({ text, variant = "default" }: { text: string; variant?: "default" | "success" | "warning" | "danger" | "info" }) {
+  const colors = {
+    default: "bg-slate-100 text-slate-600 border-slate-200",
+    success: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    warning: "bg-amber-50 text-amber-700 border-amber-200",
+    danger: "bg-rose-50 text-rose-700 border-rose-200",
+    info: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  };
+  return (
+    <span className={clsx("inline-flex items-center px-2.5 py-1 text-[11px] font-bold rounded-lg border", colors[variant])}>
+      {text}
+    </span>
+  );
+}
+
+// ============================================================
+// TAB 1 - EMPRESA
+// ============================================================
+
+function CompanyTab({ onChange }: { onChange: () => void }) {
+  const { user, companies } = useAuth();
+  
+  const [company, setCompany] = useState<CompanySettings>({
+    razaoSocial: "",
+    nomeFantasia: "",
+    cnpj: "",
+    creci: "",
+    email: "",
+    phone: "",
+    website: "",
+    endereco: "",
+    numero: "",
+    complemento: "",
+    bairro: "",
+    cidade: "",
+    estado: "",
+    cep: "",
+    horarioAbertura: "08:00",
+    horarioFechamento: "18:00",
+    diasOperacao: ["Seg", "Ter", "Qua", "Qui", "Sex"],
+    logoPreview: null,
+  });
+  
+  useEffect(() => {
+    if (user && companies.length > 0) {
+      const currentCompany = companies.find(c => c.id === user.current_company_id) || companies[0];
+      if (currentCompany) {
+        setCompany(prev => ({
+          ...prev,
+          razaoSocial: currentCompany.legal_name || currentCompany.name,
+          nomeFantasia: currentCompany.name,
+          cnpj: currentCompany.tax_id,
+          email: currentCompany.email,
+          phone: currentCompany.phone || "",
+          endereco: currentCompany.address?.street || "",
+          numero: currentCompany.address?.number || "",
+          complemento: currentCompany.address?.complement || "",
+          bairro: currentCompany.address?.district || "",
+          cidade: currentCompany.address?.city || "",
+          estado: currentCompany.address?.state || "",
+          cep: currentCompany.address?.zip_code || "",
+        }));
+      }
+    }
+  }, [user, companies]);
+
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [showAllErrors, setShowAllErrors] = useState(false);
+
+  // Required fields definition
+  const REQUIRED_FIELDS: { key: keyof CompanySettings; label: string }[] = [
+    { key: "razaoSocial", label: "Razao Social" },
+    { key: "nomeFantasia", label: "Nome Fantasia" },
+    { key: "cnpj", label: "CNPJ" },
+    { key: "creci", label: "CRECI" },
+    { key: "email", label: "E-mail de Contato" },
+    { key: "phone", label: "Telefone" },
+    { key: "endereco", label: "Logradouro" },
+    { key: "numero", label: "Número" },
+    { key: "bairro", label: "Bairro" },
+    { key: "cidade", label: "Cidade" },
+    { key: "estado", label: "Estado" },
+    { key: "cep", label: "CEP" },
+  ];
+
+  // Validation
+  const getFieldError = (key: keyof CompanySettings): string | undefined => {
+    const val = company[key];
+    if (typeof val === "string" && val.trim() === "") {
+      return "Campo obrigatorio";
+    }
+    if (key === "email" && typeof val === "string" && val.trim() !== "") {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(val)) return "E-mail invalido";
+    }
+    if (key === "cnpj" && typeof val === "string" && val.trim() !== "") {
+      const cnpjClean = val.replace(/\D/g, "");
+      if (cnpjClean.length !== 14) return "CNPJ deve ter 14 digitos";
+    }
+    if (key === "cep" && typeof val === "string" && val.trim() !== "") {
+      const cepClean = val.replace(/\D/g, "");
+      if (cepClean.length !== 8) return "CEP deve ter 8 digitos";
+    }
+    return undefined;
+  };
+
+  const shouldShowError = (key: keyof CompanySettings): string | undefined => {
+    const isRequired = REQUIRED_FIELDS.some((f) => f.key === key);
+    if (!isRequired && !touched[key]) return undefined;
+    if (!touched[key] && !showAllErrors) return undefined;
+    return getFieldError(key);
+  };
+
+  const hasAnyError = REQUIRED_FIELDS.some((f) => getFieldError(f.key));
+
+  const update = <K extends keyof CompanySettings>(key: K, value: CompanySettings[K]) => {
+    setCompany((prev) => ({ ...prev, [key]: value }));
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    onChange();
+  };
+
+  const handleLogoUpload = () => {
+    update("logoPreview", "uploaded");
+    toast.success("Logo carregado com sucesso!");
+  };
+
+  const toggleDia = (dia: string) => {
+    const next = company.diasOperacao.includes(dia)
+      ? company.diasOperacao.filter((d) => d !== dia)
+      : [...company.diasOperacao, dia];
+    update("diasOperacao", next);
+  };
+
+  const handleValidateAll = () => {
+    setShowAllErrors(true);
+    const allTouched: Record<string, boolean> = {};
+    REQUIRED_FIELDS.forEach((f) => { allTouched[f.key] = true; });
+    setTouched((prev) => ({ ...prev, ...allTouched }));
+
+    if (hasAnyError) {
+      toast.error("Preencha todos os campos obrigatorios antes de salvar.");
+    } else {
+      toast.success("Todos os campos estao preenchidos corretamente!");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Validation Summary Banner */}
+      {showAllErrors && hasAnyError && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-start gap-3 p-4 bg-rose-50 border border-rose-200 rounded-2xl"
+        >
+          <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-bold text-rose-800">Campos obrigatorios pendentes</p>
+            <p className="text-xs text-rose-600 mt-0.5">
+              Preencha os campos destacados em vermelho: {REQUIRED_FIELDS.filter((f) => getFieldError(f.key)).map((f) => f.label).join(", ")}.
+            </p>
+          </div>
+        </motion.div>
+      )}
+
+      <SectionCard
+        title="Perfil da Empresa"
+        subtitle="Informacoes basicas que aparecerao em contratos e propostas"
+        actions={
+          <button
+            onClick={handleValidateAll}
+            className={clsx(
+              "flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-lg transition-colors",
+              showAllErrors && !hasAnyError
+                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200"
+            )}
+          >
+            {showAllErrors && !hasAnyError ? (
+              <><CheckCircle2 className="w-3.5 h-3.5" /> Validado</>
+            ) : (
+              <><AlertTriangle className="w-3.5 h-3.5" /> Validar Campos</>
+            )}
+          </button>
+        }
+      >
+        <div className="space-y-6">
+          {/* Logo */}
+          <div className="flex items-center gap-6 pb-6 border-b border-slate-100">
+            <div className="w-24 h-24 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center shrink-0 overflow-hidden">
+              {company.logoPreview ? (
+                <div className="w-full h-full bg-indigo-600 flex items-center justify-center">
+                  <span className="text-white font-bold text-xl">TK</span>
+                </div>
+              ) : (
+                <Building2 className="w-8 h-8 text-slate-400" />
+              )}
+            </div>
+            <div className="space-y-2">
+              <button onClick={handleLogoUpload} className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+                <Upload className="w-4 h-4" />
+                {company.logoPreview ? "Trocar Logo" : "Enviar Logo"}
+              </button>
+              <p className="text-[11px] text-slate-500">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
+              {company.logoPreview && (
+                <button onClick={() => update("logoPreview", null)} className="text-[11px] text-rose-600 hover:text-rose-700 font-bold">
+                  Remover logo
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Fields */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Razao Social <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.razaoSocial} onChange={(v) => update("razaoSocial", v)} error={shouldShowError("razaoSocial")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Nome Fantasia <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.nomeFantasia} onChange={(v) => update("nomeFantasia", v)} error={shouldShowError("nomeFantasia")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                CNPJ <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.cnpj} onChange={(v) => update("cnpj", v)} icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                CRECI <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.creci} onChange={(v) => update("creci", v)} icon={<Shield className="w-4 h-4" />} error={shouldShowError("creci")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                E-mail de Contato <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.email} onChange={(v) => update("email", v)} type="email" icon={<Mail className="w-4 h-4" />} error={shouldShowError("email")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Telefone <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.phone} onChange={(v) => update("phone", v)} icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Website</label>
+              <SettingsInput value={company.website} onChange={(v) => update("website", v)} icon={<Globe className="w-4 h-4" />} />
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Endereco" subtitle="Localizacao fisica da sede da imobiliaria" delay={0.05}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="space-y-1.5 md:col-span-2">
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+              Logradouro <span className="text-rose-500">*</span>
+            </label>
+            <SettingsInput value={company.endereco} onChange={(v) => update("endereco", v)} icon={<MapPin className="w-4 h-4" />} error={shouldShowError("endereco")} />
+          </div>
+          
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Número <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.numero} onChange={(v) => update("numero", v)} error={shouldShowError("numero")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Complemento
+              </label>
+              <SettingsInput value={company.complemento} onChange={(v) => update("complemento", v)} />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+              Bairro <span className="text-rose-500">*</span>
+            </label>
+            <SettingsInput value={company.bairro} onChange={(v) => update("bairro", v)} error={shouldShowError("bairro")} />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+              Cidade <span className="text-rose-500">*</span>
+            </label>
+            <SettingsInput value={company.cidade} onChange={(v) => update("cidade", v)} error={shouldShowError("cidade")} />
+          </div>
+          
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                Estado <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.estado} onChange={(v) => update("estado", v)} error={shouldShowError("estado")} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                CEP <span className="text-rose-500">*</span>
+              </label>
+              <SettingsInput value={company.cep} onChange={(v) => update("cep", v)} error={shouldShowError("cep")} />
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Horario de Funcionamento" subtitle="Defina os dias e horarios de operacao da equipe" delay={0.1}>
+        <div className="space-y-5">
+          <div>
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 block">Dias de Operacao</label>
+            <div className="flex flex-wrap gap-2">
+              {DIAS_SEMANA.map((dia) => (
+                <button
+                  key={dia}
+                  onClick={() => toggleDia(dia)}
+                  className={clsx(
+                    "w-12 h-10 rounded-xl text-xs font-bold transition-colors border",
+                    company.diasOperacao.includes(dia)
+                      ? "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
+                  )}
+                >
+                  {dia}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4 max-w-sm">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Abertura</label>
+              <SettingsInput value={company.horarioAbertura} onChange={(v) => update("horarioAbertura", v)} type="time" icon={<Clock className="w-4 h-4" />} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Fechamento</label>
+              <SettingsInput value={company.horarioFechamento} onChange={(v) => update("horarioFechamento", v)} type="time" icon={<Clock className="w-4 h-4" />} />
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
+// ============================================================
+// TAB 2 - APARENCIA (WHITE-LABEL)
+// ============================================================
+
+function AppearanceTab({ onChange }: { onChange: () => void }) {
+  const { theme: themeCtx, updateTheme } = useTheme();
+
+  const [settings, setSettings] = useState<AppearanceSettings>({
+    primaryColor: themeCtx.primaryColor,
+    accentColor: themeCtx.accentColor,
+    sidebarStyle: themeCtx.sidebarStyle,
+    theme: themeCtx.theme,
+    showLogoLogin: themeCtx.showLogoLogin,
+    darkModeEnabled: themeCtx.darkModeEnabled,
+    customDomain: themeCtx.customDomain,
+    domainVerified: themeCtx.domainVerified,
+    loginTagline: themeCtx.loginTagline,
+    emailFooter: themeCtx.emailFooter,
+    fontFamily: themeCtx.fontFamily,
+  });
+
+  const [verifyingDomain, setVerifyingDomain] = useState(false);
+
+  const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
+    setSettings((prev) => ({ ...prev, [key]: value }));
+    // Propagate to global theme context immediately for live preview
+    updateTheme(key as keyof ThemeSettings, value as any);
+    onChange();
+  };
+
+  const handleVerifyDomain = () => {
+    setVerifyingDomain(true);
+    setTimeout(() => {
+      setVerifyingDomain(false);
+      update("domainVerified", true);
+      toast.success("Dominio verificado com sucesso!");
+    }, 2000);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Colors */}
+      <SectionCard title="Paleta de Cores" subtitle="Personalize as cores do painel para combinar com sua marca">
+        <div className="space-y-6">
+          {/* Primary Color */}
+          <div>
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 block">Cor Principal (Primary)</label>
+            <div className="flex items-center gap-4 mb-4">
+              <div
+                className="w-14 h-14 rounded-2xl shadow-inner border border-slate-200 cursor-pointer hover:scale-105 transition-transform"
+                style={{ backgroundColor: settings.primaryColor }}
+              />
+              <div className="space-y-1">
+                <SettingsInput value={settings.primaryColor} onChange={(v) => update("primaryColor", v)} mono className="w-36" />
+                <p className="text-[11px] text-slate-500">Botoes, links e destaques</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {COLOR_PRESETS.map((c) => (
+                <button
+                  key={c.value}
+                  onClick={() => update("primaryColor", c.value)}
+                  className={clsx(
+                    "group flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all",
+                    settings.primaryColor === c.value
+                      ? "border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-200"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  )}
+                >
+                  <span className="w-4 h-4 rounded-full shrink-0 border border-black/10" style={{ backgroundColor: c.value }} />
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Accent Color */}
+          <div>
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 block">Cor de Acento (Accent)</label>
+            <div className="flex items-center gap-4">
+              <div
+                className="w-14 h-14 rounded-2xl shadow-inner border border-slate-200"
+                style={{ backgroundColor: settings.accentColor }}
+              />
+              <div className="space-y-1">
+                <SettingsInput value={settings.accentColor} onChange={(v) => update("accentColor", v)} mono className="w-36" />
+                <p className="text-[11px] text-slate-500">Sucesso, confirmacoes e badges</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Preview */}
+          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+            <p className="text-xs font-bold text-slate-500 mb-3">Pre-visualizacao</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button className="px-4 py-2 rounded-xl text-sm font-bold text-white" style={{ backgroundColor: settings.primaryColor }}>
+                Botao Primario
+              </button>
+              <button className="px-4 py-2 rounded-xl text-sm font-bold text-white" style={{ backgroundColor: settings.accentColor }}>
+                Botao Acento
+              </button>
+              <span className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ backgroundColor: settings.primaryColor + "15", color: settings.primaryColor }}>
+                Badge Primaria
+              </span>
+              <span className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ backgroundColor: settings.accentColor + "15", color: settings.accentColor }}>
+                Badge Acento
+              </span>
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Typography & Layout */}
+      <SectionCard title="Tipografia & Layout" subtitle="Fonte e estilo visual do painel" delay={0.05}>
+        <div className="space-y-5">
+          <div>
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2 block">Familia Tipografica</label>
+            <div className="max-w-xs">
+              <SettingsSelect
+                value={settings.fontFamily}
+                onChange={(v) => update("fontFamily", v)}
+                options={FONT_OPTIONS}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 block">Estilo da Sidebar</label>
+            <div className="flex gap-3">
+              {([
+                { value: "default", label: "Padrao", icon: Monitor, desc: "Completa com rotulos" },
+                { value: "compact", label: "Compacta", icon: Settings2, desc: "Icones com tooltip" },
+                { value: "minimal", label: "Minimal", icon: Type, desc: "Apenas icones" },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.value}
+                  onClick={() => update("sidebarStyle", opt.value)}
+                  className={clsx(
+                    "flex-1 flex flex-col items-center gap-2 p-4 rounded-2xl border transition-all text-center",
+                    settings.sidebarStyle === opt.value
+                      ? "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200"
+                      : "border-slate-200 bg-white hover:border-slate-300"
+                  )}
+                >
+                  <opt.icon className={clsx("w-5 h-5", settings.sidebarStyle === opt.value ? "text-indigo-600" : "text-slate-400")} />
+                  <span className={clsx("text-xs font-bold", settings.sidebarStyle === opt.value ? "text-indigo-700" : "text-slate-600")}>{opt.label}</span>
+                  <span className="text-[10px] text-slate-500">{opt.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            <FieldRow label="Tema do painel" description="Aparencia visual claro, escuro ou automatico">
+              <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+                {([
+                  { value: "light", icon: Sun },
+                  { value: "dark", icon: Moon },
+                  { value: "auto", icon: Monitor },
+                ] as const).map(({ value, icon: Icon }) => (
+                  <button
+                    key={value}
+                    onClick={() => update("theme", value)}
+                    className={clsx(
+                      "p-2 rounded-lg transition-colors",
+                      settings.theme === value ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
+                    )}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                ))}
+              </div>
+            </FieldRow>
+            <FieldRow label="Exibir logotipo na tela de Login" description="Substitui o logo TOKA pelo da sua empresa">
+              <Toggle checked={settings.showLogoLogin} onChange={(v) => update("showLogoLogin", v)} />
+            </FieldRow>
+            <FieldRow label="Habilitar modo escuro para usuarios" description="Permitir que cada usuario ative o tema escuro">
+              <Toggle checked={settings.darkModeEnabled} onChange={(v) => update("darkModeEnabled", v)} />
+            </FieldRow>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Custom Domain */}
+      <SectionCard title="Dominio Personalizado" subtitle="Acesse o CRM atraves do seu proprio dominio" delay={0.1}>
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="flex-1">
+              <SettingsInput value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
+            </div>
+            <button
+              onClick={handleVerifyDomain}
+              disabled={verifyingDomain || settings.domainVerified}
+              className={clsx(
+                "flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors shrink-0",
+                settings.domainVerified
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  : "bg-slate-800 hover:bg-slate-900 text-white"
+              )}
+            >
+              {verifyingDomain ? (
+                <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Verificando...</>
+              ) : settings.domainVerified ? (
+                <><CheckCircle2 className="w-4 h-4" /> Verificado</>
+              ) : (
+                "Verificar Dominio"
+              )}
+            </button>
+          </div>
+          {!settings.domainVerified && (
+            <div className="flex items-start gap-2 bg-amber-50 text-amber-800 p-4 rounded-xl border border-amber-200">
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+              <p className="text-sm">Configure o registro CNAME no seu provedor de dominio (Registro.br, Cloudflare, etc) apontando para <strong>cname.tokacrm.com</strong>.</p>
+            </div>
+          )}
+        </div>
+      </SectionCard>
+
+      {/* Login & Email */}
+      <SectionCard title="Personalizacao da Marca" subtitle="Textos e identidade em telas publicas e e-mails" delay={0.15}>
+        <div className="space-y-5">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Tagline do Login</label>
+            <SettingsInput value={settings.loginTagline} onChange={(v) => update("loginTagline", v)} placeholder="Texto exibido na tela de login" icon={<Type className="w-4 h-4" />} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Rodape dos E-mails</label>
+            <SettingsInput value={settings.emailFooter} onChange={(v) => update("emailFooter", v)} placeholder="Texto do rodape nos e-mails enviados" icon={<Mail className="w-4 h-4" />} />
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
+// ============================================================
+// TAB 3 - PERMISSOES & ACESSOS
+// ============================================================
+
+function PermissionsTab({ onChange }: { onChange: () => void }) {
+  const [permissions, setPermissions] = useState<PermissionRow[]>(INITIAL_PERMISSIONS);
+  const [defaultRole, setDefaultRole] = useState("corretor");
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([
+    { id: "cr-1", name: "Estagiario", baseRole: "assistente", color: "#f59e0b" },
+  ]);
+  const [showAddRole, setShowAddRole] = useState(false);
+  const [newRoleName, setNewRoleName] = useState("");
+  const [newRoleBase, setNewRoleBase] = useState("corretor");
+  const [expandedModule, setExpandedModule] = useState<string | null>(null);
+  const [deleteRole, setDeleteRole] = useState<CustomRole | null>(null);
+
+  const modules = useMemo(() => [...new Set(permissions.map((p) => p.module))], [permissions]);
+
+  const togglePermission = (id: string, role: "admin" | "gerente" | "corretor" | "assistente") => {
+    setPermissions((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, [role]: !p[role] } : p))
+    );
+    onChange();
+  };
+
+  const handleAddRole = () => {
+    if (!newRoleName.trim()) return;
+    const role: CustomRole = {
+      id: `cr-${Date.now()}`,
+      name: newRoleName.trim(),
+      baseRole: newRoleBase,
+      color: COLOR_PRESETS[customRoles.length % COLOR_PRESETS.length].value,
+    };
+    setCustomRoles((prev) => [...prev, role]);
+    setNewRoleName("");
+    setShowAddRole(false);
+    onChange();
+    toast.success(`Perfil "${role.name}" criado com sucesso!`);
+  };
+
+  const handleDeleteRole = () => {
+    if (!deleteRole) return;
+    setCustomRoles((prev) => prev.filter((r) => r.id !== deleteRole.id));
+    toast.success(`Perfil "${deleteRole.name}" removido.`);
+    setDeleteRole(null);
+    onChange();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Default Role */}
+      <SectionCard title="Controle de Acessos" subtitle="Defina as permissoes por perfil de usuario">
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <p className="text-sm font-bold text-slate-800">Perfil padrao para novos usuarios</p>
+              <p className="text-xs text-slate-500">Atribuido automaticamente ao criar um novo usuario</p>
+            </div>
+            <div className="w-52">
+              <SettingsSelect
+                value={defaultRole}
+                onChange={(v) => { setDefaultRole(v); onChange(); }}
+                options={[
+                  { value: "admin", label: "Administrador" },
+                  { value: "gerente", label: "Gerente de Vendas" },
+                  { value: "corretor", label: "Corretor" },
+                  { value: "assistente", label: "Assistente Administrativo" },
+                ]}
+              />
+            </div>
+          </div>
+
+          {/* Permission Matrix grouped by module */}
+          <div className="space-y-3">
+            {modules.map((module) => {
+              const expanded = expandedModule === module || expandedModule === null;
+              const modulePerms = permissions.filter((p) => p.module === module);
+              return (
+                <div key={module} className="border border-slate-200 rounded-xl overflow-hidden">
+                  <button
+                    onClick={() => setExpandedModule(expandedModule === module ? null : module)}
+                    className="w-full flex items-center justify-between px-4 py-3 bg-slate-50 hover:bg-slate-100 transition-colors"
+                  >
+                    <div className="flex items-center gap-2">
+                      <ChevronRight className={clsx("w-4 h-4 text-slate-400 transition-transform", expanded && "rotate-90")} />
+                      <span className="text-sm font-bold text-slate-800">{module}</span>
+                      <Badge text={`${modulePerms.length} regras`} variant="info" />
+                    </div>
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {expanded && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden"
+                      >
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-slate-100 bg-white">
+                              <th className="text-left px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Permissao</th>
+                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">Admin</th>
+                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">Gerente</th>
+                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">Corretor</th>
+                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">Assist.</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-50">
+                            {modulePerms.map((perm) => (
+                              <tr key={perm.id} className="hover:bg-slate-50/50 transition-colors">
+                                <td className="px-4 py-3 text-slate-700 text-sm">{perm.label}</td>
+                                {(["admin", "gerente", "corretor", "assistente"] as const).map((role) => (
+                                  <td key={role} className="px-3 py-3 text-center">
+                                    <button
+                                      onClick={() => togglePermission(perm.id, role)}
+                                      className="mx-auto flex justify-center"
+                                    >
+                                      <div className={clsx(
+                                        "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
+                                        perm[role]
+                                          ? "bg-emerald-500 text-white"
+                                          : "bg-slate-100 text-slate-300 hover:bg-slate-200"
+                                      )}>
+                                        {perm[role] && <Check className="w-3 h-3" />}
+                                      </div>
+                                    </button>
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Custom Roles */}
+      <SectionCard
+        title="Perfis Personalizados"
+        subtitle="Crie perfis adicionais baseados nos perfis padrao"
+        delay={0.05}
+        actions={
+          <button
+            onClick={() => setShowAddRole(true)}
+            className="flex items-center gap-2 px-3 py-2 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Novo Perfil
+          </button>
+        }
+      >
+        <div className="space-y-3">
+          {customRoles.map((role) => (
+            <div key={role.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: role.color }} />
+                <div>
+                  <p className="text-sm font-bold text-slate-900">{role.name}</p>
+                  <p className="text-[11px] text-slate-500">Baseado em: {role.baseRole === "admin" ? "Administrador" : role.baseRole === "gerente" ? "Gerente" : role.baseRole === "corretor" ? "Corretor" : "Assistente"}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setDeleteRole(role)}
+                  className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+          {customRoles.length === 0 && (
+            <p className="text-sm text-slate-500 text-center py-6">Nenhum perfil personalizado criado.</p>
+          )}
+        </div>
+
+        {/* Add Role Inline */}
+        <AnimatePresence>
+          {showAddRole && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 p-4 bg-indigo-50 rounded-xl border border-indigo-200 space-y-4">
+                <p className="text-sm font-bold text-indigo-900">Novo Perfil Personalizado</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <SettingsInput value={newRoleName} onChange={setNewRoleName} placeholder="Nome do perfil" />
+                  <SettingsSelect
+                    value={newRoleBase}
+                    onChange={setNewRoleBase}
+                    options={[
+                      { value: "admin", label: "Baseado em: Administrador" },
+                      { value: "gerente", label: "Baseado em: Gerente" },
+                      { value: "corretor", label: "Baseado em: Corretor" },
+                      { value: "assistente", label: "Baseado em: Assistente" },
+                    ]}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleAddRole}
+                    disabled={!newRoleName.trim()}
+                    className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                  >
+                    Criar Perfil
+                  </button>
+                  <button
+                    onClick={() => { setShowAddRole(false); setNewRoleName(""); }}
+                    className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </SectionCard>
+
+      <ConfirmDialog
+        open={!!deleteRole}
+        title="Excluir perfil personalizado"
+        description={`Tem certeza que deseja excluir o perfil "${deleteRole?.name}"? Usuarios com este perfil serao reatribuidos ao perfil padrao.`}
+        confirmLabel="Excluir Perfil"
+        variant="danger"
+        onConfirm={handleDeleteRole}
+        onCancel={() => setDeleteRole(null)}
+      />
+    </div>
+  );
+}
+
+// ============================================================
+// TAB 4 - NOTIFICACOES
+// ============================================================
+
+function NotificationsTab({ onChange }: { onChange: () => void }) {
+  const [channels, setChannels] = useState<NotificationChannel[]>(INITIAL_NOTIFICATIONS);
+  const [globalEmail, setGlobalEmail] = useState(true);
+  const [globalWhatsapp, setGlobalWhatsapp] = useState(true);
+  const [globalInApp, setGlobalInApp] = useState(true);
+  const [quietHoursEnabled, setQuietHoursEnabled] = useState(false);
+  const [quietStart, setQuietStart] = useState("22:00");
+  const [quietEnd, setQuietEnd] = useState("07:00");
+  const [digestFrequency, setDigestFrequency] = useState("realtime");
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+
+  const categories = useMemo(() => [...new Set(channels.map((c) => c.category))], [channels]);
+
+  const toggleChannel = (id: string, channel: "email" | "whatsapp" | "inApp") => {
+    setChannels((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, [channel]: !c[channel] } : c))
+    );
+    onChange();
+  };
+
+  const toggleGlobal = (channel: "email" | "whatsapp" | "inApp", value: boolean) => {
+    if (channel === "email") setGlobalEmail(value);
+    else if (channel === "whatsapp") setGlobalWhatsapp(value);
+    else setGlobalInApp(value);
+
+    setChannels((prev) => prev.map((c) => ({ ...c, [channel]: value })));
+    onChange();
+  };
+
+  const handleTestNotification = () => {
+    toast.success("Notificacao de teste enviada! Verifique seus canais.");
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Global Toggles */}
+      <SectionCard title="Canais de Notificacao" subtitle="Habilite ou desabilite canais globalmente">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          {([
+            { channel: "email" as const, label: "E-mail", icon: Mail, enabled: globalEmail, desc: "Receba no e-mail" },
+            { channel: "whatsapp" as const, label: "WhatsApp", icon: Smartphone, enabled: globalWhatsapp, desc: "Alertas no celular" },
+            { channel: "inApp" as const, label: "No Painel", icon: BellRing, enabled: globalInApp, desc: "Notificacoes no CRM" },
+          ]).map(({ channel, label, icon: Icon, enabled, desc }) => (
+            <div
+              key={channel}
+              className={clsx(
+                "p-4 rounded-2xl border transition-colors",
+                enabled ? "bg-white border-indigo-200" : "bg-slate-50 border-slate-200"
+              )}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Icon className={clsx("w-4.5 h-4.5", enabled ? "text-indigo-600" : "text-slate-400")} />
+                  <span className="text-sm font-bold text-slate-900">{label}</span>
+                </div>
+                <Toggle checked={enabled} onChange={(v) => toggleGlobal(channel, v)} size="sm" />
+              </div>
+              <p className="text-xs text-slate-500">{desc}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between py-3 border-t border-slate-100">
+          <div>
+            <p className="text-sm font-bold text-slate-800">Enviar notificacao de teste</p>
+            <p className="text-xs text-slate-500">Dispara uma mensagem de teste em todos os canais ativos</p>
+          </div>
+          <button
+            onClick={handleTestNotification}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 text-sm font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Testar
+          </button>
+        </div>
+      </SectionCard>
+
+      {/* Granular Notification Rules */}
+      <SectionCard title="Regras de Notificacao" subtitle="Configure gatilhos individuais por canal" delay={0.05}>
+        <div className="space-y-3">
+          {categories.map((category) => {
+            const catChannels = channels.filter((c) => c.category === category);
+            const expanded = expandedCategory === category || expandedCategory === null;
+            return (
+              <div key={category} className="border border-slate-200 rounded-xl overflow-hidden">
+                <button
+                  onClick={() => setExpandedCategory(expandedCategory === category ? null : category)}
+                  className="w-full flex items-center justify-between px-4 py-3 bg-slate-50 hover:bg-slate-100 transition-colors"
+                >
+                  <div className="flex items-center gap-2">
+                    <ChevronRight className={clsx("w-4 h-4 text-slate-400 transition-transform", expanded && "rotate-90")} />
+                    <span className="text-sm font-bold text-slate-800">{category}</span>
+                    <Badge text={`${catChannels.length}`} />
+                  </div>
+                </button>
+                <AnimatePresence initial={false}>
+                  {expanded && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="overflow-hidden"
+                    >
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-100 bg-white">
+                            <th className="text-left px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Gatilho</th>
+                            <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">
+                              <Mail className="w-3.5 h-3.5 mx-auto" />
+                            </th>
+                            <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">
+                              <Smartphone className="w-3.5 h-3.5 mx-auto" />
+                            </th>
+                            <th className="px-3 py-2.5 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider w-20">
+                              <BellRing className="w-3.5 h-3.5 mx-auto" />
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50">
+                          {catChannels.map((ch) => (
+                            <tr key={ch.id} className="hover:bg-slate-50/50 transition-colors">
+                              <td className="px-4 py-3 text-slate-700 text-sm">{ch.label}</td>
+                              {(["email", "whatsapp", "inApp"] as const).map((channel) => (
+                                <td key={channel} className="px-3 py-3 text-center">
+                                  <button onClick={() => toggleChannel(ch.id, channel)} className="mx-auto flex justify-center">
+                                    <div className={clsx(
+                                      "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
+                                      ch[channel]
+                                        ? "bg-indigo-500 text-white"
+                                        : "bg-slate-100 text-slate-300 hover:bg-slate-200"
+                                    )}>
+                                      {ch[channel] && <Check className="w-3 h-3" />}
+                                    </div>
+                                  </button>
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            );
+          })}
+        </div>
+      </SectionCard>
+
+      {/* Frequency & Quiet Hours */}
+      <SectionCard title="Frequencia & Horario Silencioso" subtitle="Controle quando e como as notificacoes sao entregues" delay={0.1}>
+        <div className="divide-y divide-slate-100 space-y-0">
+          <FieldRow label="Frequencia de entrega" description="Como as notificacoes por e-mail sao agrupadas">
+            <SettingsSelect
+              value={digestFrequency}
+              onChange={(v) => { setDigestFrequency(v); onChange(); }}
+              options={[
+                { value: "realtime", label: "Tempo real" },
+                { value: "hourly", label: "Resumo por hora" },
+                { value: "daily", label: "Resumo diario (8h)" },
+                { value: "weekly", label: "Resumo semanal (Seg)" },
+              ]}
+            />
+          </FieldRow>
+          <FieldRow label="Horario silencioso" description="Suprime notificacoes push durante a madrugada">
+            <Toggle checked={quietHoursEnabled} onChange={(v) => { setQuietHoursEnabled(v); onChange(); }} />
+          </FieldRow>
+          {quietHoursEnabled && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              className="overflow-hidden"
+            >
+              <div className="flex items-center gap-4 pt-4 pl-2">
+                <div className="flex items-center gap-2">
+                  <VolumeX className="w-4 h-4 text-slate-400" />
+                  <span className="text-xs text-slate-500">De</span>
+                  <input
+                    type="time"
+                    value={quietStart}
+                    onChange={(e) => { setQuietStart(e.target.value); onChange(); }}
+                    className="px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                  <span className="text-xs text-slate-500">ate</span>
+                  <input
+                    type="time"
+                    value={quietEnd}
+                    onChange={(e) => { setQuietEnd(e.target.value); onChange(); }}
+                    className="px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                  <Volume2 className="w-4 h-4 text-slate-400" />
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
+// ============================================================
+// TAB 5 - INTEGRACOES & APIS
+// ============================================================
+
+function IntegrationsTab({ onChange }: { onChange: () => void }) {
+  const [integrations, setIntegrations] = useState<Integration[]>(INITIAL_INTEGRATIONS);
+  const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>(INITIAL_WEBHOOKS);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKey] = useState("tk_live_a4f2e8b1c7d9e3f5a6b8c1d2e4f6a8b0");
+  const [showNewWebhook, setShowNewWebhook] = useState(false);
+  const [newWebhookUrl, setNewWebhookUrl] = useState("");
+  const [newWebhookEvents, setNewWebhookEvents] = useState<string[]>([]);
+  const [deleteWebhook, setDeleteWebhook] = useState<WebhookEndpoint | null>(null);
+  const [connectingId, setConnectingId] = useState<string | null>(null);
+
+  const handleToggleIntegration = (id: string) => {
+    setConnectingId(id);
+    setTimeout(() => {
+      setIntegrations((prev) =>
+        prev.map((int) =>
+          int.id === id
+            ? {
+                ...int,
+                status: int.status === "connected" ? "disconnected" : "connected",
+                lastSync: int.status === "disconnected" ? "12/03/2026 16:00" : null,
+              }
+            : int
+        )
+      );
+      setConnectingId(null);
+      const integration = integrations.find((i) => i.id === id);
+      if (integration) {
+        toast.success(
+          integration.status === "connected"
+            ? `${integration.name} desconectado.`
+            : `${integration.name} conectado com sucesso!`
+        );
+      }
+      onChange();
+    }, 1500);
+  };
+
+  const handleCopyApiKey = () => {
+    navigator.clipboard.writeText(apiKey).catch(() => {});
+    toast.success("Chave API copiada!");
+  };
+
+  const handleRegenerateKey = () => {
+    toast.success("Nova chave API gerada! Atualize suas integracoes.");
+    onChange();
+  };
+
+  const handleAddWebhook = () => {
+    if (!newWebhookUrl.trim() || newWebhookEvents.length === 0) return;
+    const wh: WebhookEndpoint = {
+      id: `wh-${Date.now()}`,
+      url: newWebhookUrl.trim(),
+      events: newWebhookEvents,
+      active: true,
+      lastTriggered: null,
+      secret: `whsec_${Math.random().toString(36).slice(2, 10)}...`,
+    };
+    setWebhooks((prev) => [...prev, wh]);
+    setNewWebhookUrl("");
+    setNewWebhookEvents([]);
+    setShowNewWebhook(false);
+    onChange();
+    toast.success("Webhook adicionado!");
+  };
+
+  const handleDeleteWebhook = () => {
+    if (!deleteWebhook) return;
+    setWebhooks((prev) => prev.filter((w) => w.id !== deleteWebhook.id));
+    setDeleteWebhook(null);
+    onChange();
+    toast.success("Webhook removido.");
+  };
+
+  const toggleWebhookActive = (id: string) => {
+    setWebhooks((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, active: !w.active } : w))
+    );
+    onChange();
+  };
+
+  const toggleWebhookEvent = (event: string) => {
+    setNewWebhookEvents((prev) =>
+      prev.includes(event) ? prev.filter((e) => e !== event) : [...prev, event]
+    );
+  };
+
+  const integrationsByCategory = useMemo(() => {
+    const map: Record<string, Integration[]> = {};
+    integrations.forEach((int) => {
+      if (!map[int.category]) map[int.category] = [];
+      map[int.category].push(int);
+    });
+    return map;
+  }, [integrations]);
+
+  const getIntIcon = (icon: string) => {
+    switch (icon) {
+      case "zap": return Zap;
+      case "globe": return Globe;
+      case "home": return Building2;
+      case "mail": return Mail;
+      case "calendar": return CalendarDays;
+      case "phone": return Smartphone;
+      case "database": return Database;
+      default: return Link2;
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* API Key */}
+      <SectionCard title="Chave de API do TOKA" subtitle="Use esta chave para autenticar integracoes externas">
+        <div className="space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="flex-1 relative">
+              <input
+                type={showApiKey ? "text" : "password"}
+                value={apiKey}
+                readOnly
+                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-700 pr-20"
+              />
+              <button
+                onClick={() => setShowApiKey(!showApiKey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+              >
+                {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <button onClick={handleCopyApiKey} className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition-colors" title="Copiar">
+              <Copy className="w-4 h-4" />
+            </button>
+            <button onClick={handleRegenerateKey} className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-amber-600 transition-colors" title="Regenerar chave">
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-start gap-2 bg-amber-50 text-amber-800 p-3 rounded-xl border border-amber-200">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <p className="text-xs">Nunca compartilhe sua chave API publicamente. Ao regenerar, todas as integracoes existentes precisarao ser atualizadas.</p>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Integrations Grid */}
+      {Object.entries(integrationsByCategory).map(([category, ints], catIdx) => (
+        <SectionCard key={category} title={category} subtitle={`${ints.length} integracoes disponives`} delay={0.05 * (catIdx + 1)}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {ints.map((int) => {
+              const Icon = getIntIcon(int.icon);
+              const connecting = connectingId === int.id;
+              return (
+                <div key={int.id} className={clsx("border rounded-2xl p-5 flex flex-col gap-3 transition-colors", int.status === "connected" ? "border-slate-200 bg-white" : "border-slate-200 bg-slate-50")}>
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={clsx(
+                        "w-10 h-10 rounded-xl flex items-center justify-center",
+                        int.status === "connected" ? "bg-indigo-50 text-indigo-600" : "bg-slate-200 text-slate-500"
+                      )}>
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">{int.name}</h4>
+                        <p className="text-[11px] text-slate-500">{int.category}</p>
+                      </div>
+                    </div>
+                    <Badge
+                      text={int.status === "connected" ? "Ativo" : int.status === "error" ? "Erro" : "Inativo"}
+                      variant={int.status === "connected" ? "success" : int.status === "error" ? "danger" : "default"}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-600 line-clamp-2">{int.description}</p>
+                  {int.lastSync && (
+                    <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                      <RefreshCw className="w-3 h-3" />
+                      Sincronizado: {int.lastSync}
+                    </p>
+                  )}
+                  <div className="mt-auto pt-2 flex gap-2">
+                    <button
+                      onClick={() => handleToggleIntegration(int.id)}
+                      disabled={connecting}
+                      className={clsx(
+                        "flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-colors",
+                        int.status === "connected"
+                          ? "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                          : "bg-indigo-600 text-white hover:bg-indigo-700"
+                      )}
+                    >
+                      {connecting ? (
+                        <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                      ) : int.status === "connected" ? (
+                        "Desconectar"
+                      ) : (
+                        "Conectar"
+                      )}
+                    </button>
+                    {int.status === "connected" && (
+                      <button className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors">
+                        <Settings2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </SectionCard>
+      ))}
+
+      {/* Webhooks */}
+      <SectionCard
+        title="Webhooks Personalizados"
+        subtitle="Dispare eventos em tempo real para URLs externas"
+        delay={0.2}
+        actions={
+          <button
+            onClick={() => setShowNewWebhook(true)}
+            className="flex items-center gap-2 px-3 py-2 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Endpoint
+          </button>
+        }
+      >
+        <div className="space-y-3">
+          {webhooks.map((wh) => (
+            <div key={wh.id} className="flex flex-col gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <Webhook className={clsx("w-4 h-4 shrink-0", wh.active ? "text-indigo-600" : "text-slate-400")} />
+                  <code className="text-xs font-mono text-slate-700 truncate">{wh.url}</code>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Toggle checked={wh.active} onChange={() => toggleWebhookActive(wh.id)} size="sm" />
+                  <button
+                    onClick={() => setDeleteWebhook(wh)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {wh.events.map((e) => (
+                  <Badge key={e} text={e} variant="info" />
+                ))}
+              </div>
+              {wh.lastTriggered && (
+                <p className="text-[11px] text-slate-500">Ultimo disparo: {wh.lastTriggered}</p>
+              )}
+            </div>
+          ))}
+          {webhooks.length === 0 && (
+            <p className="text-sm text-slate-500 text-center py-6">Nenhum webhook configurado.</p>
+          )}
+        </div>
+
+        {/* Add Webhook Inline */}
+        <AnimatePresence>
+          {showNewWebhook && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 p-5 bg-indigo-50 rounded-xl border border-indigo-200 space-y-4">
+                <p className="text-sm font-bold text-indigo-900">Novo Webhook Endpoint</p>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-indigo-800">URL de Destino</label>
+                  <SettingsInput value={newWebhookUrl} onChange={setNewWebhookUrl} placeholder="https://api.seusite.com/webhook" icon={<Globe className="w-4 h-4" />} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-indigo-800">Eventos (selecione ao menos 1)</label>
+                  <div className="flex flex-wrap gap-2">
+                    {WEBHOOK_EVENT_OPTIONS.map((event) => (
+                      <button
+                        key={event}
+                        onClick={() => toggleWebhookEvent(event)}
+                        className={clsx(
+                          "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                          newWebhookEvents.includes(event)
+                            ? "bg-indigo-600 text-white border-indigo-600"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                        )}
+                      >
+                        {event}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleAddWebhook}
+                    disabled={!newWebhookUrl.trim() || newWebhookEvents.length === 0}
+                    className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                  >
+                    Criar Webhook
+                  </button>
+                  <button
+                    onClick={() => { setShowNewWebhook(false); setNewWebhookUrl(""); setNewWebhookEvents([]); }}
+                    className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </SectionCard>
+
+      <ConfirmDialog
+        open={!!deleteWebhook}
+        title="Remover webhook"
+        description={`Tem certeza que deseja remover o endpoint "${deleteWebhook?.url}"? Eventos nao serao mais enviados para esta URL.`}
+        confirmLabel="Remover Webhook"
+        variant="warning"
+        onConfirm={handleDeleteWebhook}
+        onCancel={() => setDeleteWebhook(null)}
+      />
+    </div>
+  );
+}
+
+// ============================================================
+// TAB 6 - GERAL & SISTEMA
+// ============================================================
+
+function GeneralTab({ onChange }: { onChange: () => void }) {
+  const [settings, setSettings] = useState<GeneralSettings>({
+    timezone: "America/Sao_Paulo",
+    dateFormat: "dd/MM/yyyy",
+    currency: "BRL",
+    language: "pt-BR",
+    sessionTimeout: 30,
+    twoFactorEnabled: false,
+    autoSave: true,
+    compactTables: false,
+  });
+
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+
+  const update = <K extends keyof GeneralSettings>(key: K, value: GeneralSettings[K]) => {
+    setSettings((prev) => ({ ...prev, [key]: value }));
+    onChange();
+  };
+
+  const handleExportData = () => {
+    toast.success("Exportacao de dados iniciada! Voce recebera um e-mail quando estiver pronta.");
+  };
+
+  const handleImportData = () => {
+    toast.info("Funcionalidade de importacao em preparacao.");
+  };
+
+  const handleResetSettings = () => {
+    setSettings({
+      timezone: "America/Sao_Paulo",
+      dateFormat: "dd/MM/yyyy",
+      currency: "BRL",
+      language: "pt-BR",
+      sessionTimeout: 30,
+      twoFactorEnabled: false,
+      autoSave: true,
+      compactTables: false,
+    });
+    setShowResetConfirm(false);
+    onChange();
+    toast.success("Configuracoes restauradas para o padrao!");
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Locale */}
+      <SectionCard title="Localizacao & Formato" subtitle="Defina o idioma, fuso horario e formato de exibicao">
+        <div className="divide-y divide-slate-100">
+          <FieldRow label="Idioma do sistema" description="Idioma da interface e mensagens">
+            <SettingsSelect
+              value={settings.language}
+              onChange={(v) => update("language", v)}
+              options={[
+                { value: "pt-BR", label: "Portugues (Brasil)" },
+                { value: "en-US", label: "English (US)" },
+                { value: "es-ES", label: "Espanol" },
+              ]}
+            />
+          </FieldRow>
+          <FieldRow label="Fuso horario" description="Para agendamentos e datas">
+            <SettingsSelect
+              value={settings.timezone}
+              onChange={(v) => update("timezone", v)}
+              options={[
+                { value: "America/Sao_Paulo", label: "Brasilia (GMT-3)" },
+                { value: "America/Manaus", label: "Manaus (GMT-4)" },
+                { value: "America/Recife", label: "Recife (GMT-3)" },
+                { value: "America/Belem", label: "Belem (GMT-3)" },
+                { value: "America/Cuiaba", label: "Cuiaba (GMT-4)" },
+                { value: "America/Rio_Branco", label: "Rio Branco (GMT-5)" },
+              ]}
+            />
+          </FieldRow>
+          <FieldRow label="Formato de data" description="Exibicao de datas em todo o sistema">
+            <SettingsSelect
+              value={settings.dateFormat}
+              onChange={(v) => update("dateFormat", v)}
+              options={[
+                { value: "dd/MM/yyyy", label: "dd/MM/aaaa (31/12/2026)" },
+                { value: "MM/dd/yyyy", label: "MM/dd/aaaa (12/31/2026)" },
+                { value: "yyyy-MM-dd", label: "aaaa-MM-dd (2026-12-31)" },
+              ]}
+            />
+          </FieldRow>
+          <FieldRow label="Moeda" description="Moeda padrao para valores monetarios">
+            <SettingsSelect
+              value={settings.currency}
+              onChange={(v) => update("currency", v)}
+              options={[
+                { value: "BRL", label: "Real (R$)" },
+                { value: "USD", label: "Dolar (US$)" },
+                { value: "EUR", label: "Euro" },
+              ]}
+            />
+          </FieldRow>
+        </div>
+      </SectionCard>
+
+      {/* Security */}
+      <SectionCard title="Seguranca" subtitle="Configuracoes de sessao e autenticacao" delay={0.05}>
+        <div className="divide-y divide-slate-100">
+          <FieldRow label="Tempo de sessao (minutos)" description="Desconecta automaticamente apos inatividade">
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={5}
+                max={120}
+                step={5}
+                value={settings.sessionTimeout}
+                onChange={(e) => update("sessionTimeout", Number(e.target.value))}
+                className="w-32 accent-indigo-600"
+              />
+              <span className="text-sm font-bold text-slate-700 w-12 text-right">{settings.sessionTimeout}min</span>
+            </div>
+          </FieldRow>
+          <FieldRow label="Autenticacao em dois fatores (2FA)" description="Adiciona camada extra de seguranca ao login">
+            <Toggle checked={settings.twoFactorEnabled} onChange={(v) => update("twoFactorEnabled", v)} />
+          </FieldRow>
+          {settings.twoFactorEnabled && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              className="overflow-hidden"
+            >
+              <div className="py-4 pl-2">
+                <div className="flex items-start gap-3 p-4 bg-emerald-50 rounded-xl border border-emerald-200">
+                  <Shield className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-bold text-emerald-900">2FA ativado</p>
+                    <p className="text-xs text-emerald-700 mt-0.5">Todos os usuarios serao solicitados a configurar autenticacao de dois fatores no proximo login.</p>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </div>
+      </SectionCard>
+
+      {/* UX Preferences */}
+      <SectionCard title="Preferencias de Uso" subtitle="Comportamento e exibicao do sistema" delay={0.1}>
+        <div className="divide-y divide-slate-100">
+          <FieldRow label="Salvamento automatico" description="Salva rascunhos automaticamente ao editar formularios">
+            <Toggle checked={settings.autoSave} onChange={(v) => update("autoSave", v)} />
+          </FieldRow>
+          <FieldRow label="Tabelas compactas" description="Reduz o espacamento das tabelas para exibir mais dados">
+            <Toggle checked={settings.compactTables} onChange={(v) => update("compactTables", v)} />
+          </FieldRow>
+        </div>
+      </SectionCard>
+
+      {/* Data & Backup */}
+      <SectionCard title="Dados & Backup" subtitle="Exportacao, importacao e restauracao" delay={0.15}>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <button
+            onClick={handleExportData}
+            className="flex flex-col items-center gap-3 p-5 bg-white border border-slate-200 rounded-2xl hover:border-indigo-300 hover:bg-indigo-50/30 transition-colors group"
+          >
+            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
+              <FileDown className="w-6 h-6" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-bold text-slate-900">Exportar Dados</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">CSV, JSON ou XLSX</p>
+            </div>
+          </button>
+          <button
+            onClick={handleImportData}
+            className="flex flex-col items-center gap-3 p-5 bg-white border border-slate-200 rounded-2xl hover:border-emerald-300 hover:bg-emerald-50/30 transition-colors group"
+          >
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-100 transition-colors">
+              <FileUp className="w-6 h-6" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-bold text-slate-900">Importar Dados</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">CSV ou planilha</p>
+            </div>
+          </button>
+          <button
+            onClick={() => setShowResetConfirm(true)}
+            className="flex flex-col items-center gap-3 p-5 bg-white border border-slate-200 rounded-2xl hover:border-rose-300 hover:bg-rose-50/30 transition-colors group"
+          >
+            <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:bg-rose-100 transition-colors">
+              <RotateCcw className="w-6 h-6" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-bold text-slate-900">Restaurar Padrao</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Resetar configuracoes</p>
+            </div>
+          </button>
+        </div>
+      </SectionCard>
+
+      <ConfirmDialog
+        open={showResetConfirm}
+        title="Restaurar configuracoes padrao"
+        description="Tem certeza que deseja restaurar todas as configuracoes para o padrao do sistema? As configuracoes da empresa e integracoes nao serao afetadas."
+        confirmLabel="Restaurar Padrao"
+        variant="warning"
+        doubleConfirm
+        doubleConfirmLabel="Esta acao vai reverter todas as preferencias de sistema."
+        onConfirm={handleResetSettings}
+        onCancel={() => setShowResetConfirm(false)}
+      />
+    </div>
+  );
+}

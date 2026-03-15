@@ -1,0 +1,56 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
+)
+
+type TransactionService struct {
+	repo transaction.RepositoryInterface
+}
+
+func NewTransactionService(repo transaction.RepositoryInterface) *TransactionService {
+	return &TransactionService{repo: repo}
+}
+
+func (s *TransactionService) Create(ctx context.Context, t *transaction.Transaction) error {
+	if t.ContractID == "" {
+		return fmt.Errorf("contract_id is required")
+	}
+	return s.repo.Create(ctx, t)
+}
+
+func (s *TransactionService) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
+	t, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, fmt.Errorf("transaction not found")
+	}
+	return t, nil
+}
+
+func (s *TransactionService) Update(ctx context.Context, t *transaction.Transaction) error {
+	existing, err := s.repo.GetByID(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return fmt.Errorf("transaction not found")
+	}
+	t.TenantID = existing.TenantID
+	t.ContractID = existing.ContractID
+	t.CreatedAt = existing.CreatedAt
+	return s.repo.Update(ctx, t)
+}
+
+func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) error {
+	return s.repo.Delete(ctx, id, tenantID)
+}
+
+func (s *TransactionService) List(ctx context.Context, tenantID, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
+	return s.repo.List(ctx, tenantID, contractID, limit, offset)
+}

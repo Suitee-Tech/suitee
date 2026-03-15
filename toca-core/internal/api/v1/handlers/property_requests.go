@@ -1,0 +1,80 @@
+package handlers
+
+import (
+	"github.com/oginoino/toca-core/internal/domain/core/address"
+	"github.com/oginoino/toca-core/internal/domain/core/property"
+)
+
+// CreatePropertyRequest define a estrutura para criação de uma nova propriedade.
+// O campo ID foi removido para garantir que seja gerado exclusivamente pelo backend.
+type CreatePropertyRequest struct {
+	ExternalID        string                     `json:"external_id,omitempty"`
+	Title             string                     `json:"title" binding:"required"`
+	Description       string                     `json:"description,omitempty"`
+	Status            property.PropertyStatus    `json:"status" binding:"required,oneof=prospecting in_portfolio published attending negotiating proposal analysis contract rented sold administered rescission available inactive"`
+	PublicationStatus property.PublicationStatus `json:"publication_status" binding:"required,oneof=draft published"`
+
+	PropertyType property.PropertyType      `json:"property_type" binding:"required,oneof=apartment house land commercial"`
+	ListingType  property.ListingType       `json:"listing_type" binding:"required,oneof=sale rent"`
+	Condition    property.PropertyCondition `json:"condition" binding:"required,oneof=new used under_construction"`
+
+	Address address.Address `json:"address"`
+
+	Pricing property.Pricing `json:"pricing"`
+
+	Areas property.Areas `json:"areas"`
+
+	Features property.Features `json:"features"`
+
+	Amenities []string `json:"amenities,omitempty"`
+
+	Media property.Media `json:"media,omitempty"`
+
+	Legal property.Legal `json:"legal,omitempty"`
+
+	Owner   property.OwnerRef   `json:"owner"`
+	Broker  property.BrokerRef  `json:"broker,omitempty"`
+	Company property.CompanyRef `json:"company,omitempty"`
+
+	Tags []string `json:"tags,omitempty"`
+}
+
+// ToDomain converte o request DTO para a entidade de domínio Property.
+// O ID é deixado vazio intencionalmente para ser gerado pela camada de serviço/repositório.
+func (r *CreatePropertyRequest) ToDomain() *property.Property {
+	return &property.Property{
+		// ID será gerado no repositório/serviço
+		ExternalID:        r.ExternalID,
+		Title:             r.Title,
+		Description:       r.Description,
+		Status:            r.Status,
+		PublicationStatus: r.PublicationStatus,
+		PropertyType:      r.PropertyType,
+		ListingType:       r.ListingType,
+		Condition:         r.Condition,
+		Address:           r.Address,
+		Pricing:           r.Pricing,
+		Areas:             r.Areas,
+		Features:          r.Features,
+		Amenities:         r.Amenities,
+		Media:             r.Media,
+		Legal:             r.Legal,
+		Owner:             r.Owner,
+		Broker:            r.Broker,
+		Company:           r.Company,
+		Tags:              r.Tags,
+	}
+}
+
+// UpdatePropertyRequest define a estrutura para atualização.
+// Reutiliza a estrutura de criação pois os campos permitidos são os mesmos.
+// O ID não está presente no corpo, devendo ser obtido da URL.
+type UpdatePropertyRequest CreatePropertyRequest
+
+// ToDomain converte o request de update para a entidade de domínio, injetando o ID da URL.
+func (r *UpdatePropertyRequest) ToDomain(id string) *property.Property {
+	// Reutiliza a conversão do CreatePropertyRequest
+	p := (*CreatePropertyRequest)(r).ToDomain()
+	p.ID = id
+	return p
+}

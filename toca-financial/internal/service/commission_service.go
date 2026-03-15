@@ -1,0 +1,40 @@
+package service
+
+import (
+	"context"
+
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
+)
+
+type CommissionService struct {
+	repo *mongodb.CommissionRepository
+}
+
+func NewCommissionService(repo *mongodb.CommissionRepository) *CommissionService {
+	return &CommissionService{repo: repo}
+}
+
+func (s *CommissionService) Create(ctx context.Context, dealID, brokerID string, amount float64, tenantID string) (*commission.Commission, error) {
+	c := commission.New(dealID, brokerID, amount, tenantID)
+	if err := s.repo.Create(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *CommissionService) GetByID(ctx context.Context, id string) (*commission.Commission, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
+func (s *CommissionService) List(ctx context.Context, tenantID string, limit, offset int64) ([]*commission.Commission, int64, error) {
+	return s.repo.List(ctx, tenantID, limit, offset)
+}
+
+func (s *CommissionService) Approve(ctx context.Context, id string) error {
+	return s.repo.UpdateStatus(ctx, id, commission.StatusApproved)
+}
+
+func (s *CommissionService) Pay(ctx context.Context, id string) error {
+	return s.repo.UpdateStatus(ctx, id, commission.StatusPaid)
+}

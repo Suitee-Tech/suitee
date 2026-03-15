@@ -1,0 +1,746 @@
+basePath: /api/v1
+definitions:
+  github_com_oginoino_toca-core_internal_domain_core_address.Address:
+    properties:
+      city:
+        description: cidade
+        type: string
+      complement:
+        description: complemento (apto, bloco, sala)
+        type: string
+      country:
+        description: país
+        type: string
+      countryCode:
+        description: código ISO do país
+        type: string
+      district:
+        description: distrito ou região administrativa
+        type: string
+      formatted_address:
+        description: endereço formatado
+        type: string
+      is_verified:
+        description: se o endereço foi verificado
+        type: boolean
+      latitude:
+        description: latitude
+        type: string
+      longitude:
+        description: longitude
+        type: string
+      neighborhood:
+        description: bairro
+        type: string
+      number:
+        description: número
+        type: string
+      postalCode:
+        description: CEP
+        type: string
+      reference_point:
+        description: ponto de referência
+        type: string
+      state:
+        description: estado
+        type: string
+      stateCode:
+        description: sigla do estado (SP, RJ)
+        type: string
+      street:
+        description: nome da rua
+        type: string
+    required:
+    - city
+    - country
+    - countryCode
+    - neighborhood
+    - number
+    - postalCode
+    - state
+    - stateCode
+    - street
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Areas:
+    properties:
+      built_area_m2:
+        type: number
+      land_area_m2:
+        type: number
+      total_area_m2:
+        type: number
+      usable_area_m2:
+        type: number
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.BrokerRef:
+    properties:
+      creci:
+        type: string
+      id:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.CompanyRef:
+    properties:
+      business_unit_id:
+        type: string
+      division_id:
+        type: string
+      id:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Features:
+    properties:
+      bathrooms:
+        type: integer
+      bedrooms:
+        type: integer
+      floor_number:
+        type: integer
+      floors:
+        type: integer
+      furnished:
+        type: boolean
+      has_elevator:
+        type: boolean
+      parking_spaces:
+        type: integer
+      pets_allowed:
+        type: boolean
+      suites:
+        type: integer
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Image:
+    properties:
+      description:
+        type: string
+      order:
+        type: integer
+      url:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Legal:
+    properties:
+      deed_status:
+        type: string
+      notary_office:
+        type: string
+      registration_number:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.ListingType:
+    enum:
+    - sale
+    - rent
+    type: string
+    x-enum-varnames:
+    - ListingTypeSale
+    - ListingTypeRent
+  github_com_oginoino_toca-core_internal_domain_core_property.Media:
+    properties:
+      images:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Image'
+        type: array
+      videos:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Video'
+        type: array
+      virtual_tours:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.VirtualTour'
+        type: array
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Money:
+    properties:
+      currency:
+        type: string
+      current_amount:
+        type: number
+      original_amount:
+        type: number
+    required:
+    - currency
+    - current_amount
+    - original_amount
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.OwnerRef:
+    properties:
+      id:
+        type: string
+      type:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Pricing:
+    properties:
+      condominium_fee:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Money'
+      property_tax:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Money'
+      rent_price:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Money'
+      sale_price:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Money'
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.Property:
+    properties:
+      address:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_address.Address'
+      amenities:
+        items:
+          type: string
+        type: array
+      areas:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Areas'
+      broker:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.BrokerRef'
+      company:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.CompanyRef'
+      condition:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyCondition'
+        enum:
+        - new
+        - used
+        - under_construction
+      description:
+        type: string
+      external_id:
+        type: string
+      features:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Features'
+      id:
+        type: string
+      legal:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Legal'
+      listing_type:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.ListingType'
+        enum:
+        - sale
+        - rent
+      media:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Media'
+      owner:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.OwnerRef'
+      pricing:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Pricing'
+      property_type:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyType'
+        enum:
+        - apartment
+        - house
+        - land
+        - commercial
+      publication_status:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PublicationStatus'
+        enum:
+        - draft
+        - published
+      status:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyStatus'
+        enum:
+        - prospecting
+        - in_portfolio
+        - published
+        - attending
+        - negotiating
+        - proposal
+        - analysis
+        - contract
+        - rented
+        - sold
+        - administered
+        - rescission
+        - available
+        - inactive
+      tags:
+        items:
+          type: string
+        type: array
+      tenant_id:
+        description: TenantID is the identifier for multi-tenancy context (AccountID)
+        type: string
+      title:
+        type: string
+    required:
+    - condition
+    - id
+    - listing_type
+    - property_type
+    - publication_status
+    - status
+    - tenant_id
+    - title
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.PropertyCondition:
+    enum:
+    - new
+    - used
+    - under_construction
+    type: string
+    x-enum-varnames:
+    - PropertyConditionNew
+    - PropertyConditionUsed
+    - PropertyConditionUnderConstruction
+  github_com_oginoino_toca-core_internal_domain_core_property.PropertyStatus:
+    enum:
+    - prospecting
+    - in_portfolio
+    - published
+    - attending
+    - negotiating
+    - proposal
+    - analysis
+    - contract
+    - rented
+    - sold
+    - administered
+    - rescission
+    - available
+    - inactive
+    type: string
+    x-enum-comments:
+      PropertyStatusAdministered: Em Administração
+      PropertyStatusAnalysis: Em Análise
+      PropertyStatusAttending: Em Atendimento
+      PropertyStatusAvailable: Disponível
+      PropertyStatusContract: Em Contrato
+      PropertyStatusInPortfolio: Em Portfólio
+      PropertyStatusInactive: Inativo
+      PropertyStatusNegotiating: Em Negociação
+      PropertyStatusProposal: Em Proposta
+      PropertyStatusProspecting: Em Captação
+      PropertyStatusPublished: Anunciado
+      PropertyStatusRented: Alugado
+      PropertyStatusRescission: Em Rescisão
+      PropertyStatusSold: Vendido
+    x-enum-descriptions:
+    - Em Captação
+    - Em Portfólio
+    - Anunciado
+    - Em Atendimento
+    - Em Negociação
+    - Em Proposta
+    - Em Análise
+    - Em Contrato
+    - Alugado
+    - Vendido
+    - Em Administração
+    - Em Rescisão
+    - Disponível
+    - Inativo
+    x-enum-varnames:
+    - PropertyStatusProspecting
+    - PropertyStatusInPortfolio
+    - PropertyStatusPublished
+    - PropertyStatusAttending
+    - PropertyStatusNegotiating
+    - PropertyStatusProposal
+    - PropertyStatusAnalysis
+    - PropertyStatusContract
+    - PropertyStatusRented
+    - PropertyStatusSold
+    - PropertyStatusAdministered
+    - PropertyStatusRescission
+    - PropertyStatusAvailable
+    - PropertyStatusInactive
+  github_com_oginoino_toca-core_internal_domain_core_property.PropertyType:
+    enum:
+    - apartment
+    - house
+    - land
+    - commercial
+    type: string
+    x-enum-varnames:
+    - PropertyTypeApartment
+    - PropertyTypeHouse
+    - PropertyTypeLand
+    - PropertyTypeCommercial
+  github_com_oginoino_toca-core_internal_domain_core_property.PublicationStatus:
+    enum:
+    - draft
+    - published
+    type: string
+    x-enum-varnames:
+    - PublicationStatusDraft
+    - PublicationStatusPublished
+  github_com_oginoino_toca-core_internal_domain_core_property.Video:
+    properties:
+      platform:
+        type: string
+      url:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_internal_domain_core_property.VirtualTour:
+    properties:
+      url:
+        type: string
+    type: object
+  github_com_oginoino_toca-core_pkg_response.PaginationMeta:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  github_com_oginoino_toca-core_pkg_response.Response:
+    properties:
+      data: {}
+      message:
+        type: string
+      meta:
+        $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.PaginationMeta'
+      statusCode:
+        type: integer
+      success:
+        type: boolean
+    type: object
+  internal_api_v1_handlers.CreatePropertyRequest:
+    properties:
+      address:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_address.Address'
+      amenities:
+        items:
+          type: string
+        type: array
+      areas:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Areas'
+      broker:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.BrokerRef'
+      company:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.CompanyRef'
+      condition:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyCondition'
+        enum:
+        - new
+        - used
+        - under_construction
+      description:
+        type: string
+      external_id:
+        type: string
+      features:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Features'
+      legal:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Legal'
+      listing_type:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.ListingType'
+        enum:
+        - sale
+        - rent
+      media:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Media'
+      owner:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.OwnerRef'
+      pricing:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Pricing'
+      property_type:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyType'
+        enum:
+        - apartment
+        - house
+        - land
+        - commercial
+      publication_status:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PublicationStatus'
+        enum:
+        - draft
+        - published
+      status:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyStatus'
+        enum:
+        - active
+        - inactive
+      tags:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+    required:
+    - condition
+    - listing_type
+    - property_type
+    - publication_status
+    - status
+    - title
+    type: object
+  internal_api_v1_handlers.UpdatePropertyRequest:
+    properties:
+      address:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_address.Address'
+      amenities:
+        items:
+          type: string
+        type: array
+      areas:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Areas'
+      broker:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.BrokerRef'
+      company:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.CompanyRef'
+      condition:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyCondition'
+        enum:
+        - new
+        - used
+        - under_construction
+      description:
+        type: string
+      external_id:
+        type: string
+      features:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Features'
+      legal:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Legal'
+      listing_type:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.ListingType'
+        enum:
+        - sale
+        - rent
+      media:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Media'
+      owner:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.OwnerRef'
+      pricing:
+        $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Pricing'
+      property_type:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyType'
+        enum:
+        - apartment
+        - house
+        - land
+        - commercial
+      publication_status:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PublicationStatus'
+        enum:
+        - draft
+        - published
+      status:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.PropertyStatus'
+        enum:
+        - active
+        - inactive
+      tags:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+    required:
+    - condition
+    - listing_type
+    - property_type
+    - publication_status
+    - status
+    - title
+    type: object
+host: localhost:8082
+info:
+  contact:
+    email: support@swagger.io
+    name: API Support
+    url: http://www.swagger.io/support
+  description: Core service for Toca ecosystem (Properties, etc)
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: Toca Core API
+  version: "1.0"
+paths:
+  /properties:
+    get:
+      consumes:
+      - application/json
+      description: Get all properties with pagination
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Property'
+                  type: array
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get all properties
+      tags:
+      - properties
+    post:
+      consumes:
+      - application/json
+      description: Create a new property
+      parameters:
+      - description: Create Property Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_v1_handlers.CreatePropertyRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Property'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+      security:
+      - BearerAuth: []
+      summary: Create property
+      tags:
+      - properties
+  /properties/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete a property by its ID
+      parameters:
+      - description: Property ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete property
+      tags:
+      - properties
+    get:
+      consumes:
+      - application/json
+      description: Get a property by its ID
+      parameters:
+      - description: Property ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Property'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get property by ID
+      tags:
+      - properties
+    put:
+      consumes:
+      - application/json
+      description: Update a property by its ID
+      parameters:
+      - description: Property ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update Property Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_v1_handlers.UpdatePropertyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca-core_internal_domain_core_property.Property'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca-core_pkg_response.Response'
+      security:
+      - BearerAuth: []
+      summary: Update property
+      tags:
+      - properties
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

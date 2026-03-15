@@ -1,0 +1,224 @@
+import api from './api';
+
+export type LeadStatus = 
+  | 'NEW'
+  | 'CONTACTED'
+  | 'QUALIFIED'
+  | 'PROPOSAL'
+  | 'NEGOTIATION'
+  | 'CONVERTED'
+  | 'LOST';
+
+export type LeadSource = 
+  | 'WEBSITE'
+  | 'REFERRAL'
+  | 'SOCIAL'
+  | 'MANUAL'
+  | 'CAMPAIGN'
+  | 'OTHER';
+
+export interface LeadPropertyInterest {
+  type?: string;
+  preferred_location?: string;
+  price_range?: {
+    min: number;
+    max: number;
+  };
+  features?: {
+    bedrooms?: number;
+    bathrooms?: number;
+    parking?: number;
+    area_min?: number;
+    area_max?: number;
+  };
+  notes?: string;
+}
+
+export interface LeadHistory {
+  id: string;
+  action: string;
+  timestamp: string;
+  user_id?: string;
+  details?: string;
+  previous_status?: LeadStatus;
+  new_status?: LeadStatus;
+}
+
+export interface ApiLead {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  source: LeadSource;
+  status: LeadStatus;
+  created_at: string;
+  updated_at: string;
+  last_interaction?: string;
+  tenant_id: string;
+  property_interest?: LeadPropertyInterest;
+  property_ids?: string[];
+  assigned_broker_id?: string;
+  history?: LeadHistory[];
+  // Mapeamento frontend
+  avatar?: string; // Não existe no backend, gerado no front
+}
+
+export interface CreateLeadDTO {
+  name: string;
+  email: string;
+  phone: string;
+  source?: LeadSource;
+  status?: LeadStatus;
+  avatar?: string;
+  property_interest?: LeadPropertyInterest;
+  assigned_broker_id?: string;
+}
+
+export interface UpdateLeadDTO {
+  name?: string;
+  email?: string;
+  phone?: string;
+  source?: LeadSource;
+  status?: LeadStatus;
+  property_interest?: LeadPropertyInterest;
+  assigned_broker_id?: string;
+}
+
+export interface LeadStats {
+  total: number;
+  by_status: Record<string, number>;
+  conversion_rate: number;
+}
+
+export interface SLATier {
+  id: string;
+  name: string;
+  color: string;
+  timeLimitMin: number;
+  maxRetries: number;
+  actions: {
+    redirectNext: boolean;
+    autoPauseBroker: boolean;
+    notifyManager: boolean;
+    escalateToSupervisor: boolean;
+    markAsUrgent: boolean;
+  };
+  appliesTo: string[];
+}
+
+export interface EscalationStep {
+  id: string;
+  afterMinutes: number;
+  action: string;
+  label: string;
+}
+
+export interface NotifChannel {
+  id: string;
+  name: string;
+  icon: string;
+  enabled: boolean;
+  description: string;
+}
+
+export interface QualField {
+  id: string;
+  label: string;
+  type: string;
+  required: boolean;
+  active: boolean;
+  options: string[];
+  placeholder: string;
+  helpText: string;
+  conditionalOn: string | null;
+  conditionalValue: string | null;
+}
+
+export interface RouletteConfig {
+  tenant_id: string;
+  enabled: boolean;
+  active_brokers: string[];
+  last_index: number;
+  updated_at: string;
+
+  // Rules & SLA
+  distMethod?: string;
+  respectSpecialty?: boolean;
+  respectRegion?: boolean;
+  respectSchedule?: boolean;
+  autoCapLimit?: boolean;
+  slaTiers?: SLATier[];
+  escalation?: EscalationStep[];
+  notifChannels?: NotifChannel[];
+
+  // Qualification Forms
+  qualFields?: QualField[];
+}
+
+export interface UpdateRouletteConfigDTO {
+  enabled?: boolean;
+  active_brokers?: string[];
+  
+  distMethod?: string;
+  respectSpecialty?: boolean;
+  respectRegion?: boolean;
+  respectSchedule?: boolean;
+  autoCapLimit?: boolean;
+  slaTiers?: SLATier[];
+  escalation?: EscalationStep[];
+  notifChannels?: NotifChannel[];
+  
+  qualFields?: QualField[];
+}
+
+class LeadService {
+  private readonly baseUrl = '/leads';
+
+  async getAll(params?: { page?: number; limit?: number; status?: string; search?: string }) {
+    const response = await api.get<{ data: ApiLead[], total: number, page: number, limit: number }>(this.baseUrl, { params });
+    return response.data;
+  }
+
+  async getById(id: string) {
+    const response = await api.get<ApiLead>(`${this.baseUrl}/${id}`);
+    return response.data;
+  }
+
+  async create(data: CreateLeadDTO) {
+    const response = await api.post<ApiLead>(this.baseUrl, data);
+    return response.data;
+  }
+
+  async update(id: string, data: UpdateLeadDTO) {
+    const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data); 
+    return response.data;
+  }
+  
+  async updateStatus(id: string, status: LeadStatus) {
+      // Se não houver endpoint específico, usa o update geral
+      return this.update(id, { status });
+  }
+
+  async getStats() {
+    const response = await api.get<LeadStats>(`${this.baseUrl}/stats`);
+    return response.data;
+  }
+
+  async addNote(id: string, content: string) {
+    const response = await api.post<ApiLead>(`${this.baseUrl}/${id}/notes`, { content });
+    return response.data;
+  }
+
+  // Roulette methods
+  async getRouletteConfig() {
+    const response = await api.get<RouletteConfig>(`${this.baseUrl}/roulette`);
+    return response.data;
+  }
+
+  async updateRouletteConfig(data: UpdateRouletteConfigDTO) {
+    const response = await api.put<RouletteConfig>(`${this.baseUrl}/roulette`, data);
+    return response.data;
+  }
+}
+
+export const leadService = new LeadService();

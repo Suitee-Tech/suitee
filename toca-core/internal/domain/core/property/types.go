@@ -1,0 +1,51 @@
+package property
+
+type PropertyStatus string
+
+const (
+	PropertyStatusProspecting  PropertyStatus = "prospecting"   // Em Captação
+	PropertyStatusInPortfolio  PropertyStatus = "in_portfolio"  // Em Portfólio
+	PropertyStatusPublished    PropertyStatus = "published"     // Anunciado
+	PropertyStatusAttending    PropertyStatus = "attending"     // Em Atendimento
+	PropertyStatusNegotiating  PropertyStatus = "negotiating"   // Em Negociação
+	PropertyStatusProposal     PropertyStatus = "proposal"      // Em Proposta
+	PropertyStatusAnalysis     PropertyStatus = "analysis"      // Em Análise
+	PropertyStatusContract     PropertyStatus = "contract"      // Em Contrato
+	PropertyStatusRented       PropertyStatus = "rented"        // Alugado
+	PropertyStatusSold         PropertyStatus = "sold"          // Vendido
+	PropertyStatusAdministered PropertyStatus = "administered"  // Em Administração
+	PropertyStatusRescission   PropertyStatus = "rescission"    // Em Rescisão
+	PropertyStatusAvailable    PropertyStatus = "available"     // Disponível
+	PropertyStatusInactive     PropertyStatus = "inactive"      // Inativo
+)
+
+type PublicationStatus string
+
+const (
+	PublicationStatusDraft     PublicationStatus = "draft"
+	PublicationStatusPublished PublicationStatus = "published"
+)
+
+type PropertyType string
+
+const (
+	PropertyTypeApartment  PropertyType = "apartment"
+	PropertyTypeHouse      PropertyType = "house"
+	PropertyTypeLand       PropertyType = "land"
+	PropertyTypeCommercial PropertyType = "commercial"
+)
+
+type ListingType string
+
+const (
+	ListingTypeSale ListingType = "sale"
+	ListingTypeRent ListingType = "rent"
+)
+
+type PropertyCondition string
+
+const (
+	PropertyConditionNew               PropertyCondition = "new"
+	PropertyConditionUsed              PropertyCondition = "used"
+	PropertyConditionUnderConstruction PropertyCondition = "under_construction"
+)

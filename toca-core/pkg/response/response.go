@@ -1,0 +1,97 @@
+package response
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// PaginationMeta defines the structure for pagination metadata
+type PaginationMeta struct {
+	Page       int   `json:"page"`
+	Limit      int   `json:"limit"`
+	Total      int64 `json:"total"`
+	TotalPages int   `json:"totalPages"`
+}
+
+// Response defines the standard API response structure
+type Response struct {
+	Success    bool            `json:"success"`
+	Message    string          `json:"message"`
+	StatusCode int             `json:"statusCode"`
+	Data       interface{}     `json:"data"`
+	Meta       *PaginationMeta `json:"meta,omitempty"`
+}
+
+// Success sends a success response with 200 OK
+func Success(c *gin.Context, message string, data interface{}) {
+	c.JSON(http.StatusOK, Response{
+		Success:    true,
+		Message:    message,
+		StatusCode: http.StatusOK,
+		Data:       data,
+	})
+}
+
+// Created sends a success response with 201 Created
+func Created(c *gin.Context, message string, data interface{}) {
+	c.JSON(http.StatusCreated, Response{
+		Success:    true,
+		Message:    message,
+		StatusCode: http.StatusCreated,
+		Data:       data,
+	})
+}
+
+// Paginated sends a success response with pagination metadata
+func Paginated(c *gin.Context, message string, data interface{}, page, limit int, total int64) {
+	totalPages := int((total + int64(limit) - 1) / int64(limit))
+	
+	c.JSON(http.StatusOK, Response{
+		Success:    true,
+		Message:    message,
+		StatusCode: http.StatusOK,
+		Data:       data,
+		Meta: &PaginationMeta{
+			Page:       page,
+			Limit:      limit,
+			Total:      total,
+			TotalPages: totalPages,
+		},
+	})
+}
+
+// Error sends an error response with the specified status code
+func Error(c *gin.Context, statusCode int, message string) {
+	c.JSON(statusCode, Response{
+		Success:    false,
+		Message:    message,
+		StatusCode: statusCode,
+		Data:       nil,
+	})
+}
+
+// ValidationError sends a 400 Bad Request response
+func ValidationError(c *gin.Context, message string) {
+	Error(c, http.StatusBadRequest, message)
+}
+
+// InternalServerError sends a 500 Internal Server Error response
+func InternalServerError(c *gin.Context, message string) {
+	Error(c, http.StatusInternalServerError, message)
+}
+
+// NotFound sends a 404 Not Found response
+func NotFound(c *gin.Context, message string) {
+	Error(c, http.StatusNotFound, message)
+}
+
+// Unauthorized sends a 401 Unauthorized response
+func Unauthorized(c *gin.Context, message string) {
+	Error(c, http.StatusUnauthorized, message)
+}
+
+// Forbidden sends a 403 Forbidden response
+func Forbidden(c *gin.Context, message string) {
+	Error(c, http.StatusForbidden, message)
+}

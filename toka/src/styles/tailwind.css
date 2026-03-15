@@ -1,0 +1,6 @@
+@import 'tailwindcss' source(none);
+@source '../**/*.{jsx,tsx,js,ts}';
+
+@import 'tw-animate-css';
+
+@custom-variant dark (&:where(.dark, .dark *));

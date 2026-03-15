@@ -1,0 +1,55 @@
+package routes
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-core/internal/api/middleware"
+	"github.com/oginoino/toca-core/internal/api/v1/handlers"
+	"github.com/oginoino/toca-core/internal/app"
+	"github.com/oginoino/toca-core/internal/service"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+	_ "github.com/oginoino/toca-core/docs"
+)
+
+func SetupRouter(cfg *app.Config, propertyService service.PropertyService) *gin.Engine {
+	if cfg.AppMode == "release" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	r := gin.New()
+
+	// Middlewares
+	r.Use(middleware.Logger())
+	r.Use(middleware.Recovery())
+	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
+	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+	
+	// Authentication Middleware
+	// Applied globally but skips public endpoints via whitelist check inside the middleware
+	// Alternatively, we can apply it to specific groups. Here we apply globally for simplicity and security by default.
+	r.Use(middleware.AuthMiddleware(cfg))
+
+	// Dependencies
+	propertyHandler := handlers.NewPropertyHandler(propertyService)
+	healthHandler := handlers.NewHealthHandler()
+
+	// API Versioning
+	v1 := r.Group("/api/v1")
+	{
+		// Swagger
+		v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+		v1.GET("/health", healthHandler.HealthCheck)
+
+		properties := v1.Group("/properties")
+		{
+			properties.POST("", propertyHandler.Create)
+			properties.GET("/:id", propertyHandler.GetByID)
+			properties.GET("", propertyHandler.GetAll)
+			properties.PUT("/:id", propertyHandler.Update)
+			properties.DELETE("/:id", propertyHandler.Delete)
+		}
+	}
+
+	return r
+}

@@ -1,0 +1,211 @@
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+
+// ============================================================
+// TYPES
+// ============================================================
+
+export interface ThemeSettings {
+  primaryColor: string;
+  accentColor: string;
+  sidebarStyle: "default" | "compact" | "minimal";
+  theme: "light" | "dark" | "auto";
+  fontFamily: string;
+  showLogoLogin: boolean;
+  darkModeEnabled: boolean;
+  customDomain: string;
+  domainVerified: boolean;
+  loginTagline: string;
+  emailFooter: string;
+}
+
+interface ThemeContextType {
+  theme: ThemeSettings;
+  updateTheme: <K extends keyof ThemeSettings>(key: K, value: ThemeSettings[K]) => void;
+  setTheme: (settings: ThemeSettings) => void;
+  resolvedMode: "light" | "dark";
+}
+
+// ============================================================
+// DEFAULTS
+// ============================================================
+
+const DEFAULT_THEME: ThemeSettings = {
+  primaryColor: "#355872",
+  accentColor: "#10b981",
+  sidebarStyle: "default",
+  theme: "light",
+  fontFamily: "DM Sans",
+  showLogoLogin: true,
+  darkModeEnabled: true,
+  customDomain: "crm.suaimobiliaria.com.br",
+  domainVerified: false,
+  loginTagline: "Seu CRM imobiliario completo",
+  emailFooter: "Imobiliaria TOKA - Transformando o mercado imobiliario",
+};
+
+const STORAGE_KEY = "toka-theme-settings";
+
+// ============================================================
+// COLOR UTILITIES
+// ============================================================
+
+function hexToHSL(hex: string): { h: number; s: number; l: number } {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  if (!result) return { h: 210, s: 40, l: 40 };
+
+  let r = parseInt(result[1], 16) / 255;
+  let g = parseInt(result[2], 16) / 255;
+  let b = parseInt(result[3], 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+      case g: h = ((b - r) / d + 2) / 6; break;
+      case b: h = ((r - g) / d + 4) / 6; break;
+    }
+  }
+
+  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  s /= 100;
+  l /= 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color).toString(16).padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+/** Generate a full shade palette (50-950) from a single hex color */
+export function generatePalette(hex: string): Record<string, string> {
+  const { h, s } = hexToHSL(hex);
+
+  // Lightness values calibrated to match Tailwind shade distribution
+  const shades: [string, number, number][] = [
+    ["50", Math.min(s, 30), 96],
+    ["100", Math.min(s, 35), 92],
+    ["200", Math.min(s + 5, 50), 82],
+    ["300", Math.min(s + 5, 55), 72],
+    ["400", Math.min(s + 5, 60), 60],
+    ["500", s, 48],
+    ["600", s, 38],
+    ["700", s, 30],
+    ["800", s, 22],
+    ["900", Math.max(s - 5, 15), 15],
+    ["950", Math.max(s - 10, 10), 8],
+  ];
+
+  const palette: Record<string, string> = {};
+  for (const [shade, sat, light] of shades) {
+    palette[shade] = hslToHex(h, sat, light);
+  }
+  return palette;
+}
+
+// ============================================================
+// APPLY THEME TO DOM
+// ============================================================
+
+function applyThemeToDOM(settings: ThemeSettings, resolvedMode: "light" | "dark") {
+  const root = document.documentElement;
+
+  // 1. Generate & apply primary color palette
+  const primaryPalette = generatePalette(settings.primaryColor);
+  for (const [shade, color] of Object.entries(primaryPalette)) {
+    root.style.setProperty(`--color-indigo-${shade}`, color);
+    root.style.setProperty(`--color-primary-${shade}`, color);
+  }
+
+  // 2. Font family
+  const fontStack = `"${settings.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
+  root.style.setProperty("--font-sans", fontStack);
+
+  // 3. Dark mode class
+  if (resolvedMode === "dark") {
+    root.classList.add("dark");
+  } else {
+    root.classList.remove("dark");
+  }
+}
+
+// ============================================================
+// CONTEXT
+// ============================================================
+
+const ThemeContext = createContext<ThemeContextType>({
+  theme: DEFAULT_THEME,
+  updateTheme: () => {},
+  setTheme: () => {},
+  resolvedMode: "light",
+});
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [settings, setSettings] = useState<ThemeSettings>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        return { ...DEFAULT_THEME, ...JSON.parse(stored) };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_THEME;
+  });
+
+  // Resolve auto theme
+  const resolvedMode: "light" | "dark" = (() => {
+    if (settings.theme === "auto") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    return settings.theme;
+  })();
+
+  // Persist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // ignore
+    }
+  }, [settings]);
+
+  // Apply to DOM
+  useEffect(() => {
+    applyThemeToDOM(settings, resolvedMode);
+  }, [settings, resolvedMode]);
+
+  // Listen for system theme changes when set to "auto"
+  useEffect(() => {
+    if (settings.theme !== "auto") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = () => applyThemeToDOM(settings, mq.matches ? "dark" : "light");
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, [settings]);
+
+  const updateTheme = useCallback(<K extends keyof ThemeSettings>(key: K, value: ThemeSettings[K]) => {
+    setSettings(prev => ({ ...prev, [key]: value }));
+  }, []);
+
+  return (
+    <ThemeContext.Provider value={{ theme: settings, updateTheme, setTheme: setSettings, resolvedMode }}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}

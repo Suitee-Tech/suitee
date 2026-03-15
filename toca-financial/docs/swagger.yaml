@@ -1,0 +1,206 @@
+basePath: /api/v1
+definitions:
+  github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission:
+    properties:
+      amount:
+        type: number
+      broker_id:
+        type: string
+      created_at:
+        type: string
+      currency:
+        type: string
+      deal_id:
+        type: string
+      id:
+        type: string
+      paid_at:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_commission.Status:
+    enum:
+    - PENDING
+    - APPROVED
+    - PAID
+    - CANCELLED
+    type: string
+    x-enum-varnames:
+    - StatusPending
+    - StatusApproved
+    - StatusPaid
+    - StatusCancelled
+  internal_api_handlers.CreateCommissionRequest:
+    properties:
+      amount:
+        type: number
+      broker_id:
+        type: string
+      deal_id:
+        type: string
+    required:
+    - amount
+    - broker_id
+    - deal_id
+    type: object
+  response.PaginationMeta:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  response.Response:
+    properties:
+      data: {}
+      message:
+        type: string
+      meta:
+        $ref: '#/definitions/response.PaginationMeta'
+      statusCode:
+        type: integer
+      success:
+        type: boolean
+    type: object
+host: localhost:8085
+info:
+  contact:
+    email: support@swagger.io
+    name: API Support
+    url: http://www.swagger.io/support
+  description: Financial service for Toca ecosystem
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: Toca Financial API
+  version: "1.0"
+paths:
+  /commissions:
+    get:
+      consumes:
+      - application/json
+      description: List commissions with pagination
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List commissions
+      tags:
+      - commissions
+    post:
+      consumes:
+      - application/json
+      description: Create a new commission
+      parameters:
+      - description: Create Commission Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.CreateCommissionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Create commission
+      tags:
+      - commissions
+  /commissions/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a commission by its ID
+      parameters:
+      - description: Commission ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get commission by ID
+      tags:
+      - commissions
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

@@ -1,0 +1,62 @@
+import { createBrowserRouter } from "react-router";
+import { Layout } from "./components/Layout";
+import { Dashboard } from "./pages/Dashboard";
+import { Leads } from "./pages/Leads";
+import { Properties } from "./pages/Properties";
+import { Messages } from "./pages/Messages";
+import { Calendar } from "./pages/Calendar";
+import { LeadDetails } from "./pages/LeadDetails";
+import { PropertyDetails } from "./pages/PropertyDetails";
+import { Finance } from "./pages/Finance";
+import { ContractDetails } from "./pages/ContractDetails";
+import { Esteira } from "./pages/Esteira";
+import { Rentals } from "./pages/Rentals";
+import { Partners } from "./pages/Partners";
+import { Inadimplencia } from "./pages/Inadimplencia";
+import { Maintenance } from "./pages/Maintenance";
+import { LeadRoulette } from "./pages/LeadRoulette";
+import { Login } from "./pages/Login";
+import { CompanySelection } from "./pages/CompanySelection";
+import { Onboarding } from "./pages/Onboarding";
+import { Settings } from "./pages/Settings";
+import { AuditTrail } from "./pages/AuditTrail";
+import { Subscription } from "./pages/Subscription";
+import { Reports } from "./pages/Reports";
+import { ProtectedRoute } from "./components/ProtectedRoute";
+
+export const router = createBrowserRouter([
+  { path: "/login", Component: Login },
+  { path: "/company-selection", Component: CompanySelection },
+  { path: "/onboarding", Component: Onboarding },
+  {
+    element: <ProtectedRoute />,
+    children: [
+      {
+        path: "/",
+        Component: Layout,
+        children: [
+          { index: true, Component: Dashboard },
+          { path: "leads", Component: Leads },
+          { path: "leads/:id", Component: LeadDetails },
+          { path: "roleta", Component: LeadRoulette },
+          { path: "imoveis", Component: Properties },
+          { path: "imoveis/:id", Component: PropertyDetails },
+          { path: "contratos/:id", Component: ContractDetails },
+          { path: "esteira", Component: Esteira },
+          { path: "financeiro", Component: Finance },
+          { path: "inadimplencia", Component: Inadimplencia },
+          { path: "relatorios", Component: Reports },
+          { path: "locacao", Component: Rentals },
+          { path: "manutencao", Component: Maintenance },
+          { path: "parceiros", Component: Partners },
+          { path: "mensagens", Component: Messages },
+          { path: "agenda", Component: Calendar },
+          { path: "assinatura", Component: Subscription },
+          { path: "audit-trail", Component: AuditTrail },
+          { path: "configuracoes", Component: Settings },
+          { path: "*", Component: () => <div className="p-8 text-center text-slate-500 dark:text-slate-400">Pagina em construcao...</div> },
+        ],
+      },
+    ],
+  },
+]);

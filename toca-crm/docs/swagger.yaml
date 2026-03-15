@@ -1,0 +1,360 @@
+basePath: /api/v1
+definitions:
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead:
+    properties:
+      assigned_broker_id:
+        type: string
+      auth_id:
+        type: string
+      auth_provider:
+        type: string
+      created_at:
+        type: string
+      email:
+        type: string
+      history:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadHistory'
+        type: array
+      id:
+        type: string
+      last_interaction:
+        type: string
+      name:
+        type: string
+      password_hash:
+        type: string
+      phone:
+        type: string
+      property_ids:
+        items:
+          type: string
+        type: array
+      property_interest:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty'
+      source:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadSource'
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+    required:
+    - email
+    - id
+    - name
+    - phone
+    - source
+    - status
+    - tenant_id
+    type: object
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadAction:
+    enum:
+    - CREATED
+    - STATUS_CHANGED
+    - CONTACT_ATTEMPT
+    - CONTACTED
+    - PROPOSAL_SENT
+    - PROPOSAL_ACCEPTED
+    - PROPOSAL_REJECTED
+    - LOST
+    - CONVERTED
+    type: string
+    x-enum-varnames:
+    - LeadActionCreated
+    - LeadActionStatusChanged
+    - LeadActionContactAttempt
+    - LeadActionContacted
+    - LeadActionProposalSent
+    - LeadActionProposalAccepted
+    - LeadActionProposalRejected
+    - LeadActionLost
+    - LeadActionConverted
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadHistory:
+    properties:
+      action:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadAction'
+      details:
+        type: string
+      id:
+        type: string
+      lead_id:
+        type: string
+      new_status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus'
+      previous_status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus'
+      timestamp:
+        type: string
+      user_id:
+        type: string
+    required:
+    - action
+    - id
+    - lead_id
+    - timestamp
+    type: object
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty:
+    properties:
+      features:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.PropertyFeatures'
+      notes:
+        type: string
+      preferred_location:
+        type: string
+      price_range:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.PriceRange'
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.PropertyType'
+    required:
+    - preferred_location
+    - type
+    type: object
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadSource:
+    enum:
+    - WEBSITE
+    - REFERRAL
+    - SOCIAL
+    - MANUAL
+    - CAMPAIGN
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - LeadSourceWebsite
+    - LeadSourceReferral
+    - LeadSourceSocial
+    - LeadSourceManual
+    - LeadSourceCampaign
+    - LeadSourceOther
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus:
+    enum:
+    - NEW
+    - CONTACTED
+    - QUALIFIED
+    - PROPOSAL
+    - NEGOTIATION
+    - CONVERTED
+    - LOST
+    type: string
+    x-enum-varnames:
+    - LeadStatusNew
+    - LeadStatusContacted
+    - LeadStatusQualified
+    - LeadStatusProposal
+    - LeadStatusNegotiation
+    - LeadStatusConverted
+    - LeadStatusLost
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.PriceRange:
+    properties:
+      max:
+        minimum: 0
+        type: number
+      min:
+        minimum: 0
+        type: number
+    type: object
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.PropertyFeatures:
+    properties:
+      area_max:
+        minimum: 0
+        type: number
+      area_min:
+        minimum: 0
+        type: number
+      bathrooms:
+        minimum: 0
+        type: integer
+      bedrooms:
+        minimum: 0
+        type: integer
+      parking:
+        minimum: 0
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-crm_internal_domain_lead.PropertyType:
+    enum:
+    - APARTMENT
+    - HOUSE
+    - LAND
+    - COMMERCIAL
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - PropertyTypeApartment
+    - PropertyTypeHouse
+    - PropertyTypeLand
+    - PropertyTypeCommercial
+    - PropertyTypeOther
+  internal_api_handlers.CreateLeadRequest:
+    properties:
+      email:
+        type: string
+      name:
+        type: string
+      phone:
+        type: string
+      source:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadSource'
+    required:
+    - email
+    - name
+    - phone
+    - source
+    type: object
+  response.PaginationMeta:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  response.Response:
+    properties:
+      data: {}
+      message:
+        type: string
+      meta:
+        $ref: '#/definitions/response.PaginationMeta'
+      statusCode:
+        type: integer
+      success:
+        type: boolean
+    type: object
+host: localhost:8083
+info:
+  contact:
+    email: support@swagger.io
+    name: API Support
+    url: http://www.swagger.io/support
+  description: CRM service for Toca ecosystem
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: Toca CRM API
+  version: "1.0"
+paths:
+  /leads:
+    get:
+      consumes:
+      - application/json
+      description: List leads with pagination
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List leads
+      tags:
+      - leads
+    post:
+      consumes:
+      - application/json
+      description: Create a new lead
+      parameters:
+      - description: Create Lead Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.CreateLeadRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Create lead
+      tags:
+      - leads
+  /leads/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a lead by its ID
+      parameters:
+      - description: Lead ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get lead by ID
+      tags:
+      - leads
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
