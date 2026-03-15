@@ -9,11 +9,11 @@ import {
   Video,
   Info
 } from "lucide-react";
-import { initialConversations, Conversation } from "../data";
+import { Conversation } from "../data";
 import { clsx } from "clsx";
 
 export function Messages() {
-  const [conversations] = useState<Conversation[]>(initialConversations);
+  const [conversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string>(conversations[0]?.id);
   const [messageText, setMessageText] = useState("");
 

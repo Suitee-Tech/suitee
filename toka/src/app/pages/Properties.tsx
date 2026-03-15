@@ -13,7 +13,7 @@ import {
   X
 } from "lucide-react";
 import { useNavigate } from "react-router";
-import { initialProperties, PropertyStatus } from "../data";
+import { PropertyStatus } from "../data";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 

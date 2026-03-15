@@ -1,10 +1,11 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from "react";
 import { toast } from "sonner";
-import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, initialAppointments } from "../data";
+import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType } from "../data";
 import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
 import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, PropertyStatus as BackendPropertyStatus } from "../services/property.service";
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
 import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmentDTO } from "../services/calendar.service";
+import { brokerService, BrokerDTO } from "../services/broker.service";
 import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
 import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO } from "../services/deal.service";
@@ -220,72 +221,7 @@ const defaultContextValue: CRMContextType = {
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
 
-const initialAgents: Agent[] = [
-  { id: 'A-1', name: 'João Corretor', role: 'Corretor Captador' },
-  { id: 'A-2', name: 'Maria Silva', role: 'Corretor Atendente' },
-  { id: 'A-3', name: 'Ana Souza', role: 'Corretor Parceiro' },
-];
 
-const initialContractsMock: Contract[] = [
-  { id: 'CTR-001', propertyId: 'P-001', type: 'venda', client: 'João Silva', propertyTitle: 'Cobertura Duplex com Vista', value: 2500000, commissionPct: 6, status: 'Ativo', date: '2023-10-01' },
-  { id: 'CTR-002', propertyId: 'P-002', type: 'venda', client: 'Maria Santos', propertyTitle: 'Apartamento Moderno 3 Quartos', value: 1200000, commissionPct: 5, status: 'Ativo', date: '2023-10-15' },
-  { id: 'CTR-003', propertyId: 'P-003', type: 'locacao', client: 'Carlos Oliveira', propertyTitle: 'Casa em Condominio Fechado', value: 15000, commissionPct: 100, status: 'Ativo', date: '2023-10-20', index: 'IGPM', autoIndex: false, nextAdjustment: '20/10/2026' },
-  { id: 'CTR-004', propertyId: 'P-004', type: 'locacao', client: 'Fernanda Lima', propertyTitle: 'Studio Mobiliado', value: 3500, commissionPct: 100, status: 'Ativo', date: '2024-01-10', index: 'IPCA', autoIndex: true, nextAdjustment: '10/01/2027' },
-  { id: 'CTR-005', propertyId: 'P-005', type: 'locacao', client: 'Empresa XYZ', propertyTitle: 'Mansao Contemporanea', value: 35000, commissionPct: 100, status: 'Ativo', date: '2024-02-05', index: 'IGPM', autoIndex: true, nextAdjustment: '05/02/2027' },
-];
-
-const initialEsteiraDeals: EsteiraDeal[] = [
-  { id: 'NEG-2025-001', client: 'Carlos Almeida', property: 'Apto 402 - Vila Nova', type: 'Venda', value: 850000, stage: 'Proposta', date: 'Hoje', avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=150&h=150' },
-  { id: 'NEG-2025-002', client: 'Mariana Silva', property: 'Casa Cond. Giverny', type: 'Venda', value: 1250000, stage: 'Análise', date: 'Ontem', alerts: ['Aguardando CND Estadual'], avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=150&h=150' },
-  { id: 'NEG-2025-003', client: 'TechCorp S.A.', property: 'Sala Comercial 12', type: 'Locação', value: 4500, stage: 'Contrato', date: 'Há 2 dias', avatarUrl: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&q=80&w=150&h=150' },
-  { id: 'NEG-2025-004', client: 'Roberto Nogueira', property: 'Apto 101 - Centro', type: 'Venda', value: 520000, stage: 'Concluído', date: 'Há 5 dias', avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=150&h=150' },
-  { id: 'NEG-2025-005', client: 'Ana Paula', property: 'Lote 5 - Jardins', type: 'Venda', value: 320000, stage: 'Em Negociação', date: 'Hoje', alerts: ['Cliente pediu desconto'], avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150&h=150' },
-  { id: 'NEG-2025-006', client: 'Fernando Costa', property: 'Cobertura Duplex', type: 'Venda', value: 2150000, stage: 'Em Negociação', date: 'Há 1 dia', avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150&h=150' },
-];
-
-const initialTickets: MaintenanceTicket[] = [
-  { id: 'OS-2026-142', type: 'Manutenção', category: 'Infiltração', propertyId: 'P-001', propertyTitle: 'Apt 904 - Ed. Ville de France', contractId: 'CTR-2024-018', requester: 'Ricardo Tavares', profile: 'Inquilino', status: 'Em Análise', date: '10/03/2026', priority: 'Alta' },
-  { id: 'VIS-2026-088', type: 'Vistoria', category: 'Saída', propertyId: 'P-002', propertyTitle: 'Casa 3 Dorm - Residencial Green...', contractId: 'CTR-2023-087', requester: 'Automático', profile: 'Sistema', status: 'Agendado', date: '12/03/2026', priority: 'Média' },
-  { id: 'OS-2026-135', type: 'Manutenção', category: 'Elétrica', propertyId: 'P-003', propertyTitle: 'Loja Térrea 450m² - Av. Central', contractId: 'CTR-2024-053', requester: 'Supermercado Compra Fácil', profile: 'Inquilino', status: 'Aguardando Aprovação', date: '08/03/2026', priority: 'Alta' },
-  { id: 'VIS-2026-082', type: 'Vistoria', category: 'Entrada', propertyId: 'P-004', propertyTitle: 'Sala Médica 201 - Centro Clínico...', contractId: 'CTR-2024-099', requester: 'Automático', profile: 'Sistema', status: 'Concluído', date: '05/03/2026', priority: 'Baixa' },
-  { id: 'OS-2026-120', type: 'Manutenção', category: 'Pintura', propertyId: 'P-005', propertyTitle: 'Cobertura Linear - Ed. Vista...', contractId: 'CTR-2023-112', requester: 'Larissa Fernandes', profile: 'Proprietário', status: 'Orçamento Aprovado', date: '01/03/2026', priority: 'Baixa' },
-];
-
-const initialTransactions: Transaction[] = [
-  { id: 'TX-1001', contractId: 'CTR-001', type: 'receita', description: 'Aluguel - Outubro', value: 2500, date: '2025-10-05', status: 'Pago' },
-  { id: 'TX-1002', contractId: 'CTR-002', type: 'receita', description: 'Aluguel - Outubro', value: 3200, date: '2025-10-10', status: 'Pendente' },
-  { id: 'TX-1003', contractId: 'CTR-001', type: 'despesa', description: 'Serviço de Hidráulica - OS OS-2026-142', value: 350, date: '2025-10-12', status: 'Pendente' },
-  { id: 'TX-1004', contractId: 'CTR-003', type: 'despesa', description: 'Manutenção Elétrica - Troca de Fiação', value: 1200, date: '2025-10-15', status: 'Pendente' },
-  // --- Cobranças (charges) for rental contracts ---
-  // CTR-003 charges
-  { id: 'COB-003-001', contractId: 'CTR-003', type: 'receita', description: 'Aluguel - Marco/2026', category: 'Aluguel', value: 15000, date: '2026-03-10', dueDate: '10/03/2026', paymentDate: '08/03/2026', paymentMethod: 'PIX', status: 'Pago' },
-  { id: 'COB-003-002', contractId: 'CTR-003', type: 'receita', description: 'Aluguel - Abril/2026', category: 'Aluguel', value: 15000, date: '2026-04-10', dueDate: '10/04/2026', paymentDate: null, paymentMethod: null, status: 'Pendente' },
-  { id: 'COB-003-003', contractId: 'CTR-003', type: 'receita', description: 'Condominio - Marco/2026', category: 'Condominio', value: 850, date: '2026-03-05', dueDate: '05/03/2026', paymentDate: '05/03/2026', paymentMethod: 'Boleto', status: 'Pago' },
-  { id: 'COB-003-004', contractId: 'CTR-003', type: 'receita', description: 'Condominio - Abril/2026', category: 'Condominio', value: 850, date: '2026-04-05', dueDate: '05/04/2026', paymentDate: null, paymentMethod: null, status: 'Pendente' },
-  { id: 'COB-003-005', contractId: 'CTR-003', type: 'receita', description: 'IPTU - Marco/2026', category: 'IPTU', value: 420, date: '2026-03-10', dueDate: '10/03/2026', paymentDate: '10/03/2026', paymentMethod: 'Debito Automatico', status: 'Pago' },
-  { id: 'COB-003-006', contractId: 'CTR-003', type: 'receita', description: 'Aluguel - Fevereiro/2026', category: 'Aluguel', value: 15000, date: '2026-02-10', dueDate: '10/02/2026', paymentDate: null, paymentMethod: null, status: 'Em Atraso' },
-  { id: 'COB-003-007', contractId: 'CTR-003', type: 'receita', description: 'Multa Atraso - Fevereiro/2026', category: 'Multa', value: 300, date: '2026-02-11', dueDate: '11/02/2026', paymentDate: null, paymentMethod: null, status: 'Em Atraso' },
-  { id: 'COB-003-008', contractId: 'CTR-003', type: 'receita', description: 'Energia - Fevereiro/2026', category: 'Energia', value: 320, date: '2026-02-20', dueDate: '20/02/2026', paymentDate: null, paymentMethod: null, status: 'Em Atraso' },
-  // CTR-004 charges
-  { id: 'COB-004-001', contractId: 'CTR-004', type: 'receita', description: 'Aluguel - Marco/2026', category: 'Aluguel', value: 3500, date: '2026-03-10', dueDate: '10/03/2026', paymentDate: '09/03/2026', paymentMethod: 'PIX', status: 'Pago' },
-  { id: 'COB-004-002', contractId: 'CTR-004', type: 'receita', description: 'Aluguel - Abril/2026', category: 'Aluguel', value: 3500, date: '2026-04-10', dueDate: '10/04/2026', paymentDate: null, paymentMethod: null, status: 'Pendente' },
-  { id: 'COB-004-003', contractId: 'CTR-004', type: 'receita', description: 'Condominio - Marco/2026', category: 'Condominio', value: 450, date: '2026-03-05', dueDate: '05/03/2026', paymentDate: '05/03/2026', paymentMethod: 'Boleto', status: 'Pago' },
-  // CTR-005 charges
-  { id: 'COB-005-001', contractId: 'CTR-005', type: 'receita', description: 'Aluguel - Marco/2026', category: 'Aluguel', value: 35000, date: '2026-03-05', dueDate: '05/03/2026', paymentDate: '04/03/2026', paymentMethod: 'Transferencia', status: 'Pago' },
-  { id: 'COB-005-002', contractId: 'CTR-005', type: 'receita', description: 'Aluguel - Abril/2026', category: 'Aluguel', value: 35000, date: '2026-04-05', dueDate: '05/04/2026', paymentDate: null, paymentMethod: null, status: 'Pendente' },
-  // --- Repasses for rental contracts ---
-  // CTR-003 repasses
-  { id: 'REP-003-001', contractId: 'CTR-003', type: 'repasse', description: 'Repasse - Marco/2026', value: 12420, date: '2026-03-15', status: 'Pago', month: 'Marco/2026', grossValue: 15000, adminFee: 1200, maintenanceDeductions: 0, utilityDeductions: 1380, paymentDate: '15/03/2026' },
-  { id: 'REP-003-002', contractId: 'CTR-003', type: 'repasse', description: 'Repasse - Fevereiro/2026', value: 12070, date: '2026-02-15', status: 'Pago', month: 'Fevereiro/2026', grossValue: 15000, adminFee: 1200, maintenanceDeductions: 350, utilityDeductions: 1380, paymentDate: '15/02/2026' },
-  { id: 'REP-003-003', contractId: 'CTR-003', type: 'repasse', description: 'Repasse - Janeiro/2026', value: 12420, date: '2026-01-15', status: 'Pago', month: 'Janeiro/2026', grossValue: 15000, adminFee: 1200, maintenanceDeductions: 0, utilityDeductions: 1380, paymentDate: '15/01/2026' },
-  { id: 'REP-003-004', contractId: 'CTR-003', type: 'repasse', description: 'Repasse - Abril/2026', value: 12420, date: '2026-04-15', status: 'Pendente', month: 'Abril/2026', grossValue: 15000, adminFee: 1200, maintenanceDeductions: 0, utilityDeductions: 1380, paymentDate: null },
-  // CTR-004 repasses
-  { id: 'REP-004-001', contractId: 'CTR-004', type: 'repasse', description: 'Repasse - Marco/2026', value: 2870, date: '2026-03-15', status: 'Pago', month: 'Marco/2026', grossValue: 3500, adminFee: 280, maintenanceDeductions: 0, utilityDeductions: 350, paymentDate: '15/03/2026' },
-  { id: 'REP-004-002', contractId: 'CTR-004', type: 'repasse', description: 'Repasse - Abril/2026', value: 2870, date: '2026-04-15', status: 'Pendente', month: 'Abril/2026', grossValue: 3500, adminFee: 280, maintenanceDeductions: 0, utilityDeductions: 350, paymentDate: null },
-  // CTR-005 repasses
-  { id: 'REP-005-001', contractId: 'CTR-005', type: 'repasse', description: 'Repasse - Marco/2026', value: 29200, date: '2026-03-15', status: 'Pago', month: 'Marco/2026', grossValue: 35000, adminFee: 2800, maintenanceDeductions: 0, utilityDeductions: 3000, paymentDate: '15/03/2026' },
-  { id: 'REP-005-002', contractId: 'CTR-005', type: 'repasse', description: 'Repasse - Abril/2026', value: 29200, date: '2026-04-15', status: 'Pendente', month: 'Abril/2026', grossValue: 35000, adminFee: 2800, maintenanceDeductions: 0, utilityDeductions: 3000, paymentDate: null },
-];
 
 const FIELD_LABELS: Record<string, string> = {
   status: 'Status',
@@ -341,62 +277,6 @@ const FIELD_LABELS: Record<string, string> = {
   city: 'Cidade',
 };
 
-const initialAuditLog: AuditLogEntry[] = [
-  // Transaction audit entries
-  { id: 'AUD-001', entityType: 'transaction', entityId: 'COB-003-001', action: 'criacao', changes: [{ field: 'status', oldValue: '', newValue: 'Pendente' }], timestamp: '2026-03-01T09:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-002', entityType: 'transaction', entityId: 'COB-003-001', action: 'status_change', changes: [{ field: 'status', oldValue: 'Pendente', newValue: 'Pago' }, { field: 'paymentDate', oldValue: '', newValue: '08/03/2026' }, { field: 'paymentMethod', oldValue: '', newValue: 'PIX' }], timestamp: '2026-03-08T14:32:00', user: 'Maria Silva' },
-  { id: 'AUD-003', entityType: 'transaction', entityId: 'REP-003-001', action: 'criacao', changes: [{ field: 'status', oldValue: '', newValue: 'Pendente' }], timestamp: '2026-03-10T10:00:00', user: 'Sistema' },
-  { id: 'AUD-004', entityType: 'transaction', entityId: 'REP-003-001', action: 'status_change', changes: [{ field: 'status', oldValue: 'Pendente', newValue: 'Pago' }, { field: 'paymentDate', oldValue: '', newValue: '15/03/2026' }], timestamp: '2026-03-15T11:20:00', user: 'Joao Corretor' },
-  { id: 'AUD-005', entityType: 'transaction', entityId: 'COB-003-006', action: 'criacao', changes: [{ field: 'status', oldValue: '', newValue: 'Pendente' }], timestamp: '2026-02-01T09:00:00', user: 'Sistema' },
-  { id: 'AUD-006', entityType: 'transaction', entityId: 'COB-003-006', action: 'status_change', changes: [{ field: 'status', oldValue: 'Pendente', newValue: 'Em Atraso' }], timestamp: '2026-02-11T00:00:00', user: 'Sistema' },
-  { id: 'AUD-007', entityType: 'transaction', entityId: 'COB-003-003', action: 'edicao', changes: [{ field: 'value', oldValue: 'R$ 800,00', newValue: 'R$ 850,00' }], timestamp: '2026-03-04T16:45:00', user: 'Maria Silva' },
-  { id: 'AUD-008', entityType: 'transaction', entityId: 'REP-003-002', action: 'edicao', changes: [{ field: 'maintenanceDeductions', oldValue: 'R$ 0,00', newValue: 'R$ 350,00' }, { field: 'value', oldValue: 'R$ 12.420,00', newValue: 'R$ 12.070,00' }], timestamp: '2026-02-14T09:30:00', user: 'Joao Corretor' },
-
-  // Contract audit entries
-  { id: 'AUD-C01', entityType: 'contract', entityId: 'CTR-003', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Locacao' }, { field: 'Cliente', oldValue: '', newValue: 'Carlos Oliveira' }, { field: 'Valor', oldValue: '', newValue: 'R$ 15.000,00' }], timestamp: '2023-10-20T10:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-C02', entityType: 'contract', entityId: 'CTR-003', action: 'edicao', changes: [{ field: 'Indice de Reajuste', oldValue: 'IPCA', newValue: 'IGPM' }], timestamp: '2024-06-15T14:20:00', user: 'Maria Silva' },
-  { id: 'AUD-C03', entityType: 'contract', entityId: 'CTR-004', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Locacao' }, { field: 'Cliente', oldValue: '', newValue: 'Fernanda Lima' }, { field: 'Valor', oldValue: '', newValue: 'R$ 3.500,00' }], timestamp: '2024-01-10T09:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-C04', entityType: 'contract', entityId: 'CTR-005', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Locacao' }, { field: 'Cliente', oldValue: '', newValue: 'Empresa XYZ' }, { field: 'Valor', oldValue: '', newValue: 'R$ 35.000,00' }], timestamp: '2024-02-05T11:30:00', user: 'Joao Corretor' },
-  { id: 'AUD-C05', entityType: 'contract', entityId: 'CTR-001', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Venda' }, { field: 'Cliente', oldValue: '', newValue: 'Joao Silva' }, { field: 'Valor', oldValue: '', newValue: 'R$ 2.500.000,00' }], timestamp: '2023-10-01T08:30:00', user: 'Joao Corretor' },
-  { id: 'AUD-C06', entityType: 'contract', entityId: 'CTR-004', action: 'edicao', changes: [{ field: 'Reajuste Automatico', oldValue: 'Nao', newValue: 'Sim' }], timestamp: '2025-01-10T16:00:00', user: 'Ana Souza' },
-
-  // Document audit entries
-  { id: 'AUD-D01', entityType: 'document', entityId: 'DOC-003-001', action: 'criacao', changes: [{ field: 'Nome', oldValue: '', newValue: 'Contrato de Locacao Residencial' }, { field: 'Categoria', oldValue: '', newValue: 'contrato' }], timestamp: '2023-10-20T10:30:00', user: 'Joao Corretor' },
-  { id: 'AUD-D02', entityType: 'document', entityId: 'DOC-003-001', action: 'status_change', changes: [{ field: 'Status', oldValue: 'pendente_assinatura', newValue: 'assinado' }], timestamp: '2023-10-22T10:05:00', user: 'Sistema' },
-  { id: 'AUD-D03', entityType: 'document', entityId: 'DOC-003-004', action: 'criacao', changes: [{ field: 'Nome', oldValue: '', newValue: 'Aditivo de Reajuste 2026' }, { field: 'Categoria', oldValue: '', newValue: 'aditivo' }], timestamp: '2026-03-01T09:15:00', user: 'Joao Corretor' },
-  { id: 'AUD-D04', entityType: 'document', entityId: 'DOC-003-007', action: 'criacao', changes: [{ field: 'Nome', oldValue: '', newValue: 'Notificacao de Debito - Fevereiro' }, { field: 'Categoria', oldValue: '', newValue: 'notificacao' }], timestamp: '2026-02-25T11:00:00', user: 'Sistema' },
-  { id: 'AUD-D05', entityType: 'document', entityId: 'DOC-003-007', action: 'edicao', changes: [{ field: 'Observacoes', oldValue: '', newValue: 'Notificacao extrajudicial referente a inadimplencia de Fevereiro/2026' }], timestamp: '2026-02-25T11:15:00', user: 'Maria Silva' },
-  { id: 'AUD-D06', entityType: 'document', entityId: 'DOC-004-002', action: 'status_change', changes: [{ field: 'Status', oldValue: 'pendente_assinatura', newValue: 'parcialmente_assinado' }], timestamp: '2024-01-10T16:05:00', user: 'Sistema' },
-  { id: 'AUD-D07', entityType: 'document', entityId: 'DOC-005-001', action: 'criacao', changes: [{ field: 'Nome', oldValue: '', newValue: 'Contrato de Locacao Comercial' }, { field: 'Categoria', oldValue: '', newValue: 'contrato' }], timestamp: '2024-02-05T14:00:00', user: 'Joao Corretor' },
-
-  // Ticket audit entries
-  { id: 'AUD-T01', entityType: 'ticket', entityId: 'OS-2026-142', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Manutencao' }, { field: 'Categoria', oldValue: '', newValue: 'Infiltracao' }, { field: 'Prioridade', oldValue: '', newValue: 'Alta' }], timestamp: '2026-03-10T08:00:00', user: 'Ricardo Tavares' },
-  { id: 'AUD-T02', entityType: 'ticket', entityId: 'VIS-2026-088', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Vistoria' }, { field: 'Categoria', oldValue: '', newValue: 'Saida' }, { field: 'Prioridade', oldValue: '', newValue: 'Media' }], timestamp: '2026-03-11T09:00:00', user: 'Sistema' },
-  { id: 'AUD-T03', entityType: 'ticket', entityId: 'OS-2026-135', action: 'criacao', changes: [{ field: 'Tipo', oldValue: '', newValue: 'Manutencao' }, { field: 'Categoria', oldValue: '', newValue: 'Eletrica' }, { field: 'Prioridade', oldValue: '', newValue: 'Alta' }], timestamp: '2026-03-08T10:30:00', user: 'Supermercado Compra Facil' },
-  { id: 'AUD-T04', entityType: 'ticket', entityId: 'OS-2026-135', action: 'status_change', changes: [{ field: 'Status', oldValue: 'Em Analise', newValue: 'Aguardando Aprovacao' }], timestamp: '2026-03-09T15:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-T05', entityType: 'ticket', entityId: 'VIS-2026-082', action: 'status_change', changes: [{ field: 'Status', oldValue: 'Agendado', newValue: 'Concluido' }], timestamp: '2026-03-05T17:00:00', user: 'Ana Souza' },
-  { id: 'AUD-T06', entityType: 'ticket', entityId: 'OS-2026-120', action: 'edicao', changes: [{ field: 'Prioridade', oldValue: 'Media', newValue: 'Baixa' }, { field: 'Status', oldValue: 'Aguardando Aprovacao', newValue: 'Orcamento Aprovado' }], timestamp: '2026-03-02T14:30:00', user: 'Larissa Fernandes' },
-
-  // Deal audit entries
-  { id: 'AUD-N01', entityType: 'deal', entityId: 'NEG-2025-001', action: 'criacao', changes: [{ field: 'Cliente', oldValue: '', newValue: 'Carlos Almeida' }, { field: 'Imovel', oldValue: '', newValue: 'Apto 402 - Vila Nova' }, { field: 'Tipo', oldValue: '', newValue: 'Venda' }, { field: 'Valor', oldValue: '', newValue: 'R$ 850.000' }], timestamp: '2026-03-10T08:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-N02', entityType: 'deal', entityId: 'NEG-2025-001', action: 'status_change', changes: [{ field: 'Etapa', oldValue: 'Em Negociacao', newValue: 'Proposta' }], timestamp: '2026-03-11T10:30:00', user: 'Joao Corretor' },
-  { id: 'AUD-N03', entityType: 'deal', entityId: 'NEG-2025-002', action: 'criacao', changes: [{ field: 'Cliente', oldValue: '', newValue: 'Mariana Silva' }, { field: 'Imovel', oldValue: '', newValue: 'Casa Cond. Giverny' }, { field: 'Tipo', oldValue: '', newValue: 'Venda' }, { field: 'Valor', oldValue: '', newValue: 'R$ 1.250.000' }], timestamp: '2026-03-09T14:00:00', user: 'Maria Silva' },
-  { id: 'AUD-N04', entityType: 'deal', entityId: 'NEG-2025-002', action: 'status_change', changes: [{ field: 'Etapa', oldValue: 'Proposta', newValue: 'Analise' }], timestamp: '2026-03-10T16:00:00', user: 'Maria Silva' },
-  { id: 'AUD-N05', entityType: 'deal', entityId: 'NEG-2025-003', action: 'criacao', changes: [{ field: 'Cliente', oldValue: '', newValue: 'TechCorp S.A.' }, { field: 'Imovel', oldValue: '', newValue: 'Sala Comercial 12' }, { field: 'Tipo', oldValue: '', newValue: 'Locacao' }], timestamp: '2026-03-08T09:00:00', user: 'Ana Souza' },
-  { id: 'AUD-N06', entityType: 'deal', entityId: 'NEG-2025-003', action: 'status_change', changes: [{ field: 'Etapa', oldValue: 'Analise', newValue: 'Contrato' }], timestamp: '2026-03-10T11:00:00', user: 'Ana Souza' },
-  { id: 'AUD-N07', entityType: 'deal', entityId: 'NEG-2025-004', action: 'status_change', changes: [{ field: 'Etapa', oldValue: 'Contrato', newValue: 'Concluido' }], timestamp: '2026-03-07T17:30:00', user: 'Joao Corretor' },
-  { id: 'AUD-N08', entityType: 'deal', entityId: 'NEG-2025-005', action: 'criacao', changes: [{ field: 'Cliente', oldValue: '', newValue: 'Ana Paula' }, { field: 'Imovel', oldValue: '', newValue: 'Lote 5 - Jardins' }, { field: 'Tipo', oldValue: '', newValue: 'Venda' }], timestamp: '2026-03-12T08:30:00', user: 'Joao Corretor' },
-  { id: 'AUD-N09', entityType: 'deal', entityId: 'NEG-2025-006', action: 'edicao', changes: [{ field: 'Valor', oldValue: 'R$ 2.000.000', newValue: 'R$ 2.150.000' }], timestamp: '2026-03-11T15:00:00', user: 'Joao Corretor' },
-
-  // Property audit entries
-  { id: 'AUD-P01', entityType: 'property', entityId: 'P-001', action: 'criacao', changes: [{ field: 'Titulo', oldValue: '', newValue: 'Cobertura Duplex com Vista' }, { field: 'Tipo', oldValue: '', newValue: 'Apartamento' }, { field: 'Status', oldValue: '', newValue: 'Disponivel' }], timestamp: '2023-08-15T10:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-P02', entityType: 'property', entityId: 'P-001', action: 'status_change', changes: [{ field: 'Status', oldValue: 'Disponivel', newValue: 'Vendido' }], timestamp: '2023-10-01T09:00:00', user: 'Sistema' },
-  { id: 'AUD-P03', entityType: 'property', entityId: 'P-002', action: 'criacao', changes: [{ field: 'Titulo', oldValue: '', newValue: 'Apartamento Moderno 3 Quartos' }, { field: 'Tipo', oldValue: '', newValue: 'Apartamento' }], timestamp: '2023-09-01T11:00:00', user: 'Maria Silva' },
-  { id: 'AUD-P04', entityType: 'property', entityId: 'P-003', action: 'status_change', changes: [{ field: 'Status', oldValue: 'Disponivel', newValue: 'Alugado' }], timestamp: '2023-10-20T10:30:00', user: 'Sistema' },
-  { id: 'AUD-P05', entityType: 'property', entityId: 'P-003', action: 'edicao', changes: [{ field: 'Preco', oldValue: 'R$ 14.000', newValue: 'R$ 15.000' }], timestamp: '2023-10-18T14:00:00', user: 'Joao Corretor' },
-  { id: 'AUD-P06', entityType: 'property', entityId: 'P-004', action: 'criacao', changes: [{ field: 'Titulo', oldValue: '', newValue: 'Studio Mobiliado' }, { field: 'Tipo', oldValue: '', newValue: 'Apartamento' }, { field: 'Status', oldValue: '', newValue: 'Disponivel' }], timestamp: '2023-12-01T09:00:00', user: 'Ana Souza' },
-  { id: 'AUD-P07', entityType: 'property', entityId: 'P-005', action: 'edicao', changes: [{ field: 'Area', oldValue: '450', newValue: '480' }, { field: 'Quartos', oldValue: '4', newValue: '5' }], timestamp: '2024-01-20T16:30:00', user: 'Joao Corretor' },
-];
 
 const statusMapReverse: Record<string, LeadStatus> = {
   'NEW': 'Novo',
@@ -528,11 +408,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
 
   const [properties, setProperties] = useState<Property[]>([]);
-  const [contracts, setContracts] = useState<Contract[]>(initialContractsMock);
-  const [deals, setDeals] = useState<EsteiraDeal[]>(initialEsteiraDeals);
-  const [tickets, setTickets] = useState<MaintenanceTicket[]>(initialTickets);
+  const [contracts, setContracts] = useState<Contract[]>([]);
+  const [deals, setDeals] = useState<EsteiraDeal[]>([]);
+  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [agents] = useState<Agent[]>(initialAgents);
+  const [agents, setAgents] = useState<Agent[]>([]);
 
   useEffect(() => {
     if (isAuthenticated && user?.current_company_id) {
@@ -541,12 +421,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchDeals();
       fetchTickets();
       fetchAppointments();
+      fetchBrokers();
     } else {
       setLeads([]);
       setProperties([]);
       setDeals([]);
       setTickets([]);
       setAppointments([]);
+      setAgents([]);
+      setContracts([]);
     }
   }, [isAuthenticated, user?.current_company_id]);
 
@@ -691,70 +574,31 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
-  const [documents, setDocuments] = useState<ContractDocument[]>([
-    // CTR-003 documents
-    {
-      id: 'DOC-003-001', contractId: 'CTR-003', name: 'Contrato de Locacao Residencial', category: 'contrato', fileType: 'PDF', fileSize: 2450000, uploadDate: '20/10/2023', uploadedBy: 'Joao Corretor', status: 'assinado', signers: [
-        { id: 'S-001', name: 'Carlos Oliveira', email: 'carlos@email.com', role: 'Inquilino', status: 'assinado', signedAt: '21/10/2023 14:32' },
-        { id: 'S-002', name: 'Roberto Mendes', email: 'roberto@email.com', role: 'Proprietario', status: 'assinado', signedAt: '22/10/2023 09:15' },
-        { id: 'S-003', name: 'Joao Corretor', email: 'joao@imobiliaria.com', role: 'Testemunha', status: 'assinado', signedAt: '22/10/2023 10:00' },
-      ]
-    },
-    {
-      id: 'DOC-003-002', contractId: 'CTR-003', name: 'Laudo de Vistoria de Entrada', category: 'vistoria', fileType: 'PDF', fileSize: 8900000, uploadDate: '19/10/2023', uploadedBy: 'Joao Corretor', status: 'assinado', signers: [
-        { id: 'S-004', name: 'Carlos Oliveira', email: 'carlos@email.com', role: 'Inquilino', status: 'assinado', signedAt: '20/10/2023 11:00' },
-        { id: 'S-005', name: 'Roberto Mendes', email: 'roberto@email.com', role: 'Proprietario', status: 'assinado', signedAt: '20/10/2023 15:30' },
-      ]
-    },
-    {
-      id: 'DOC-003-003', contractId: 'CTR-003', name: 'Aditivo de Reajuste 2025', category: 'aditivo', fileType: 'PDF', fileSize: 540000, uploadDate: '15/10/2025', uploadedBy: 'Maria Silva', status: 'assinado', signers: [
-        { id: 'S-006', name: 'Carlos Oliveira', email: 'carlos@email.com', role: 'Inquilino', status: 'assinado', signedAt: '16/10/2025 08:45' },
-        { id: 'S-007', name: 'Roberto Mendes', email: 'roberto@email.com', role: 'Proprietario', status: 'assinado', signedAt: '17/10/2025 14:20' },
-      ]
-    },
-    {
-      id: 'DOC-003-004', contractId: 'CTR-003', name: 'Aditivo de Reajuste 2026', category: 'aditivo', fileType: 'PDF', fileSize: 580000, uploadDate: '01/03/2026', uploadedBy: 'Joao Corretor', status: 'pendente_assinatura', signers: [
-        { id: 'S-008', name: 'Carlos Oliveira', email: 'carlos@email.com', role: 'Inquilino', status: 'pendente' },
-        { id: 'S-009', name: 'Roberto Mendes', email: 'roberto@email.com', role: 'Proprietario', status: 'pendente' },
-      ], expiresAt: '31/03/2026'
-    },
-    { id: 'DOC-003-005', contractId: 'CTR-003', name: 'Seguro Incendio - Apolice 2026', category: 'outros', fileType: 'PDF', fileSize: 1200000, uploadDate: '05/01/2026', uploadedBy: 'Maria Silva', status: 'assinado', signers: [] },
-    {
-      id: 'DOC-003-006', contractId: 'CTR-003', name: 'Procuracao para Administracao', category: 'procuracao', fileType: 'PDF', fileSize: 320000, uploadDate: '18/10/2023', uploadedBy: 'Joao Corretor', status: 'assinado', signers: [
-        { id: 'S-010', name: 'Roberto Mendes', email: 'roberto@email.com', role: 'Proprietario', status: 'assinado', signedAt: '19/10/2023 16:00' },
-      ]
-    },
-    { id: 'DOC-003-007', contractId: 'CTR-003', name: 'Notificacao de Debito - Fevereiro', category: 'notificacao', fileType: 'PDF', fileSize: 180000, uploadDate: '25/02/2026', uploadedBy: 'Sistema', status: 'rascunho', signers: [], notes: 'Notificacao extrajudicial referente a inadimplencia de Fevereiro/2026' },
-    // CTR-004 documents
-    {
-      id: 'DOC-004-001', contractId: 'CTR-004', name: 'Contrato de Locacao - Studio', category: 'contrato', fileType: 'PDF', fileSize: 2100000, uploadDate: '10/01/2024', uploadedBy: 'Joao Corretor', status: 'assinado', signers: [
-        { id: 'S-011', name: 'Fernanda Lima', email: 'fernanda@email.com', role: 'Inquilino', status: 'assinado', signedAt: '11/01/2024 10:30' },
-        { id: 'S-012', name: 'Andre Costa', email: 'andre@email.com', role: 'Proprietario', status: 'assinado', signedAt: '12/01/2024 09:00' },
-      ]
-    },
-    {
-      id: 'DOC-004-002', contractId: 'CTR-004', name: 'Laudo de Vistoria de Entrada', category: 'vistoria', fileType: 'PDF', fileSize: 6500000, uploadDate: '09/01/2024', uploadedBy: 'Ana Souza', status: 'parcialmente_assinado', signers: [
-        { id: 'S-013', name: 'Fernanda Lima', email: 'fernanda@email.com', role: 'Inquilino', status: 'assinado', signedAt: '10/01/2024 16:00' },
-        { id: 'S-014', name: 'Andre Costa', email: 'andre@email.com', role: 'Proprietario', status: 'pendente' },
-      ]
-    },
-    // CTR-005 documents
-    {
-      id: 'DOC-005-001', contractId: 'CTR-005', name: 'Contrato de Locacao Comercial', category: 'contrato', fileType: 'PDF', fileSize: 3800000, uploadDate: '05/02/2024', uploadedBy: 'Joao Corretor', status: 'assinado', signers: [
-        { id: 'S-015', name: 'Empresa XYZ', email: 'juridico@xyz.com', role: 'Inquilino', status: 'assinado', signedAt: '06/02/2024 11:00' },
-        { id: 'S-016', name: 'Patricia Alves', email: 'patricia@email.com', role: 'Proprietario', status: 'assinado', signedAt: '07/02/2024 14:30' },
-      ]
-    },
-    { id: 'DOC-005-002', contractId: 'CTR-005', name: 'Recibo de Caucao', category: 'recibo', fileType: 'PDF', fileSize: 95000, uploadDate: '05/02/2024', uploadedBy: 'Joao Corretor', status: 'assinado', signers: [] },
-  ]);
+  const fetchBrokers = async () => {
+    try {
+      const response = await brokerService.getAll();
+      const brokersData: BrokerDTO[] = response.data?.data || [];
+      const mappedAgents: Agent[] = brokersData.map((b) => ({
+        id: b.id,
+        name: b.name,
+        role: b.role,
+        avatar: b.avatar,
+      }));
+      setAgents(mappedAgents);
+    } catch (error) {
+      console.error("Erro ao buscar corretores:", error);
+    }
+  };
+
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [documents, setDocuments] = useState<ContractDocument[]>([]);
 
   // Audit Trail State
-  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(initialAuditLog);
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
 
   // Lead Roulette State
   const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
-  const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>(initialAgents.map(a => a.id));
+  const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
 
   // Fetch roulette config on auth
   useEffect(() => {
@@ -1417,7 +1261,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   };
 
   // === Appointments / Agenda ===
-  const [appointments, setAppointments] = useState<Appointment[]>(initialAppointments);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
 
   const addAppointment = async (apt: Omit<Appointment, 'id' | 'createdAt'>) => {
     try {
