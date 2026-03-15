@@ -1,6 +1,6 @@
 import api from './api';
 
-export type DealStatus = 
+export type DealStatus =
   | 'NEGOTIATION'
   | 'PROPOSAL'
   | 'ANALYSIS'
@@ -9,6 +9,17 @@ export type DealStatus =
   | 'CANCELLED';
 
 export type DealType = 'SALE' | 'RENT';
+
+/** Role of a broker in a deal (captador, visitador, fechamento) */
+export type BrokerParticipationRole = 'captador' | 'visitador' | 'fechamento';
+
+/** Tracks a broker's participation in a deal for history and commission split */
+export interface BrokerParticipation {
+  broker_id: string;
+  role: BrokerParticipationRole;
+  commission?: number;
+  percentage?: number;
+}
 
 export interface Proposal {
   id: string;
@@ -46,8 +57,13 @@ export interface DealDTO {
   status: DealStatus;
   property_id: string;
   owner_id: string;
+  /** Lead/Client ID — buyer or tenant */
   customer_id: string;
+  /** Explicit lead reference (preserved through lead→client conversion) */
+  lead_id?: string;
   broker_id: string;
+  /** Broker participations: captador, visitador, fechamento with commission split */
+  broker_participations?: BrokerParticipation[];
   value: number;
   commission: number;
   created_at: string;
@@ -62,7 +78,10 @@ export interface CreateDealDTO {
   type: DealType;
   property_id: string;
   owner_id: string;
+  /** Lead/Client ID — buyer or tenant */
   customer_id: string;
+  /** Explicit lead ID if different from customer_id */
+  lead_id?: string;
   broker_id: string;
   value: number;
 }
@@ -96,6 +115,13 @@ export interface AddSignerDTO {
 export interface UpdateSignerStatusDTO {
   status: 'PENDING' | 'SIGNED' | 'REJECTED';
   signature_url?: string;
+}
+
+export interface AddBrokerParticipationDTO {
+  broker_id: string;
+  role: BrokerParticipationRole;
+  commission?: number;
+  percentage?: number;
 }
 
 export interface DealStats {
@@ -144,6 +170,14 @@ class DealService {
 
   async updateSignerStatus(id: string, signerId: string, data: UpdateSignerStatusDTO) {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers/${signerId}`, data);
+  }
+
+  /**
+   * Add a broker with a role (captador, visitador, fechamento) to a deal.
+   * Used to track participation for history and commission split.
+   */
+  async addBrokerParticipation(id: string, data: AddBrokerParticipationDTO) {
+    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, data);
   }
 }
 

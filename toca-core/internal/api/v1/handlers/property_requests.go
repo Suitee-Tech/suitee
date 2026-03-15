@@ -78,3 +78,28 @@ func (r *UpdatePropertyRequest) ToDomain(id string) *property.Property {
 	p.ID = id
 	return p
 }
+
+// AddInterestedLeadRequest is used when adding a lead to a property's interest list.
+type AddInterestedLeadRequest struct {
+	LeadID string `json:"lead_id" binding:"required"`
+	Source string `json:"source,omitempty"`
+}
+
+// AddCapturingBrokerRequest is used when adding a capturing broker to a property.
+type AddCapturingBrokerRequest struct {
+	BrokerID string `json:"broker_id" binding:"required"`
+	Creci    string `json:"creci,omitempty"`
+	Role     string `json:"role" binding:"required,oneof=captador co_captador visitador fechamento"`
+}
+
+// AddOwnerRequest is used when adding an owner to a property.
+type AddOwnerRequest struct {
+	OwnerID    string  `json:"owner_id" binding:"required"`
+	OwnerType  string  `json:"owner_type" binding:"required,oneof=person company"`
+	Percentage float64 `json:"percentage,omitempty"`
+}
+
+// SetActiveDealRequest is used when linking a deal to a property.
+type SetActiveDealRequest struct {
+	DealID string `json:"deal_id"` // empty string clears the active deal
+}

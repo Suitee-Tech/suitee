@@ -33,9 +33,31 @@ type Property struct {
 
 	Legal Legal `json:"legal,omitempty"`
 
+	// Legacy single owner/broker (kept for backward compatibility)
 	Owner   OwnerRef   `json:"owner"`
 	Broker  BrokerRef  `json:"broker,omitempty"`
 	Company CompanyRef `json:"company,omitempty"`
+
+	// Multi-owner support: multiple owners with ownership percentage
+	Owners []OwnerRef `json:"owners,omitempty" bson:"owners,omitempty"`
+
+	// Capturing brokers: multiple brokers with roles (captador, co_captador, etc.)
+	CapturingBrokers []CapturingBrokerRef `json:"capturing_brokers,omitempty" bson:"capturing_brokers,omitempty"`
+
+	// Available business types: a property can be available for sale, rent and/or exchange simultaneously
+	AvailableFor []ListingType `json:"available_for,omitempty" bson:"available_for,omitempty"`
+
+	// IntermediationContractID references the intermediation/administration/brokerage contract
+	IntermediationContractID string `json:"intermediation_contract_id,omitempty" bson:"intermediation_contract_id,omitempty"`
+
+	// InterestedLeads lists leads that expressed interest in this property
+	InterestedLeads []InterestedLeadRef `json:"interested_leads,omitempty" bson:"interested_leads,omitempty"`
+
+	// ActiveDealID references the current active deal (negotiation) for this property
+	ActiveDealID string `json:"active_deal_id,omitempty" bson:"active_deal_id,omitempty"`
+
+	// PartnershipPortfolio indicates this property is shared in the partnership portfolio
+	PartnershipPortfolio bool `json:"partnership_portfolio,omitempty" bson:"partnership_portfolio,omitempty"`
 
 	Tags []string `json:"tags,omitempty"`
 
@@ -44,19 +66,24 @@ type Property struct {
 }
 
 type PropertyFilter struct {
-	TenantID      string
-	Query         string
-	Status        PropertyStatus
-	PropertyType  PropertyType
-	ListingType   ListingType
-	MinPrice      *float64
-	MaxPrice      *float64
-	MinBedrooms   *int
-	MinBathrooms  *int
-	MinArea       *float64
-	MaxArea       *float64
-	Limit         int64
-	Offset        int64
+	TenantID             string
+	Query                string
+	Status               PropertyStatus
+	PropertyType         PropertyType
+	ListingType          ListingType
+	AvailableFor         ListingType // filter by available business type
+	OwnerID              string      // filter by owner lead/client ID
+	CapturingBrokerID    string      // filter by capturing broker ID
+	InterestedLeadID     string      // filter by interested lead ID
+	MinPrice             *float64
+	MaxPrice             *float64
+	MinBedrooms          *int
+	MinBathrooms         *int
+	MinArea              *float64
+	MaxArea              *float64
+	PartnershipPortfolio *bool
+	Limit                int64
+	Offset               int64
 }
 
 func (p *Property) Validate() error {

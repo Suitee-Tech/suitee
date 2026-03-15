@@ -27,24 +27,46 @@ const (
 	TypeRent Type = "RENT"
 )
 
+// BrokerParticipationRole defines the role of a broker in a deal
+type BrokerParticipationRole string
+
+const (
+	BrokerRoleCaptador   BrokerParticipationRole = "captador"   // property capture broker
+	BrokerRoleVisitador  BrokerParticipationRole = "visitador"  // visit broker
+	BrokerRoleFechamento BrokerParticipationRole = "fechamento" // deal closing broker
+)
+
+// BrokerParticipation tracks a broker's role in a deal for history and commission purposes
+type BrokerParticipation struct {
+	BrokerID   string                  `json:"broker_id" bson:"broker_id"`
+	Role       BrokerParticipationRole `json:"role" bson:"role"`
+	Commission float64                 `json:"commission,omitempty" bson:"commission,omitempty"` // commission amount
+	Percentage float64                 `json:"percentage,omitempty" bson:"percentage,omitempty"` // commission split %
+}
+
 type Deal struct {
-	ID        string    `json:"id" bson:"_id"`
-	Type      Type      `json:"type" bson:"type" validate:"required"`
-	Status    Status    `json:"status" bson:"status" validate:"required"`
-	
+	ID     string `json:"id" bson:"_id"`
+	Type   Type   `json:"type" bson:"type" validate:"required"`
+	Status Status `json:"status" bson:"status" validate:"required"`
+
 	PropertyID string `json:"property_id" bson:"property_id" validate:"required"`
 	OwnerID    string `json:"owner_id" bson:"owner_id" validate:"required"`
-	CustomerID string `json:"customer_id" bson:"customer_id" validate:"required"` // Buyer or Tenant
-	BrokerID   string `json:"broker_id" bson:"broker_id" validate:"required"`
-	
-	Value     float64 `json:"value" bson:"value" validate:"gt=0"`
+	CustomerID string `json:"customer_id" bson:"customer_id" validate:"required"` // Buyer or Tenant (Lead/Client ID)
+	LeadID     string `json:"lead_id,omitempty" bson:"lead_id,omitempty"`         // Explicit lead reference (same as CustomerID when customer is a lead)
+	BrokerID   string `json:"broker_id" bson:"broker_id" validate:"required"`     // Primary responsible broker
+
+	Value      float64 `json:"value" bson:"value" validate:"gt=0"`
 	Commission float64 `json:"commission" bson:"commission"`
-	
+
 	CreatedAt time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
-	
+
 	TenantID string `json:"tenant_id" bson:"tenant_id" validate:"required"`
-	
+
+	// BrokerParticipations tracks all brokers involved (captador, visitador, fechamento)
+	// for history and commission split purposes
+	BrokerParticipations []BrokerParticipation `json:"broker_participations,omitempty" bson:"broker_participations,omitempty"`
+
 	Documents    []Document   `json:"documents,omitempty" bson:"documents,omitempty"`
 	History      []History    `json:"history,omitempty" bson:"history,omitempty"`
 	Proposals    []Proposal   `json:"proposals,omitempty" bson:"proposals,omitempty"`
@@ -150,21 +172,38 @@ func New(dealType Type, propertyID, ownerID, customerID, brokerID string, value 
 		PropertyID: propertyID,
 		OwnerID:    ownerID,
 		CustomerID: customerID,
+		LeadID:     customerID, // lead and customer start as the same entity
 		BrokerID:   brokerID,
 		Value:      value,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 		TenantID:   tenantID,
 	}
-	
+
 	if err := validate.Struct(d); err != nil {
 		return nil, err
 	}
-	
+
 	// Add initial history
 	d.AddHistory(StatusNegotiation, brokerID, "Deal created")
-	
+
 	return d, nil
+}
+
+// AddBrokerParticipation adds a broker with a specific role to the deal (idempotent by broker+role).
+func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationRole, commission, percentage float64) {
+	for _, bp := range d.BrokerParticipations {
+		if bp.BrokerID == brokerID && bp.Role == role {
+			return // already registered
+		}
+	}
+	d.BrokerParticipations = append(d.BrokerParticipations, BrokerParticipation{
+		BrokerID:   brokerID,
+		Role:       role,
+		Commission: commission,
+		Percentage: percentage,
+	})
+	d.UpdatedAt = time.Now()
 }
 
 func (d *Deal) AddDocument(docType DocumentType, description string) {

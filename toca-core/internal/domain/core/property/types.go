@@ -38,8 +38,29 @@ const (
 type ListingType string
 
 const (
-	ListingTypeSale ListingType = "sale"
-	ListingTypeRent ListingType = "rent"
+	ListingTypeSale     ListingType = "sale"
+	ListingTypeRent     ListingType = "rent"
+	ListingTypeExchange ListingType = "exchange"
+)
+
+// BrokerRole represents the participation role of a broker in a property or deal
+type BrokerRole string
+
+const (
+	BrokerRoleCaptador  BrokerRole = "captador"   // Capturing broker
+	BrokerRoleVisitador BrokerRole = "visitador"  // Visiting broker
+	BrokerRoleFechamento BrokerRole = "fechamento" // Closing broker
+	BrokerRoleCoCaptador BrokerRole = "co_captador" // Co-capturing broker
+)
+
+// ClientRole represents the role of a lead/client in a transaction
+type ClientRole string
+
+const (
+	ClientRoleOwner     ClientRole = "owner"     // Proprietário
+	ClientRoleBuyer     ClientRole = "buyer"     // Comprador
+	ClientRoleTenant    ClientRole = "tenant"    // Inquilino
+	ClientRoleGuarantor ClientRole = "guarantor" // Fiador
 )
 
 type PropertyCondition string

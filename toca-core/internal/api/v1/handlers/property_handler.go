@@ -212,3 +212,155 @@ func (h *PropertyHandler) Delete(c *gin.Context) {
 
 	response.Success(c, "Property deleted successfully", nil)
 }
+
+// AddInterestedLead godoc
+// @Summary      Add interested lead to property
+// @Description  Register a lead as interested in a property (single source of truth)
+// @Tags         properties
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Property ID"
+// @Param        request body handlers.AddInterestedLeadRequest true "Add Interested Lead"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /properties/{id}/interested-leads [post]
+func (h *PropertyHandler) AddInterestedLead(c *gin.Context) {
+	id := c.Param("id")
+	var req AddInterestedLeadRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.AddInterestedLead(c.Request.Context(), id, req.LeadID, req.Source); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead added to property interest list", nil)
+}
+
+// RemoveInterestedLead godoc
+// @Summary      Remove interested lead from property
+// @Description  Remove a lead from the property's interest list
+// @Tags         properties
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Property ID"
+// @Param        leadId path string true "Lead ID"
+// @Success      200  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /properties/{id}/interested-leads/{leadId} [delete]
+func (h *PropertyHandler) RemoveInterestedLead(c *gin.Context) {
+	id := c.Param("id")
+	leadID := c.Param("leadId")
+
+	if err := h.service.RemoveInterestedLead(c.Request.Context(), id, leadID); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead removed from property interest list", nil)
+}
+
+// AddCapturingBroker godoc
+// @Summary      Add capturing broker to property
+// @Description  Register a capturing broker on a property from the time of captação
+// @Tags         properties
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Property ID"
+// @Param        request body handlers.AddCapturingBrokerRequest true "Add Capturing Broker"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /properties/{id}/capturing-brokers [post]
+func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
+	id := c.Param("id")
+	var req AddCapturingBrokerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	broker := property.CapturingBrokerRef{
+		ID:    req.BrokerID,
+		Creci: req.Creci,
+		Role:  property.BrokerRole(req.Role),
+	}
+
+	if err := h.service.AddCapturingBroker(c.Request.Context(), id, broker); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Capturing broker added to property", nil)
+}
+
+// AddOwner godoc
+// @Summary      Add owner to property
+// @Description  Add an owner to the property's owners list with optional percentage
+// @Tags         properties
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Property ID"
+// @Param        request body handlers.AddOwnerRequest true "Add Owner"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /properties/{id}/owners [post]
+func (h *PropertyHandler) AddOwner(c *gin.Context) {
+	id := c.Param("id")
+	var req AddOwnerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	owner := property.OwnerRef{
+		ID:         req.OwnerID,
+		Type:       req.OwnerType,
+		Percentage: req.Percentage,
+	}
+
+	if err := h.service.AddOwner(c.Request.Context(), id, owner); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Owner added to property", nil)
+}
+
+// SetActiveDeal godoc
+// @Summary      Link active deal to property
+// @Description  Link or unlink an active deal/negotiation to a property
+// @Tags         properties
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Property ID"
+// @Param        request body handlers.SetActiveDealRequest true "Set Active Deal"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /properties/{id}/active-deal [patch]
+func (h *PropertyHandler) SetActiveDeal(c *gin.Context) {
+	id := c.Param("id")
+	var req SetActiveDealRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.SetActiveDeal(c.Request.Context(), id, req.DealID); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Active deal updated on property", nil)
+}
