@@ -90,6 +90,8 @@ func main() {
 
 	r.Any("/api/v1/notifications", reverseProxy(commServiceURL))
 	r.Any("/api/v1/notifications/*path", reverseProxy(commServiceURL))
+	r.Any("/api/v1/channels", reverseProxy(commServiceURL))
+	r.Any("/api/v1/channels/*path", reverseProxy(commServiceURL))
 
 	r.Any("/api/v1/maintenance", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/maintenance/*path", reverseProxy(opsServiceURL))
