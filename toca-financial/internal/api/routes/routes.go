@@ -1,0 +1,67 @@
+package routes
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/database"
+	_ "github.com/oginoino/toca/toca-financial/docs"
+	"github.com/oginoino/toca/toca-financial/internal/api/handlers"
+	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-financial/internal/service"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+)
+
+func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(gin.Logger())
+
+	// Dependencies
+	commRepo := mongodb.NewCommissionRepository(db.DB)
+	commService := service.NewCommissionService(commRepo)
+	commHandler := handlers.NewCommissionHandler(commService)
+
+	invRepo := mongodb.NewInvoiceRepository(db.DB)
+	invService := service.NewInvoiceService(invRepo)
+	invHandler := handlers.NewInvoiceHandler(invService)
+
+	txRepo := mongodb.NewTransactionRepository(db.DB)
+	txService := service.NewTransactionService(txRepo)
+	txHandler := handlers.NewTransactionHandler(txService)
+
+	// API V1
+	v1 := r.Group("/api/v1")
+
+	// Swagger
+	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+	// Apply Auth Middleware
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+
+	commissions := v1.Group("/commissions")
+	{
+		commissions.POST("", commHandler.Create)
+		commissions.GET("", commHandler.List)
+		commissions.GET("/:id", commHandler.GetByID)
+	}
+
+	invoices := v1.Group("/invoices")
+	{
+		invoices.GET("", invHandler.List)
+		invoices.GET("/:id", invHandler.GetByID)
+		invoices.POST("/:id/pay", invHandler.Pay)
+	}
+
+	transactions := v1.Group("/transactions")
+	{
+		transactions.POST("", txHandler.Create)
+		transactions.GET("", txHandler.List)
+		transactions.GET("/:id", txHandler.GetByID)
+		transactions.PUT("/:id", txHandler.Update)
+		transactions.DELETE("/:id", txHandler.Delete)
+	}
+
+	return r
+}

@@ -1,0 +1,384 @@
+package handlers
+
+import (
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/service"
+)
+
+// Force usage of deal package for Swagger
+var _ = deal.Deal{}
+
+type DealHandler struct {
+	service *service.DealService
+}
+
+func NewDealHandler(service *service.DealService) *DealHandler {
+	return &DealHandler{service: service}
+}
+
+type CreateDealRequest struct {
+	Type       deal.Type `json:"type" binding:"required"`
+	PropertyID string    `json:"property_id" binding:"required"`
+	OwnerID    string    `json:"owner_id" binding:"required"`
+	CustomerID string    `json:"customer_id" binding:"required"`
+	BrokerID   string    `json:"broker_id" binding:"required"`
+	Value      float64   `json:"value" binding:"required,gt=0"`
+}
+
+type UpdateStatusRequest struct {
+	Status deal.Status `json:"status" binding:"required"`
+	Notes  string      `json:"notes"`
+}
+
+// Create godoc
+// @Summary      Create deal
+// @Description  Create a new deal
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.CreateDealRequest true "Create Deal Request"
+// @Success      201  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals [post]
+func (h *DealHandler) Create(c *gin.Context) {
+	var req CreateDealRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	d, err := h.service.Create(c.Request.Context(), req.Type, req.PropertyID, req.OwnerID, req.CustomerID, req.BrokerID, req.Value, tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Deal created successfully", d)
+}
+
+// List godoc
+// @Summary      List deals
+// @Description  List deals with pagination
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        limit query int false "Limit"
+// @Param        offset query int false "Offset"
+// @Success      200  {object}  response.Response{data=[]deal.Deal}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals [get]
+func (h *DealHandler) List(c *gin.Context) {
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	deals, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Deals retrieved successfully", deals, page, int(limit), total)
+}
+
+// GetStats godoc
+// @Summary      Get deal stats
+// @Description  Get active proposals count and monthly sales value
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Router       /deals/stats [get]
+func (h *DealHandler) GetStats(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	proposals, sales, err := h.service.GetStats(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Stats retrieved successfully", gin.H{
+		"active_proposals": proposals,
+		"monthly_sales":    sales,
+	})
+}
+
+// GetByID godoc
+// @Summary      Get deal by ID
+// @Description  Get a deal by its ID
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      404  {object}  response.Response
+// @Router       /deals/{id} [get]
+func (h *DealHandler) GetByID(c *gin.Context) {
+	id := c.Param("id")
+	d, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	response.Success(c, "Deal retrieved successfully", d)
+}
+
+// UpdateStatus godoc
+// @Summary      Update deal status
+// @Description  Update the status of a deal
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.UpdateStatusRequest true "Update Status Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/status [patch]
+func (h *DealHandler) UpdateStatus(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	// Get UserID from context
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.UpdateStatus(c.Request.Context(), id, req.Status, userID, req.Notes)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Deal status updated successfully", d)
+}
+
+// Delete godoc
+// @Summary      Delete deal
+// @Description  Delete a deal by its ID
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Success      200  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id} [delete]
+func (h *DealHandler) Delete(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.service.Delete(c.Request.Context(), id); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Deal deleted successfully", nil)
+}
+
+type AddProposalRequest struct {
+	Value         float64 `json:"value" binding:"required"`
+	PaymentMethod string  `json:"payment_method" binding:"required"`
+	Installments  int     `json:"installments"`
+	DownPayment   float64 `json:"down_payment"`
+	Notes         string  `json:"notes"`
+}
+
+// AddProposal godoc
+// @Summary      Add proposal
+// @Description  Add a new proposal to a deal
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.AddProposalRequest true "Add Proposal Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/proposals [post]
+func (h *DealHandler) AddProposal(c *gin.Context) {
+	id := c.Param("id")
+	var req AddProposalRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.AddProposal(c.Request.Context(), id, req.Value, req.PaymentMethod, req.Installments, req.DownPayment, userID, req.Notes)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Proposal added successfully", d)
+}
+
+type UpdateDueDiligenceRequest struct {
+	ScoreSerasa  *int   `json:"score_serasa"`
+	CNDStatus    string `json:"cnd_status"`
+	LegalOpinion string `json:"legal_opinion"`
+	Status       string `json:"status"`
+}
+
+// UpdateDueDiligence godoc
+// @Summary      Update due diligence
+// @Description  Update due diligence information
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.UpdateDueDiligenceRequest true "Update Due Diligence Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/due-diligence [put]
+func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateDueDiligenceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.UpdateDueDiligence(c.Request.Context(), id, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Due diligence updated successfully", d)
+}
+
+type AddSignerRequest struct {
+	Name  string `json:"name" binding:"required"`
+	Email string `json:"email" binding:"required,email"`
+	Role  string `json:"role" binding:"required"`
+}
+
+// AddSigner godoc
+// @Summary      Add signer
+// @Description  Add a signer to the deal
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.AddSignerRequest true "Add Signer Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/signers [post]
+func (h *DealHandler) AddSigner(c *gin.Context) {
+	id := c.Param("id")
+	var req AddSignerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.AddSigner(c.Request.Context(), id, req.Name, req.Email, req.Role, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Signer added successfully", d)
+}
+
+type UpdateSignerStatusRequest struct {
+	Status       deal.SignerStatus `json:"status" binding:"required"`
+	SignatureURL string            `json:"signature_url"`
+}
+
+// UpdateSignerStatus godoc
+// @Summary      Update signer status
+// @Description  Update the status of a signer
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        signerId path string true "Signer ID"
+// @Param        request body handlers.UpdateSignerStatusRequest true "Update Signer Status Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/signers/{signerId} [patch]
+func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
+	id := c.Param("id")
+	signerID := c.Param("signerId")
+	var req UpdateSignerStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.UpdateSignerStatus(c.Request.Context(), id, signerID, req.Status, req.SignatureURL, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Signer status updated successfully", d)
+}

@@ -1,0 +1,18 @@
+# Toca Calendar Service
+
+Service responsible for Calendar and Scheduling in the Toca ecosystem.
+
+## Responsibilities
+- **Appointments**: Manage visits, meetings, and other events.
+- **Scheduling**: Coordination of schedules.
+
+## Stack
+- Go 1.25+
+- Gin Web Framework
+- MongoDB
+- Docker
+
+## Running
+```bash
+make run
+```

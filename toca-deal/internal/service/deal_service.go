@@ -1,0 +1,284 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+)
+
+type DealService struct {
+	repo     *mongodb.DealRepository
+	eventBus events.EventBus
+}
+
+func NewDealService(repo *mongodb.DealRepository, eventBus events.EventBus) *DealService {
+	return &DealService{
+		repo:     repo,
+		eventBus: eventBus,
+	}
+}
+
+func (s *DealService) Create(ctx context.Context, dealType deal.Type, propertyID, ownerID, customerID, brokerID string, value float64, tenantID string) (*deal.Deal, error) {
+	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.repo.Create(ctx, d); err != nil {
+		return nil, err
+	}
+
+	// Publish DealCreated event
+	if s.eventBus != nil {
+		evt := DealCreatedEvent{
+			DealID:     d.ID,
+			PropertyID: d.PropertyID,
+			Status:     d.Status,
+			Timestamp:  time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return d, nil
+}
+
+func (s *DealService) GetByID(ctx context.Context, id string) (*deal.Deal, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
+func (s *DealService) List(ctx context.Context, tenantID string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	return s.repo.List(ctx, tenantID, limit, offset)
+}
+
+func (s *DealService) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
+	return s.repo.GetStats(ctx, tenantID)
+}
+
+func (s *DealService) Delete(ctx context.Context, id string) error {
+	// Check if deal exists
+	d, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+
+	// Publish DealDeleted event
+	if s.eventBus != nil {
+		// Define event struct locally or use map for simplicity if strict type not needed
+		// For consistency, let's assume a generic event or skip payload details if not critical
+		// Or define DealDeletedEvent at bottom of file
+		evt := DealDeletedEvent{
+			DealID:    d.ID,
+			Timestamp: time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return nil
+}
+
+func (s *DealService) UpdateStatus(ctx context.Context, id string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	oldStatus := d.Status
+
+	// Validate transition (Basic state machine)
+	if !isValidTransition(d.Status, status) {
+		return nil, errors.New("invalid status transition")
+	}
+
+	d.Status = status
+	d.AddHistory(status, userID, notes)
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	// Publish DealStatusChanged event
+	if s.eventBus != nil {
+		evt := DealStatusChangedEvent{
+			DealID:     d.ID,
+			PropertyID: d.PropertyID,
+			OldStatus:  oldStatus,
+			NewStatus:  status,
+			Timestamp:  time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+
+		// If deal is CONVERTED, publish DealConvertedEvent for Financial Service
+		if status == deal.StatusConverted {
+			convertedEvt := DealConvertedEvent{
+				DealID:    d.ID,
+				BrokerID:  d.BrokerID,
+				Value:     d.Value,
+				TenantID:  d.TenantID,
+				Timestamp: time.Now(),
+			}
+			_ = s.eventBus.Publish(ctx, convertedEvt)
+		}
+	}
+
+	return d, nil
+}
+
+func (s *DealService) AddDocument(ctx context.Context, dealID string, docType deal.DocumentType, description string) error {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return err
+	}
+
+	d.AddDocument(docType, description)
+	return s.repo.Update(ctx, d)
+}
+
+func (s *DealService) UpdateDocumentURL(ctx context.Context, dealID, docID, url, userID string) error {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return err
+	}
+
+	d.UpdateDocument(docID, url, userID)
+	return s.repo.Update(ctx, d)
+}
+
+func (s *DealService) AddProposal(ctx context.Context, dealID string, value float64, paymentMethod string, installments int, downPayment float64, createdBy, notes string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.AddProposal(value, paymentMethod, installments, downPayment, createdBy, notes)
+	d.AddHistory(d.Status, createdBy, "Proposal added")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdateDueDiligence(ctx context.Context, dealID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.UpdateDueDiligence(score, cndStatus, legalOpinion, status)
+	d.AddHistory(d.Status, userID, "Due Diligence updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) AddSigner(ctx context.Context, dealID, name, email, role, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.AddSigner(name, email, role)
+	d.AddHistory(d.Status, userID, "Signer added: "+name)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdateSignerStatus(ctx context.Context, dealID, signerID string, status deal.SignerStatus, signatureURL, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.UpdateSignerStatus(signerID, status, signatureURL)
+	d.AddHistory(d.Status, userID, "Signer status updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func isValidTransition(current, next deal.Status) bool {
+	// Simplified state machine logic
+	switch current {
+	case deal.StatusNegotiation:
+		return next == deal.StatusProposal || next == deal.StatusCancelled
+	case deal.StatusProposal:
+		return next == deal.StatusNegotiation || next == deal.StatusAnalysis || next == deal.StatusCancelled
+	case deal.StatusAnalysis:
+		return next == deal.StatusContract || next == deal.StatusProposal || next == deal.StatusCancelled
+	case deal.StatusContract:
+		return next == deal.StatusConverted || next == deal.StatusCancelled
+	case deal.StatusConverted, deal.StatusCancelled:
+		return false
+	default:
+		return false
+	}
+}
+
+// Events
+
+type DealCreatedEvent struct {
+	DealID     string      `json:"deal_id"`
+	PropertyID string      `json:"property_id"`
+	Status     deal.Status `json:"status"`
+	Timestamp  time.Time   `json:"timestamp"`
+}
+
+func (e DealCreatedEvent) Name() string {
+	return "deal.created"
+}
+
+func (e DealCreatedEvent) Payload() interface{} {
+	return e
+}
+
+type DealConvertedEvent struct {
+	DealID    string    `json:"deal_id"`
+	BrokerID  string    `json:"broker_id"`
+	Value     float64   `json:"value"`
+	TenantID  string    `json:"tenant_id"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+func (e DealConvertedEvent) Name() string {
+	return "deal.converted"
+}
+
+func (e DealConvertedEvent) Payload() interface{} {
+	return e
+}
+
+type DealStatusChangedEvent struct {
+	DealID     string      `json:"deal_id"`
+	PropertyID string      `json:"property_id"`
+	OldStatus  deal.Status `json:"old_status"`
+	NewStatus  deal.Status `json:"new_status"`
+	Timestamp  time.Time   `json:"timestamp"`
+}
+
+func (e DealStatusChangedEvent) Name() string {
+	return "deal.status_changed"
+}
+
+func (e DealStatusChangedEvent) Payload() interface{} {
+	return e
+}
+
+type DealDeletedEvent struct {
+	DealID    string    `json:"deal_id"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+func (e DealDeletedEvent) Name() string {
+	return "deal.deleted"
+}
+
+func (e DealDeletedEvent) Payload() interface{} {
+	return e
+}

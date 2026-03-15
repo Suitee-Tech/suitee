@@ -1,0 +1,74 @@
+.PHONY: build run stop clean test-e2e logs swagger-all
+
+# Variables
+DOCKER_COMPOSE = docker-compose --env-file .env
+
+# Build all services sequentially to avoid memory exhaustion
+build:
+	@echo "Building services sequentially..."
+	$(DOCKER_COMPOSE) build gateway
+	$(DOCKER_COMPOSE) build toca-auth
+	$(DOCKER_COMPOSE) build toca-core
+	$(DOCKER_COMPOSE) build toca-financial
+	$(DOCKER_COMPOSE) build toca-crm
+	$(DOCKER_COMPOSE) build toca-deal
+	$(DOCKER_COMPOSE) build toca-comm
+	$(DOCKER_COMPOSE) build toca-ops
+	$(DOCKER_COMPOSE) build toca-calendar
+
+# Run the full stack detached
+run: build
+	@echo "Starting full stack..."
+	$(DOCKER_COMPOSE) up -d --no-build
+	@echo "Waiting for services to be ready..."
+	@sleep 10
+	@echo "Stack is running! Gateway is at http://localhost:8080"
+
+# Stop the full stack
+stop:
+	@echo "Stopping full stack..."
+	$(DOCKER_COMPOSE) down
+
+# Stop and remove volumes
+clean:
+	@echo "Cleaning up..."
+	$(DOCKER_COMPOSE) down -v
+
+# Show logs
+logs:
+	$(DOCKER_COMPOSE) logs -f
+
+# Run End-to-End Tests
+test-e2e:
+	@echo "Running E2E tests..."
+	@cd tests/e2e && go test -v
+
+# Generate Swagger docs for all services
+swagger-all:
+	@echo "Generating Swagger docs for all services..."
+	@cd toca-auth && make swagger
+	@cd toca-comm && make swagger
+	@cd toca-core && make swagger
+	@cd toca-crm && make swagger
+	@cd toca-deal && make swagger
+	@cd toca-financial && make swagger
+	@cd toca-ops && make swagger
+	@cd toca-calendar && make swagger
+	@echo "Done!"
+
+# Development helpers
+.PHONY: dev-up dev-down restart-service
+
+dev-up: build
+	@echo "Starting development environment..."
+	$(DOCKER_COMPOSE) up -d --no-build
+
+dev-down:
+	@echo "Stopping development environment..."
+	$(DOCKER_COMPOSE) down
+
+# Usage: make restart-service service=toca-core
+restart-service:
+	@echo "Restarting $(service)..."
+	$(DOCKER_COMPOSE) restart $(service)
+

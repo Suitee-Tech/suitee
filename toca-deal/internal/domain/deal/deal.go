@@ -1,0 +1,260 @@
+package deal
+
+import (
+	"time"
+
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+)
+
+var validate = validator.New()
+
+type Status string
+
+const (
+	StatusNegotiation Status = "NEGOTIATION"
+	StatusProposal    Status = "PROPOSAL"
+	StatusAnalysis    Status = "ANALYSIS"
+	StatusContract    Status = "CONTRACT"
+	StatusConverted   Status = "CONVERTED"
+	StatusCancelled   Status = "CANCELLED"
+)
+
+type Type string
+
+const (
+	TypeSale Type = "SALE"
+	TypeRent Type = "RENT"
+)
+
+type Deal struct {
+	ID        string    `json:"id" bson:"_id"`
+	Type      Type      `json:"type" bson:"type" validate:"required"`
+	Status    Status    `json:"status" bson:"status" validate:"required"`
+	
+	PropertyID string `json:"property_id" bson:"property_id" validate:"required"`
+	OwnerID    string `json:"owner_id" bson:"owner_id" validate:"required"`
+	CustomerID string `json:"customer_id" bson:"customer_id" validate:"required"` // Buyer or Tenant
+	BrokerID   string `json:"broker_id" bson:"broker_id" validate:"required"`
+	
+	Value     float64 `json:"value" bson:"value" validate:"gt=0"`
+	Commission float64 `json:"commission" bson:"commission"`
+	
+	CreatedAt time.Time `json:"created_at" bson:"created_at"`
+	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
+	
+	TenantID string `json:"tenant_id" bson:"tenant_id" validate:"required"`
+	
+	Documents    []Document   `json:"documents,omitempty" bson:"documents,omitempty"`
+	History      []History    `json:"history,omitempty" bson:"history,omitempty"`
+	Proposals    []Proposal   `json:"proposals,omitempty" bson:"proposals,omitempty"`
+	DueDiligence DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
+	Signers      []Signer     `json:"signers,omitempty" bson:"signers,omitempty"`
+}
+
+type DocumentType string
+
+const (
+	DocumentTypeIdentity     DocumentType = "IDENTITY"      // RG, CPF
+	DocumentTypeIncome       DocumentType = "INCOME"        // Comprovante de Renda
+	DocumentTypeResidence    DocumentType = "RESIDENCE"     // Comprovante de Residência
+	DocumentTypeProperty     DocumentType = "PROPERTY"      // Matrícula, IPTU
+	DocumentTypeContract     DocumentType = "CONTRACT"      // Minuta do Contrato
+	DocumentTypeSignedContract DocumentType = "SIGNED_CONTRACT" // Contrato Assinado
+	DocumentTypeOther        DocumentType = "OTHER"
+)
+
+type DocumentStatus string
+
+const (
+	DocumentStatusPending  DocumentStatus = "PENDING"
+	DocumentStatusUploaded DocumentStatus = "UPLOADED"
+	DocumentStatusApproved DocumentStatus = "APPROVED"
+	DocumentStatusRejected DocumentStatus = "REJECTED"
+)
+
+type ProposalStatus string
+
+const (
+	ProposalStatusDraft    ProposalStatus = "DRAFT"
+	ProposalStatusSent     ProposalStatus = "SENT"
+	ProposalStatusAccepted ProposalStatus = "ACCEPTED"
+	ProposalStatusRejected ProposalStatus = "REJECTED"
+	ProposalStatusCounter  ProposalStatus = "COUNTER_OFFER"
+)
+
+type Proposal struct {
+	ID            string         `json:"id" bson:"_id"`
+	Value         float64        `json:"value" bson:"value"`
+	PaymentMethod string         `json:"payment_method" bson:"payment_method"`
+	Installments  int            `json:"installments,omitempty" bson:"installments,omitempty"`
+	DownPayment   float64        `json:"down_payment,omitempty" bson:"down_payment,omitempty"`
+	Status        ProposalStatus `json:"status" bson:"status"`
+	CreatedAt     time.Time      `json:"created_at" bson:"created_at"`
+	CreatedBy     string         `json:"created_by" bson:"created_by"`
+	Notes         string         `json:"notes,omitempty" bson:"notes,omitempty"`
+}
+
+type DueDiligence struct {
+	ScoreSerasa  *int      `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
+	CNDStatus    string    `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
+	LegalOpinion string    `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
+	Status       string    `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
+	UpdatedAt    time.Time `json:"updated_at" bson:"updated_at"`
+}
+
+type SignerStatus string
+
+const (
+	SignerStatusPending  SignerStatus = "PENDING"
+	SignerStatusSigned   SignerStatus = "SIGNED"
+	SignerStatusRejected SignerStatus = "REJECTED"
+)
+
+type Signer struct {
+	ID           string       `json:"id" bson:"_id"`
+	Name         string       `json:"name" bson:"name"`
+	Email        string       `json:"email" bson:"email"`
+	Role         string       `json:"role" bson:"role"`
+	Status       SignerStatus `json:"status" bson:"status"`
+	SignedAt     *time.Time   `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
+	SignatureURL string       `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
+}
+
+type Document struct {
+	ID          string         `json:"id" bson:"_id"`
+	DealID      string         `json:"deal_id" bson:"deal_id"`
+	Type        DocumentType   `json:"type" bson:"type"`
+	Description string         `json:"description" bson:"description"`
+	URL         string         `json:"url,omitempty" bson:"url,omitempty"`
+	Status      DocumentStatus `json:"status" bson:"status"`
+	UploadedBy  string         `json:"uploaded_by,omitempty" bson:"uploaded_by,omitempty"`
+	UploadedAt  *time.Time     `json:"uploaded_at,omitempty" bson:"uploaded_at,omitempty"`
+}
+
+type History struct {
+	ID        string    `json:"id" bson:"_id"`
+	DealID    string    `json:"deal_id" bson:"deal_id"`
+	Status    Status    `json:"status" bson:"status"`
+	Timestamp time.Time `json:"timestamp" bson:"timestamp"`
+	UserID    string    `json:"user_id" bson:"user_id"`
+	Notes     string    `json:"notes,omitempty" bson:"notes,omitempty"`
+}
+
+func New(dealType Type, propertyID, ownerID, customerID, brokerID string, value float64, tenantID string) (*Deal, error) {
+	now := time.Now()
+	d := &Deal{
+		ID:         uuid.New().String(),
+		Type:       dealType,
+		Status:     StatusNegotiation,
+		PropertyID: propertyID,
+		OwnerID:    ownerID,
+		CustomerID: customerID,
+		BrokerID:   brokerID,
+		Value:      value,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+		TenantID:   tenantID,
+	}
+	
+	if err := validate.Struct(d); err != nil {
+		return nil, err
+	}
+	
+	// Add initial history
+	d.AddHistory(StatusNegotiation, brokerID, "Deal created")
+	
+	return d, nil
+}
+
+func (d *Deal) AddDocument(docType DocumentType, description string) {
+	doc := Document{
+		ID:          uuid.New().String(),
+		DealID:      d.ID,
+		Type:        docType,
+		Description: description,
+		Status:      DocumentStatusPending,
+	}
+	d.Documents = append(d.Documents, doc)
+}
+
+func (d *Deal) UpdateDocument(docID, url, userID string) {
+	for i, doc := range d.Documents {
+		if doc.ID == docID {
+			now := time.Now()
+			d.Documents[i].URL = url
+			d.Documents[i].UploadedBy = userID
+			d.Documents[i].UploadedAt = &now
+			d.Documents[i].Status = DocumentStatusUploaded
+			return
+		}
+	}
+}
+
+func (d *Deal) AddHistory(status Status, userID, notes string) {
+	h := History{
+		ID:        uuid.New().String(),
+		DealID:    d.ID,
+		Status:    status,
+		Timestamp: time.Now(),
+		UserID:    userID,
+		Notes:     notes,
+	}
+	d.History = append(d.History, h)
+}
+
+func (d *Deal) AddProposal(value float64, paymentMethod string, installments int, downPayment float64, createdBy, notes string) {
+	p := Proposal{
+		ID:            uuid.New().String(),
+		Value:         value,
+		PaymentMethod: paymentMethod,
+		Installments:  installments,
+		DownPayment:   downPayment,
+		Status:        ProposalStatusDraft,
+		CreatedAt:     time.Now(),
+		CreatedBy:     createdBy,
+		Notes:         notes,
+	}
+	d.Proposals = append(d.Proposals, p)
+}
+
+func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status string) {
+	d.DueDiligence.UpdatedAt = time.Now()
+	if score != nil {
+		d.DueDiligence.ScoreSerasa = score
+	}
+	if cndStatus != "" {
+		d.DueDiligence.CNDStatus = cndStatus
+	}
+	if legalOpinion != "" {
+		d.DueDiligence.LegalOpinion = legalOpinion
+	}
+	if status != "" {
+		d.DueDiligence.Status = status
+	}
+}
+
+func (d *Deal) AddSigner(name, email, role string) {
+	s := Signer{
+		ID:     uuid.New().String(),
+		Name:   name,
+		Email:  email,
+		Role:   role,
+		Status: SignerStatusPending,
+	}
+	d.Signers = append(d.Signers, s)
+}
+
+func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatureURL string) {
+	for i, s := range d.Signers {
+		if s.ID == signerID {
+			d.Signers[i].Status = status
+			if status == SignerStatusSigned {
+				now := time.Now()
+				d.Signers[i].SignedAt = &now
+				d.Signers[i].SignatureURL = signatureURL
+			}
+			return
+		}
+	}
+}

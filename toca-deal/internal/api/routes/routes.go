@@ -1,0 +1,83 @@
+package routes
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
+	_ "github.com/oginoino/toca/toca-deal/docs"
+	"github.com/oginoino/toca/toca-deal/internal/api/handlers"
+	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-deal/internal/service"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+)
+
+func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus) *gin.Engine {
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(gin.Logger())
+
+	// Dependencies
+	dealRepo := mongodb.NewDealRepository(db.DB)
+	dealService := service.NewDealService(dealRepo, eventBus)
+	dealHandler := handlers.NewDealHandler(dealService)
+
+	contractRepo := mongodb.NewContractRepository(db.DB)
+	contractService := service.NewContractService(contractRepo, dealRepo, eventBus)
+	contractHandler := handlers.NewContractHandler(contractService)
+
+	docRepo := mongodb.NewDocumentRepository(db.DB)
+	docService := service.NewDocumentService(docRepo)
+	docHandler := handlers.NewDocumentHandler(docService)
+
+	// API V1
+	v1 := r.Group("/api/v1")
+
+	// Swagger
+	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+	// Apply Auth Middleware
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+
+	deals := v1.Group("/deals")
+	{
+		deals.POST("", dealHandler.Create)
+		deals.GET("", dealHandler.List)
+		deals.GET("/stats", dealHandler.GetStats)
+		deals.GET("/:id", dealHandler.GetByID)
+		deals.PATCH("/:id/status", dealHandler.UpdateStatus)
+		deals.DELETE("/:id", dealHandler.Delete)
+
+		// New routes for granular Esteira Digital
+		deals.POST("/:id/proposals", dealHandler.AddProposal)
+		deals.PUT("/:id/due-diligence", dealHandler.UpdateDueDiligence)
+		deals.POST("/:id/signers", dealHandler.AddSigner)
+		deals.PATCH("/:id/signers/:signerId", dealHandler.UpdateSignerStatus)
+
+		// Contracts within Deals context
+		deals.GET("/:id/contracts", contractHandler.ListByDeal)
+	}
+
+	contracts := v1.Group("/contracts")
+	{
+		contracts.POST("", contractHandler.Create)
+		contracts.GET("", contractHandler.List)
+		contracts.GET("/:id", contractHandler.GetByID)
+		contracts.PUT("/:id", contractHandler.Update)
+		contracts.DELETE("/:id", contractHandler.Delete)
+		contracts.POST("/:id/sign", contractHandler.Sign)
+	}
+
+	documents := v1.Group("/documents")
+	{
+		documents.POST("", docHandler.Create)
+		documents.GET("", docHandler.List)
+		documents.GET("/:id", docHandler.GetByID)
+		documents.PUT("/:id", docHandler.Update)
+		documents.DELETE("/:id", docHandler.Delete)
+	}
+
+	return r
+}

@@ -1,0 +1,148 @@
+# Binaries and Build Artifacts
+bin/
+build/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+debug
+__debug_bin
+main
+
+.claude/
+.claire/
+# Go
+vendor/
+go.work
+go.work.sum
+# go.sum is not ignored by default as it should be committed for reproducibility
+# If you prefer to ignore it (not recommended), uncomment the line below:
+# go.sum
+
+# Environment Variables and Secrets (Recursive)
+.env
+.env.local
+.env.*.local
+*.env
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+secrets.yaml
+secrets.json
+*.secret
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+*_rsa
+*_dsa
+*_ecdsa
+*_ed25519
+
+# Spec and Documentation (as requested)
+spec/
+
+# IDEs and Editors
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Docker
+docker-compose.override.yml
+
+# Testing
+coverage.txt
+profile.out
+toca-financial/go.sum
+toca-crm/go.sum
+
+# Flutter/Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+**/doc/api/
+lib/generated_plugin_registrant.dart
+
+# Android
+**/android/.gradle
+**/android/local.properties
+**/android/key.properties
+**/android/gradlew
+**/android/gradlew.bat
+
+# iOS/macOS
+**/ios/.symlinks
+**/ios/Pods
+**/macos/.symlinks
+**/macos/Pods
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/App.framework
+**/ios/Flutter/Flutter.framework
+**/ios/ServiceDefinitions.json
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/macos/Flutter/ephemeral
+**/macos/Flutter/GeneratedPluginRegistrant.swift
+
+# Linux
+**/linux/flutter/ephemeral
+**/linux/flutter/generated_plugin_registrant.cc
+**/linux/flutter/generated_plugin_registrant.h
+**/linux/flutter/generated_plugins.cmake
+
+# Windows
+**/windows/flutter/ephemeral
+**/windows/flutter/generated_plugin_registrant.cc
+**/windows/flutter/generated_plugin_registrant.h
+**/windows/flutter/generated_plugins.cmake
+
+# Node.js / React / Frontend
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+.eslintcache
+.stylelintcache
+.tsbuildinfo
+.cache/
+.parcel-cache/
+.next/
+.nuxt/
+dist/
+dist-ssr/
+coverage/
+.nyc_output/
+*.tgz
+.yarn-integrity
+.env
+.env.*.local
+.DS_Store
+Thumbs.db
+toka/pnpm-lock.yaml

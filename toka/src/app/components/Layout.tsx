@@ -1,0 +1,239 @@
+import { NavLink, Outlet, useNavigate } from "react-router";
+import { 
+  LayoutDashboard, 
+  Users, 
+  Building2, 
+  CalendarDays, 
+  Settings, 
+  Search, 
+  Bell, 
+  Menu,
+  MessageSquare,
+  FileCheck,
+  Wallet,
+  Key,
+  Handshake,
+  LogOut,
+  AlertCircle,
+  FileBarChart,
+  Wrench,
+  Shuffle,
+  PanelLeftClose,
+  PanelLeft,
+  Crown,
+  History
+} from "lucide-react";
+import { useState, useEffect } from "react";
+import { clsx } from "clsx";
+import { Toaster } from "sonner";
+import tokaLogo from "../../assets/bda1160ddd02fb4d773dc03a651a5c30e9e1fc24.png";
+import { useTheme } from "../context/ThemeContext";
+
+const navItems = [
+  { icon: LayoutDashboard, label: "Painel", to: "/" },
+  { icon: Users, label: "Leads (CRM)", to: "/leads" },
+  { icon: Shuffle, label: "Roleta de Leads", to: "/roleta" },
+  { icon: Building2, label: "Imóveis", to: "/imoveis" },
+  { icon: FileCheck, label: "Esteira Digital", to: "/esteira" },
+  { icon: Key, label: "Locação", to: "/locacao" },
+  { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao" },
+  { icon: Wallet, label: "Financeiro", to: "/financeiro" },
+  { icon: AlertCircle, label: "Cobrança", to: "/inadimplencia" },
+  { icon: FileBarChart, label: "Relatórios", to: "/relatorios" },
+  { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
+  { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
+  { icon: CalendarDays, label: "Agenda", to: "/agenda" },
+  { icon: History, label: "Audit Trail", to: "/audit-trail" },
+  { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura" },
+  { icon: Settings, label: "Configurações", to: "/configuracoes" },
+];
+
+export function Layout() {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { theme, resolvedMode } = useTheme();
+  
+  // Sidebar expansion is driven by theme sidebarStyle
+  const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
+
+  useEffect(() => {
+    setIsExpanded(theme.sidebarStyle === "default");
+  }, [theme.sidebarStyle]);
+
+  const navigate = useNavigate();
+
+  const isMinimal = theme.sidebarStyle === "minimal";
+
+  return (
+    <div className={clsx(
+      "flex h-screen w-full overflow-hidden",
+      resolvedMode === "dark" ? "bg-slate-900 text-slate-100" : "bg-slate-50 text-slate-900"
+    )}>
+      {/* Sidebar Mobile Overlay */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside className={clsx(
+        "fixed inset-y-0 left-0 z-50 border-r transform transition-all duration-300 ease-in-out flex flex-col",
+        resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200",
+        // Mobile classes
+        sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64",
+        // Desktop classes
+        "lg:relative lg:translate-x-0",
+        isExpanded ? "lg:w-64" : isMinimal ? "lg:w-16" : "lg:w-20"
+      )}>
+        <div className={clsx(
+          "flex items-center h-16 border-b transition-all duration-300",
+          resolvedMode === "dark" ? "border-slate-700" : "border-slate-200",
+          isExpanded ? "px-6 justify-between" : "px-6 justify-between lg:px-0 lg:justify-center"
+        )}>
+          <div className={clsx(
+            "flex items-center overflow-hidden transition-all duration-300 whitespace-nowrap",
+            isExpanded ? "w-auto opacity-100" : "lg:w-0 lg:opacity-0"
+          )}>
+            <img src={tokaLogo} alt="TOKA" className="h-8 w-auto object-contain shrink-0" />
+          </div>
+          
+          <button 
+            onClick={() => setIsExpanded(!isExpanded)} 
+            className={clsx(
+              "hidden lg:flex p-2 rounded-lg transition-colors shrink-0",
+              resolvedMode === "dark"
+                ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-700"
+                : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+            )}
+            title={isExpanded ? "Recolher menu" : "Expandir menu"}
+          >
+            {isExpanded ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeft className="w-5 h-5" />}
+          </button>
+        </div>
+
+        <nav className={clsx(
+          "flex-1 py-6 space-y-1 overflow-y-auto overflow-x-hidden scrollbar-none",
+          isMinimal ? "px-2" : "px-3"
+        )}>
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) => clsx(
+                "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
+                isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
+                isActive 
+                  ? resolvedMode === "dark"
+                    ? "bg-indigo-900/50 text-indigo-300"
+                    : "bg-indigo-50 text-indigo-700"
+                  : resolvedMode === "dark"
+                    ? "text-slate-400 hover:bg-slate-700 hover:text-slate-200"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              )}
+              title={!isExpanded ? item.label : undefined}
+            >
+              <item.icon className="w-5 h-5 shrink-0" />
+              <span className={clsx(
+                "transition-all duration-300 whitespace-nowrap",
+                isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto"
+              )}>
+                {item.label}
+              </span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className={clsx(
+          "p-4 border-t overflow-hidden",
+          resolvedMode === "dark" ? "border-slate-700" : "border-slate-200"
+        )}>
+          <div className={clsx(
+            "flex items-center transition-all duration-300",
+            isExpanded ? "gap-3" : "lg:flex-col lg:gap-3 lg:justify-center gap-3"
+          )}>
+            <img 
+              src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=100&h=100" 
+              alt="Corretor" 
+              className={clsx(
+                "rounded-full object-cover border border-slate-200 shrink-0 transition-all duration-300",
+                isExpanded ? "w-10 h-10" : "lg:w-8 lg:h-8 w-10 h-10"
+              )}
+            />
+            <div className={clsx(
+              "flex-1 min-w-0 transition-all duration-300",
+              isExpanded ? "opacity-100 w-auto block" : "lg:hidden opacity-100 w-auto block"
+            )}>
+              <p className={clsx("text-sm font-medium truncate", resolvedMode === "dark" ? "text-slate-200" : "text-slate-900")}>João Corretor</p>
+              <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-slate-400" : "text-slate-500")}>joao@imobcrm.com</p>
+            </div>
+            <button 
+              onClick={() => navigate('/login')}
+              className={clsx(
+                "p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0 flex items-center justify-center",
+                !isExpanded && "lg:w-full"
+              )}
+              title="Sair"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Header */}
+        <header className={clsx(
+          "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-10",
+          resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
+        )}>
+          <div className="flex items-center gap-4 flex-1">
+            <button 
+              className={clsx(
+                "lg:hidden p-2 -ml-2 rounded-lg",
+                resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
+              )}
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            
+            <div className="hidden sm:flex items-center max-w-md w-full relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3" />
+              <input 
+                type="text" 
+                placeholder="Buscar leads, imoveis, contatos..." 
+                className={clsx(
+                  "w-full pl-10 pr-4 py-2 border-transparent rounded-lg text-sm outline-none transition-all",
+                  resolvedMode === "dark"
+                    ? "bg-slate-700 text-slate-200 placeholder:text-slate-500 focus:bg-slate-600 focus:ring-2 focus:ring-indigo-500/30"
+                    : "bg-slate-100 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+                )}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <button className={clsx(
+              "relative p-2 rounded-full transition-colors",
+              resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
+            )}>
+              <Bell className="w-5 h-5" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full border-2 border-white"></span>
+            </button>
+            <button className="hidden sm:flex items-center justify-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
+              + Novo Lead
+            </button>
+          </div>
+        </header>
+
+        {/* Page Content */}
+        <main className="flex-1 overflow-auto relative">
+          <Outlet />
+        </main>
+      </div>
+      <Toaster position="bottom-right" richColors closeButton />
+    </div>
+  );
+}

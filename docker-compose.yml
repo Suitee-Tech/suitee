@@ -1,0 +1,237 @@
+version: '3.8'
+
+services:
+  # Base Infrastructure
+  mongo:
+    image: mongo:latest
+    container_name: toca-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 5s
+    networks:
+      - toca-network
+
+  redis:
+    image: redis:alpine
+    container_name: toca-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - toca-network
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: toca-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - toca-network
+
+  # Services
+  toca-auth:
+    build: 
+      context: .
+      dockerfile: toca-auth/Dockerfile
+    container_name: toca-auth
+    ports:
+      - "${AUTH_PORT}:8081"
+    environment:
+      - PORT=8081
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_auth
+      - JWT_SECRET=${JWT_SECRET}
+      - REDIS_URI=${REDIS_URI}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  toca-core:
+    build: 
+      context: .
+      dockerfile: toca-core/Dockerfile
+    container_name: toca-core
+    ports:
+      - "${CORE_PORT}:8082"
+    environment:
+      - PORT=8082
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_core
+      - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  toca-financial:
+    build: 
+      context: .
+      dockerfile: toca-financial/Dockerfile
+    container_name: toca-financial
+    ports:
+      - "${FINANCIAL_PORT}:8083"
+    environment:
+      - PORT=8083
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_financial
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  toca-crm:
+    build: 
+      context: .
+      dockerfile: toca-crm/Dockerfile
+    container_name: toca-crm
+    ports:
+      - "${CRM_PORT}:8084"
+    environment:
+      - PORT=8084
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_crm
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  toca-deal:
+    build: 
+      context: .
+      dockerfile: toca-deal/Dockerfile
+    container_name: toca-deal
+    ports:
+      - "${DEAL_PORT}:8085"
+    environment:
+      - PORT=8085
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_deal
+      - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  toca-comm:
+    build: 
+      context: .
+      dockerfile: toca-comm/Dockerfile
+    container_name: toca-comm
+    ports:
+      - "${COMM_PORT}:8086"
+    environment:
+      - PORT=8086
+      - JWT_SECRET=${JWT_SECRET}
+    networks:
+      - toca-network
+
+  toca-ops:
+    build: 
+      context: .
+      dockerfile: toca-ops/Dockerfile
+    container_name: toca-ops
+    ports:
+      - "${OPS_PORT}:8087"
+    environment:
+      - PORT=8087
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_ops
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  toca-calendar:
+    build: 
+      context: .
+      dockerfile: toca-calendar/Dockerfile
+    container_name: toca-calendar
+    ports:
+      - "${CALENDAR_PORT}:8088"
+    environment:
+      - PORT=8088
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_calendar
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - toca-network
+
+  # API Gateway
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: toca-gateway
+    ports:
+      - "${GATEWAY_PORT}:8080"
+    environment:
+      - PORT=8080
+      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
+      - CORE_SERVICE_URL=${CORE_SERVICE_URL}
+      - FINANCIAL_SERVICE_URL=${FINANCIAL_SERVICE_URL}
+      - CRM_SERVICE_URL=${CRM_SERVICE_URL}
+      - DEAL_SERVICE_URL=${DEAL_SERVICE_URL}
+      - COMM_SERVICE_URL=${COMM_SERVICE_URL}
+      - OPS_SERVICE_URL=${OPS_SERVICE_URL}
+      - CALENDAR_SERVICE_URL=${CALENDAR_SERVICE_URL}
+    depends_on:
+      - toca-auth
+      - toca-core
+      - toca-financial
+      - toca-crm
+      - toca-deal
+      - toca-comm
+      - toca-ops
+      - toca-calendar
+    networks:
+      - toca-network
+
+volumes:
+  mongo_data:
+
+networks:
+  toca-network:
+    driver: bridge

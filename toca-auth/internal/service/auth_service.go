@@ -1,0 +1,620 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/oginoino/toca-auth/internal/app"
+	"github.com/oginoino/toca-auth/internal/domain/account"
+	"github.com/oginoino/toca-auth/internal/domain/auth"
+	"github.com/oginoino/toca-auth/internal/domain/company"
+	"github.com/oginoino/toca-auth/internal/domain/invitation"
+	"github.com/oginoino/toca-auth/internal/domain/user"
+	"github.com/oginoino/toca-auth/pkg/logger"
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+type AuthService struct {
+	accountRepo       account.Repository
+	credentialRepo    auth.Repository
+	invitationRepo    invitation.Repository
+	passwordResetRepo auth.PasswordResetRepository
+	config            *app.Config
+}
+
+func NewAuthService(accRepo account.Repository, credRepo auth.Repository, inviteRepo invitation.Repository, pwdResetRepo auth.PasswordResetRepository, cfg *app.Config) *AuthService {
+	return &AuthService{
+		accountRepo:       accRepo,
+		credentialRepo:    credRepo,
+		invitationRepo:    inviteRepo,
+		passwordResetRepo: pwdResetRepo,
+		config:            cfg,
+	}
+}
+
+func (s *AuthService) GetUserInfo(ctx context.Context, userID string) (*account.Account, error) {
+	return s.accountRepo.GetByID(ctx, userID)
+}
+
+func (s *AuthService) GetCompany(ctx context.Context, id string) (*account.Account, error) {
+	acc, err := s.accountRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil || acc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+	return acc, nil
+}
+
+func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (*auth.TokenPair, error) {
+	// 1. Check if user exists
+	existing, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, errors.New("email already exists")
+	}
+
+	// 2. Hash password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	// 3. Create Account
+	acc := &account.Account{
+		ID:        bson.NewObjectID().Hex(),
+		Type:      account.AccountType(req.Type),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+
+	switch req.Type {
+	case "individual":
+		acc.Individual = &user.User{
+			ID:        bson.NewObjectID().Hex(),
+			FirstName: req.FirstName,
+			LastName:  req.LastName,
+			FullName:  fmt.Sprintf("%s %s", req.FirstName, req.LastName),
+			Email:     req.Email,
+			Role:      "user", // Default role
+			IsActive:  true,
+		}
+	case "company":
+		acc.Company = &company.Company{
+			ID:       bson.NewObjectID().Hex(),
+			Name:     req.CompanyName,
+			TaxID:    req.TaxID,
+			Email:    req.Email,
+			Type:     "franchisee", // Default or need input
+			IsActive: true,
+		}
+	}
+
+	if err := s.accountRepo.Create(ctx, acc); err != nil {
+		return nil, err
+	}
+
+	// 4. Create Credential
+	cred := &auth.Credential{
+		ID:           bson.NewObjectID().Hex(),
+		AccountID:    acc.ID,
+		Email:        req.Email,
+		PasswordHash: string(hashedPassword),
+		Role:         "user", // Default role
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+
+	if err := s.credentialRepo.Create(ctx, cred); err != nil {
+		// Rollback account creation? Ideally yes, but for now simple
+		return nil, err
+	}
+
+	// 5. Generate Tokens
+	return s.GenerateTokenPair(acc.ID, cred.Email, cred.Role, string(acc.Type), "")
+}
+
+func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
+	cred, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if err != nil {
+		return nil, err
+	}
+	if cred == nil {
+		return nil, errors.New("invalid credentials")
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(req.Password)); err != nil {
+		return nil, errors.New("invalid credentials")
+	}
+
+	// Get Account to get Type
+	acc, err := s.accountRepo.GetByID(ctx, cred.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		return nil, errors.New("account not found")
+	}
+
+	return s.GenerateTokenPair(cred.AccountID, cred.Email, cred.Role, string(acc.Type), "")
+}
+
+func (s *AuthService) GenerateTokenPair(accountID, email, role, accType, tenantID string) (*auth.TokenPair, error) {
+	// Access Token
+	claims := auth.Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(s.config.JWT.Expiration)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			NotBefore: jwt.NewNumericDate(time.Now()),
+			Issuer:    s.config.JWT.Issuer,
+			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
+			Subject:   accountID,
+		},
+		AccountID: accountID,
+		Email:     email,
+		Role:      role,
+		Type:      accType,
+		TenantID:  tenantID,
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	accessToken, err := token.SignedString([]byte(s.config.JWT.Secret))
+	if err != nil {
+		return nil, err
+	}
+
+	// Refresh Token (Longer expiration)
+	refreshClaims := auth.Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)), // 7 days
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			NotBefore: jwt.NewNumericDate(time.Now()),
+			Issuer:    s.config.JWT.Issuer,
+			Subject:   accountID,
+		},
+		AccountID: accountID,
+		Email:     email,
+		Role:      role,
+		Type:      accType,
+		TenantID:  tenantID,
+	}
+
+	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
+	refreshToken, err := refreshTokenObj.SignedString([]byte(s.config.JWT.Secret))
+	if err != nil {
+		return nil, err
+	}
+
+	return &auth.TokenPair{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	}, nil
+}
+
+func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*auth.TokenPair, error) {
+	token, err := jwt.ParseWithClaims(refreshToken, &auth.Claims{}, func(token *jwt.Token) (interface{}, error) {
+		return []byte(s.config.JWT.Secret), nil
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("invalid refresh token: %w", err)
+	}
+
+	claims, ok := token.Claims.(*auth.Claims)
+	if !ok || !token.Valid {
+		return nil, errors.New("invalid refresh token claims")
+	}
+
+	// Verify if user still exists/active
+	cred, err := s.credentialRepo.GetByAccountID(ctx, claims.AccountID)
+	if err != nil || cred == nil {
+		return nil, errors.New("user not found")
+	}
+
+	return s.GenerateTokenPair(claims.AccountID, claims.Email, claims.Role, claims.Type, claims.TenantID)
+}
+
+func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID string) (*auth.TokenPair, error) {
+	// 1. Verify User
+	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if userAcc == nil {
+		return nil, errors.New("user not found")
+	}
+
+	// 2. Verify Company Membership
+	companyAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if companyAcc == nil || companyAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	isMember := false
+	for _, memberID := range companyAcc.Company.Members {
+		if memberID == userID {
+			isMember = true
+			break
+		}
+	}
+
+	if !isMember {
+		return nil, errors.New("user is not a member of this company")
+	}
+
+	// 3. Get Credentials to reuse email/role (or fetch specific role in company if implemented)
+	cred, err := s.credentialRepo.GetByAccountID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 4. Generate Token with TenantID
+	// Ideally, role should be fetched from company membership if different
+	return s.GenerateTokenPair(userID, cred.Email, cred.Role, string(userAcc.Type), companyID)
+}
+
+func (s *AuthService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
+	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", req.TaxID)
+
+	// 1. Verify user exists
+	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	if err != nil {
+		logger.Error("Failed to get user", "error", err)
+		return nil, err
+	}
+	if userAcc == nil || userAcc.Type != account.AccountTypeIndividual {
+		logger.Warn("Invalid user type for company creation", "user_id", userID)
+		return nil, errors.New("only individual accounts can create companies")
+	}
+
+	// 2. Check for duplicates
+	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, req.TaxID, req.Email)
+	if err != nil {
+		logger.Error("Failed to check for duplicate company", "error", err)
+		return nil, err
+	}
+	if existingComp != nil {
+		logger.Warn("Duplicate company found", "tax_id", req.TaxID, "email", req.Email)
+		return nil, errors.New("company with this tax_id or email already exists")
+	}
+
+	// 3. Create Company Account
+	compAcc := &account.Account{
+		ID:        bson.NewObjectID().Hex(),
+		Type:      account.AccountTypeCompany,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Company: &company.Company{
+			ID:        bson.NewObjectID().Hex(),
+			Name:      req.Name,
+			LegalName: req.LegalName,
+			TaxID:     req.TaxID,
+			Email:     req.Email,
+			Phone:     req.Phone,
+			Address: company.Address{
+				Street:     req.Address.Street,
+				Number:     req.Address.Number,
+				Complement: req.Address.Complement,
+				District:   req.Address.District,
+				City:       req.Address.City,
+				State:      req.Address.State,
+				ZipCode:    req.Address.ZipCode,
+			},
+			Type:     req.Type,
+			IsActive: true,
+			OwnerID:  userID,
+			Members:  []string{userID},
+		},
+	}
+
+	if err := s.accountRepo.Create(ctx, compAcc); err != nil {
+		logger.Error("Failed to persist company", "error", err)
+		return nil, err
+	}
+
+	logger.Info("Company created successfully", "company_id", compAcc.ID, "user_id", userID)
+	return compAcc, nil
+}
+
+func (s *AuthService) AddUserToCompany(ctx context.Context, companyID, requestorID string, req *auth.AddUserRequest) (*account.Account, error) {
+	// 1. Verify Company and Permissions
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	// Check if requestor is Owner or Member
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return nil, errors.New("unauthorized")
+	}
+
+	// 2. Check if new user email already exists
+	existing, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, errors.New("email already exists")
+	}
+
+	// 3. Create User Account (Individual)
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	userAcc := &account.Account{
+		ID:        bson.NewObjectID().Hex(),
+		Type:      account.AccountTypeIndividual,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Individual: &user.User{
+			ID:        bson.NewObjectID().Hex(),
+			FirstName: req.FirstName,
+			LastName:  req.LastName,
+			FullName:  fmt.Sprintf("%s %s", req.FirstName, req.LastName),
+			Email:     req.Email,
+			Role:      req.Role,
+			IsActive:  true,
+		},
+	}
+
+	if err := s.accountRepo.Create(ctx, userAcc); err != nil {
+		return nil, err
+	}
+
+	// 4. Create Credential
+	cred := &auth.Credential{
+		ID:           bson.NewObjectID().Hex(),
+		AccountID:    userAcc.ID,
+		Email:        req.Email,
+		PasswordHash: string(hashedPassword),
+		Role:         req.Role,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+
+	if err := s.credentialRepo.Create(ctx, cred); err != nil {
+		return nil, err
+	}
+
+	// 5. Add User to Company Members
+	compAcc.Company.Members = append(compAcc.Company.Members, userAcc.ID)
+	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		return nil, fmt.Errorf("failed to add user to company members: %w", err)
+	}
+
+	return userAcc, nil
+}
+
+func (s *AuthService) GetUserCompanies(ctx context.Context, userID string) ([]*account.Account, error) {
+	return s.accountRepo.GetCompaniesByMemberID(ctx, userID)
+}
+
+func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, companyID string, req *invitation.CreateInvitationRequest) (*invitation.Invitation, error) {
+	// 1. Verify Company and Permissions
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return nil, errors.New("unauthorized")
+	}
+
+	// 2. Check if user already exists in system
+	existingUser, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if err != nil {
+		return nil, err
+	}
+	if existingUser != nil {
+		// If user exists, check if already member
+		for _, m := range compAcc.Company.Members {
+			if m == existingUser.AccountID {
+				return nil, errors.New("user is already a member")
+			}
+		}
+	}
+
+	// 3. Check for existing pending invitation
+	existingInvite, err := s.invitationRepo.GetByEmailAndCompany(ctx, req.Email, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if existingInvite != nil {
+		return nil, errors.New("invitation already pending")
+	}
+
+	// 4. Create Invitation
+	// Generate random token (simplified for now)
+	token := bson.NewObjectID().Hex() // Ideally use crypto/rand
+
+	invite := &invitation.Invitation{
+		Email:     req.Email,
+		CompanyID: companyID,
+		Role:      req.Role,
+		Status:    "pending",
+		Token:     token,
+		CreatedBy: requestorID,
+		ExpiresAt: time.Now().Add(48 * time.Hour),
+	}
+
+	if err := s.invitationRepo.Create(ctx, invite); err != nil {
+		return nil, err
+	}
+
+	// TODO: Send email with invite link
+
+	return invite, nil
+}
+
+func (s *AuthService) AcceptInvitation(ctx context.Context, userID string, req *invitation.AcceptInvitationRequest) error {
+	// 1. Get Invitation
+	invite, err := s.invitationRepo.GetByToken(ctx, req.Token)
+	if err != nil {
+		return err
+	}
+	if invite == nil {
+		return errors.New("invalid invitation token")
+	}
+	if invite.Status != "pending" {
+		return errors.New("invitation is not pending")
+	}
+	if time.Now().After(invite.ExpiresAt) {
+		s.invitationRepo.UpdateStatus(ctx, invite.ID, "expired")
+		return errors.New("invitation expired")
+	}
+
+	// 2. Get User
+	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if userAcc == nil {
+		return errors.New("user not found")
+	}
+
+	// Verify email match (optional, but safer)
+	cred, err := s.credentialRepo.GetByAccountID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if cred.Email != invite.Email {
+		return errors.New("email mismatch")
+	}
+
+	// 3. Add User to Company
+	compAcc, err := s.accountRepo.GetByID(ctx, invite.CompanyID)
+	if err != nil {
+		return err
+	}
+	if compAcc == nil {
+		return errors.New("company not found")
+	}
+
+	// Check if already member
+	for _, m := range compAcc.Company.Members {
+		if m == userID {
+			return errors.New("already a member")
+		}
+	}
+
+	compAcc.Company.Members = append(compAcc.Company.Members, userID)
+	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		return err
+	}
+
+	// 4. Update Invitation Status
+	if err := s.invitationRepo.UpdateStatus(ctx, invite.ID, "accepted"); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *AuthService) ForgotPassword(ctx context.Context, req *auth.ForgotPasswordRequest) error {
+	// 1. Check if user exists
+	cred, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if err != nil {
+		return err
+	}
+	if cred == nil {
+		// Return nil to avoid email enumeration
+		return nil
+	}
+
+	// 2. Generate Token
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return err
+	}
+	token := hex.EncodeToString(tokenBytes)
+
+	// 3. Save Token
+	resetToken := &auth.PasswordResetToken{
+		Email:     req.Email,
+		Token:     token,
+		ExpiresAt: time.Now().Add(1 * time.Hour),
+		Used:      false,
+	}
+
+	if err := s.passwordResetRepo.Create(ctx, resetToken); err != nil {
+		return err
+	}
+
+	// 4. Send Email (Mock for now)
+	logger.Info("Password reset token generated", "email", req.Email, "token", token)
+	// In production, send via email service
+	fmt.Printf("TODO: Send email to %s with token %s\n", req.Email, token)
+
+	return nil
+}
+
+func (s *AuthService) ResetPassword(ctx context.Context, req *auth.ResetPasswordRequest) error {
+	// 1. Get Token
+	resetToken, err := s.passwordResetRepo.GetByToken(ctx, req.Token)
+	if err != nil {
+		return err
+	}
+	if resetToken == nil {
+		return errors.New("invalid token")
+	}
+
+	// 2. Validate Token
+	if resetToken.Used {
+		return errors.New("token already used")
+	}
+	if time.Now().After(resetToken.ExpiresAt) {
+		return errors.New("token expired")
+	}
+
+	// 3. Update Password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	if err := s.credentialRepo.UpdatePassword(ctx, resetToken.Email, string(hashedPassword)); err != nil {
+		return err
+	}
+
+	// 4. Mark Token as Used
+	if err := s.passwordResetRepo.MarkAsUsed(ctx, req.Token); err != nil {
+		return err
+	}
+
+	return nil
+}

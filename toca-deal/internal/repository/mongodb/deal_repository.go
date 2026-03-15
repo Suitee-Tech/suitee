@@ -1,0 +1,146 @@
+package mongodb
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type DealRepository struct {
+	collection *mongo.Collection
+}
+
+func NewDealRepository(db *mongo.Database) *DealRepository {
+	return &DealRepository{
+		collection: db.Collection("deals"),
+	}
+}
+
+func (r *DealRepository) Create(ctx context.Context, d *deal.Deal) error {
+	_, err := r.collection.InsertOne(ctx, d)
+	return err
+}
+
+func (r *DealRepository) GetByID(ctx context.Context, id string) (*deal.Deal, error) {
+	var d deal.Deal
+	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&d)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("deal not found")
+		}
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *DealRepository) Update(ctx context.Context, d *deal.Deal) error {
+	d.UpdatedAt = time.Now()
+	filter := bson.M{"_id": d.ID}
+	update := bson.M{"$set": d}
+
+	result, err := r.collection.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return err
+	}
+
+	if result.MatchedCount == 0 {
+		return errors.New("deal not found")
+	}
+
+	return nil
+}
+
+func (r *DealRepository) Delete(ctx context.Context, id string) error {
+	filter := bson.M{"_id": id}
+	result, err := r.collection.DeleteOne(ctx, filter)
+	if err != nil {
+		return err
+	}
+
+	if result.DeletedCount == 0 {
+		return errors.New("deal not found")
+	}
+
+	return nil
+}
+
+func (r *DealRepository) List(ctx context.Context, tenantID string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	filter := bson.M{"tenant_id": tenantID}
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, 0, err
+	}
+
+	total, err := r.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return deals, total, nil
+}
+
+func (r *DealRepository) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
+	// Active Proposals
+	proposalFilter := bson.M{
+		"tenant_id": tenantID,
+		"status":    deal.StatusProposal,
+	}
+	proposalCount, err := r.collection.CountDocuments(ctx, proposalFilter)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	// Monthly Sales Value
+	now := time.Now()
+	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	nextMonth := startOfMonth.AddDate(0, 1, 0)
+
+	salesPipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{
+			"tenant_id": tenantID,
+			"status":    deal.StatusConverted,
+			"type":      deal.TypeSale,
+			"updated_at": bson.M{
+				"$gte": startOfMonth,
+				"$lt":  nextMonth,
+			},
+		}}},
+		{{Key: "$group", Value: bson.M{
+			"_id":   nil,
+			"total": bson.M{"$sum": "$value"},
+		}}},
+	}
+
+	cursor, err := r.collection.Aggregate(ctx, salesPipeline)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var result []struct {
+		Total float64 `bson:"total"`
+	}
+	if err := cursor.All(ctx, &result); err != nil {
+		return 0, 0, err
+	}
+
+	var totalSales float64
+	if len(result) > 0 {
+		totalSales = result[0].Total
+	}
+
+	return proposalCount, totalSales, nil
+}

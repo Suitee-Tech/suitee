@@ -1,0 +1,72 @@
+package routes
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-auth/internal/api/middleware"
+	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
+	"github.com/oginoino/toca-auth/internal/app"
+	"github.com/oginoino/toca-auth/internal/repository"
+	"github.com/oginoino/toca-auth/internal/service"
+	"github.com/oginoino/toca-auth/pkg/database"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+	_ "github.com/oginoino/toca-auth/docs"
+)
+
+func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
+	if cfg.AppMode == "release" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	r := gin.New()
+
+	// Middlewares
+	r.Use(gin.Recovery()) // Using default gin recovery or custom one
+	r.Use(middleware.Logger())
+	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
+	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+
+	// Dependencies
+	accountRepo := repository.NewAccountRepository(db.DB)
+	credentialRepo := repository.NewCredentialRepository(db.DB)
+	invitationRepo := repository.NewInvitationRepository(db.DB)
+	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, cfg)
+	authHandler := handlers.NewAuthHandler(authService)
+
+	// API Versioning
+	v1 := r.Group("/api/v1")
+	{
+		// Swagger
+		v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+		auth := v1.Group("/auth")
+		{
+			auth.POST("/register", authHandler.Register)
+			auth.POST("/login", authHandler.Login)
+			auth.POST("/refresh", authHandler.RefreshToken)
+			auth.POST("/forgot-password", authHandler.ForgotPassword)
+			auth.POST("/reset-password", authHandler.ResetPassword)
+			
+			// Protected routes
+			auth.Use(middleware.AuthMiddleware(cfg))
+			{
+				auth.GET("/me", authHandler.Me)
+				auth.GET("/companies", authHandler.ListCompanies)
+				auth.POST("/switch-context", authHandler.SwitchContext)
+				auth.POST("/accept-invite", authHandler.AcceptInvitation)
+			}
+		}
+
+		companies := v1.Group("/companies")
+		companies.Use(middleware.AuthMiddleware(cfg))
+		{
+			companies.POST("", authHandler.CreateCompany)
+			companies.GET("/:id", authHandler.GetCompany)
+			companies.POST("/:id/users", authHandler.AddUserToCompany)
+			companies.POST("/:id/invite", authHandler.CreateInvitation)
+		}
+	}
+
+	return r
+}
