@@ -48,6 +48,13 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService) *gin.
 			properties.GET("", propertyHandler.GetAll)
 			properties.PUT("/:id", propertyHandler.Update)
 			properties.DELETE("/:id", propertyHandler.Delete)
+
+			// Cross-entity linking — single source of truth
+			properties.POST("/:id/interested-leads", propertyHandler.AddInterestedLead)
+			properties.DELETE("/:id/interested-leads/:leadId", propertyHandler.RemoveInterestedLead)
+			properties.POST("/:id/capturing-brokers", propertyHandler.AddCapturingBroker)
+			properties.POST("/:id/owners", propertyHandler.AddOwner)
+			properties.PATCH("/:id/active-deal", propertyHandler.SetActiveDeal)
 		}
 	}
 

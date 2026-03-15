@@ -25,7 +25,8 @@ type CreateDealRequest struct {
 	Type       deal.Type `json:"type" binding:"required"`
 	PropertyID string    `json:"property_id" binding:"required"`
 	OwnerID    string    `json:"owner_id" binding:"required"`
-	CustomerID string    `json:"customer_id" binding:"required"`
+	CustomerID string    `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
+	LeadID     string    `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
 	BrokerID   string    `json:"broker_id" binding:"required"`
 	Value      float64   `json:"value" binding:"required,gt=0"`
 }
@@ -61,7 +62,12 @@ func (h *DealHandler) Create(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.Create(c.Request.Context(), req.Type, req.PropertyID, req.OwnerID, req.CustomerID, req.BrokerID, req.Value, tenantID)
+	leadID := req.LeadID
+	if leadID == "" {
+		leadID = req.CustomerID // default: lead ID = customer ID
+	}
+
+	d, err := h.service.Create(c.Request.Context(), req.Type, req.PropertyID, req.OwnerID, req.CustomerID, req.BrokerID, leadID, req.Value, tenantID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -381,4 +387,41 @@ func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
 	}
 
 	response.Success(c, "Signer status updated successfully", d)
+}
+
+type AddBrokerParticipationRequest struct {
+	BrokerID   string                          `json:"broker_id" binding:"required"`
+	Role       deal.BrokerParticipationRole    `json:"role" binding:"required,oneof=captador visitador fechamento"`
+	Commission float64                         `json:"commission,omitempty"`
+	Percentage float64                         `json:"percentage,omitempty"`
+}
+
+// AddBrokerParticipation godoc
+// @Summary      Add broker participation to deal
+// @Description  Add a broker with a specific role (captador, visitador, fechamento) to a deal for history and commission purposes
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.AddBrokerParticipationRequest true "Add Broker Participation Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/broker-participations [post]
+func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
+	id := c.Param("id")
+	var req AddBrokerParticipationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	d, err := h.service.AddBrokerParticipation(c.Request.Context(), id, req.BrokerID, req.Role, req.Commission, req.Percentage)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Broker participation added successfully", d)
 }

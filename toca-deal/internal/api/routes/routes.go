@@ -55,6 +55,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		deals.PUT("/:id/due-diligence", dealHandler.UpdateDueDiligence)
 		deals.POST("/:id/signers", dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", dealHandler.UpdateSignerStatus)
+		// Broker participation (captador, visitador, fechamento) — single source of truth
+		deals.POST("/:id/broker-participations", dealHandler.AddBrokerParticipation)
 
 		// Contracts within Deals context
 		deals.GET("/:id/contracts", contractHandler.ListByDeal)

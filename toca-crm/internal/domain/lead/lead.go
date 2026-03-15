@@ -38,6 +38,16 @@ type AuthMetadata struct {
 	PasswordHash string `json:"password_hash,omitempty" bson:"password_hash,omitempty"`
 }
 
+// ClientRole represents the role of a lead/client in the real estate process.
+type ClientRole string
+
+const (
+	ClientRoleOwner     ClientRole = "owner"     // Proprietário (owner of a property)
+	ClientRoleBuyer     ClientRole = "buyer"     // Comprador
+	ClientRoleTenant    ClientRole = "tenant"    // Inquilino
+	ClientRoleGuarantor ClientRole = "guarantor" // Fiador
+)
+
 type Lead struct {
 	ID              string     `json:"id" bson:"_id" validate:"required"`
 	Name            string     `json:"name" bson:"name" validate:"required"`
@@ -58,6 +68,18 @@ type Lead struct {
 	PropertyIDs      []string      `json:"property_ids,omitempty" bson:"property_ids,omitempty"`
 	AssignedBrokerID string        `json:"assigned_broker_id,omitempty" bson:"assigned_broker_id,omitempty"`
 	History          []LeadHistory `json:"history,omitempty" bson:"history,omitempty"`
+
+	// Client segmentation — set when lead is converted to a client
+	// A lead keeps the same ID throughout its lifecycle (lead → client)
+	IsClient bool       `json:"is_client,omitempty" bson:"is_client,omitempty"`
+	Role     ClientRole `json:"role,omitempty" bson:"role,omitempty"` // owner, buyer, tenant, guarantor
+
+	// Captação lead fields — set when this lead represents an owner from property acquisition
+	CaptacaoPropertyID string `json:"captacao_property_id,omitempty" bson:"captacao_property_id,omitempty"` // property being registered
+	OwnerLeadID        string `json:"owner_lead_id,omitempty" bson:"owner_lead_id,omitempty"`               // owner lead linked at captação
+
+	// ContractID is set when the lead is converted to a client via a signed contract
+	ContractID string `json:"contract_id,omitempty" bson:"contract_id,omitempty"`
 }
 
 func (l *Lead) Validate() error {
@@ -96,6 +118,17 @@ func (l *Lead) AddHistory(action LeadAction, userID string, details string, oldS
 		NewStatus:      newStatus,
 	}
 	l.History = append(l.History, entry)
+	l.UpdatedAt = time.Now()
+}
+
+// ConvertToClient promotes a lead to a client, preserving its unique ID and history.
+func (l *Lead) ConvertToClient(role ClientRole, contractID string) {
+	l.IsClient = true
+	l.Role = role
+	if contractID != "" {
+		l.ContractID = contractID
+	}
+	l.Status = LeadStatusConverted
 	l.UpdatedAt = time.Now()
 }
 
