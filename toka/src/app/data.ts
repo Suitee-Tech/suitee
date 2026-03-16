@@ -8,6 +8,8 @@ export type LeadStatus =
   | 'Convertido'
   | 'Perdido';
 
+export type LeadType = 'captacao' | 'compra_venda' | 'locacao';
+
 export interface Lead {
   id: string;
   name: string;
@@ -21,6 +23,7 @@ export interface Lead {
   agentId?: string;
   role?: string;
   isClient?: boolean;
+  leadType?: LeadType;
 }
 
 export const initialLeads: Lead[] = [
