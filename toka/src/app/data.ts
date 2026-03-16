@@ -139,6 +139,13 @@ export interface Property {
   area: number;
   image: string;
   ownerId?: string;
+  owners?: { id: string; percentage?: number }[];
+  capturingBrokers?: { id: string; role: string; creci?: string }[];
+  intermediationContractId?: string;
+  availableFor?: string[];
+  interestedLeads?: { id: string; date: string; source?: string }[];
+  activeDealId?: string;
+  partnershipPortfolio?: boolean;
 }
 
 export const initialProperties: Property[] = [
