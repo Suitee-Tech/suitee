@@ -19,7 +19,7 @@ import {
   Save,
   X
 } from "lucide-react";
-import { PropertyStatus, Property } from "../data";
+import { PropertyStatus, Property, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 
 const getStatusColor = (status: PropertyStatus) => {
@@ -240,13 +240,16 @@ export function PropertyDetails() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Endereço Completo</label>
-                    <input 
-                      type="text" 
-                      value={property.address}
-                      onChange={(e) => setProperty({...property, address: e.target.value})}
-                      className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
-                    />
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Endereço</label>
+                    <div className="grid grid-cols-6 gap-2">
+                      <input type="text" value={property.address.street} onChange={(e) => setProperty({...property, address: {...property.address, street: e.target.value}})} className="col-span-4 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Rua" />
+                      <input type="text" value={property.address.number} onChange={(e) => setProperty({...property, address: {...property.address, number: e.target.value}})} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Nº" />
+                      <input type="text" value={property.address.complement || ''} onChange={(e) => setProperty({...property, address: {...property.address, complement: e.target.value}})} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Complemento" />
+                      <input type="text" value={property.address.neighborhood} onChange={(e) => setProperty({...property, address: {...property.address, neighborhood: e.target.value}})} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Bairro" />
+                      <input type="text" value={property.address.city} onChange={(e) => setProperty({...property, address: {...property.address, city: e.target.value}})} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Cidade" />
+                      <input type="text" value={property.address.stateCode} onChange={(e) => setProperty({...property, address: {...property.address, stateCode: e.target.value}})} className="col-span-1 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none uppercase" placeholder="UF" maxLength={2} />
+                      <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({...property, address: {...property.address, postalCode: e.target.value}})} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="CEP" />
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
@@ -301,7 +304,7 @@ export function PropertyDetails() {
                   
                   <div className="flex items-start text-slate-500 mb-8 bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <MapPin className="w-5 h-5 mr-3 text-indigo-500 shrink-0 mt-0.5" />
-                    <span className="text-[15px] font-medium leading-snug">{property.address}</span>
+                    <span className="text-[15px] font-medium leading-snug">{formatPropertyAddress(property.address)}</span>
                   </div>
                   
                   <div className="grid grid-cols-3 gap-3 mb-8">
@@ -371,11 +374,11 @@ export function PropertyDetails() {
                     {isEditing ? (
                       <textarea 
                         className="w-full h-32 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4 focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
-                        defaultValue={`Magnífico ${property.type.toLowerCase()} localizado no ${property.address.split(',')[0]}. O imóvel conta com ${property.area}m² de área útil...`}
+                        defaultValue={`Magnífico ${property.type.toLowerCase()} localizado no ${property.address.neighborhood}. O imóvel conta com ${property.area}m² de área útil...`}
                       />
                     ) : (
                       <p className="text-slate-600 leading-relaxed text-sm sm:text-base">
-                        Magnífico {property.type.toLowerCase()} localizado no {property.address.split(',')[0]}. 
+                        Magnífico {property.type.toLowerCase()} localizado no {property.address.neighborhood}.
                         O imóvel conta com {property.area}m² de área útil, distribuídos em {property.beds} amplos quartos, 
                         sendo {property.baths} suítes. Acabamento de altíssimo padrão, living para 3 ambientes integrado 
                         a uma varanda espaçosa com vista livre. Cozinha planejada e área de serviço completa. 
