@@ -1,6 +1,6 @@
 import { useForm, useFieldArray } from "react-hook-form";
 import { X, Building2, MapPin, DollarSign, Home, Bed, Bath, Square, Image as ImageIcon, User, Briefcase, Plus, Trash2 } from "lucide-react";
-import { Property, PropertyStatus } from "../data";
+import { Property, PropertyStatus, PropertyAddress } from "../data";
 import { useCRM } from "../context/CRMContext";
 
 interface PropertyModalProps {
@@ -40,7 +40,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       intermediationContractId: property.intermediationContractId || '',
     } : {
       title: "",
-      address: "",
+      address: { street: "", number: "", complement: "", neighborhood: "", city: "", state: "", stateCode: "", postalCode: "", country: "Brasil", countryCode: "BR" },
       price: 0,
       type: "Apartamento",
       status: "Em Captação",
@@ -133,11 +133,58 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
                     <MapPin className="w-4 h-4 text-slate-400" /> Endereço
                   </label>
-                  <input 
-                    {...register("address", { required: "Endereço é obrigatório" })}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
-                    placeholder="Ex: Av. Delfim Moreira, 100 - Leblon"
-                  />
+                  <div className="grid grid-cols-6 gap-3">
+                    <div className="col-span-4">
+                      <input
+                        {...register("address.street", { required: "Rua é obrigatória" })}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        placeholder="Rua / Avenida"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <input
+                        {...register("address.number", { required: "Número é obrigatório" })}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        placeholder="Número"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <input
+                        {...register("address.complement")}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        placeholder="Complemento (Apto, Bloco...)"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <input
+                        {...register("address.neighborhood", { required: "Bairro é obrigatório" })}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        placeholder="Bairro"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <input
+                        {...register("address.city", { required: "Cidade é obrigatória" })}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        placeholder="Cidade"
+                      />
+                    </div>
+                    <div className="col-span-1">
+                      <input
+                        {...register("address.stateCode", { required: "UF é obrigatória" })}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium uppercase"
+                        placeholder="UF"
+                        maxLength={2}
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <input
+                        {...register("address.postalCode", { required: "CEP é obrigatório" })}
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        placeholder="CEP"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div>

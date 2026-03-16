@@ -135,10 +135,32 @@ export type PropertyStatus =
   | 'Disponível'
   | 'Inativo';
 
+export interface PropertyAddress {
+  street: string;
+  number: string;
+  complement?: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  stateCode: string;
+  postalCode: string;
+  country?: string;
+  countryCode?: string;
+}
+
+export function formatPropertyAddress(address: PropertyAddress): string {
+  const parts = [
+    address.street,
+    address.number,
+    address.complement,
+  ].filter(Boolean).join(', ');
+  return `${parts} - ${address.neighborhood}, ${address.city} - ${address.stateCode}`;
+}
+
 export interface Property {
   id: string;
   title: string;
-  address: string;
+  address: PropertyAddress;
   price: number;
   type: string;
   status: PropertyStatus;
@@ -160,7 +182,7 @@ export const initialProperties: Property[] = [
   {
     id: 'P-001',
     title: 'Cobertura Duplex com Vista',
-    address: 'Jardins, São Paulo - SP',
+    address: { street: 'Rua Oscar Freire', number: '1000', neighborhood: 'Jardins', city: 'São Paulo', state: 'São Paulo', stateCode: 'SP', postalCode: '01426-001' },
     price: 2500000,
     type: 'Cobertura',
     status: 'Anunciado',
@@ -172,7 +194,7 @@ export const initialProperties: Property[] = [
   {
     id: 'P-002',
     title: 'Apartamento Moderno 3 Quartos',
-    address: 'Leblon, Rio de Janeiro - RJ',
+    address: { street: 'Av. Delfim Moreira', number: '200', neighborhood: 'Leblon', city: 'Rio de Janeiro', state: 'Rio de Janeiro', stateCode: 'RJ', postalCode: '22441-900' },
     price: 1200000,
     type: 'Apartamento',
     status: 'Em Proposta',
@@ -184,7 +206,7 @@ export const initialProperties: Property[] = [
   {
     id: 'P-003',
     title: 'Casa em Condomínio Fechado',
-    address: 'Alphaville, Barueri - SP',
+    address: { street: 'Alameda Rio Negro', number: '500', neighborhood: 'Alphaville', city: 'Barueri', state: 'São Paulo', stateCode: 'SP', postalCode: '06454-000' },
     price: 1800000,
     type: 'Casa',
     status: 'Em Captação',
@@ -196,7 +218,7 @@ export const initialProperties: Property[] = [
   {
     id: 'P-004',
     title: 'Studio Mobiliado',
-    address: 'Vila Madalena, São Paulo - SP',
+    address: { street: 'Rua Harmonia', number: '45', neighborhood: 'Vila Madalena', city: 'São Paulo', state: 'São Paulo', stateCode: 'SP', postalCode: '05435-000' },
     price: 650000,
     type: 'Studio',
     status: 'Em Contrato',
@@ -208,7 +230,7 @@ export const initialProperties: Property[] = [
   {
     id: 'P-005',
     title: 'Mansão Contemporânea',
-    address: 'Barra da Tijuca, Rio de Janeiro - RJ',
+    address: { street: 'Av. Lúcio Costa', number: '3000', neighborhood: 'Barra da Tijuca', city: 'Rio de Janeiro', state: 'Rio de Janeiro', stateCode: 'RJ', postalCode: '22630-010' },
     price: 8500000,
     type: 'Casa',
     status: 'Em Administração',
@@ -220,7 +242,7 @@ export const initialProperties: Property[] = [
   {
     id: 'P-006',
     title: 'Loft Industrial',
-    address: 'Centro Histórico, Porto Alegre - RS',
+    address: { street: 'Rua dos Andradas', number: '800', neighborhood: 'Centro Histórico', city: 'Porto Alegre', state: 'Rio Grande do Sul', stateCode: 'RS', postalCode: '90020-000' },
     price: 450000,
     type: 'Loft',
     status: 'Vendido',

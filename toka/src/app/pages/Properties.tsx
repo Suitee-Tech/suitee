@@ -13,7 +13,7 @@ import {
   X
 } from "lucide-react";
 import { useNavigate } from "react-router";
-import { PropertyStatus } from "../data";
+import { PropertyStatus, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -66,8 +66,9 @@ export function Properties() {
       else if (activeTab === 'Fechados') matchTab = ['Vendido', 'Alugado', 'Em Administração'].includes(p.status);
 
       // 2. Search Query
-      const matchSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          p.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      const formattedAddr = formatPropertyAddress(p.address);
+      const matchSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          formattedAddr.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           p.id.toLowerCase().includes(searchQuery.toLowerCase());
 
       // 3. Advanced Filters
@@ -221,7 +222,7 @@ export function Properties() {
                         </h3>
                         <div className="flex items-start text-sm text-slate-500">
                           <MapPin className="w-4 h-4 mr-1.5 text-slate-400 shrink-0 mt-0.5" />
-                          <span className="line-clamp-1 leading-snug">{property.address}</span>
+                          <span className="line-clamp-1 leading-snug">{formatPropertyAddress(property.address)}</span>
                         </div>
                       </div>
 
