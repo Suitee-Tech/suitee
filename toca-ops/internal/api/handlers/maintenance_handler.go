@@ -1,45 +1,227 @@
 package handlers
 
 import (
-	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-ops/internal/domain/maintenance"
-	"github.com/oginoino/toca/toca-ops/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
 type MaintenanceHandler struct {
-	repo *mongodb.MaintenanceRepository
+	service *service.MaintenanceService
 }
 
-func NewMaintenanceHandler(repo *mongodb.MaintenanceRepository) *MaintenanceHandler {
-	return &MaintenanceHandler{repo: repo}
+func NewMaintenanceHandler(svc *service.MaintenanceService) *MaintenanceHandler {
+	return &MaintenanceHandler{service: svc}
+}
+
+type CreateMaintenanceRequest struct {
+	Type          string  `json:"type" binding:"required"`
+	Category      string  `json:"category" binding:"required"`
+	PropertyID    string  `json:"property_id" binding:"required"`
+	ContractID    string  `json:"contract_id"`
+	PropertyTitle string  `json:"property_title"`
+	Requester     string  `json:"requester" binding:"required"`
+	Profile       string  `json:"profile" binding:"required"`
+	Priority      string  `json:"priority" binding:"required"`
+	Description   string  `json:"description"`
+	AssignedTo    string  `json:"assigned_to"`
+	EstimatedCost float64 `json:"estimated_cost"`
+}
+
+type UpdateMaintenanceRequest struct {
+	Type          string  `json:"type"`
+	Category      string  `json:"category"`
+	PropertyTitle string  `json:"property_title"`
+	Priority      string  `json:"priority"`
+	Description   string  `json:"description"`
+	AssignedTo    string  `json:"assigned_to"`
+	EstimatedCost float64 `json:"estimated_cost"`
+	ActualCost    float64 `json:"actual_cost"`
+}
+
+type ChangeStatusRequest struct {
+	Status string `json:"status" binding:"required"`
 }
 
 func (h *MaintenanceHandler) Create(c *gin.Context) {
-	var ticket maintenance.MaintenanceTicket
-	if err := c.ShouldBindJSON(&ticket); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	var req CreateMaintenanceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
 		return
 	}
 
-	if err := h.repo.Create(c.Request.Context(), &ticket); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create ticket"})
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"data": ticket})
+	ticket := maintenance.New(
+		req.Type, req.Category, req.PropertyID, req.ContractID,
+		req.PropertyTitle, req.Requester, req.Profile, req.Priority,
+		req.Description, tenantID,
+	)
+	ticket.AssignedTo = req.AssignedTo
+	ticket.EstimatedCost = req.EstimatedCost
+
+	if err := h.service.Create(c.Request.Context(), ticket); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Maintenance ticket created successfully", ticket)
 }
 
-func (h *MaintenanceHandler) GetAll(c *gin.Context) {
-	tickets, err := h.repo.FindAll(c.Request.Context())
+func (h *MaintenanceHandler) GetByID(c *gin.Context) {
+	id := c.Param("id")
+	ticket, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch tickets"})
+		response.NotFound(c, err.Error())
 		return
 	}
-	// Return empty array instead of null if no tickets
-	if tickets == nil {
-		tickets = []maintenance.MaintenanceTicket{}
+	response.Success(c, "Maintenance ticket retrieved successfully", ticket)
+}
+
+func (h *MaintenanceHandler) Update(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
 	}
-	c.JSON(http.StatusOK, gin.H{"data": tickets})
+
+	var req UpdateMaintenanceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	if req.Type != "" {
+		existing.Type = req.Type
+	}
+	if req.Category != "" {
+		existing.Category = req.Category
+	}
+	if req.PropertyTitle != "" {
+		existing.PropertyTitle = req.PropertyTitle
+	}
+	if req.Priority != "" {
+		existing.Priority = req.Priority
+	}
+	if req.Description != "" {
+		existing.Description = req.Description
+	}
+	if req.AssignedTo != "" {
+		existing.AssignedTo = req.AssignedTo
+	}
+	if req.EstimatedCost > 0 {
+		existing.EstimatedCost = req.EstimatedCost
+	}
+	if req.ActualCost > 0 {
+		existing.ActualCost = req.ActualCost
+	}
+
+	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Maintenance ticket updated successfully", existing)
+}
+
+func (h *MaintenanceHandler) Delete(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	if err := h.service.Delete(c.Request.Context(), id); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Maintenance ticket deleted successfully", nil)
+}
+
+func (h *MaintenanceHandler) List(c *gin.Context) {
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	status := c.Query("status")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	tickets, total, err := h.service.List(c.Request.Context(), tenantID, status, limit, offset)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Maintenance tickets retrieved successfully", tickets, page, int(limit), total)
+}
+
+func (h *MaintenanceHandler) ChangeStatus(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req ChangeStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	ticket, err := h.service.ChangeStatus(c.Request.Context(), id, req.Status)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Maintenance ticket status updated successfully", ticket)
 }

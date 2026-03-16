@@ -1,15 +1,15 @@
-import React, { useState } from "react";
-import { 
-  AlertCircle, 
-  Phone, 
-  Shield, 
-  Gavel, 
-  Search, 
-  FileText, 
-  DollarSign, 
+import React, { useState, useMemo } from "react";
+import {
+  AlertCircle,
+  Phone,
+  Shield,
+  Gavel,
+  Search,
+  FileText,
+  DollarSign,
   Maximize2,
   Minimize2,
-  X, 
+  X,
   Calendar,
   Check,
   CheckCircle2,
@@ -18,8 +18,9 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
+import { useCRM } from "../context/CRMContext";
 
-const inadimplentesData = [
+const FALLBACK_DATA = [
   { id: 'CTR-2024-018', inquilino: 'Ricardo Tavares & Família', imovel: 'Apt 904 - Ed. Ville de France', valor: 8250, dias: 62, status: 'Em Cobrança' },
   { id: 'CTR-2024-042', inquilino: 'Empresa Logística TransRápido LTDA', imovel: 'Galpão Industrial 1200m² - Distri...', valor: 24500, dias: 95, status: 'Garantia Acionada' },
   { id: 'CTR-2023-087', inquilino: 'Patrícia Helena Moreira', imovel: 'Casa 3 Dorm - Residencial Green...', valor: 15780, dias: 138, status: 'Judicial' },
@@ -28,11 +29,33 @@ const inadimplentesData = [
   { id: 'CTR-2023-112', inquilino: 'Larissa & Bruno Fernandes', imovel: 'Cobertura Linear - Ed. Vista Pano...', valor: 19600, dias: 165, status: 'Judicial' },
 ];
 
+const STATUS_MAP: Record<string, string> = {
+  'ACTIVE': 'Em Cobrança',
+  'NEGOTIATED': 'Negociado',
+  'GUARANTEE_ACTIVATED': 'Garantia Acionada',
+  'JUDICIAL': 'Judicial',
+  'RESOLVED': 'Resolvido',
+};
+
+type DisplayItem = { id: string; inquilino: string; imovel: string; valor: number; dias: number; status: string };
 type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisao' | 'judicial';
 
 export function Inadimplencia() {
+  const { collections, addCollectionAction } = useCRM();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
-  const [selectedItem, setSelectedItem] = useState<typeof inadimplentesData[0] | null>(null);
+  const [selectedItem, setSelectedItem] = useState<DisplayItem | null>(null);
+
+  const inadimplentesData: DisplayItem[] = useMemo(() => {
+    if (collections.length === 0) return FALLBACK_DATA;
+    return collections.map(c => ({
+      id: c.contract_id,
+      inquilino: c.debtor_name,
+      imovel: c.contract_id,
+      valor: c.total_debt,
+      dias: c.days_overdue,
+      status: STATUS_MAP[c.status] || c.status,
+    }));
+  }, [collections]);
   
   const [isExpanded, setIsExpanded] = useState(false);
   const toggleExpand = () => setIsExpanded(prev => !prev);
@@ -121,9 +144,9 @@ export function Inadimplencia() {
               </div>
               <span className="text-sm font-medium text-slate-600">Total em Atraso</span>
             </div>
-            <h2 className="text-3xl font-bold text-slate-900">R$ 111.680,00</h2>
+            <h2 className="text-3xl font-bold text-slate-900">{formatCurrency(inadimplentesData.reduce((s, i) => s + i.valor, 0))}</h2>
           </div>
-          
+
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
@@ -131,7 +154,7 @@ export function Inadimplencia() {
               </div>
               <span className="text-sm font-medium text-slate-600">Em Cobrança</span>
             </div>
-            <h2 className="text-3xl font-bold text-slate-900">14</h2>
+            <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Em Cobrança').length}</h2>
           </div>
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
@@ -141,7 +164,7 @@ export function Inadimplencia() {
               </div>
               <span className="text-sm font-medium text-slate-600">Garantias Acionadas</span>
             </div>
-            <h2 className="text-3xl font-bold text-slate-900">5</h2>
+            <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Garantia Acionada').length}</h2>
           </div>
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
@@ -151,7 +174,7 @@ export function Inadimplencia() {
               </div>
               <span className="text-sm font-medium text-slate-600">Processos Judiciais</span>
             </div>
-            <h2 className="text-3xl font-bold text-slate-900">3</h2>
+            <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Judicial').length}</h2>
           </div>
         </div>
 

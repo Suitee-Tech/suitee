@@ -1,0 +1,143 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
+)
+
+// appointmentEvent implements events.Event for local publishing
+type appointmentEvent struct {
+	name    string
+	payload interface{}
+}
+
+func (e *appointmentEvent) Name() string        { return e.name }
+func (e *appointmentEvent) Payload() interface{} { return e.payload }
+
+type AppointmentService struct {
+	repo     appointment.Repository
+	eventBus events.EventBus
+}
+
+func NewAppointmentService(repo appointment.Repository, eventBus events.EventBus) *AppointmentService {
+	return &AppointmentService{
+		repo:     repo,
+		eventBus: eventBus,
+	}
+}
+
+func (s *AppointmentService) Create(ctx context.Context, appt *appointment.Appointment) error {
+	if appt.AgentID != "" && appt.Date != "" && appt.Time != "" && appt.EndTime != "" {
+		conflicts, err := s.repo.FindConflicts(ctx, appt.TenantID, appt.AgentID, appt.Date, appt.Time, appt.EndTime, "")
+		if err != nil {
+			return fmt.Errorf("failed to check conflicts: %w", err)
+		}
+		if len(conflicts) > 0 {
+			return ErrConflict
+		}
+	}
+
+	if err := s.repo.Create(ctx, appt); err != nil {
+		return fmt.Errorf("failed to create appointment: %w", err)
+	}
+
+	s.publishEvent(ctx, "appointment.created", appt)
+	return nil
+}
+
+func (s *AppointmentService) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
+	appt, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if appt == nil {
+		return nil, fmt.Errorf("appointment not found")
+	}
+	return appt, nil
+}
+
+func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appointment) error {
+	existing, err := s.repo.GetByID(ctx, appt.ID)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return fmt.Errorf("appointment not found")
+	}
+
+	// Preserve immutable fields
+	appt.TenantID = existing.TenantID
+	appt.CreatedAt = existing.CreatedAt
+	appt.UpdatedAt = time.Now()
+
+	// Re-check conflicts if scheduling fields changed
+	agentChanged := appt.AgentID != existing.AgentID
+	dateChanged := appt.Date != existing.Date
+	timeChanged := appt.Time != existing.Time || appt.EndTime != existing.EndTime
+
+	if (agentChanged || dateChanged || timeChanged) && appt.AgentID != "" && appt.Date != "" && appt.Time != "" && appt.EndTime != "" {
+		conflicts, err := s.repo.FindConflicts(ctx, appt.TenantID, appt.AgentID, appt.Date, appt.Time, appt.EndTime, appt.ID)
+		if err != nil {
+			return fmt.Errorf("failed to check conflicts: %w", err)
+		}
+		if len(conflicts) > 0 {
+			return ErrConflict
+		}
+	}
+
+	statusChanged := appt.Status != existing.Status
+
+	if err := s.repo.Update(ctx, appt); err != nil {
+		return fmt.Errorf("failed to update appointment: %w", err)
+	}
+
+	s.publishEvent(ctx, "appointment.updated", appt)
+	if statusChanged {
+		s.publishEvent(ctx, "appointment.status_changed", map[string]interface{}{
+			"id":         appt.ID,
+			"tenant_id":  appt.TenantID,
+			"old_status": string(existing.Status),
+			"new_status": string(appt.Status),
+		})
+	}
+
+	return nil
+}
+
+func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) error {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return fmt.Errorf("appointment not found")
+	}
+	if existing.TenantID != tenantID {
+		return fmt.Errorf("access denied")
+	}
+
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("failed to delete appointment: %w", err)
+	}
+
+	s.publishEvent(ctx, "appointment.cancelled", existing)
+	return nil
+}
+
+func (s *AppointmentService) List(ctx context.Context, tenantID string, filters appointment.ListFilters) ([]*appointment.Appointment, int64, error) {
+	return s.repo.List(ctx, tenantID, filters)
+}
+
+func (s *AppointmentService) publishEvent(ctx context.Context, name string, payload interface{}) {
+	if s.eventBus == nil {
+		return
+	}
+	_ = s.eventBus.Publish(ctx, &appointmentEvent{name: name, payload: payload})
+}
+
+// ErrConflict is returned when an appointment conflicts with an existing one
+var ErrConflict = fmt.Errorf("scheduling conflict: agent already has an appointment at this time")

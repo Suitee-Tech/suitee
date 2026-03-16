@@ -1,0 +1,187 @@
+package handlers
+
+import (
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/oginoino/toca/toca-financial/internal/service"
+)
+
+// Force usage of transfer package for Swagger
+var _ = transfer.OwnerTransfer{}
+
+type TransferHandler struct {
+	service *service.TransferService
+}
+
+func NewTransferHandler(service *service.TransferService) *TransferHandler {
+	return &TransferHandler{service: service}
+}
+
+type CreateTransferRequest struct {
+	ContractID            string              `json:"contract_id" binding:"required"`
+	OwnerID               string              `json:"owner_id" binding:"required"`
+	PropertyID            string              `json:"property_id" binding:"required"`
+	ReferenceMonth        string              `json:"reference_month" binding:"required"`
+	GrossRent             float64             `json:"gross_rent" binding:"required,gt=0"`
+	AdminFeePercent       float64             `json:"admin_fee_percent" binding:"required,gte=0"`
+	MaintenanceDeductions float64             `json:"maintenance_deductions"`
+	OtherDeductions       float64             `json:"other_deductions"`
+	DeductionDetails      []transfer.Deduction `json:"deduction_details,omitempty"`
+}
+
+// Create godoc
+// @Summary      Create owner transfer
+// @Description  Create a new owner transfer
+// @Tags         transfers
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.CreateTransferRequest true "Create Transfer Request"
+// @Success      201  {object}  response.Response{data=transfer.OwnerTransfer}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /transfers [post]
+func (h *TransferHandler) Create(c *gin.Context) {
+	var req CreateTransferRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	t, err := h.service.Create(c.Request.Context(), req.ContractID, req.OwnerID, req.PropertyID, tenantID, req.ReferenceMonth, req.GrossRent, req.AdminFeePercent, req.MaintenanceDeductions, req.OtherDeductions, req.DeductionDetails)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Transfer created successfully", t)
+}
+
+// List godoc
+// @Summary      List transfers
+// @Description  List owner transfers with pagination and filters
+// @Tags         transfers
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        contract_id query string false "Contract ID"
+// @Param        owner_id query string false "Owner ID"
+// @Param        status query string false "Status"
+// @Param        reference_month query string false "Reference Month"
+// @Param        limit query int false "Limit"
+// @Param        offset query int false "Offset"
+// @Success      200  {object}  response.Response{data=[]transfer.OwnerTransfer}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /transfers [get]
+func (h *TransferHandler) List(c *gin.Context) {
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	contractID := c.Query("contract_id")
+	ownerID := c.Query("owner_id")
+	status := c.Query("status")
+	referenceMonth := c.Query("reference_month")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	transfers, total, err := h.service.List(c.Request.Context(), tenantID, contractID, ownerID, status, referenceMonth, limit, offset)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Transfers retrieved successfully", transfers, page, int(limit), total)
+}
+
+// GetByID godoc
+// @Summary      Get transfer by ID
+// @Description  Get an owner transfer by its ID
+// @Tags         transfers
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Transfer ID"
+// @Success      200  {object}  response.Response{data=transfer.OwnerTransfer}
+// @Failure      404  {object}  response.Response
+// @Router       /transfers/{id} [get]
+func (h *TransferHandler) GetByID(c *gin.Context) {
+	id := c.Param("id")
+	t, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	response.Success(c, "Transfer retrieved successfully", t)
+}
+
+// Approve godoc
+// @Summary      Approve transfer
+// @Description  Approve an owner transfer
+// @Tags         transfers
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Transfer ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /transfers/{id}/approve [post]
+func (h *TransferHandler) Approve(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.service.Approve(c.Request.Context(), id); err != nil {
+		if err.Error() == "transfer not found" {
+			response.NotFound(c, err.Error())
+		} else if err.Error() == "transfer must be in PENDING status to approve" {
+			response.ValidationError(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Transfer approved successfully", nil)
+}
+
+// Process godoc
+// @Summary      Process transfer
+// @Description  Process an approved owner transfer
+// @Tags         transfers
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Transfer ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /transfers/{id}/process [post]
+func (h *TransferHandler) Process(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.service.Process(c.Request.Context(), id); err != nil {
+		if err.Error() == "transfer not found" {
+			response.NotFound(c, err.Error())
+		} else if err.Error() == "transfer must be in APPROVED status to process" {
+			response.ValidationError(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Transfer processed successfully", nil)
+}
