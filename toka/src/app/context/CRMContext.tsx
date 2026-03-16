@@ -16,6 +16,9 @@ import { keyService, Key, CreateKeyDTO } from "../services/key.service";
 import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO } from "../services/inspection.service";
 import { documentService, DocumentDTO, CreateDocumentDTO, UpdateDocumentDTO } from "../services/document.service";
 
+import { contractService } from "../services/contract.service";
+import { Contract as ApiContract, ContractStatus } from "../types";
+
 export interface Agent {
   id: string;
   name: string;
@@ -132,6 +135,7 @@ interface CRMContextType {
   addProperty: (property: Omit<Property, 'id'>) => void;
   updateProperty: (id: string, property: Partial<Property>) => void;
   createContract: (contract: Omit<Contract, 'id' | 'date' | 'status'>) => void;
+  createContractFromDeal: (dealId: string, data: any) => Promise<void>;
 
   // Lead Roulette
   isRouletteEnabled: boolean;
@@ -227,6 +231,7 @@ const defaultContextValue: CRMContextType = {
   addProperty: noop,
   updateProperty: noop,
   createContract: noop,
+  createContractFromDeal: async () => { },
   isRouletteEnabled: false,
   setIsRouletteEnabled: noop,
   activeRouletteAgents: [],
@@ -497,6 +502,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchCollections();
       fetchKeys();
       fetchInspections();
+      fetchContracts();
     } else {
       setLeads([]);
       setProperties([]);
@@ -652,6 +658,59 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       console.error("Erro ao buscar propriedades:", error);
+    }
+  };
+
+  const mapApiContractToContract = (apiContract: ApiContract): Contract => {
+    return {
+      id: apiContract.id,
+      propertyId: apiContract.property_id || '',
+      type: (apiContract.type === 'SALE' ? 'venda' : 'locacao') as any,
+      client: apiContract.client || 'Cliente Desconhecido',
+      propertyTitle: apiContract.property_title || 'Imóvel',
+      value: apiContract.value || 0,
+      commissionPct: apiContract.commission_pct || 0,
+      status: (apiContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado') as any,
+      date: apiContract.start_date || new Date().toISOString(),
+    };
+  };
+
+  const fetchContracts = async () => {
+    try {
+      const apiContracts = await contractService.getAll();
+      const mapped = apiContracts.map(mapApiContractToContract);
+      setContracts(mapped);
+    } catch (error) {
+      console.error("Erro ao buscar contratos:", error);
+    }
+  };
+
+  const createContractFromDeal = async (dealId: string, data: any) => {
+    try {
+      // Fetch deal to get details
+      const response = await dealService.getById(dealId);
+      const deal = unwrapApiData<any>(response); // using any because DealDTO might need check
+      if (!deal) throw new Error("Deal not found");
+
+      const contractData = {
+        deal_id: dealId,
+        property_id: deal.property_id,
+        client: deal.customer_id, // Link to client ID
+        value: deal.value,
+        type: deal.type,
+        signatories: [], // Should be populated from deal signers
+        content: "Minuta de contrato padrão...",
+        start_date: new Date().toISOString(),
+        commission_pct: deal.commission || 6 // Default commission
+      };
+
+      const newApiContract = await contractService.create(contractData as any);
+      const newContract = mapApiContractToContract(newApiContract);
+      setContracts(prev => [...prev, newContract]);
+      toast.success("Contrato gerado com sucesso!");
+    } catch (error) {
+      console.error("Erro ao gerar contrato:", error);
+      toast.error("Erro ao gerar contrato.");
     }
   };
 
@@ -1682,7 +1741,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       leads, setLeads,
       agents,
       transactions, addTransaction, updateTransaction, deleteTransaction,
-      updatePropertyStatus, createContract, addProperty, updateProperty,
+      updatePropertyStatus, createContract, createContractFromDeal, addProperty, updateProperty,
       isRouletteEnabled, setIsRouletteEnabled,
       activeRouletteAgents, setActiveRouletteAgents,
       addLead, updateLead, updateLeadStatus,

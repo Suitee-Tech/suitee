@@ -22,6 +22,11 @@ export const contractService = {
     return unwrapApiData<Contract[]>(response) || [];
   },
 
+  getAll: async (): Promise<Contract[]> => {
+    const response = await api.get<any>('/contracts');
+    return unwrapApiData<Contract[]>(response) || [];
+  },
+
   update: async (id: string, data: Partial<CreateContractRequest>): Promise<Contract> => {
     const response = await api.put<any>(`/contracts/${id}`, data);
     return unwrapApiData<Contract>(response);
