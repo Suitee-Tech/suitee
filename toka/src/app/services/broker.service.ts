@@ -37,6 +37,10 @@ class BrokerService {
     return api.get<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`);
   }
 
+  async getPerformance(id: string) {
+    return api.get<{ data: { sales_volume: number, active_leads: number, conversion_rate: number } }>(`${this.baseUrl}/${id}/performance`);
+  }
+
   async create(data: CreateBrokerDTO) {
     return api.post<{ data: BrokerDTO }>(this.baseUrl, data);
   }
