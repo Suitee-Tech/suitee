@@ -23,6 +23,7 @@ import { AuditTrail } from "./pages/AuditTrail";
 import { Subscription } from "./pages/Subscription";
 import { Reports } from "./pages/Reports";
 import { Empresas } from "./pages/Empresas";
+import { Documents } from "./pages/Documents";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
 export const router = createBrowserRouter([
@@ -43,6 +44,7 @@ export const router = createBrowserRouter([
           { path: "imoveis", Component: Properties },
           { path: "imoveis/:id", Component: PropertyDetails },
           { path: "contratos/:id", Component: ContractDetails },
+          { path: "documentos", Component: Documents },
           { path: "esteira", Component: Esteira },
           { path: "financeiro", Component: Finance },
           { path: "inadimplencia", Component: Inadimplencia },
