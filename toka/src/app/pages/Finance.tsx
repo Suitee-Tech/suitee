@@ -36,6 +36,8 @@ import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { invoiceService } from "../services/invoice.service";
 import { Invoice, InvoiceStatus } from "../types";
+import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
+import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
   let bg = "bg-slate-50";
@@ -76,7 +78,10 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 };
 
 export function Finance() {
-  const { contracts, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction } = useCRM();
+  const { contracts, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
+    charges, overdueCharges, addCharge, markChargePaid,
+    transfers, addTransfer, approveTransfer, processTransfer
+  } = useCRM();
   const [isExpanded, setIsExpanded] = useState(false);
   const toggleExpand = useCallback(() => setIsExpanded(prev => !prev), []);
   
@@ -166,6 +171,20 @@ export function Finance() {
   // Edit Modal
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editMode, setEditMode] = useState<'cobranca' | 'repasse'>('cobranca');
+
+  // Nova Cobrança Modal
+  const [showNovaCobranca, setShowNovaCobranca] = useState(false);
+  const [novaCobrancaForm, setNovaCobrancaForm] = useState<Partial<CreateChargeDTO>>({});
+  const [savingCobranca, setSavingCobranca] = useState(false);
+
+  // Novo Repasse Modal
+  const [showNovoRepasse, setShowNovoRepasse] = useState(false);
+  const [novoRepasseForm, setNovoRepasseForm] = useState<Partial<CreateTransferDTO>>({});
+  const [savingRepasse, setSavingRepasse] = useState(false);
+
+  // Mark Charge Paid Modal
+  const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
+  const [markPaidForm, setMarkPaidForm] = useState<MarkPaidDTO>({ payment_method: 'pix', paid_amount: 0 });
 
   // Export Modal
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
@@ -1175,12 +1194,38 @@ export function Finance() {
   };
   */
 
+  const mapChargeStatus = (status: string): 'Pendente' | 'Pago' | 'Em Atraso' => {
+    if (status === 'paid') return 'Pago';
+    if (status === 'overdue') return 'Em Atraso';
+    return 'Pendente';
+  };
+
   const renderCobrancas = () => {
-    // Map transactions from context
-    const transactionsList = transactions.map(tx => {
+    // Map charges from backend
+    const chargesList = charges.map((ch: Charge) => {
+      const contract = contracts.find(c => c.id === ch.contract_id);
+      const mappedStatus = mapChargeStatus(ch.status);
+      return {
+        id: ch.id,
+        tipo: 'Cobrança',
+        pessoa: contract?.client || ch.tenant_party_id || 'Inquilino',
+        imovel: contract?.propertyTitle || ch.property_id || 'N/A',
+        valor: ch.total_amount,
+        data: ch.due_date ? ch.due_date.split('T')[0] : ch.created_at.split('T')[0],
+        status: mappedStatus,
+        categoria: ch.type || 'Aluguel/Venda',
+        desc: ch.description || `Cobrança ${ch.reference_month}`,
+        contractId: ch.contract_id,
+        _source: 'charge' as const,
+        _chargeId: ch.id,
+      };
+    });
+
+    // Map legacy transactions (maintenance charges and manual launches)
+    const txList = transactions.map(tx => {
       const contract = contracts.find(c => c.id === tx.contractId);
       const isMaintenance = tx.description.includes('OS ') || tx.description.includes('Manutenção') || tx.description.includes('Serviço de');
-      
+
       return {
         id: tx.id,
         tipo: tx.type === 'receita' ? 'Receita' : tx.type === 'despesa' ? 'Despesa' : tx.type,
@@ -1191,15 +1236,20 @@ export function Finance() {
         status: tx.status,
         categoria: isMaintenance ? 'Manutenção/Vistoria' : (tx.type === 'receita' ? 'Aluguel/Venda' : 'Taxa/Repasse'),
         desc: tx.description,
-        contractId: tx.contractId
+        contractId: tx.contractId,
+        _source: 'transaction' as const,
+        _chargeId: null as string | null,
       };
     });
 
+    // Combine: charges first, then transactions
+    const transactionsList = [...chargesList, ...txList];
+
     // Apply filters
     const filteredList = transactionsList.filter(t => {
-      const matchesSearch = !cobrancaSearch || 
-        t.pessoa.toLowerCase().includes(cobrancaSearch.toLowerCase()) || 
-        t.imovel.toLowerCase().includes(cobrancaSearch.toLowerCase()) || 
+      const matchesSearch = !cobrancaSearch ||
+        t.pessoa.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
+        t.imovel.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
         t.desc.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
         t.id.toLowerCase().includes(cobrancaSearch.toLowerCase());
       const matchesStatus = cobrancaStatusFilter === 'Todos' || t.status === cobrancaStatusFilter;
@@ -1207,10 +1257,18 @@ export function Finance() {
       return matchesSearch && matchesStatus && matchesTab;
     });
 
-    const pendingTotal = transactionsList.filter(t => t.status === 'Pendente').reduce((acc, curr) => acc + curr.valor, 0);
-    const paidTotal = transactionsList.filter(t => t.status === 'Pago').reduce((acc, curr) => acc + curr.valor, 0);
-    const lateTotal = transactionsList.filter(t => t.status === 'Em Atraso').reduce((acc, curr) => acc + curr.valor, 0);
-    const allTotal = pendingTotal + paidTotal + lateTotal;
+    // Summary: prefer charge data for financial totals
+    const chargesPending = charges.filter((c: Charge) => c.status === 'pending' || c.status === 'overdue').reduce((acc, c: Charge) => acc + c.total_amount, 0);
+    const chargesPaid = charges.filter((c: Charge) => c.status === 'paid').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
+    const chargesLate = charges.filter((c: Charge) => c.status === 'overdue').reduce((acc, c: Charge) => acc + c.total_amount, 0);
+    const txPending = transactions.filter(t => t.status === 'Pendente').reduce((acc, t) => acc + Math.abs(t.value), 0);
+    const txPaid = transactions.filter(t => t.status === 'Pago').reduce((acc, t) => acc + Math.abs(t.value), 0);
+    const txLate = transactions.filter(t => t.status === 'Em Atraso').reduce((acc, t) => acc + Math.abs(t.value), 0);
+
+    const pendingTotal = chargesPending + txPending;
+    const paidTotal = chargesPaid + txPaid;
+    const lateTotal = chargesLate + txLate;
+    const allTotal = pendingTotal + paidTotal;
 
     const dynamicStats = [
       { label: "Total Transações", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-slate-100", iconColor: "text-slate-600" },
@@ -1275,7 +1333,10 @@ export function Finance() {
           <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm">
             <Settings className="w-4 h-4" /> Régua
           </button>
-          <button className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">
+          <button
+            onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
+            className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md"
+          >
             <Plus className="w-4 h-4" /> Nova Cobrança
           </button>
         </div>
@@ -1393,45 +1454,52 @@ export function Finance() {
                       <td className="py-4 px-4 text-right">
                         <div className="flex items-center justify-end gap-2 relative">
                           {tx.status === 'Pendente' && (
-                            <button 
+                            <button
                               onClick={() => {
-                                openConfirm({
-                                  title: 'Confirmar Baixa de Pagamento',
-                                  description: `Deseja registrar o pagamento de ${formatCurrency(tx.valor)} referente a "${tx.desc || tx.id}"?`,
-                                  confirmLabel: 'Confirmar Baixa',
-                                  variant: 'warning',
-                                  doubleConfirm: true,
-                                  doubleConfirmLabel: 'Esta acao altera o status financeiro deste lancamento.',
-                                  onConfirm: () => {
-                                    closeConfirm();
-                                    updateTransaction(tx.id, { status: 'Pago' });
-                                    toast.success('Pagamento registrado', {
-                                      description: `${tx.desc || tx.id} - ${formatCurrency(tx.valor)} baixado como pago.`,
-                                      action: {
-                                        label: 'Desfazer',
-                                        onClick: () => {
-                                          updateTransaction(tx.id, { status: 'Pendente' });
-                                          toast.info('Pagamento revertido para Pendente');
+                                if (tx._source === 'charge' && tx._chargeId) {
+                                  setMarkingPaidChargeId(tx._chargeId);
+                                  setMarkPaidForm({ paid_at: new Date().toISOString().split('T')[0] });
+                                } else {
+                                  openConfirm({
+                                    title: 'Confirmar Baixa de Pagamento',
+                                    description: `Deseja registrar o pagamento de ${formatCurrency(tx.valor)} referente a "${tx.desc || tx.id}"?`,
+                                    confirmLabel: 'Confirmar Baixa',
+                                    variant: 'warning',
+                                    doubleConfirm: true,
+                                    doubleConfirmLabel: 'Esta acao altera o status financeiro deste lancamento.',
+                                    onConfirm: () => {
+                                      closeConfirm();
+                                      updateTransaction(tx.id, { status: 'Pago' });
+                                      toast.success('Pagamento registrado', {
+                                        description: `${tx.desc || tx.id} - ${formatCurrency(tx.valor)} baixado como pago.`,
+                                        action: {
+                                          label: 'Desfazer',
+                                          onClick: () => {
+                                            updateTransaction(tx.id, { status: 'Pendente' });
+                                            toast.info('Pagamento revertido para Pendente');
+                                          },
                                         },
-                                      },
-                                    });
-                                  },
-                                });
+                                      });
+                                    },
+                                  });
+                                }
                               }}
                               className="flex items-center gap-1 text-emerald-600 hover:text-emerald-700 font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-emerald-50 transition-colors border border-emerald-100"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
                             </button>
                           )}
-                          <button 
+                          {tx._source === 'transaction' && (
+                          <button
                             onClick={() => {
                               const originalTx = transactions.find(t => t.id === tx.id);
                               if (originalTx) { setEditingTransaction(originalTx); setEditMode('cobranca'); }
-                            }} 
+                            }}
                             className="flex items-center gap-1 text-slate-500 hover:text-indigo-600 font-bold text-xs px-2 py-1.5 rounded-xl hover:bg-indigo-50 transition-colors"
                           >
                             <Pencil className="w-3.5 h-3.5" /> Editar
                           </button>
+                          )}
                           <button onClick={() => setSelectedTransaction(tx)} className="flex items-center gap-1.5 text-slate-600 hover:text-indigo-600 font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-indigo-50 transition-colors">
                             <Eye className="w-4 h-4" /> Detalhes
                           </button>
@@ -1462,28 +1530,59 @@ export function Finance() {
     );
   };
 
+  const mapTransferStatus = (status: string): 'Pendente' | 'Concluído' | 'Aprovado' => {
+    if (status === 'processed' || status === 'completed') return 'Concluído';
+    if (status === 'approved') return 'Aprovado';
+    return 'Pendente';
+  };
+
   const renderRepasses = () => {
-    const repassesList = transactions
+    // Map real transfers from backend
+    const transfersList = transfers.map((tr: OwnerTransfer) => {
+      const contract = contracts.find(c => c.id === tr.contract_id);
+      const mappedStatus = mapTransferStatus(tr.status);
+      return {
+        id: tr.id,
+        prop: contract?.client || tr.owner_id || 'Proprietário',
+        imovel: contract?.propertyTitle || tr.property_id || 'Imóvel',
+        periodo: tr.reference_month,
+        aluguel: tr.gross_rent,
+        taxa: tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
+        liquido: tr.net_amount,
+        data: tr.processed_at ? tr.processed_at.split('T')[0] : (mappedStatus === 'Concluído' ? tr.updated_at.split('T')[0] : '-'),
+        sortDate: tr.created_at.split('T')[0],
+        status: mappedStatus,
+        _transferId: tr.id,
+        _rawStatus: tr.status,
+      };
+    });
+
+    // Also include legacy transaction-based repasses not in transfers
+    const legacyRepasses = transactions
       .filter(t => t.type === 'repasse' || (t.type === 'despesa' && t.description.toLowerCase().includes('repasse')))
       .map(tx => {
         const contract = contracts.find(c => c.id === tx.contractId);
-        const valorLiquido = tx.grossValue ? Math.abs(tx.value) : Math.abs(tx.value);
-        const valorBruto = tx.grossValue || (valorLiquido / 0.9);
-        const taxa = tx.adminFee || (valorBruto - valorLiquido);
-        
+        const valorLiquido = Math.abs(tx.value);
+        const valorBruto = (tx as any).grossValue || (valorLiquido / 0.9);
+        const taxa = (tx as any).adminFee || (valorBruto - valorLiquido);
+
         return {
           id: tx.id,
           prop: contract?.client || 'Proprietario nao identificado',
           imovel: contract?.propertyTitle || 'Imovel avulso',
-          periodo: tx.month || tx.date.substring(0, 7),
+          periodo: (tx as any).month || tx.date.substring(0, 7),
           aluguel: valorBruto,
           taxa: taxa,
           liquido: valorLiquido,
-          data: tx.status === 'Pago' ? (tx.paymentDate || tx.date) : '-',
+          data: tx.status === 'Pago' ? ((tx as any).paymentDate || tx.date) : '-',
           sortDate: tx.date,
-          status: tx.status === 'Pago' ? 'Concluído' : 'Pendente'
+          status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado',
+          _transferId: null as string | null,
+          _rawStatus: tx.status,
         };
       });
+
+    const repassesList = [...transfersList, ...legacyRepasses];
 
     // Apply filters
     const filteredRepasses = repassesList.filter(r => {
@@ -1541,10 +1640,38 @@ export function Finance() {
           >
             <Download className="w-4 h-4" /> Exportar
           </button>
-          <button className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm">
+          <button
+            onClick={() => {
+              const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
+              if (pendingTransfers.length === 0) {
+                toast.info('Nenhum repasse pendente para processar automaticamente.');
+                return;
+              }
+              openConfirm({
+                title: 'Processar Repasses Automáticos',
+                description: `Deseja aprovar e processar ${pendingTransfers.length} repasse(s) pendente(s)?`,
+                confirmLabel: 'Processar Todos',
+                variant: 'warning',
+                doubleConfirm: true,
+                doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
+                onConfirm: async () => {
+                  closeConfirm();
+                  let ok = 0;
+                  for (const tr of pendingTransfers) {
+                    try { await processTransfer(tr.id); ok++; } catch {}
+                  }
+                  toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
+                },
+              });
+            }}
+            className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+          >
             Processar Repasses Automáticos
           </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm">
+          <button
+            onClick={() => { setNovoRepasseForm({}); setShowNovoRepasse(true); }}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+          >
             <Plus className="w-4 h-4" /> Novo Repasse
           </button>
         </div>
@@ -1571,7 +1698,7 @@ export function Finance() {
             </button>
             {repasseStatusOpen && (
               <div className="absolute top-full right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[140px] py-1">
-                {['Todos', 'Pendente', 'Concluído'].map(s => (
+                {['Todos', 'Pendente', 'Aprovado', 'Concluído'].map(s => (
                   <button 
                     key={s} 
                     onClick={() => { setRepasseStatusFilter(s); setRepasseStatusOpen(false); }}
@@ -1615,15 +1742,67 @@ export function Finance() {
                   <td className="px-6 py-4">
                     <span className={clsx(
                       "px-2.5 py-1 text-[11px] font-bold rounded-full",
-                      item.status === 'Concluído' ? "bg-indigo-900 text-white" : "bg-amber-100 text-amber-700"
+                      item.status === 'Concluído' ? "bg-indigo-900 text-white" :
+                      item.status === 'Aprovado' ? "bg-emerald-100 text-emerald-700" :
+                      "bg-amber-100 text-amber-700"
                     )}>
                       {item.status}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      {item.status === 'Pendente' && (
-                        <button 
+                      {item.status === 'Pendente' && item._transferId && (
+                        <button
+                          onClick={() => {
+                            openConfirm({
+                              title: 'Aprovar Repasse',
+                              description: `Deseja aprovar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
+                              confirmLabel: 'Aprovar',
+                              variant: 'default',
+                              onConfirm: async () => {
+                                closeConfirm();
+                                try {
+                                  await approveTransfer(item._transferId!);
+                                  toast.success('Repasse aprovado', { description: `${item.prop} - ${formatCurrency(item.liquido)}` });
+                                } catch {
+                                  toast.error('Erro ao aprovar repasse');
+                                }
+                              },
+                            });
+                          }}
+                          className="text-xs font-bold text-indigo-600 hover:text-indigo-700 transition-colors px-2 py-1 rounded-lg hover:bg-indigo-50"
+                        >
+                          Aprovar
+                        </button>
+                      )}
+                      {item.status === 'Aprovado' && item._transferId && (
+                        <button
+                          onClick={() => {
+                            openConfirm({
+                              title: 'Processar Repasse',
+                              description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o deposito foi realizado.`,
+                              confirmLabel: 'Processar',
+                              variant: 'warning',
+                              doubleConfirm: true,
+                              doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
+                              onConfirm: async () => {
+                                closeConfirm();
+                                try {
+                                  await processTransfer(item._transferId!);
+                                  toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
+                                } catch {
+                                  toast.error('Erro ao processar repasse');
+                                }
+                              },
+                            });
+                          }}
+                          className="text-xs font-bold text-emerald-600 hover:text-emerald-700 transition-colors px-2 py-1 rounded-lg hover:bg-emerald-50"
+                        >
+                          Processar
+                        </button>
+                      )}
+                      {item.status === 'Pendente' && !item._transferId && (
+                        <button
                           onClick={() => {
                             openConfirm({
                               title: 'Confirmar Baixa do Repasse',
@@ -1653,7 +1832,8 @@ export function Finance() {
                           Dar Baixa
                         </button>
                       )}
-                      <button 
+                      {!item._transferId && (
+                      <button
                         onClick={() => {
                           const originalTx = transactions.find(t => t.id === item.id);
                           if (originalTx) { setEditingTransaction(originalTx); setEditMode('repasse'); }
@@ -1662,6 +1842,7 @@ export function Finance() {
                       >
                         <Pencil className="w-3 h-3" /> Editar
                       </button>
+                      )}
                       <button 
                         onClick={() => setSelectedTransaction(item)}
                         className="text-xs font-bold text-slate-600 hover:text-indigo-600 transition-colors px-2 py-1 rounded-lg hover:bg-indigo-50"

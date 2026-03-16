@@ -45,6 +45,7 @@ const navItems = [
   { icon: CalendarDays, label: "Agenda", to: "/agenda" },
   { icon: History, label: "Audit Trail", to: "/audit-trail" },
   { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura" },
+  { icon: Building2, label: "Empresas", to: "/empresas" },
   { icon: Settings, label: "Configurações", to: "/configuracoes" },
 ];
 

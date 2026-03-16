@@ -31,6 +31,18 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	txService := service.NewTransactionService(txRepo)
 	txHandler := handlers.NewTransactionHandler(txService)
 
+	chargeRepo := mongodb.NewChargeRepository(db.DB)
+	chargeService := service.NewChargeService(chargeRepo)
+	chargeHandler := handlers.NewChargeHandler(chargeService)
+
+	transferRepo := mongodb.NewTransferRepository(db.DB)
+	transferService := service.NewTransferService(transferRepo)
+	transferHandler := handlers.NewTransferHandler(transferService)
+
+	collectionRepo := mongodb.NewCollectionRepository(db.DB)
+	collectionService := service.NewCollectionService(collectionRepo)
+	collectionHandler := handlers.NewCollectionHandler(collectionService)
+
 	// API V1
 	v1 := r.Group("/api/v1")
 
@@ -61,6 +73,34 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 		transactions.GET("/:id", txHandler.GetByID)
 		transactions.PUT("/:id", txHandler.Update)
 		transactions.DELETE("/:id", txHandler.Delete)
+	}
+
+	charges := v1.Group("/charges")
+	{
+		charges.POST("", chargeHandler.Create)
+		charges.GET("", chargeHandler.List)
+		charges.GET("/overdue", chargeHandler.ListOverdue)
+		charges.GET("/:id", chargeHandler.GetByID)
+		charges.PUT("/:id", chargeHandler.Update)
+		charges.POST("/:id/pay", chargeHandler.Pay)
+	}
+
+	transfers := v1.Group("/transfers")
+	{
+		transfers.POST("", transferHandler.Create)
+		transfers.GET("", transferHandler.List)
+		transfers.GET("/:id", transferHandler.GetByID)
+		transfers.POST("/:id/approve", transferHandler.Approve)
+		transfers.POST("/:id/process", transferHandler.Process)
+	}
+
+	collections := v1.Group("/collections")
+	{
+		collections.POST("", collectionHandler.Create)
+		collections.GET("", collectionHandler.List)
+		collections.GET("/:id", collectionHandler.GetByID)
+		collections.PUT("/:id", collectionHandler.Update)
+		collections.POST("/:id/actions", collectionHandler.AddAction)
 	}
 
 	return r

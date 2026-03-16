@@ -9,6 +9,11 @@ import { brokerService, BrokerDTO } from "../services/broker.service";
 import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
 import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO } from "../services/deal.service";
+import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
+import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
+import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
+import { keyService, Key, CreateKeyDTO } from "../services/key.service";
+import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO } from "../services/inspection.service";
 
 export interface Agent {
   id: string;
@@ -168,6 +173,37 @@ interface CRMContextType {
   addAppointment: (apt: Omit<Appointment, 'id' | 'createdAt'>) => void;
   updateAppointment: (id: string, updates: Partial<Appointment>) => void;
   deleteAppointment: (id: string) => void;
+
+  // Charges (Cobranças)
+  charges: Charge[];
+  addCharge: (data: CreateChargeDTO) => Promise<void>;
+  markChargePaid: (id: string, data: MarkPaidDTO) => Promise<void>;
+  overdueCharges: Charge[];
+
+  // Transfers (Repasses)
+  transfers: OwnerTransfer[];
+  addTransfer: (data: CreateTransferDTO) => Promise<void>;
+  approveTransfer: (id: string) => Promise<void>;
+  processTransfer: (id: string) => Promise<void>;
+
+  // Collections (Inadimplência)
+  collections: Collection[];
+  addCollection: (data: CreateCollectionDTO) => Promise<void>;
+  updateCollection: (id: string, data: UpdateCollectionDTO) => Promise<void>;
+  addCollectionAction: (id: string, data: AddActionDTO) => Promise<void>;
+
+  // Keys (Chaves)
+  keys: Key[];
+  addKey: (data: CreateKeyDTO) => Promise<void>;
+  deleteKey: (id: string) => Promise<void>;
+  checkoutKey: (id: string, person: string) => Promise<void>;
+  checkinKey: (id: string) => Promise<void>;
+
+  // Inspections (Vistorias)
+  inspections: Inspection[];
+  addInspection: (data: CreateInspectionDTO) => Promise<void>;
+  updateInspection: (id: string, data: UpdateInspectionDTO) => Promise<void>;
+  deleteInspection: (id: string) => Promise<void>;
 }
 
 const noop = () => { };
@@ -217,6 +253,27 @@ const defaultContextValue: CRMContextType = {
   addAppointment: noop,
   updateAppointment: noop,
   deleteAppointment: noop,
+  charges: [],
+  addCharge: async () => { },
+  markChargePaid: async () => { },
+  overdueCharges: [],
+  transfers: [],
+  addTransfer: async () => { },
+  approveTransfer: async () => { },
+  processTransfer: async () => { },
+  collections: [],
+  addCollection: async () => { },
+  updateCollection: async () => { },
+  addCollectionAction: async () => { },
+  keys: [],
+  addKey: async () => { },
+  deleteKey: async () => { },
+  checkoutKey: async () => { },
+  checkinKey: async () => { },
+  inspections: [],
+  addInspection: async () => { },
+  updateInspection: async () => { },
+  deleteInspection: async () => { },
 };
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
@@ -414,6 +471,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
 
+  const [charges, setCharges] = useState<Charge[]>([]);
+  const [overdueCharges, setOverdueCharges] = useState<Charge[]>([]);
+  const [transfers, setTransfers] = useState<OwnerTransfer[]>([]);
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [keys, setKeys] = useState<Key[]>([]);
+  const [inspections, setInspections] = useState<Inspection[]>([]);
+
   useEffect(() => {
     if (isAuthenticated && user?.current_company_id) {
       fetchLeads();
@@ -422,6 +486,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchTickets();
       fetchAppointments();
       fetchBrokers();
+      fetchCharges();
+      fetchOverdueCharges();
+      fetchTransfers();
+      fetchCollections();
+      fetchKeys();
+      fetchInspections();
     } else {
       setLeads([]);
       setProperties([]);
@@ -430,6 +500,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       setAppointments([]);
       setAgents([]);
       setContracts([]);
+      setCharges([]);
+      setOverdueCharges([]);
+      setTransfers([]);
+      setCollections([]);
+      setKeys([]);
+      setInspections([]);
     }
   }, [isAuthenticated, user?.current_company_id]);
 
@@ -1260,6 +1336,250 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   };
 
+  // === Charges (Cobranças) ===
+  const fetchCharges = async () => {
+    try {
+      const response = await chargeService.getAll();
+      const data = unwrapApiData<Charge[]>(response);
+      if (Array.isArray(data)) setCharges(data);
+    } catch (error) {
+      console.error("Erro ao buscar cobranças:", error);
+    }
+  };
+
+  const fetchOverdueCharges = async () => {
+    try {
+      const response = await chargeService.getOverdue();
+      const data = unwrapApiData<Charge[]>(response);
+      if (Array.isArray(data)) setOverdueCharges(data);
+    } catch (error) {
+      console.error("Erro ao buscar cobranças em atraso:", error);
+    }
+  };
+
+  const addCharge = async (data: CreateChargeDTO) => {
+    try {
+      const response = await chargeService.create(data);
+      const newCharge = unwrapApiData<Charge>(response);
+      setCharges(prev => [newCharge, ...prev]);
+      toast.success("Cobrança criada com sucesso!");
+    } catch (error) {
+      console.error("Erro ao criar cobrança:", error);
+      toast.error("Erro ao criar cobrança.");
+    }
+  };
+
+  const markChargePaid = async (id: string, data: MarkPaidDTO) => {
+    try {
+      const response = await chargeService.markPaid(id, data);
+      const updated = unwrapApiData<Charge>(response);
+      setCharges(prev => prev.map(c => c.id === id ? updated : c));
+      setOverdueCharges(prev => prev.filter(c => c.id !== id));
+      toast.success("Pagamento registrado!");
+    } catch (error) {
+      console.error("Erro ao registrar pagamento:", error);
+      toast.error("Erro ao registrar pagamento.");
+    }
+  };
+
+  // === Transfers (Repasses) ===
+  const fetchTransfers = async () => {
+    try {
+      const response = await transferService.getAll();
+      const data = unwrapApiData<OwnerTransfer[]>(response);
+      if (Array.isArray(data)) setTransfers(data);
+    } catch (error) {
+      console.error("Erro ao buscar repasses:", error);
+    }
+  };
+
+  const addTransfer = async (data: CreateTransferDTO) => {
+    try {
+      const response = await transferService.create(data);
+      const newTransfer = unwrapApiData<OwnerTransfer>(response);
+      setTransfers(prev => [newTransfer, ...prev]);
+      toast.success("Repasse criado com sucesso!");
+    } catch (error) {
+      console.error("Erro ao criar repasse:", error);
+      toast.error("Erro ao criar repasse.");
+    }
+  };
+
+  const approveTransfer = async (id: string) => {
+    try {
+      const response = await transferService.approve(id);
+      const updated = unwrapApiData<OwnerTransfer>(response);
+      setTransfers(prev => prev.map(t => t.id === id ? updated : t));
+      toast.success("Repasse aprovado!");
+    } catch (error) {
+      console.error("Erro ao aprovar repasse:", error);
+      toast.error("Erro ao aprovar repasse.");
+    }
+  };
+
+  const processTransfer = async (id: string) => {
+    try {
+      const response = await transferService.process(id);
+      const updated = unwrapApiData<OwnerTransfer>(response);
+      setTransfers(prev => prev.map(t => t.id === id ? updated : t));
+      toast.success("Repasse processado!");
+    } catch (error) {
+      console.error("Erro ao processar repasse:", error);
+      toast.error("Erro ao processar repasse.");
+    }
+  };
+
+  // === Collections (Inadimplência) ===
+  const fetchCollections = async () => {
+    try {
+      const response = await collectionService.getAll();
+      const data = unwrapApiData<Collection[]>(response);
+      if (Array.isArray(data)) setCollections(data);
+    } catch (error) {
+      console.error("Erro ao buscar inadimplências:", error);
+    }
+  };
+
+  const addCollection = async (data: CreateCollectionDTO) => {
+    try {
+      const response = await collectionService.create(data);
+      const newCollection = unwrapApiData<Collection>(response);
+      setCollections(prev => [newCollection, ...prev]);
+      toast.success("Caso de inadimplência criado!");
+    } catch (error) {
+      console.error("Erro ao criar inadimplência:", error);
+      toast.error("Erro ao criar caso de inadimplência.");
+    }
+  };
+
+  const updateCollectionFn = async (id: string, data: UpdateCollectionDTO) => {
+    try {
+      const response = await collectionService.update(id, data);
+      const updated = unwrapApiData<Collection>(response);
+      setCollections(prev => prev.map(c => c.id === id ? updated : c));
+      toast.success("Inadimplência atualizada!");
+    } catch (error) {
+      console.error("Erro ao atualizar inadimplência:", error);
+      toast.error("Erro ao atualizar inadimplência.");
+    }
+  };
+
+  const addCollectionAction = async (id: string, data: AddActionDTO) => {
+    try {
+      const response = await collectionService.addAction(id, data);
+      const updated = unwrapApiData<Collection>(response);
+      setCollections(prev => prev.map(c => c.id === id ? updated : c));
+      toast.success("Ação registrada!");
+    } catch (error) {
+      console.error("Erro ao adicionar ação:", error);
+      toast.error("Erro ao registrar ação.");
+    }
+  };
+
+  // === Keys (Chaves) ===
+  const fetchKeys = async () => {
+    try {
+      const response = await keyService.getAll();
+      const data = unwrapApiData<Key[]>(response);
+      if (Array.isArray(data)) setKeys(data);
+    } catch (error) {
+      console.error("Erro ao buscar chaves:", error);
+    }
+  };
+
+  const addKey = async (data: CreateKeyDTO) => {
+    try {
+      const response = await keyService.create(data);
+      const newKey = unwrapApiData<Key>(response);
+      setKeys(prev => [newKey, ...prev]);
+      toast.success("Chave cadastrada!");
+    } catch (error) {
+      console.error("Erro ao cadastrar chave:", error);
+      toast.error("Erro ao cadastrar chave.");
+    }
+  };
+
+  const deleteKeyFn = async (id: string) => {
+    try {
+      await keyService.delete(id);
+      setKeys(prev => prev.filter(k => k.id !== id));
+      toast.success("Chave removida.");
+    } catch (error) {
+      console.error("Erro ao remover chave:", error);
+      toast.error("Erro ao remover chave.");
+    }
+  };
+
+  const checkoutKey = async (id: string, person: string) => {
+    try {
+      const response = await keyService.checkout(id, person);
+      const updated = unwrapApiData<Key>(response);
+      setKeys(prev => prev.map(k => k.id === id ? updated : k));
+      toast.success("Chave retirada!");
+    } catch (error) {
+      console.error("Erro ao retirar chave:", error);
+      toast.error("Erro ao retirar chave.");
+    }
+  };
+
+  const checkinKey = async (id: string) => {
+    try {
+      const response = await keyService.checkin(id);
+      const updated = unwrapApiData<Key>(response);
+      setKeys(prev => prev.map(k => k.id === id ? updated : k));
+      toast.success("Chave devolvida!");
+    } catch (error) {
+      console.error("Erro ao devolver chave:", error);
+      toast.error("Erro ao devolver chave.");
+    }
+  };
+
+  // === Inspections (Vistorias) ===
+  const fetchInspections = async () => {
+    try {
+      const response = await inspectionService.getAll();
+      const data = unwrapApiData<Inspection[]>(response);
+      if (Array.isArray(data)) setInspections(data);
+    } catch (error) {
+      console.error("Erro ao buscar vistorias:", error);
+    }
+  };
+
+  const addInspection = async (data: CreateInspectionDTO) => {
+    try {
+      const response = await inspectionService.create(data);
+      const newInspection = unwrapApiData<Inspection>(response);
+      setInspections(prev => [newInspection, ...prev]);
+      toast.success("Vistoria criada!");
+    } catch (error) {
+      console.error("Erro ao criar vistoria:", error);
+      toast.error("Erro ao criar vistoria.");
+    }
+  };
+
+  const updateInspectionFn = async (id: string, data: UpdateInspectionDTO) => {
+    try {
+      const response = await inspectionService.update(id, data);
+      const updated = unwrapApiData<Inspection>(response);
+      setInspections(prev => prev.map(i => i.id === id ? updated : i));
+      toast.success("Vistoria atualizada!");
+    } catch (error) {
+      console.error("Erro ao atualizar vistoria:", error);
+      toast.error("Erro ao atualizar vistoria.");
+    }
+  };
+
+  const deleteInspectionFn = async (id: string) => {
+    try {
+      await inspectionService.delete(id);
+      setInspections(prev => prev.filter(i => i.id !== id));
+      toast.success("Vistoria removida.");
+    } catch (error) {
+      console.error("Erro ao remover vistoria:", error);
+      toast.error("Erro ao remover vistoria.");
+    }
+  };
+
   // === Appointments / Agenda ===
   const [appointments, setAppointments] = useState<Appointment[]>([]);
 
@@ -1285,9 +1605,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       setAppointments(prev => [newApt, ...prev]);
 
       toast.success("Agendamento criado!");
-    } catch (error) {
+    } catch (error: any) {
       console.error("Erro ao criar agendamento:", error);
-      toast.error("Erro ao criar agendamento.");
+      if (error.response?.status === 409) {
+        toast.error("Conflito de horário: já existe um agendamento nesse período para este corretor.");
+      } else {
+        toast.error("Erro ao criar agendamento.");
+      }
     }
   };
 
@@ -1336,6 +1660,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       documents, addDocument, updateDocument, deleteDocument,
       auditLog, getAuditLog,
       appointments, addAppointment, updateAppointment, deleteAppointment,
+      charges, addCharge, markChargePaid, overdueCharges,
+      transfers, addTransfer, approveTransfer, processTransfer,
+      collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction,
+      keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
+      inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
     }}>
       {children}
     </CRMContext.Provider>

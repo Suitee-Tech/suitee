@@ -1,0 +1,23 @@
+package appointment
+
+import "context"
+
+type ListFilters struct {
+	AgentID    string
+	PropertyID string
+	StartDate  string
+	EndDate    string
+	Status     string
+	Type       string
+	Limit      int64
+	Offset     int64
+}
+
+type Repository interface {
+	Create(ctx context.Context, appt *Appointment) error
+	GetByID(ctx context.Context, id string) (*Appointment, error)
+	Update(ctx context.Context, appt *Appointment) error
+	Delete(ctx context.Context, id string) error
+	List(ctx context.Context, tenantID string, filters ListFilters) ([]*Appointment, int64, error)
+	FindConflicts(ctx context.Context, tenantID, agentID, date, startTime, endTime, excludeID string) ([]*Appointment, error)
+}

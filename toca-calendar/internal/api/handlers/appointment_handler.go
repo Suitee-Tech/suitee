@@ -1,103 +1,240 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
-	"github.com/oginoino/toca/toca-calendar/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-calendar/internal/service"
 )
 
 type AppointmentHandler struct {
-	repo *mongodb.AppointmentRepository
+	service *service.AppointmentService
 }
 
-func NewAppointmentHandler(repo *mongodb.AppointmentRepository) *AppointmentHandler {
-	return &AppointmentHandler{repo: repo}
+func NewAppointmentHandler(svc *service.AppointmentService) *AppointmentHandler {
+	return &AppointmentHandler{service: svc}
+}
+
+type CreateAppointmentRequest struct {
+	Title       string              `json:"title" binding:"required"`
+	Date        string              `json:"date" binding:"required"`
+	Time        string              `json:"time" binding:"required"`
+	EndTime     string              `json:"end_time" binding:"required"`
+	Type        appointment.Type    `json:"type" binding:"required"`
+	Priority    appointment.Priority `json:"priority"`
+	Client      string              `json:"client" binding:"required"`
+	LeadID      string              `json:"lead_id,omitempty"`
+	Property    string              `json:"property"`
+	PropertyID  string              `json:"property_id,omitempty"`
+	Agent       string              `json:"agent" binding:"required"`
+	AgentID     string              `json:"agent_id,omitempty"`
+	Description string              `json:"description,omitempty"`
+}
+
+type UpdateAppointmentRequest struct {
+	Title       string               `json:"title"`
+	Date        string               `json:"date"`
+	Time        string               `json:"time"`
+	EndTime     string               `json:"end_time"`
+	Type        appointment.Type     `json:"type"`
+	Priority    appointment.Priority `json:"priority"`
+	Client      string               `json:"client"`
+	LeadID      string               `json:"lead_id,omitempty"`
+	Property    string               `json:"property"`
+	PropertyID  string               `json:"property_id,omitempty"`
+	Agent       string               `json:"agent"`
+	AgentID     string               `json:"agent_id,omitempty"`
+	Status      appointment.Status   `json:"status"`
+	Description string               `json:"description,omitempty"`
 }
 
 func (h *AppointmentHandler) Create(c *gin.Context) {
-	var appt appointment.Appointment
-	if err := c.ShouldBindJSON(&appt); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	var req CreateAppointmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
 		return
 	}
 
-	if err := h.repo.Create(c.Request.Context(), &appt); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create appointment"})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{"data": appt})
-}
-
-func (h *AppointmentHandler) GetAll(c *gin.Context) {
-	appts, err := h.repo.FindAll(c.Request.Context())
+	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch appointments"})
+		response.Forbidden(c, "tenant context required")
 		return
 	}
-	if appts == nil {
-		appts = []appointment.Appointment{}
+
+	priority := req.Priority
+	if priority == "" {
+		priority = appointment.PriorityMedia
 	}
-	c.JSON(http.StatusOK, gin.H{"data": appts})
+
+	appt := appointment.New(tenantID, req.Title, req.Date, req.Time, req.EndTime, req.Type, priority, req.Client, req.Agent)
+	appt.LeadID = req.LeadID
+	appt.Property = req.Property
+	appt.PropertyID = req.PropertyID
+	appt.AgentID = req.AgentID
+	appt.Description = req.Description
+
+	if err := h.service.Create(c.Request.Context(), appt); err != nil {
+		if errors.Is(err, service.ErrConflict) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Appointment created successfully", appt)
 }
 
 func (h *AppointmentHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ID is required"})
-		return
-	}
-
-	appt, err := h.repo.FindByID(c.Request.Context(), id)
+	appt, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Appointment not found"})
+		response.NotFound(c, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"data": appt})
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	if appt.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	response.Success(c, "Appointment retrieved successfully", appt)
 }
 
 func (h *AppointmentHandler) Update(c *gin.Context) {
 	id := c.Param("id")
-	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ID is required"})
-		return
-	}
-
-	var updates appointment.Appointment
-	if err := c.ShouldBindJSON(&updates); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	if err := h.repo.Update(c.Request.Context(), id, &updates); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update appointment"})
-		return
-	}
-
-	// Fetch updated document to return
-	appt, err := h.repo.FindByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"message": "Updated successfully", "data": updates})
+		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"data": appt})
+	var req UpdateAppointmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	if req.Title != "" {
+		existing.Title = req.Title
+	}
+	if req.Date != "" {
+		existing.Date = req.Date
+	}
+	if req.Time != "" {
+		existing.Time = req.Time
+	}
+	if req.EndTime != "" {
+		existing.EndTime = req.EndTime
+	}
+	if req.Type != "" {
+		existing.Type = req.Type
+	}
+	if req.Priority != "" {
+		existing.Priority = req.Priority
+	}
+	if req.Client != "" {
+		existing.Client = req.Client
+	}
+	if req.LeadID != "" {
+		existing.LeadID = req.LeadID
+	}
+	if req.Property != "" {
+		existing.Property = req.Property
+	}
+	if req.PropertyID != "" {
+		existing.PropertyID = req.PropertyID
+	}
+	if req.Agent != "" {
+		existing.Agent = req.Agent
+	}
+	if req.AgentID != "" {
+		existing.AgentID = req.AgentID
+	}
+	if req.Status != "" {
+		existing.Status = req.Status
+	}
+	if req.Description != "" {
+		existing.Description = req.Description
+	}
+
+	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, service.ErrConflict) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Appointment updated successfully", existing)
 }
 
 func (h *AppointmentHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
-	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ID is required"})
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	if err := h.repo.Delete(c.Request.Context(), id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete appointment"})
+	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
+		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Deleted successfully"})
+	response.Success(c, "Appointment deleted successfully", nil)
+}
+
+func (h *AppointmentHandler) List(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+
+	filters := appointment.ListFilters{
+		AgentID:    c.Query("agentId"),
+		PropertyID: c.Query("propertyId"),
+		StartDate:  c.Query("startDate"),
+		EndDate:    c.Query("endDate"),
+		Status:     c.Query("status"),
+		Type:       c.Query("type"),
+		Limit:      limit,
+		Offset:     offset,
+	}
+
+	appointments, total, err := h.service.List(c.Request.Context(), tenantID, filters)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Appointments retrieved successfully", appointments, page, int(limit), total)
 }

@@ -2,21 +2,43 @@ import api from './api';
 
 export interface MaintenanceTicket {
   id: string;
-  type: 'Manutenção' | 'Vistoria';
+  tenant_id: string;
+  type: string;
   category: string;
-  propertyId: string;
-  contractId: string;
-  propertyTitle: string;
+  property_id: string;
+  contract_id: string;
+  property_title: string;
   requester: string;
-  profile: 'Inquilino' | 'Proprietário' | 'Sistema';
-  status: 'Em Análise' | 'Agendado' | 'Aguardando Aprovação' | 'Orçamento Aprovado' | 'Concluído';
-  date: string;
-  priority: 'Alta' | 'Média' | 'Baixa';
+  profile: string;
+  status: string;
+  priority: string;
   description?: string;
+  assigned_to?: string;
+  estimated_cost?: number;
+  actual_cost?: number;
+  completed_at?: string;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface CreateMaintenanceTicketDTO extends Omit<MaintenanceTicket, 'id' | 'date'> {}
-export interface UpdateMaintenanceTicketDTO extends Partial<CreateMaintenanceTicketDTO> {}
+export interface CreateMaintenanceTicketDTO {
+  type: string;
+  category: string;
+  property_id: string;
+  contract_id?: string;
+  property_title: string;
+  requester: string;
+  profile: string;
+  priority: string;
+  description?: string;
+  assigned_to?: string;
+  estimated_cost?: number;
+}
+
+export interface UpdateMaintenanceTicketDTO extends Partial<CreateMaintenanceTicketDTO> {
+  status?: string;
+  actual_cost?: number;
+}
 
 class MaintenanceService {
   private readonly baseUrl = '/maintenance';
@@ -43,6 +65,11 @@ class MaintenanceService {
 
   async delete(id: string) {
     return api.delete(`${this.baseUrl}/${id}`);
+  }
+
+  async changeStatus(id: string, status: string) {
+    const response = await api.patch<{ data: MaintenanceTicket }>(`${this.baseUrl}/${id}/status`, { status });
+    return response.data;
   }
 }
 

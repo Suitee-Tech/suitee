@@ -1,0 +1,84 @@
+import api from './api';
+
+export interface Charge {
+  id: string;
+  tenant_id: string;
+  contract_id: string;
+  tenant_party_id: string;
+  owner_id: string;
+  property_id: string;
+  type: string;
+  description: string;
+  reference_month: string;
+  amount: number;
+  late_fee: number;
+  interest: number;
+  discount: number;
+  total_amount: number;
+  due_date: string;
+  paid_at?: string;
+  paid_amount?: number;
+  payment_method?: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateChargeDTO {
+  contract_id: string;
+  tenant_party_id: string;
+  owner_id: string;
+  property_id: string;
+  type: string;
+  description: string;
+  reference_month: string;
+  amount: number;
+  due_date: string;
+  discount?: number;
+}
+
+export interface UpdateChargeDTO extends Partial<CreateChargeDTO> {
+  late_fee?: number;
+  interest?: number;
+}
+
+export interface MarkPaidDTO {
+  payment_method: string;
+  paid_amount: number;
+}
+
+class ChargeService {
+  private readonly baseUrl = '/charges';
+
+  async getAll(params?: { contract_id?: string; status?: string; reference_month?: string; limit?: number; offset?: number }) {
+    const response = await api.get<{ data: Charge[]; meta: any }>(this.baseUrl, { params });
+    return response.data;
+  }
+
+  async getById(id: string) {
+    const response = await api.get<{ data: Charge }>(`${this.baseUrl}/${id}`);
+    return response.data;
+  }
+
+  async create(data: CreateChargeDTO) {
+    const response = await api.post<{ data: Charge }>(this.baseUrl, data);
+    return response.data;
+  }
+
+  async update(id: string, data: UpdateChargeDTO) {
+    const response = await api.put<{ data: Charge }>(`${this.baseUrl}/${id}`, data);
+    return response.data;
+  }
+
+  async markPaid(id: string, data: MarkPaidDTO) {
+    const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/pay`, data);
+    return response.data;
+  }
+
+  async getOverdue() {
+    const response = await api.get<{ data: Charge[] }>(`${this.baseUrl}/overdue`);
+    return response.data;
+  }
+}
+
+export const chargeService = new ChargeService();
