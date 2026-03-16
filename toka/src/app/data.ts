@@ -465,3 +465,102 @@ export const initialAppointments: Appointment[] = [
     agentId: 'A-1', contractId: 'CTR-003', reminder: 0, createdAt: '2026-03-01T08:00:00',
   },
 ];
+
+// ── Document Checklist Types ──────────────────────────────────────
+
+export type ChecklistItemStatus = 'pending' | 'uploaded' | 'approved' | 'rejected';
+
+export type ChecklistItemCategory = 'pessoal' | 'financeiro' | 'imovel' | 'juridico' | 'outros';
+
+export const CHECKLIST_CATEGORY_LABELS: Record<ChecklistItemCategory, string> = {
+  pessoal: 'Pessoal',
+  financeiro: 'Financeiro',
+  imovel: 'Imóvel',
+  juridico: 'Jurídico',
+  outros: 'Outros',
+};
+
+export interface DocumentChecklistItem {
+  id: string;
+  name: string;
+  category: ChecklistItemCategory;
+  status: ChecklistItemStatus;
+  required: boolean;
+  description?: string;
+  rejectionReason?: string;
+  uploadedAt?: string;
+  reviewedAt?: string;
+  ocrValidated?: boolean;
+  solicited?: boolean;
+  solicitedAt?: string;
+}
+
+export type ChecklistTemplateId = 'pf_compra_financiamento' | 'pf_compra_avista' | 'pj_compra' | 'locacao_pf' | 'locacao_pj';
+
+export interface ChecklistTemplate {
+  id: ChecklistTemplateId;
+  label: string;
+  items: { name: string; category: ChecklistItemCategory; required: boolean; description?: string }[];
+}
+
+export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
+  {
+    id: 'pf_compra_financiamento',
+    label: 'PF — Compra com Financiamento',
+    items: [
+      { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
+      { name: 'CPF', category: 'pessoal', required: true },
+      { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
+      { name: 'Comprovante de Residência', category: 'pessoal', required: true },
+      { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
+      { name: 'Declaração de Imposto de Renda Completa', category: 'financeiro', required: true },
+      { name: 'Extrato do FGTS', category: 'financeiro', required: true },
+      { name: 'Carteira de Trabalho (páginas de identificação)', category: 'financeiro', required: false },
+    ],
+  },
+  {
+    id: 'pf_compra_avista',
+    label: 'PF — Compra à Vista',
+    items: [
+      { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
+      { name: 'CPF', category: 'pessoal', required: true },
+      { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
+      { name: 'Comprovante de Residência', category: 'pessoal', required: true },
+      { name: 'Comprovante de Renda ou Declaração de IR', category: 'financeiro', required: true },
+    ],
+  },
+  {
+    id: 'pj_compra',
+    label: 'PJ — Compra',
+    items: [
+      { name: 'Contrato Social e Alterações', category: 'juridico', required: true },
+      { name: 'Cartão CNPJ', category: 'juridico', required: true },
+      { name: 'Procuração do Representante Legal', category: 'juridico', required: true },
+      { name: 'Documentos dos Sócios (RG/CPF)', category: 'pessoal', required: true },
+      { name: 'Balanço Patrimonial (último exercício)', category: 'financeiro', required: true },
+      { name: 'Certidões Negativas (Federal, Estadual, Municipal)', category: 'juridico', required: true },
+    ],
+  },
+  {
+    id: 'locacao_pf',
+    label: 'PF — Locação',
+    items: [
+      { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
+      { name: 'CPF', category: 'pessoal', required: true },
+      { name: 'Comprovante de Residência Atual', category: 'pessoal', required: true },
+      { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
+      { name: 'Documentos do Fiador (RG, CPF, Renda, Matrícula do Imóvel)', category: 'pessoal', required: false, description: 'Caso a garantia seja fiança' },
+    ],
+  },
+  {
+    id: 'locacao_pj',
+    label: 'PJ — Locação',
+    items: [
+      { name: 'Contrato Social e Última Alteração', category: 'juridico', required: true },
+      { name: 'Cartão CNPJ', category: 'juridico', required: true },
+      { name: 'Balanço Patrimonial ou DRE', category: 'financeiro', required: true },
+      { name: 'Documentos dos Sócios (RG/CPF)', category: 'pessoal', required: true },
+      { name: 'Comprovante de Endereço da Empresa', category: 'pessoal', required: true },
+    ],
+  },
+];

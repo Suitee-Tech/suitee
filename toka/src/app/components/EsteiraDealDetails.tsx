@@ -30,10 +30,12 @@ import {
   FileUp,
   Search as SearchIcon,
   UserCheck2,
-  ScrollText
+  ScrollText,
+  Trash2
 } from "lucide-react";
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
+import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../data";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { documentService, DocumentDTO } from "../services/document.service";
@@ -334,16 +336,25 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
 }
 
 function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
-  const [realDocs, setRealDocs] = useState<DocumentDTO[]>([]);
-  const [loadingDocs, setLoadingDocs] = useState(false);
+  const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
   const [copied, setCopied] = useState(false);
+  const [isAddingItem, setIsAddingItem] = useState(false);
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>('pessoal');
+  const [newItemRequired, setNewItemRequired] = useState(true);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
-  const generatePortalLink = (dealId: string) => {
-    const token = btoa(dealId);
+  const dealId = dealDetails?.id || '';
+  const checklist = dealChecklists[dealId] || [];
+  const approvedCount = checklist.filter(i => i.status === 'approved').length;
+
+  const generatePortalLink = (id: string) => {
+    const token = btoa(id);
     return `${window.location.origin}/portal/${token}`;
   };
 
-  const portalLink = dealDetails?.id ? generatePortalLink(dealDetails.id) : '';
+  const portalLink = dealId ? generatePortalLink(dealId) : '';
 
   const handleCopyLink = async () => {
     if (!portalLink) {
@@ -354,7 +365,6 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(portalLink);
       } else {
-        // Fallback for non-secure contexts (e.g. http://localhost)
         const textarea = document.createElement("textarea");
         textarea.value = portalLink;
         textarea.style.position = "fixed";
@@ -372,36 +382,21 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
     }
   };
 
-  useEffect(() => {
-    if (dealDetails?.id) {
-      loadDocuments();
-    }
-  }, [dealDetails?.id]);
-
-  const loadDocuments = async () => {
-    if (!dealDetails) return;
-    setLoadingDocs(true);
-    try {
-      // Try to load documents by contract_id (deals may have linked contracts)
-      const res = await documentService.getAll({ limit: 50 });
-      const docs = unwrapApiData<DocumentDTO[]>(res) ?? [];
-      setRealDocs(Array.isArray(docs) ? docs : []);
-    } catch {
-      setRealDocs([]);
-    } finally {
-      setLoadingDocs(false);
-    }
+  const handleAddItem = () => {
+    if (!newItemName.trim() || !dealId) return;
+    addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired });
+    setNewItemName('');
+    setNewItemCategory('pessoal');
+    setNewItemRequired(true);
+    setIsAddingItem(false);
   };
 
-  const CATEGORY_LABELS: Record<string, string> = {
-    contrato: 'Contrato', vistoria: 'Vistoria', financeiro: 'Financeiro', juridico: 'Jurídico', outros: 'Outros',
-  };
-
-  const STATUS_ICON: Record<string, typeof CheckCircle> = {
-    assinado: CheckCircle,
-    pendente: Clock,
-    expirado: XCircle,
-    cancelado: XCircle,
+  const handleReject = (itemId: string) => {
+    if (!rejectReason.trim()) { toast.error("Informe o motivo da rejeição."); return; }
+    updateChecklistItemStatus(dealId, itemId, 'rejected', rejectReason.trim());
+    setRejectingId(null);
+    setRejectReason('');
+    toast.success("Documento rejeitado.");
   };
 
   const portalFeatures = [
@@ -431,9 +426,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             disabled={!portalLink}
             className={clsx(
               "px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap",
-              copied
-                ? "bg-emerald-500 text-white"
-                : "bg-white text-indigo-600 hover:bg-indigo-50",
+              copied ? "bg-emerald-500 text-white" : "bg-white text-indigo-600 hover:bg-indigo-50",
               !portalLink && "opacity-50 cursor-not-allowed"
             )}
           >
@@ -441,8 +434,6 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             {copied ? "Link Copiado!" : "Copiar Link de Acesso"}
           </button>
         </div>
-
-        {/* Features list */}
         <div className="px-5 pb-4 flex flex-wrap gap-2">
           {portalFeatures.map((feat, i) => (
             <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white/10 rounded-lg text-xs text-indigo-100 font-medium">
@@ -451,23 +442,11 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             </span>
           ))}
         </div>
-
-        {/* Copyable link field */}
         {portalLink && (
           <div className="px-5 pb-5">
             <div className="flex items-center gap-2 bg-white/10 rounded-lg p-2 backdrop-blur-sm">
-              <input
-                type="text"
-                readOnly
-                value={portalLink}
-                className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-indigo-200 select-all min-w-0"
-                onClick={(e) => (e.target as HTMLInputElement).select()}
-              />
-              <button
-                onClick={handleCopyLink}
-                className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded transition-colors flex-shrink-0"
-                title="Copiar link"
-              >
+              <input type="text" readOnly value={portalLink} className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-indigo-200 select-all min-w-0" onClick={(e) => (e.target as HTMLInputElement).select()} />
+              <button onClick={handleCopyLink} className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded transition-colors flex-shrink-0" title="Copiar link">
                 {copied ? <ClipboardCheck className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
@@ -475,100 +454,177 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
         )}
       </div>
 
-      {/* Checklist Dinâmico */}
+      {/* Checklist de Documentos */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="font-bold text-slate-900">Checklist Dinâmico (Comprador PF + Financiamento)</h3>
-            <p className="text-xs text-slate-500">Status OCR: Extração automática ativa.</p>
-          </div>
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-700">
-            <span className="text-emerald-500 text-lg">3</span>/5 Concluídos
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          {[
-            { name: 'Documento de Identidade (RG/CNH)', status: 'approved', ocr: true, time: 'Hoje, 09:41' },
-            { name: 'Comprovante de Residência', status: 'approved', ocr: false, time: 'Hoje, 09:42' },
-            { name: 'Comprovante de Renda (3 meses)', status: 'approved', ocr: false, time: 'Hoje, 09:45' },
-            { name: 'Declaração de IR Completa', status: 'pending', ocr: false, alert: 'Cliente visualizou há 2h' },
-            { name: 'Certidão de Nascimento/Casamento', status: 'rejected', ocr: false, alert: 'Documento ilegível / Desfocado' },
-          ].map((doc, i) => (
-            <div key={i} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
-              <div className="flex items-center gap-3">
-                {doc.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500" />}
-                {doc.status === 'pending' && <Clock className="w-5 h-5 text-amber-500" />}
-                {doc.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500" />}
-
-                <div>
-                  <p className={clsx("text-sm font-bold", doc.status === 'rejected' ? "text-rose-900" : "text-slate-700")}>{doc.name}</p>
-                  {doc.ocr && <span className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded font-bold border border-indigo-100 mt-0.5 inline-block">OCR Validado</span>}
-                  {doc.alert && <span className={clsx("text-[10px] block mt-0.5 font-medium", doc.status === 'rejected' ? "text-rose-600" : "text-amber-600")}>{doc.alert}</span>}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors opacity-0 group-hover:opacity-100">
-                  <Eye className="w-4 h-4" />
+        {checklist.length === 0 ? (
+          /* Template selector when empty */
+          <div className="text-center py-8">
+            <UploadCloud className="w-10 h-10 mx-auto mb-3 text-slate-300" />
+            <h3 className="font-bold text-slate-900 mb-1">Checklist de Documentos</h3>
+            <p className="text-sm text-slate-500 mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
+            <div className="max-w-sm mx-auto space-y-2">
+              {DEFAULT_CHECKLIST_TEMPLATES.map(tpl => (
+                <button
+                  key={tpl.id}
+                  onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
+                  className="w-full text-left px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl hover:bg-indigo-50 hover:border-indigo-200 transition-colors group"
+                >
+                  <span className="text-sm font-bold text-slate-700 group-hover:text-indigo-700">{tpl.label}</span>
+                  <span className="text-xs text-slate-400 ml-2">({tpl.items.length} docs)</span>
                 </button>
-                {doc.status === 'rejected' && (
-                  <button className="text-xs bg-rose-50 text-rose-700 px-2 py-1 rounded font-bold border border-rose-100 hover:bg-rose-100">
-                    Notificar Cliente
-                  </button>
-                )}
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Documentos Enviados (Real Backend) */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-bold text-slate-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-indigo-600" />
-            Documentos Enviados
-          </h3>
-          <span className="text-xs text-slate-500 font-medium">{realDocs.length} documento(s)</span>
-        </div>
-
-        {loadingDocs ? (
-          <div className="flex items-center justify-center py-6">
-            <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
-          </div>
-        ) : realDocs.length === 0 ? (
-          <div className="text-center py-6 text-slate-400">
-            <UploadCloud className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-            <p className="text-sm">Nenhum documento enviado ainda.</p>
+            <button
+              onClick={() => setIsAddingItem(true)}
+              className="mt-4 text-sm text-indigo-600 font-medium hover:text-indigo-700"
+            >
+              ou crie um checklist personalizado
+            </button>
           </div>
         ) : (
-          <div className="space-y-3">
-            {realDocs.map(doc => {
-              const IconComp = STATUS_ICON[doc.status] || Clock;
-              const iconColor = doc.status === 'assinado' ? 'text-emerald-500' : doc.status === 'pendente' ? 'text-amber-500' : 'text-slate-400';
-              return (
-                <div key={doc.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
+          <>
+            {/* Header */}
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="font-bold text-slate-900">Checklist de Documentos</h3>
+                <p className="text-xs text-slate-500">Gerencie os documentos exigidos para este negócio.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-700">
+                  <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
+                </span>
+                <button
+                  onClick={() => dealId && solicitAllPending(dealId)}
+                  className="text-xs bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg font-bold border border-indigo-100 hover:bg-indigo-100 transition-colors flex items-center gap-1"
+                >
+                  <Send className="w-3 h-3" /> Solicitar Todos
+                </button>
+                <button
+                  onClick={() => setIsAddingItem(true)}
+                  className="text-xs bg-slate-50 text-slate-700 px-3 py-1.5 rounded-lg font-bold border border-slate-200 hover:bg-slate-100 transition-colors flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Adicionar
+                </button>
+              </div>
+            </div>
+
+            {/* Add item form */}
+            {isAddingItem && (
+              <div className="mb-4 p-4 bg-slate-50 rounded-xl border border-slate-200 animate-in fade-in slide-in-from-top-2">
+                <h4 className="font-bold text-sm text-slate-900 mb-3">Novo Documento</h4>
+                <div className="space-y-3">
+                  <input
+                    value={newItemName}
+                    onChange={e => setNewItemName(e.target.value)}
+                    placeholder="Nome do documento"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <div className="flex gap-3">
+                    <select
+                      value={newItemCategory}
+                      onChange={e => setNewItemCategory(e.target.value as ChecklistItemCategory)}
+                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {(Object.entries(CHECKLIST_CATEGORY_LABELS) as [ChecklistItemCategory, string][]).map(([k, v]) => (
+                        <option key={k} value={k}>{v}</option>
+                      ))}
+                    </select>
+                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={newItemRequired} onChange={e => setNewItemRequired(e.target.checked)} className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                      Obrigatório
+                    </label>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button onClick={() => setIsAddingItem(false)} className="flex-1 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
+                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg">Adicionar</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Checklist items */}
+            <div className="space-y-2">
+              {checklist.map(item => (
+                <div key={item.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
                   <div className="flex items-center gap-3">
-                    <IconComp className={clsx("w-5 h-5", iconColor)} />
+                    {item.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
+                    {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+                    {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
+                    {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
                     <div>
-                      <p className="text-sm font-bold text-slate-700">{doc.name}</p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium">
-                          {CATEGORY_LABELS[doc.category] || doc.category}
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          {new Date(doc.upload_date || doc.created_at).toLocaleDateString('pt-BR')}
-                        </span>
+                      <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-slate-700")}>{item.name}</p>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
+                        {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
+                        {item.ocrValidated && <span className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded font-bold border border-indigo-100">OCR</span>}
+                        {item.solicited && <span className="text-[10px] text-indigo-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
+                        {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
+                        {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
                       </div>
                     </div>
                   </div>
-                  <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors opacity-0 group-hover:opacity-100">
-                    <Eye className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {/* Approve */}
+                    {(item.status === 'uploaded' || item.status === 'pending') && (
+                      <button
+                        onClick={() => updateChecklistItemStatus(dealId, item.id, 'approved')}
+                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+                        title="Aprovar"
+                      >
+                        <CheckCircle className="w-4 h-4" />
+                      </button>
+                    )}
+                    {/* Reject */}
+                    {(item.status === 'uploaded' || item.status === 'pending') && (
+                      <button
+                        onClick={() => { setRejectingId(item.id); setRejectReason(''); }}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+                        title="Rejeitar"
+                      >
+                        <XCircle className="w-4 h-4" />
+                      </button>
+                    )}
+                    {/* Solicit */}
+                    {(item.status === 'pending' || item.status === 'rejected') && (
+                      <button
+                        onClick={() => solicitChecklistItem(dealId, item.id)}
+                        className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+                        title="Solicitar ao cliente"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    )}
+                    {/* Remove */}
+                    <button
+                      onClick={() => removeChecklistItem(dealId, item.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+                      title="Remover"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+
+            {/* Reject reason modal inline */}
+            {rejectingId && (
+              <div className="mt-3 p-4 bg-rose-50 rounded-xl border border-rose-200 animate-in fade-in">
+                <h4 className="text-sm font-bold text-rose-900 mb-2">Motivo da Rejeição</h4>
+                <input
+                  value={rejectReason}
+                  onChange={e => setRejectReason(e.target.value)}
+                  placeholder="Ex: Documento ilegível, fora da validade..."
+                  className="w-full px-3 py-2 bg-white border border-rose-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 mb-2"
+                  onKeyDown={e => e.key === 'Enter' && handleReject(rejectingId)}
+                />
+                <div className="flex gap-2">
+                  <button onClick={() => setRejectingId(null)} className="flex-1 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
+                  <button onClick={() => handleReject(rejectingId)} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg">Rejeitar</button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
