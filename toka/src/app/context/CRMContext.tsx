@@ -53,6 +53,7 @@ export interface EsteiraDeal {
   date: string;
   alerts?: string[];
   avatarUrl: string;
+  brokerId?: string;
 }
 
 export interface Transaction {
@@ -460,7 +461,8 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
     stage: dealStatusReverseMap[deal.status] || 'Em Negociação',
     date: new Date(deal.updated_at).toLocaleDateString('pt-BR'),
     avatarUrl: client?.avatar || '',
-    alerts: []
+    alerts: [],
+    brokerId: deal.broker_id
   };
 };
 
