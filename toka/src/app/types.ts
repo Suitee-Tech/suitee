@@ -25,6 +25,12 @@ export interface Contract {
   signatories: Signatory[];
   start_date: string;
   end_date?: string;
+  type?: string;
+  property_id?: string;
+  property_title?: string;
+  client?: string;
+  value?: number;
+  commission_pct?: number;
   created_at: string;
   updated_at: string;
   tenant_id: string;
@@ -36,6 +42,12 @@ export interface CreateContractRequest {
   signatories: Signatory[];
   start_date: string;
   end_date?: string;
+  type?: string;
+  property_id?: string;
+  property_title?: string;
+  client?: string;
+  value?: number;
+  commission_pct?: number;
 }
 
 export interface SignContractRequest {

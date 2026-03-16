@@ -1,28 +1,29 @@
-import api from './api';
+import api, { unwrapApiData } from './api';
 import { Contract, CreateContractRequest, SignContractRequest } from '../types';
-
-const CONTRACT_SERVICE_URL = import.meta.env.VITE_CONTRACT_API_URL || '/contracts';
 
 export const contractService = {
   create: async (data: CreateContractRequest): Promise<Contract> => {
-    const response = await api.post<Contract>(CONTRACT_SERVICE_URL, data);
-    return response.data;
+    const response = await api.post<any>('/contracts', data);
+    return unwrapApiData<Contract>(response);
   },
 
   getById: async (id: string): Promise<Contract> => {
-    const response = await api.get<Contract>(`${CONTRACT_SERVICE_URL}/${id}`);
-    return response.data;
+    const response = await api.get<any>(`/contracts/${id}`);
+    return unwrapApiData<Contract>(response);
   },
 
   sign: async (id: string, data: SignContractRequest): Promise<Contract> => {
-    const response = await api.post<Contract>(`${CONTRACT_SERVICE_URL}/${id}/sign`, data);
-    return response.data;
+    const response = await api.post<any>(`/contracts/${id}/sign`, data);
+    return unwrapApiData<Contract>(response);
   },
 
   listByDeal: async (dealId: string): Promise<Contract[]> => {
-    // Note: Deal-related contract listing is under /deals/:deal_id/contracts
-    // But we can use the relative path if configured in API Gateway or adjust here
-    const response = await api.get<Contract[]>(`/deals/${dealId}/contracts`);
-    return response.data;
-  }
+    const response = await api.get<any>(`/deals/${dealId}/contracts`);
+    return unwrapApiData<Contract[]>(response) || [];
+  },
+
+  update: async (id: string, data: Partial<CreateContractRequest>): Promise<Contract> => {
+    const response = await api.put<any>(`/contracts/${id}`, data);
+    return unwrapApiData<Contract>(response);
+  },
 };
