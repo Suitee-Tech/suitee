@@ -367,6 +367,12 @@ const statusMap: Record<string, string> = {
   'Perdido': 'LOST'
 };
 
+const roleToLeadType: Record<string, 'captacao' | 'compra_venda' | 'locacao'> = {
+  owner: 'captacao',
+  buyer: 'compra_venda',
+  tenant: 'locacao',
+};
+
 const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
   return {
     id: apiLead.id,
@@ -383,7 +389,8 @@ const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     date: apiLead.created_at,
     agentId: apiLead.assigned_broker_id,
     role: apiLead.role,
-    isClient: apiLead.is_client
+    isClient: apiLead.is_client,
+    leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
   };
 };
 
@@ -905,6 +912,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     // If agentId is not provided, backend handles roulette if enabled.
 
     try {
+      // Map leadType to backend role
+      const leadTypeToRole: Record<string, 'owner' | 'buyer' | 'tenant' | undefined> = {
+        captacao: 'owner',
+        compra_venda: 'buyer',
+        locacao: 'tenant',
+      };
+
       const dto: CreateLeadDTO = {
         name: lead.name,
         email: lead.email,
@@ -913,6 +927,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         status: (statusMap[lead.status as string] || 'NEW') as any,
         source: 'WEBSITE',
         assigned_broker_id: undefined, // Let backend decide
+        role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
         property_interest: {
           type: 'OTHER',
           preferred_location: lead.property || 'Interesse Geral',
