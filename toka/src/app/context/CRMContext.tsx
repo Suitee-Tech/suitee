@@ -379,7 +379,9 @@ const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     // Use persisted avatar or fallback to generator
     avatar: apiLead.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(apiLead.name)}&background=random`,
     date: apiLead.created_at,
-    agentId: apiLead.assigned_broker_id
+    agentId: apiLead.assigned_broker_id,
+    role: apiLead.role,
+    isClient: apiLead.is_client
   };
 };
 

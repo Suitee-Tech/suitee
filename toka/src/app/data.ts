@@ -1,4 +1,4 @@
-export type LeadStatus = 
+export type LeadStatus =
   | 'Novo'
   | 'Em Atendimento'
   | 'Qualificado'
@@ -19,6 +19,8 @@ export interface Lead {
   avatar: string;
   date: string;
   agentId?: string;
+  role?: string;
+  isClient?: boolean;
 }
 
 export const initialLeads: Lead[] = [
@@ -111,7 +113,7 @@ export const metricsData = [
   { name: 'Jul', leads: 34, fechados: 43 },
 ];
 
-export type PropertyStatus = 
+export type PropertyStatus =
   | 'Em Captação'
   | 'Em Portfólio'
   | 'Anunciado'

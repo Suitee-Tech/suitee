@@ -26,6 +26,8 @@ export function Leads() {
   const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
   const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
 
+  const [isClientFilter, setIsClientFilter] = useState<boolean | "Todos">("Todos");
+
   // Filtered Leads
   const filteredLeads = useMemo(() => {
     return leads.filter(lead => {
@@ -36,10 +38,11 @@ export function Leads() {
         (lead.property?.toLowerCase() || '').includes(searchTerm.toLowerCase());
 
       const matchesStatus = statusFilter === "Todos" || lead.status === statusFilter;
+      const matchesClient = isClientFilter === "Todos" || lead.isClient === isClientFilter;
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && matchesClient;
     });
-  }, [leads, searchTerm, statusFilter]);
+  }, [leads, searchTerm, statusFilter, isClientFilter]);
 
   const moveLead = (leadId: string, newStatus: LeadStatus) => {
     updateLeadStatus(leadId, newStatus);
@@ -166,6 +169,15 @@ export function Leads() {
                 <option value="Proposta Enviada">Proposta Enviada</option>
                 <option value="Convertido">Convertido</option>
                 <option value="Perdido">Perdido</option>
+              </select>
+              <select
+                value={isClientFilter as any}
+                onChange={(e) => setIsClientFilter(e.target.value === "Todos" ? "Todos" : e.target.value === "true")}
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
+              >
+                <option value="Todos">Todos os Tipos</option>
+                <option value="false">Leads</option>
+                <option value="true">Clientes</option>
               </select>
             </div>
           </div>
