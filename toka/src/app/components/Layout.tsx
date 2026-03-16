@@ -1,12 +1,12 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
-import { 
-  LayoutDashboard, 
-  Users, 
-  Building2, 
-  CalendarDays, 
-  Settings, 
-  Search, 
-  Bell, 
+import {
+  LayoutDashboard,
+  Users,
+  Building2,
+  CalendarDays,
+  Settings,
+  Search,
+  Bell,
   Menu,
   MessageSquare,
   FileCheck,
@@ -26,7 +26,7 @@ import {
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
 import { Toaster } from "sonner";
-import tokaLogo from "../../assets/bda1160ddd02fb4d773dc03a651a5c30e9e1fc24.png";
+import tokaLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 
 const navItems = [
@@ -52,7 +52,7 @@ const navItems = [
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { theme, resolvedMode } = useTheme();
-  
+
   // Sidebar expansion is driven by theme sidebarStyle
   const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
 
@@ -71,7 +71,7 @@ export function Layout() {
     )}>
       {/* Sidebar Mobile Overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
@@ -98,9 +98,9 @@ export function Layout() {
           )}>
             <img src={tokaLogo} alt="TOKA" className="h-8 w-auto object-contain shrink-0" />
           </div>
-          
-          <button 
-            onClick={() => setIsExpanded(!isExpanded)} 
+
+          <button
+            onClick={() => setIsExpanded(!isExpanded)}
             className={clsx(
               "hidden lg:flex p-2 rounded-lg transition-colors shrink-0",
               resolvedMode === "dark"
@@ -124,7 +124,7 @@ export function Layout() {
               className={({ isActive }) => clsx(
                 "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
                 isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
-                isActive 
+                isActive
                   ? resolvedMode === "dark"
                     ? "bg-indigo-900/50 text-indigo-300"
                     : "bg-indigo-50 text-indigo-700"
@@ -153,9 +153,9 @@ export function Layout() {
             "flex items-center transition-all duration-300",
             isExpanded ? "gap-3" : "lg:flex-col lg:gap-3 lg:justify-center gap-3"
           )}>
-            <img 
-              src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=100&h=100" 
-              alt="Corretor" 
+            <img
+              src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=100&h=100"
+              alt="Corretor"
               className={clsx(
                 "rounded-full object-cover border border-slate-200 shrink-0 transition-all duration-300",
                 isExpanded ? "w-10 h-10" : "lg:w-8 lg:h-8 w-10 h-10"
@@ -168,7 +168,7 @@ export function Layout() {
               <p className={clsx("text-sm font-medium truncate", resolvedMode === "dark" ? "text-slate-200" : "text-slate-900")}>João Corretor</p>
               <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-slate-400" : "text-slate-500")}>joao@imobcrm.com</p>
             </div>
-            <button 
+            <button
               onClick={() => navigate('/login')}
               className={clsx(
                 "p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0 flex items-center justify-center",
@@ -190,7 +190,7 @@ export function Layout() {
           resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
         )}>
           <div className="flex items-center gap-4 flex-1">
-            <button 
+            <button
               className={clsx(
                 "lg:hidden p-2 -ml-2 rounded-lg",
                 resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
@@ -199,12 +199,12 @@ export function Layout() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            
+
             <div className="hidden sm:flex items-center max-w-md w-full relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3" />
-              <input 
-                type="text" 
-                placeholder="Buscar leads, imoveis, contatos..." 
+              <input
+                type="text"
+                placeholder="Buscar leads, imoveis, contatos..."
                 className={clsx(
                   "w-full pl-10 pr-4 py-2 border-transparent rounded-lg text-sm outline-none transition-all",
                   resolvedMode === "dark"
