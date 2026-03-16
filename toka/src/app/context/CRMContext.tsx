@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from "react";
 import { toast } from "sonner";
-import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress } from "../data";
+import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress, DocumentChecklistItem, ChecklistItemStatus, ChecklistTemplateId, DEFAULT_CHECKLIST_TEMPLATES } from "../data";
 import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
 import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, PropertyStatus as BackendPropertyStatus } from "../services/property.service";
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
@@ -212,6 +212,15 @@ interface CRMContextType {
   addInspection: (data: CreateInspectionDTO) => Promise<void>;
   updateInspection: (id: string, data: UpdateInspectionDTO) => Promise<void>;
   deleteInspection: (id: string) => Promise<void>;
+
+  // Document Checklists (per deal)
+  dealChecklists: Record<string, DocumentChecklistItem[]>;
+  initDealChecklist: (dealId: string, templateId: ChecklistTemplateId) => void;
+  addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => void;
+  removeChecklistItem: (dealId: string, itemId: string) => void;
+  updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
+  solicitChecklistItem: (dealId: string, itemId: string) => void;
+  solicitAllPending: (dealId: string) => void;
 }
 
 const noop = () => { };
@@ -285,6 +294,13 @@ const defaultContextValue: CRMContextType = {
   addInspection: async () => { },
   updateInspection: async () => { },
   deleteInspection: async () => { },
+  dealChecklists: {},
+  initDealChecklist: noop,
+  addChecklistItem: noop,
+  removeChecklistItem: noop,
+  updateChecklistItemStatus: noop,
+  solicitChecklistItem: noop,
+  solicitAllPending: noop,
 };
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
@@ -535,6 +551,98 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [keys, setKeys] = useState<Key[]>([]);
   const [inspections, setInspections] = useState<Inspection[]>([]);
+
+  // Document Checklists (persisted in localStorage)
+  const CHECKLIST_STORAGE_KEY = 'toka_deal_checklists';
+  const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>(() => {
+    try {
+      const stored = localStorage.getItem(CHECKLIST_STORAGE_KEY);
+      return stored ? JSON.parse(stored) : {};
+    } catch { return {}; }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(dealChecklists));
+  }, [dealChecklists]);
+
+  const initDealChecklist = (dealId: string, templateId: ChecklistTemplateId) => {
+    const template = DEFAULT_CHECKLIST_TEMPLATES.find(t => t.id === templateId);
+    if (!template) return;
+    const items: DocumentChecklistItem[] = template.items.map((item, i) => ({
+      id: `chk-${dealId}-${Date.now()}-${i}`,
+      name: item.name,
+      category: item.category,
+      status: 'pending' as const,
+      required: item.required,
+      description: item.description,
+    }));
+    setDealChecklists(prev => ({ ...prev, [dealId]: items }));
+    toast.success(`Checklist "${template.label}" aplicado com ${items.length} documentos.`);
+  };
+
+  const addChecklistItem = (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => {
+    const newItem: DocumentChecklistItem = {
+      id: `chk-${dealId}-${Date.now()}`,
+      name: item.name,
+      category: item.category,
+      status: 'pending',
+      required: item.required,
+      description: item.description,
+    };
+    setDealChecklists(prev => ({
+      ...prev,
+      [dealId]: [...(prev[dealId] || []), newItem],
+    }));
+    toast.success(`"${item.name}" adicionado ao checklist.`);
+  };
+
+  const removeChecklistItem = (dealId: string, itemId: string) => {
+    setDealChecklists(prev => ({
+      ...prev,
+      [dealId]: (prev[dealId] || []).filter(i => i.id !== itemId),
+    }));
+  };
+
+  const updateChecklistItemStatus = (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
+    setDealChecklists(prev => ({
+      ...prev,
+      [dealId]: (prev[dealId] || []).map(i =>
+        i.id === itemId ? {
+          ...i,
+          status,
+          rejectionReason: status === 'rejected' ? reason : undefined,
+          reviewedAt: (status === 'approved' || status === 'rejected') ? new Date().toISOString() : i.reviewedAt,
+          uploadedAt: status === 'uploaded' ? new Date().toISOString() : i.uploadedAt,
+        } : i
+      ),
+    }));
+  };
+
+  const solicitChecklistItem = (dealId: string, itemId: string) => {
+    setDealChecklists(prev => ({
+      ...prev,
+      [dealId]: (prev[dealId] || []).map(i =>
+        i.id === itemId ? { ...i, solicited: true, solicitedAt: new Date().toISOString() } : i
+      ),
+    }));
+    toast.success("Solicitação enviada ao cliente via Portal.");
+  };
+
+  const solicitAllPending = (dealId: string) => {
+    const now = new Date().toISOString();
+    let count = 0;
+    setDealChecklists(prev => ({
+      ...prev,
+      [dealId]: (prev[dealId] || []).map(i => {
+        if (i.status === 'pending' && !i.solicited) {
+          count++;
+          return { ...i, solicited: true, solicitedAt: now };
+        }
+        return i;
+      }),
+    }));
+    toast.success(`${count || 'Todas as'} solicitações enviadas ao cliente.`);
+  };
 
   useEffect(() => {
     if (isAuthenticated && user?.current_company_id) {
@@ -1950,6 +2058,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction,
       keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
       inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
+      dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending,
     }}>
       {children}
     </CRMContext.Provider>
