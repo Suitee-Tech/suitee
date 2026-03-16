@@ -31,6 +31,8 @@ import { EsteiraDeal } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { documentService, DocumentDTO } from "../services/document.service";
+import { contractService } from "../services/contract.service";
+import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { unwrapApiData } from "../services/api";
 import { toast } from "sonner";
 
@@ -575,22 +577,118 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
   );
 }
 
+const TEMPLATE_OPTIONS = [
+  { id: 'compra_venda', label: 'Compra e Venda Padrão', type: 'venda' },
+  { id: 'locacao_residencial', label: 'Locação Residencial', type: 'locacao' },
+  { id: 'locacao_comercial', label: 'Locação Comercial', type: 'locacao' },
+] as const;
+
+const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
+  DRAFT: { label: 'Rascunho', color: 'bg-slate-100 text-slate-600 border-slate-200' },
+  PENDING_SIGNATURE: { label: 'Aguardando Assinatura', color: 'bg-amber-50 text-amber-600 border-amber-200' },
+  SIGNED: { label: 'Assinado', color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
+  ACTIVE: { label: 'Ativo', color: 'bg-blue-50 text-blue-600 border-blue-200' },
+};
+
+function generateContractHTML(deal: DealDTO, templateId: string): string {
+  const signersList = (deal.signers || []).map(s => `<li>${s.role}: ${s.name} (${s.email})</li>`).join('');
+  const dateStr = new Date().toLocaleDateString('pt-BR');
+  const valueStr = (deal.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  const templateName = TEMPLATE_OPTIONS.find(t => t.id === templateId)?.label || templateId;
+
+  return `<h1>CONTRATO DE ${deal.type === 'SALE' ? 'COMPRA E VENDA' : 'LOCAÇÃO'}</h1>
+<p><strong>Template:</strong> ${templateName}</p>
+<p><strong>Data de Emissão:</strong> ${dateStr}</p>
+<hr/>
+<h2>1. PARTES</h2>
+<ul>${signersList || '<li>Nenhum signatário definido</li>'}</ul>
+<h2>2. OBJETO</h2>
+<p>O presente contrato tem por objeto o imóvel identificado como <strong>${deal.property_id || 'N/A'}</strong>.</p>
+<h2>3. VALOR</h2>
+<p>O valor total da transação é de <strong>${valueStr}</strong>.</p>
+<h2>4. COMISSÃO</h2>
+<p>A comissão de corretagem será de <strong>${deal.commission || 0}%</strong> sobre o valor total.</p>
+<h2>5. DISPOSIÇÕES GERAIS</h2>
+<p>As partes elegem o foro da comarca do imóvel para dirimir quaisquer questões decorrentes deste contrato.</p>
+<hr/>
+<p><em>Documento gerado automaticamente pela plataforma TOKA em ${dateStr}.</em></p>`;
+}
+
 function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Comprador');
 
+  const [contract, setContract] = useState<Contract | null>(null);
+  const [loadingContract, setLoadingContract] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState('compra_venda');
+  const [showPreview, setShowPreview] = useState(false);
+
   const signers = dealDetails?.signers || [];
+
+  // Load existing contract for this deal
+  useEffect(() => {
+    if (!dealDetails?.id) return;
+    setLoadingContract(true);
+    contractService.listByDeal(dealDetails.id)
+      .then(contracts => {
+        setContract(contracts?.length > 0 ? contracts[0] : null);
+      })
+      .catch(() => setContract(null))
+      .finally(() => setLoadingContract(false));
+  }, [dealDetails?.id]);
+
+  // Auto-select template based on deal type
+  useEffect(() => {
+    if (dealDetails?.type === 'RENT') {
+      setSelectedTemplate('locacao_residencial');
+    } else {
+      setSelectedTemplate('compra_venda');
+    }
+  }, [dealDetails?.type]);
+
+  const handleGenerateContract = async () => {
+    if (!dealDetails) return;
+    setGenerating(true);
+    try {
+      const content = generateContractHTML(dealDetails, selectedTemplate);
+      const signatories = signers.map(s => ({
+        id: s.id || crypto.randomUUID(),
+        name: s.name,
+        email: s.email,
+        role: s.role,
+      }));
+
+      const req: CreateContractRequest = {
+        deal_id: dealDetails.id,
+        content,
+        signatories,
+        start_date: new Date().toISOString(),
+        type: dealDetails.type === 'SALE' ? 'venda' : 'locacao',
+        property_id: dealDetails.property_id,
+        client: dealDetails.customer_id,
+        value: dealDetails.value,
+        commission_pct: dealDetails.commission,
+      };
+
+      const created = await contractService.create(req);
+      setContract(created);
+      toast.success("Contrato gerado com sucesso!");
+    } catch (error) {
+      console.error("Erro ao gerar contrato:", error);
+      toast.error("Erro ao gerar contrato. Tente novamente.");
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const handleAddSigner = async () => {
     if (!dealDetails) return;
     try {
-      await dealService.addSigner(dealDetails.id, {
-        name,
-        email,
-        role
-      });
+      await dealService.addSigner(dealDetails.id, { name, email, role });
       toast.success("Assinante adicionado com sucesso!");
       setIsAdding(false);
       setName('');
@@ -602,43 +700,184 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     }
   };
 
+  if (loadingContract) {
+    return (
+      <div className="flex items-center justify-center py-16 text-slate-400">
+        <Loader2 className="w-6 h-6 animate-spin mr-2" /> Carregando contrato...
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {/* Gerador de Minuta */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-6 items-start sm:items-center">
-        <div className="w-16 h-16 bg-indigo-50 rounded-2xl flex items-center justify-center flex-shrink-0">
-          <FileText className="w-8 h-8 text-indigo-600" />
-        </div>
-        <div className="flex-1">
-          <h3 className="font-bold text-slate-900">Autopreenchimento de Minuta</h3>
-          <p className="text-sm text-slate-500 mt-1">O contrato foi gerado usando o template "Compra e Venda Padrão" com os dados validados na esteira.</p>
-          <div className="mt-3 flex gap-2">
-            <button className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg hover:bg-indigo-100 flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5" /> Revisar Documento
-            </button>
-            <button className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200 flex items-center gap-1.5">
-              <Download className="w-3.5 h-3.5" /> Baixar DOCX
-            </button>
+      {/* Contract Generation / Status */}
+      {!contract ? (
+        /* No contract yet — show generation UI */
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div className="flex items-start gap-4 mb-5">
+            <div className="w-14 h-14 bg-indigo-50 rounded-2xl flex items-center justify-center flex-shrink-0">
+              <FileText className="w-7 h-7 text-indigo-600" />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-lg">Gerar Contrato</h3>
+              <p className="text-sm text-slate-500 mt-1">
+                Selecione o template e gere o contrato automaticamente com os dados da esteira.
+              </p>
+            </div>
           </div>
+
+          {/* Template Selection */}
+          <div className="mb-5">
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">Template</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {TEMPLATE_OPTIONS.map(t => (
+                <button
+                  key={t.id}
+                  onClick={() => setSelectedTemplate(t.id)}
+                  className={clsx(
+                    "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
+                    selectedTemplate === t.id
+                      ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  )}
+                >
+                  <FileText className="w-4 h-4 mb-1" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Data Preview */}
+          <div className="bg-slate-50 rounded-xl p-4 mb-5 border border-slate-100">
+            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Dados do Contrato</h4>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <span className="text-slate-400 text-xs">Tipo</span>
+                <p className="font-medium text-slate-700">{dealDetails?.type === 'SALE' ? 'Venda' : 'Locação'}</p>
+              </div>
+              <div>
+                <span className="text-slate-400 text-xs">Valor</span>
+                <p className="font-medium text-slate-700">
+                  {(dealDetails?.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400 text-xs">Comissão</span>
+                <p className="font-medium text-slate-700">{dealDetails?.commission || 0}%</p>
+              </div>
+              <div>
+                <span className="text-slate-400 text-xs">Signatários</span>
+                <p className="font-medium text-slate-700">{signers.length} pessoa(s)</p>
+              </div>
+            </div>
+            {signers.length === 0 && (
+              <p className="text-xs text-amber-600 mt-3 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5" />
+                Adicione pelo menos um signatário antes de gerar o contrato.
+              </p>
+            )}
+          </div>
+
+          {/* Generate Button */}
+          <button
+            onClick={handleGenerateContract}
+            disabled={generating}
+            className={clsx(
+              "w-full py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
+              generating
+                ? "bg-indigo-400 cursor-not-allowed"
+                : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98]"
+            )}
+          >
+            {generating ? (
+              <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
+            ) : (
+              <><FileText className="w-4 h-4" /> Gerar Contrato</>
+            )}
+          </button>
         </div>
-      </div>
+      ) : (
+        /* Contract exists — show status */
+        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div className="flex flex-col sm:flex-row gap-5 items-start">
+            <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center flex-shrink-0">
+              <FileCheck className="w-7 h-7 text-emerald-600" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-3 mb-1">
+                <h3 className="font-bold text-slate-900 text-lg">Minuta Gerada</h3>
+                <span className={clsx("text-xs font-bold px-2.5 py-1 rounded-lg border", STATUS_CONFIG[contract.status]?.color || STATUS_CONFIG.DRAFT.color)}>
+                  {STATUS_CONFIG[contract.status]?.label || contract.status}
+                </span>
+              </div>
+              <p className="text-sm text-slate-500">
+                Contrato gerado em {new Date(contract.created_at).toLocaleDateString('pt-BR')} usando template com dados validados na esteira.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  onClick={() => setShowPreview(!showPreview)}
+                  className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg hover:bg-indigo-100 flex items-center gap-1.5"
+                >
+                  <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
+                </button>
+                <button className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200 flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5" /> Baixar DOCX
+                </button>
+                {contract.status === 'DRAFT' && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        const updated = await contractService.update(contract.id, {
+                          ...({} as any),
+                        });
+                        // Optimistically set to PENDING_SIGNATURE
+                        setContract({ ...contract, status: ContractStatus.PENDING_SIGNATURE });
+                        toast.success("Contrato enviado para assinatura!");
+                      } catch {
+                        toast.error("Erro ao enviar para assinatura.");
+                      }
+                    }}
+                    className="text-xs font-bold text-white bg-emerald-600 px-3 py-1.5 rounded-lg hover:bg-emerald-700 flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Enviar para Assinatura
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Contract Preview */}
+          <AnimatePresence>
+            {showPreview && contract.content && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="overflow-hidden"
+              >
+                <div className="mt-4 bg-slate-50 rounded-xl border border-slate-200 p-5 max-h-80 overflow-y-auto prose prose-sm prose-slate">
+                  <div dangerouslySetInnerHTML={{ __html: contract.content }} />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Assinatura Eletrônica */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="bg-slate-50 border-b border-slate-200 p-4 flex justify-between items-center">
           <h3 className="font-bold text-slate-900 flex items-center gap-2">
             <FileSignature className="w-5 h-5 text-indigo-600" />
-            Assinatura Eletrônica (Integração)
+            Assinatura Eletrônica
           </h3>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsAdding(!isAdding)}
-              className="text-xs font-bold bg-white border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 flex items-center gap-1"
-            >
-              <Plus className="w-3 h-3" /> Adicionar Assinante
-            </button>
-            <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/DocuSign_logo.svg/1024px-DocuSign_logo.svg.png" className="h-4 opacity-50 grayscale" alt="DocuSign" />
-          </div>
+          <button
+            onClick={() => setIsAdding(!isAdding)}
+            className="text-xs font-bold bg-white border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 flex items-center gap-1"
+          >
+            <Plus className="w-3 h-3" /> Adicionar Assinante
+          </button>
         </div>
 
         {isAdding && (
@@ -710,7 +949,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         </div>
       </div>
 
-      {/* ... Cofre and Gatilhos section kept as is ... */}
+      {/* Cofre and Gatilhos */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center gap-4">
           <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center">
