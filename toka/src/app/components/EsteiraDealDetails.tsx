@@ -27,7 +27,7 @@ import {
   Loader2
 } from "lucide-react";
 import { clsx } from "clsx";
-import { EsteiraDeal } from "../context/CRMContext";
+import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { documentService, DocumentDTO } from "../services/document.service";
@@ -616,6 +616,7 @@ function generateContractHTML(deal: DealDTO, templateId: string): string {
 }
 
 function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
+  const { createContractFromDeal } = useCRM();
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -667,16 +668,19 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         content,
         signatories,
         start_date: new Date().toISOString(),
-        type: dealDetails.type === 'SALE' ? 'venda' : 'locacao',
+        type: dealDetails.type === 'SALE' ? 'SALE' : 'RENT',
         property_id: dealDetails.property_id,
         client: dealDetails.customer_id,
         value: dealDetails.value,
         commission_pct: dealDetails.commission,
       };
 
-      const created = await contractService.create(req);
-      setContract(created);
-      toast.success("Contrato gerado com sucesso!");
+      // Use Context method to ensure financial triggers (charges/transfers) are generated
+      const created = await createContractFromDeal(dealDetails.id, req);
+      if (created) {
+        setContract(created);
+        toast.success("Contrato gerado com sucesso! Financeiro configurado.");
+      }
     } catch (error) {
       console.error("Erro ao gerar contrato:", error);
       toast.error("Erro ao gerar contrato. Tente novamente.");

@@ -70,7 +70,7 @@ export function EsteiraDealModal({ onClose, dealToEdit }: EsteiraDealModalProps)
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col flex-1 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Cliente</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Cliente / Lead</label>
               <select
                 {...register("client", { required: "Nome do cliente é obrigatório" })}
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-transparent text-sm"
@@ -78,7 +78,7 @@ export function EsteiraDealModal({ onClose, dealToEdit }: EsteiraDealModalProps)
                 <option value="">Selecione um cliente</option>
                 {leads.map((lead) => (
                   <option key={lead.id} value={lead.id}>
-                    {lead.name}
+                    {lead.name} {lead.isClient ? '(Cliente)' : '(Lead)'}
                   </option>
                 ))}
               </select>

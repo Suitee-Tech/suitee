@@ -120,7 +120,15 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 
 export function Rentals() {
   const { contracts, transactions, updateTransaction } = useCRM();
-  const rentalContracts = contracts.filter(c => c.type === 'locacao');
+  
+  // State for filtering
+  const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao' | 'venda'>('Todos');
+
+  const filteredContracts = useMemo(() => {
+    return contracts.filter(c => 
+      contractTypeFilter === 'Todos' ? true : c.type === contractTypeFilter
+    );
+  }, [contracts, contractTypeFilter]);
 
   const [view, setView] = useState<ViewState>('list');
   const [activeModal, setActiveModal] = useState<ModalState>('none');
@@ -932,6 +940,18 @@ export function Rentals() {
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-slate-500">Tipo:</span>
+                      <select 
+                        value={contractTypeFilter}
+                        onChange={(e) => setContractTypeFilter(e.target.value as any)}
+                        className="bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg px-3 py-2 outline-none"
+                      >
+                        <option value="Todos">Todos</option>
+                        <option value="locacao">Locação</option>
+                        <option value="venda">Venda</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <span className="text-xs font-medium text-slate-500">Status:</span>
                       <select className="bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg px-3 py-2 outline-none"><option>Todos</option><option>Ativos</option></select>
                     </div>
@@ -940,7 +960,7 @@ export function Rentals() {
                       <select className="bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg px-3 py-2 outline-none"><option>Inquilino</option><option>Valor</option></select>
                     </div>
                   </div>
-                  <div className="text-xs text-slate-400 font-medium ml-auto hidden xl:block">{rentalContracts.length} contratos</div>
+                  <div className="text-xs text-slate-400 font-medium ml-auto hidden xl:block">{filteredContracts.length} contratos</div>
                 </div>
 
                 {/* Table */}
@@ -950,19 +970,26 @@ export function Rentals() {
                       <tr className="border-b border-slate-200 text-slate-400 text-xs font-medium tracking-wide">
                         <th className="px-6 py-4">Tipo</th>
                         <th className="px-6 py-4 min-w-[140px]">Numero</th>
-                        <th className="px-6 py-4">Inquilino</th>
+                        <th className="px-6 py-4">Cliente</th>
                         <th className="px-6 py-4">Imovel</th>
                         <th className="px-6 py-4">Valor</th>
-                        <th className="px-6 py-4">Indice</th>
+                        <th className="px-6 py-4">Indice/Cond.</th>
                         <th className="px-6 py-4">Prox. Reajuste</th>
                         <th className="px-6 py-4">Status</th>
                         <th className="px-6 py-4 text-right">Acoes</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {rentalContracts.map(contract => (
+                      {filteredContracts.map(contract => (
                         <tr key={contract.id} className="hover:bg-slate-50/80 transition-colors group">
-                          <td className="px-6 py-4"><div className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-50 text-indigo-700"><Home className="w-4 h-4" /></div></td>
+                          <td className="px-6 py-4">
+                            <div className={clsx(
+                              "w-8 h-8 rounded-lg flex items-center justify-center",
+                              contract.type === 'venda' ? "bg-emerald-50 text-emerald-700" : "bg-indigo-50 text-indigo-700"
+                            )}>
+                              {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
+                            </div>
+                          </td>
                           <td className="px-6 py-4"><span className="text-xs font-bold text-slate-900">{contract.id}</span></td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-2">
@@ -976,7 +1003,7 @@ export function Rentals() {
                           <td className="px-6 py-4"><span className="text-sm font-bold text-slate-900">{formatCurrency(contract.value)}</span></td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-bold text-slate-700">{contract.index || 'IGPM'}</span>
+                              <span className="text-xs font-bold text-slate-700">{contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
                               {contract.autoIndex && <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">Auto</span>}
                             </div>
                           </td>
@@ -985,7 +1012,9 @@ export function Rentals() {
                           <td className="px-6 py-4">
                             <div className="flex items-center justify-end gap-2">
                               <button onClick={() => openModal('cobrancas', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><Settings className="w-3.5 h-3.5" /> Cobrancas</button>
-                              <button onClick={() => openModal('reajuste', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</button>
+                              {contract.type === 'locacao' && (
+                                <button onClick={() => openModal('reajuste', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</button>
+                              )}
                               <button onClick={() => viewDetail(contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><Eye className="w-3.5 h-3.5" /> Ver</button>
                             </div>
                           </td>

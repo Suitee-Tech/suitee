@@ -351,6 +351,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
 
 // Subcomponent: New Lead Modal
 function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead: Lead) => void }) {
+  const { properties } = useCRM();
   const { register, handleSubmit, formState: { errors }, setValue } = useForm<LeadFormData>({
     resolver: zodResolver(leadSchema as any) as any,
     defaultValues: {
@@ -458,13 +459,16 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
             {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Imóvel de Interesse</label>
-            <input
+            <label className="block text-sm font-medium text-slate-700 mb-1">Imóvel de Interesse (ID)</label>
+            <select
               {...register("property")}
-              type="text"
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
-              placeholder="Ex: Apartamento 3 quartos, Pinheiros"
-            />
+            >
+              <option value="">Selecione um imóvel (Opcional)</option>
+              {properties.map(p => (
+                <option key={p.id} value={p.id}>{p.title} (ID: {p.id})</option>
+              ))}
+            </select>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
