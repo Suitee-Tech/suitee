@@ -2,15 +2,16 @@ import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { List, LayoutGrid, Plus, Filter, Download, Search, X, Settings, Users, ToggleLeft, ToggleRight, Check } from "lucide-react";
+import { List, LayoutGrid, Plus, Filter, Download, Search, X, Settings, Users, ToggleLeft, ToggleRight, Check, Home, ShoppingBag, Key, Building2 } from "lucide-react";
 import { clsx } from "clsx";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
-import { Lead, LeadStatus } from "../data";
+import { Lead, LeadStatus, LeadType, LeadSource } from "../data";
 import { useCRM } from "../context/CRMContext";
 import { BoardView } from "../components/BoardView";
 import { ListView } from "../components/ListView";
 import { motion, AnimatePresence } from "motion/react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "../components/ui/sheet";
 
 type ViewMode = "board" | "list";
 
@@ -27,6 +28,7 @@ export function Leads() {
   const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
 
   const [isClientFilter, setIsClientFilter] = useState<boolean | "Todos">("Todos");
+  const [leadTypeFilter, setLeadTypeFilter] = useState<LeadType | "Todos">("Todos");
 
   // Filtered Leads
   const filteredLeads = useMemo(() => {
@@ -39,10 +41,11 @@ export function Leads() {
 
       const matchesStatus = statusFilter === "Todos" || lead.status === statusFilter;
       const matchesClient = isClientFilter === "Todos" || lead.isClient === isClientFilter;
+      const matchesLeadType = leadTypeFilter === "Todos" || lead.leadType === leadTypeFilter;
 
-      return matchesSearch && matchesStatus && matchesClient;
+      return matchesSearch && matchesStatus && matchesClient && matchesLeadType;
     });
-  }, [leads, searchTerm, statusFilter, isClientFilter]);
+  }, [leads, searchTerm, statusFilter, isClientFilter, leadTypeFilter]);
 
   const moveLead = (leadId: string, newStatus: LeadStatus) => {
     updateLeadStatus(leadId, newStatus);
@@ -171,11 +174,21 @@ export function Leads() {
                 <option value="Perdido">Perdido</option>
               </select>
               <select
+                value={leadTypeFilter}
+                onChange={(e) => setLeadTypeFilter(e.target.value as any)}
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
+              >
+                <option value="Todos">Tipo de Lead</option>
+                <option value="captacao">Captacao</option>
+                <option value="compra_venda">Compra e Venda</option>
+                <option value="locacao">Locacao</option>
+              </select>
+              <select
                 value={isClientFilter as any}
                 onChange={(e) => setIsClientFilter(e.target.value === "Todos" ? "Todos" : e.target.value === "true")}
                 className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
               >
-                <option value="Todos">Todos os Tipos</option>
+                <option value="Todos">Leads e Clientes</option>
                 <option value="false">Leads</option>
                 <option value="true">Clientes</option>
               </select>
@@ -207,16 +220,19 @@ export function Leads() {
         </div>
       </div>
 
-      <AnimatePresence>
-        {isNewLeadModalOpen && (
-          <NewLeadModal
+      <Sheet open={isNewLeadModalOpen} onOpenChange={setIsNewLeadModalOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto p-0 bg-white">
+          <NewLeadPanel
             onClose={() => setIsNewLeadModalOpen(false)}
             onSave={(newLead) => {
               addLead(newLead);
               setIsNewLeadModalOpen(false);
             }}
           />
-        )}
+        </SheetContent>
+      </Sheet>
+
+      <AnimatePresence>
         {isRouletteModalOpen && (
           <RouletteModal
             onClose={() => setIsRouletteModalOpen(false)}
@@ -235,6 +251,7 @@ type LeadFormData = {
   property?: string;
   budget?: number;
   status: "Novo" | "Em Atendimento" | "Qualificado";
+  source: LeadSource;
 };
 
 const leadSchema: z.ZodType<LeadFormData> = z.object({
@@ -243,7 +260,8 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
   phone: z.string().regex(/^\(\d{2}\)\s\d{4,5}-\d{4}$/, "Telefone deve estar no formato (99) 99999-9999"),
   property: z.string().optional(),
   budget: z.coerce.number().min(0, "O orçamento não pode ser negativo").optional(),
-  status: z.enum(["Novo", "Em Atendimento", "Qualificado"])
+  status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
+  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"])
 });
 
 // Subcomponent: Roulette Configuration Modal
@@ -349,9 +367,33 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-// Subcomponent: New Lead Modal
-function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead: Lead) => void }) {
+// Lead type definitions
+const leadTypeOptions: { value: LeadType; label: string; description: string; icon: typeof Home }[] = [
+  {
+    value: "captacao",
+    label: "Captacao de Imovel",
+    description: "Proprietario que deseja cadastrar um imovel para venda ou locacao",
+    icon: Building2,
+  },
+  {
+    value: "compra_venda",
+    label: "Compra e Venda",
+    description: "Cliente interessado em comprar um imovel",
+    icon: ShoppingBag,
+  },
+  {
+    value: "locacao",
+    label: "Locacao",
+    description: "Cliente interessado em alugar um imovel",
+    icon: Key,
+  },
+];
+
+// Subcomponent: New Lead Side Panel
+function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead: Lead) => void }) {
   const { properties } = useCRM();
+  const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
+
   const { register, handleSubmit, formState: { errors }, setValue } = useForm<LeadFormData>({
     resolver: zodResolver(leadSchema as any) as any,
     defaultValues: {
@@ -360,11 +402,11 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
       phone: "",
       property: "",
       budget: 0,
-      status: "Novo"
+      status: "Novo",
+      source: "Manual"
     }
   });
 
-  // Phone masking function
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value.replace(/\D/g, "");
     if (value.length > 11) value = value.slice(0, 11);
@@ -390,36 +432,73 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
       budget: Number(data.budget) || 0,
       status: data.status as LeadStatus,
       avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name)}&background=355872&color=fff`,
-      date: new Date().toISOString()
+      date: new Date().toISOString(),
+      leadType: selectedLeadType || undefined,
+      source: data.source,
     };
     onSave(newLead);
   };
 
-  return (
-    <div className="relative z-50">
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] font-sans"
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight">Novo Lead</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors p-1">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+  const propertyLabel = selectedLeadType === "captacao" ? "Imovel para Captacao" : "Imovel de Interesse";
+  const budgetLabel = selectedLeadType === "locacao" ? "Orcamento Mensal (R$)" : "Orcamento (R$)";
 
+  return (
+    <div className="flex flex-col h-full font-sans">
+      <SheetHeader className="px-6 py-4 border-b border-slate-200 bg-slate-50">
+        <SheetTitle className="text-lg font-bold text-slate-900 tracking-tight">Novo Lead</SheetTitle>
+        <SheetDescription className="text-sm text-slate-500">
+          {selectedLeadType ? `Cadastro de lead - ${leadTypeOptions.find(o => o.value === selectedLeadType)?.label}` : "Selecione o tipo de lead para continuar"}
+        </SheetDescription>
+      </SheetHeader>
+
+      {!selectedLeadType ? (
+        <div className="flex-1 p-6 space-y-3">
+          <p className="text-sm font-medium text-slate-700 mb-4">Qual o tipo deste lead?</p>
+          {leadTypeOptions.map((option) => {
+            const Icon = option.icon;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setSelectedLeadType(option.value)}
+                className="w-full flex items-start gap-4 p-4 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all text-left group"
+              >
+                <div className="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center flex-shrink-0 group-hover:bg-indigo-200 transition-colors">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">{option.label}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">{option.description}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
         <form onSubmit={handleSubmit(onSubmit as any)} className="flex-1 overflow-auto p-6 space-y-4">
+          {/* Lead type badge */}
+          <div className="flex items-center gap-2 mb-2">
+            <button
+              type="button"
+              onClick={() => setSelectedLeadType(null)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors"
+            >
+              {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5" />; })()}
+              {leadTypeOptions.find(o => o.value === selectedLeadType)?.label}
+              <X className="w-3 h-3 ml-1" />
+            </button>
+          </div>
+
+          {selectedLeadType === "captacao" && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+              Este lead e um proprietario que deseja cadastrar um imovel. Preencha os dados do proprietario abaixo.
+            </div>
+          )}
+
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Nome Completo *</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              {selectedLeadType === "captacao" ? "Nome do Proprietario *" : "Nome Completo *"}
+            </label>
             <input
               {...register("name")}
               type="text"
@@ -427,7 +506,7 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
                 errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
               )}
-              placeholder="Ex: João Silva"
+              placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietaria)" : "Ex: Joao Silva"}
             />
             {errors.name && <span className="text-xs text-rose-500 mt-1 block">{errors.name.message}</span>}
           </div>
@@ -459,12 +538,26 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
             {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Imóvel de Interesse (ID)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Origem do Lead *</label>
+            <select
+              {...register("source")}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
+            >
+              <option value="Manual">Manual</option>
+              <option value="Site">Site</option>
+              <option value="Indicacao">Indicacao</option>
+              <option value="Redes Sociais">Redes Sociais</option>
+              <option value="Campanha">Campanha</option>
+              <option value="Outros">Outros</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">{propertyLabel}</label>
             <select
               {...register("property")}
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
             >
-              <option value="">Selecione um imóvel (Opcional)</option>
+              <option value="">Selecione um imovel (Opcional)</option>
               {properties.map(p => (
                 <option key={p.id} value={p.id}>{p.title} (ID: {p.id})</option>
               ))}
@@ -472,7 +565,7 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Orçamento (R$)</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">{budgetLabel}</label>
               <input
                 {...register("budget")}
                 type="number"
@@ -480,7 +573,7 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                   "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
                   errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 )}
-                placeholder="Ex: 500000"
+                placeholder={selectedLeadType === "locacao" ? "Ex: 3000" : "Ex: 500000"}
               />
               {errors.budget && <span className="text-xs text-rose-500 mt-1 block">{errors.budget.message}</span>}
             </div>
@@ -513,7 +606,7 @@ function NewLeadModal({ onClose, onSave }: { onClose: () => void, onSave: (lead:
             </button>
           </div>
         </form>
-      </motion.div>
+      )}
     </div>
   );
 }
