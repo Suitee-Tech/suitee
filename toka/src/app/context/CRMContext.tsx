@@ -170,6 +170,7 @@ interface CRMContextType {
   updateDocument: (id: string, updates: UpdateDocumentDTO) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
   fetchDocumentsByContract: (contractId: string) => Promise<ContractDocument[]>;
+  fetchDocuments: () => Promise<void>;
 
   // Audit Trail
   auditLog: AuditLogEntry[];
@@ -256,6 +257,7 @@ const defaultContextValue: CRMContextType = {
   updateDocument: async () => { },
   deleteDocument: async () => { },
   fetchDocumentsByContract: async () => [],
+  fetchDocuments: async () => { },
   auditLog: [],
   getAuditLog: () => [],
   appointments: [],
@@ -512,6 +514,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchKeys();
       fetchInspections();
       fetchContracts();
+      fetchDocuments();
     } else {
       setLeads([]);
       setProperties([]);
@@ -698,25 +701,120 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     try {
       // Fetch deal to get details
       const response = await dealService.getById(dealId);
-      const deal = unwrapApiData<any>(response); // using any because DealDTO might need check
+      const deal = unwrapApiData<any>(response);
       if (!deal) throw new Error("Deal not found");
 
+      // Extract details
+      const signers = deal.signers || [];
+      const brokers = deal.broker_participations || [];
+      const commissionPct = deal.commission || 6;
+      const dealValue = deal.value || 0;
+      const propertyId = deal.property_id;
+      const ownerId = deal.owner_id;
+      const clientId = deal.customer_id; // Mapping to tenant_party_id
+
+      // 1. Create Contract
       const contractData = {
         deal_id: dealId,
-        property_id: deal.property_id,
-        client: deal.customer_id, // Link to client ID
-        value: deal.value,
+        property_id: propertyId,
+        client: clientId,
+        value: dealValue,
         type: deal.type,
-        signatories: [], // Should be populated from deal signers
-        content: "Minuta de contrato padrão...",
+        signatories: signers.map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          email: s.email,
+          role: s.role,
+          status: 'PENDING'
+        })),
+        content: `Contrato de ${deal.type === 'SALE' ? 'Venda e Compra' : 'Locação'} referente ao imóvel...`,
         start_date: new Date().toISOString(),
-        commission_pct: deal.commission || 6 // Default commission
+        commission_pct: commissionPct,
+        status: 'ACTIVE' // Start as active for simplicity in this flow
       };
 
       const newApiContract = await contractService.create(contractData as any);
       const newContract = mapApiContractToContract(newApiContract);
       setContracts(prev => [...prev, newContract]);
-      toast.success("Contrato gerado com sucesso!");
+
+      // 2. Generate Financial Records (Charges / Receivables)
+      const dueDate = new Date();
+      dueDate.setDate(dueDate.getDate() + 5); // Due in 5 days
+      
+      const chargeData: CreateChargeDTO = {
+        contract_id: newContract.id,
+        tenant_party_id: clientId,
+        owner_id: ownerId,
+        property_id: propertyId,
+        type: deal.type === 'SALE' ? 'SALE_INSTALLMENT' : 'RENT',
+        description: deal.type === 'SALE' ? 'Parcela Inicial / Sinal' : 'Aluguel + Encargos',
+        reference_month: new Date().toISOString().slice(0, 7), // YYYY-MM
+        amount: dealValue, // Assuming full value for now, or use proposal.down_payment if available
+        due_date: dueDate.toISOString(),
+      };
+      
+      // Call Charge Service
+      await addCharge(chargeData);
+
+      // 3. Generate Owner Transfer (Payable to Owner)
+      // For rent: Value - Commission. For sale: similar logic.
+      const commissionAmount = dealValue * (commissionPct / 100);
+      const netOwnerAmount = dealValue - commissionAmount;
+
+      const transferData: CreateTransferDTO = {
+        contract_id: newContract.id,
+        owner_id: ownerId,
+        property_id: propertyId,
+        reference_month: new Date().toISOString().slice(0, 7),
+        gross_rent: dealValue,
+        admin_fee_percent: commissionPct,
+        maintenance_deductions: 0,
+        other_deductions: 0,
+        notes: 'Repasse gerado automaticamente pelo contrato',
+      };
+
+      // Call Transfer Service
+      await addTransfer(transferData);
+
+      // 4. Generate Broker Commission Splits (Internal Transactions)
+      if (brokers.length > 0) {
+        brokers.forEach((broker: any) => {
+          const brokerSharePct = broker.percentage || 0;
+          const brokerShareAmount = commissionAmount * (brokerSharePct / 100);
+
+          const commissionTx: Transaction = {
+            id: `TX-COM-${Date.now()}-${broker.broker_id}`,
+            contractId: newContract.id,
+            type: 'comissao',
+            description: `Comissão - ${broker.role} (${brokerSharePct}%)`,
+            value: brokerShareAmount,
+            date: new Date().toISOString(),
+            status: 'Pendente',
+            category: 'Comissão',
+            // Store broker info in metadata if possible, but Transaction type is limited.
+            // Using description for context.
+          };
+          addTransaction(commissionTx);
+        });
+      } else {
+        // Fallback: Assign full commission to lead broker if no split defined
+        const commissionTx: Transaction = {
+          id: `TX-COM-${Date.now()}-MAIN`,
+          contractId: newContract.id,
+          type: 'comissao',
+          description: `Comissão Total (${commissionPct}%)`,
+          value: commissionAmount,
+          date: new Date().toISOString(),
+          status: 'Pendente',
+          category: 'Comissão',
+        };
+        addTransaction(commissionTx);
+      }
+
+      // 5. Update Deal Stage
+      await moveDeal(dealId, 'Concluído');
+
+      toast.success("Contrato e financeiro gerados com sucesso!");
     } catch (error) {
       console.error("Erro ao gerar contrato:", error);
       toast.error("Erro ao gerar contrato.");
@@ -1348,6 +1446,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const fetchDocuments = async () => {
+    try {
+      const res = await documentService.getAll();
+      const raw = unwrapApiData<DocumentDTO[]>(res) ?? [];
+      const mapped = raw.map(mapDocDTO);
+      setDocuments(mapped);
+    } catch (error) {
+      console.error("Erro ao buscar documentos:", error);
+    }
+  };
+
   const addDocument = async (dto: CreateDocumentDTO) => {
     try {
       const res = await documentService.create(dto);
@@ -1761,7 +1870,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       deals, addDeal, updateDeal, deleteDeal, moveDeal,
       addProposal, updateDueDiligence, addSigner, updateSignerStatus,
       tickets, addTicket, updateTicket,
-      documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract,
+      documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
       auditLog, getAuditLog,
       appointments, addAppointment, updateAppointment, deleteAppointment,
       charges, addCharge, markChargePaid, overdueCharges,
