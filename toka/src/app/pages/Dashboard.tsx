@@ -48,12 +48,21 @@ export function Dashboard() {
         });
       }).catch(console.error);
 
-      dealService.getStats().then(response => {
-        // Assuming response.data contains the stats based on service signature
-        if (response.data) {
-           setDealStats(response.data);
-        }
-      }).catch(console.error);
+      // Se for corretor, busca performance individual
+      if (user?.role === 'corretor' || user?.role === 'broker') {
+        brokerService.getPerformance(user.id).then(response => {
+           if (response.data) {
+             setDealStats({ monthly_sales: response.data.sales_volume });
+             setLeadStats(prev => ({ ...prev, conversion_rate: response.data.conversion_rate }));
+           }
+        }).catch(console.error);
+      } else {
+        dealService.getStats().then(response => {
+          if (response.data) {
+             setDealStats(response.data);
+          }
+        }).catch(console.error);
+      }
     }
   }, [user?.current_company_id]);
 
