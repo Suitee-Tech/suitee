@@ -11,7 +11,10 @@ import (
 
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-ops/internal/api/routes"
+	"github.com/oginoino/toca/toca-ops/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
 func main() {
@@ -25,8 +28,31 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
+	// Repositories
+	maintenanceRepo := mongodb.NewMaintenanceRepository(db.DB)
+	keyRepo := mongodb.NewKeyRepository(db.DB)
+	inspectionRepo := mongodb.NewInspectionRepository(db.DB)
+
+	// Optional EventBus
+	var eventBus events.EventBus
+	if cfg.RabbitMQ.URI != "" {
+		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+		if err != nil {
+			log.Printf("Failed to connect to RabbitMQ: %v", err)
+		} else {
+			defer rb.Close()
+			eventBus = rb
+			log.Println("Connected to RabbitMQ")
+		}
+	}
+
+	// Services
+	maintenanceService := service.NewMaintenanceService(maintenanceRepo, eventBus)
+	keyService := service.NewKeyService(keyRepo)
+	inspectionService := service.NewInspectionService(inspectionRepo)
+
 	// Setup Router
-	r := routes.SetupRouter(cfg, db)
+	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService)
 
 	// Start Server
 	srv := &http.Server{

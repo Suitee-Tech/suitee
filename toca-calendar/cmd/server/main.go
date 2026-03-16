@@ -11,7 +11,10 @@ import (
 
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-calendar/internal/api/routes"
+	"github.com/oginoino/toca/toca-calendar/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-calendar/internal/service"
 )
 
 func main() {
@@ -25,8 +28,27 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
+	// Setup repositories
+	apptRepo := mongodb.NewAppointmentRepository(db.DB)
+
+	// Setup optional event bus
+	var eventBus events.EventBus
+	if cfg.RabbitMQ.URI != "" {
+		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+		if err != nil {
+			log.Printf("Failed to connect to RabbitMQ: %v", err)
+		} else {
+			defer rb.Close()
+			eventBus = rb
+			log.Println("Connected to RabbitMQ")
+		}
+	}
+
+	// Setup services
+	apptService := service.NewAppointmentService(apptRepo, eventBus)
+
 	// Setup Router
-	r := routes.SetupRouter(cfg, db)
+	r := routes.SetupRouter(cfg, apptService)
 
 	// Start Server
 	srv := &http.Server{
@@ -35,7 +57,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("Starting Calendar service on port %s", cfg.Port)
+		log.Printf("Starting calendar service on port %s", cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen: %s\n", err)
 		}

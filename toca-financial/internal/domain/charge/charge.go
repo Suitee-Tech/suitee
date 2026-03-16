@@ -1,0 +1,77 @@
+package charge
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Status string
+
+const (
+	StatusPending       Status = "PENDING"
+	StatusPaid          Status = "PAID"
+	StatusOverdue       Status = "OVERDUE"
+	StatusCancelled     Status = "CANCELLED"
+	StatusPartiallyPaid Status = "PARTIALLY_PAID"
+)
+
+type ChargeType string
+
+const (
+	TypeRent        ChargeType = "RENT"
+	TypeCondominio  ChargeType = "CONDOMINIO"
+	TypeIPTU        ChargeType = "IPTU"
+	TypeUtility     ChargeType = "UTILITY"
+	TypeMaintenance ChargeType = "MAINTENANCE"
+	TypeOther       ChargeType = "OTHER"
+)
+
+type Charge struct {
+	ID             string     `json:"id" bson:"_id"`
+	TenantID       string     `json:"tenant_id" bson:"tenant_id"`
+	ContractID     string     `json:"contract_id" bson:"contract_id"`
+	TenantPartyID  string     `json:"tenant_party_id" bson:"tenant_party_id"`
+	OwnerID        string     `json:"owner_id" bson:"owner_id"`
+	PropertyID     string     `json:"property_id" bson:"property_id"`
+	Type           ChargeType `json:"type" bson:"type"`
+	Description    string     `json:"description" bson:"description"`
+	ReferenceMonth string     `json:"reference_month" bson:"reference_month"`
+	Amount         float64    `json:"amount" bson:"amount"`
+	LateFee        float64    `json:"late_fee" bson:"late_fee"`
+	Interest       float64    `json:"interest" bson:"interest"`
+	Discount       float64    `json:"discount" bson:"discount"`
+	TotalAmount    float64    `json:"total_amount" bson:"total_amount"`
+	DueDate        time.Time  `json:"due_date" bson:"due_date"`
+	PaidAt         *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	PaidAmount     *float64   `json:"paid_amount,omitempty" bson:"paid_amount,omitempty"`
+	PaymentMethod  string     `json:"payment_method,omitempty" bson:"payment_method,omitempty"`
+	Status         Status     `json:"status" bson:"status"`
+	CreatedAt      time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at" bson:"updated_at"`
+}
+
+func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) *Charge {
+	now := time.Now()
+	return &Charge{
+		ID:             uuid.New().String(),
+		TenantID:       tenantID,
+		ContractID:     contractID,
+		TenantPartyID:  tenantPartyID,
+		OwnerID:        ownerID,
+		PropertyID:     propertyID,
+		Type:           chargeType,
+		Description:    description,
+		ReferenceMonth: referenceMonth,
+		Amount:         amount,
+		TotalAmount:    amount,
+		DueDate:        dueDate,
+		Status:         StatusPending,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+}
+
+func (c *Charge) CalculateTotal() {
+	c.TotalAmount = c.Amount + c.LateFee + c.Interest - c.Discount
+}

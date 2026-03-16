@@ -3,23 +3,73 @@ package appointment
 import (
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/google/uuid"
+)
+
+type Status string
+
+const (
+	StatusAgendado    Status = "Agendado"
+	StatusConfirmado  Status = "Confirmado"
+	StatusEmAndamento Status = "Em Andamento"
+	StatusConcluido   Status = "Concluido"
+	StatusCancelado   Status = "Cancelado"
+)
+
+type Type string
+
+const (
+	TypeVisita     Type = "Visita"
+	TypeReuniao    Type = "Reuniao"
+	TypeVistoria   Type = "Vistoria"
+	TypeAssinatura Type = "Assinatura"
+	TypeEntrega    Type = "Entrega"
+)
+
+type Priority string
+
+const (
+	PriorityAlta  Priority = "Alta"
+	PriorityMedia Priority = "Media"
+	PriorityBaixa Priority = "Baixa"
 )
 
 type Appointment struct {
-	ID          bson.ObjectID `bson:"_id,omitempty" json:"id"`
-	Title       string        `bson:"title" json:"title"`
-	Date        string        `bson:"date" json:"date"` // YYYY-MM-DD
-	Time        string        `bson:"time" json:"time"` // HH:MM
-	EndTime     string        `bson:"end_time" json:"endTime"` // HH:MM
-	Type        string        `bson:"type" json:"type"` // Visita, Reunião, Vistoria, Outro
-	Client      string        `bson:"client" json:"client"`
-	ClientID    string        `bson:"client_id" json:"clientId"`
-	Property    string        `bson:"property" json:"property"`
-	PropertyID  string        `bson:"property_id" json:"propertyId"`
-	AgentID     string        `bson:"agent_id" json:"agentId"`
-	Status      string        `bson:"status" json:"status"` // Agendado, Concluído, Cancelado
-	Description string        `bson:"description,omitempty" json:"description,omitempty"`
-	CreatedAt   time.Time     `bson:"created_at" json:"createdAt"`
-	UpdatedAt   time.Time     `bson:"updated_at" json:"updatedAt"`
+	ID          string   `json:"id" bson:"_id"`
+	TenantID    string   `json:"tenant_id" bson:"tenant_id"`
+	Title       string   `json:"title" bson:"title"`
+	Date        string   `json:"date" bson:"date"`               // YYYY-MM-DD
+	Time        string   `json:"time" bson:"time"`               // HH:MM
+	EndTime     string   `json:"end_time" bson:"end_time"`       // HH:MM
+	Type        Type     `json:"type" bson:"type"`
+	Priority    Priority `json:"priority" bson:"priority"`
+	Client      string   `json:"client" bson:"client"`
+	LeadID      string   `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
+	Property    string   `json:"property" bson:"property"`
+	PropertyID  string   `json:"property_id,omitempty" bson:"property_id,omitempty"`
+	Agent       string   `json:"agent" bson:"agent"`
+	AgentID     string   `json:"agent_id,omitempty" bson:"agent_id,omitempty"`
+	Status      Status   `json:"status" bson:"status"`
+	Description string   `json:"description,omitempty" bson:"description,omitempty"`
+	CreatedAt   time.Time `json:"created_at" bson:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at" bson:"updated_at"`
+}
+
+func New(tenantID, title, date, startTime, endTime string, apptType Type, priority Priority, client, agent string) *Appointment {
+	now := time.Now()
+	return &Appointment{
+		ID:        uuid.New().String(),
+		TenantID:  tenantID,
+		Title:     title,
+		Date:      date,
+		Time:      startTime,
+		EndTime:   endTime,
+		Type:      apptType,
+		Priority:  priority,
+		Client:    client,
+		Agent:     agent,
+		Status:    StatusAgendado,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
 }
