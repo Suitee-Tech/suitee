@@ -119,7 +119,7 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export function Rentals() {
-  const { contracts, transactions, updateTransaction } = useCRM();
+  const { contracts, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
   
   // State for filtering
   const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao' | 'venda'>('Todos');
@@ -143,10 +143,27 @@ export function Rentals() {
 
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val);
 
-  // --- Derive charges from CRMContext transactions ---
+  // --- Derive charges from CRMContext transactions AND charges ---
   const charges = useMemo(() => {
     if (!selectedContract) return [];
-    return transactions
+    
+    // 1. Map context charges (real financial records)
+    const realCharges = contextCharges
+      .filter(c => c.contract_id === selectedContract.id)
+      .map(c => ({
+        id: c.id,
+        description: c.description || `Cobrança ${c.reference_month}`,
+        type: c.type || 'Aluguel',
+        value: c.total_amount,
+        dueDate: c.due_date ? c.due_date.split('T')[0] : '',
+        paymentDate: c.paid_at ? c.paid_at.split('T')[0] : null,
+        status: c.status === 'paid' ? 'Pago' : (c.status === 'overdue' ? 'Em Atraso' : 'A Vencer'),
+        method: c.payment_method || null,
+        _source: 'charge'
+      }));
+
+    // 2. Map legacy transactions
+    const txCharges = transactions
       .filter(t => t.contractId === selectedContract.id && t.type === 'receita' && t.dueDate)
       .map(t => ({
         id: t.id,
@@ -157,8 +174,11 @@ export function Rentals() {
         paymentDate: t.paymentDate || null,
         status: t.status === 'Pendente' ? 'A Vencer' : t.status,
         method: t.paymentMethod || null,
+        _source: 'transaction'
       }));
-  }, [selectedContract, transactions]);
+
+    return [...realCharges, ...txCharges].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+  }, [selectedContract, transactions, contextCharges]);
 
   // --- Derive repasses from CRMContext transactions ---
   const repasses = useMemo(() => {
@@ -214,12 +234,26 @@ export function Rentals() {
   };
 
   // --- Dar Baixa: update transaction in CRMContext ---
-  const handleMarkAsPaid = (chargeId: string) => {
-    updateTransaction(chargeId, {
-      status: 'Pago',
-      paymentDate: '12/03/2026',
-      paymentMethod: 'Manual',
-    });
+  const handleMarkAsPaid = async (chargeId: string) => {
+    const charge = charges.find(c => c.id === chargeId);
+    
+    if (charge?._source === 'charge') {
+      try {
+        await markChargePaid(chargeId, { 
+          paid_amount: charge.value, 
+          payment_method: 'Manual', 
+          paid_at: new Date().toISOString().split('T')[0] 
+        });
+      } catch (error) {
+        console.error("Erro ao baixar cobrança:", error);
+      }
+    } else {
+      updateTransaction(chargeId, {
+        status: 'Pago',
+        paymentDate: new Date().toISOString().split('T')[0],
+        paymentMethod: 'Manual',
+      });
+    }
   };
 
   // --- Processar Repasse: update transaction in CRMContext ---
