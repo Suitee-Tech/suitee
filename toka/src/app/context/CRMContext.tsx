@@ -429,7 +429,14 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     baths: dto.features.bathrooms,
     area: dto.areas.total_area_m2,
     image: dto.media?.images?.[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800&h=500', // Fallback
-    ownerId: dto.owner?.id
+    ownerId: dto.owner?.id,
+    owners: dto.owners?.map(o => ({ id: o.id, percentage: o.percentage })),
+    capturingBrokers: dto.capturing_brokers?.map(b => ({ id: b.id, role: b.role, creci: b.creci })),
+    intermediationContractId: dto.intermediation_contract_id,
+    availableFor: dto.available_for,
+    interestedLeads: dto.interested_leads?.map(l => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
+    activeDealId: dto.active_deal_id,
+    partnershipPortfolio: dto.partnership_portfolio
   };
 };
 
@@ -1036,7 +1043,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         },
         media: {
           images: [{ url: property.image, order: 0 }]
-        }
+        },
+        owners: property.owners?.map(o => ({ id: o.id, type: 'person', percentage: o.percentage })),
+        capturing_brokers: property.capturingBrokers?.map(b => ({ id: b.id, role: b.role as any, creci: b.creci })),
+        intermediation_contract_id: property.intermediationContractId,
+        available_for: property.availableFor as any,
+        partnership_portfolio: property.partnershipPortfolio
       };
 
       const response = await propertyService.create(dto);
@@ -1269,12 +1281,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const dto: CreateMaintenanceTicketDTO = {
         type: ticket.type,
         category: ticket.category,
-        propertyId: ticket.propertyId,
-        contractId: ticket.contractId,
-        propertyTitle: ticket.propertyTitle,
+        property_id: ticket.property_id,
+        contract_id: ticket.contract_id,
+        property_title: ticket.property_title,
         requester: ticket.requester,
         profile: ticket.profile,
-        status: ticket.status,
         priority: ticket.priority,
         description: ticket.description
       };
