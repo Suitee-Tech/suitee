@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from "react";
 import { toast } from "sonner";
-import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType } from "../data";
+import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress } from "../data";
 import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
 import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, PropertyStatus as BackendPropertyStatus } from "../services/property.service";
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
@@ -451,7 +451,18 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   return {
     id: dto.id,
     title: dto.title,
-    address: dto.address.formatted_address || `${dto.address.street}, ${dto.address.number} - ${dto.address.city}`,
+    address: {
+      street: dto.address.street || '',
+      number: dto.address.number || '',
+      complement: dto.address.complement || '',
+      neighborhood: dto.address.neighborhood || '',
+      city: dto.address.city || '',
+      state: dto.address.state || '',
+      stateCode: dto.address.stateCode || dto.address.state_code || '',
+      postalCode: dto.address.postal_code || '',
+      country: dto.address.country || 'Brasil',
+      countryCode: dto.address.countryCode || dto.address.country_code || 'BR',
+    },
     price: dto.listing_type === 'sale' ? (dto.pricing.sale_price?.current_amount || 0) : (dto.pricing.rent_price?.current_amount || 0),
     type: dto.property_type.charAt(0).toUpperCase() + dto.property_type.slice(1), // Capitalize
     status: propertyStatusMapReverse[dto.status] || 'Disponível',
@@ -1153,17 +1164,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         condition: 'used', // Default
         publication_status: 'draft', // Default
         address: {
-          street: property.address, // Simplifying for now
-          number: 'S/N',
-          neighborhood: 'Centro', // Required field
-          city: 'São Paulo', // Required field
-          state: 'São Paulo', // Required field
-          stateCode: 'SP', // Required field
-          postal_code: '00000-000', // Required field
-          country: 'Brasil', // Required field
-          countryCode: 'BR', // Required field
-          formatted_address: property.address
-        } as any, // Cast to avoid strict type checking on frontend if types are slightly different
+          street: property.address.street,
+          number: property.address.number,
+          complement: property.address.complement || '',
+          neighborhood: property.address.neighborhood,
+          city: property.address.city,
+          state: property.address.state,
+          stateCode: property.address.stateCode,
+          postal_code: property.address.postalCode,
+          country: property.address.country || 'Brasil',
+          countryCode: property.address.countryCode || 'BR',
+          formatted_address: formatPropertyAddress(property.address)
+        } as any,
         pricing: {
           sale_price: {
             current_amount: property.price,
@@ -1259,6 +1271,21 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const dto: UpdatePropertyDTO = {};
       if (updates.title) dto.title = updates.title;
       if (updates.status) dto.status = propertyStatusMap[updates.status];
+      if (updates.address) {
+        dto.address = {
+          street: updates.address.street,
+          number: updates.address.number,
+          complement: updates.address.complement || '',
+          neighborhood: updates.address.neighborhood,
+          city: updates.address.city,
+          state: updates.address.state,
+          stateCode: updates.address.stateCode,
+          postal_code: updates.address.postalCode,
+          country: updates.address.country || 'Brasil',
+          countryCode: updates.address.countryCode || 'BR',
+          formatted_address: formatPropertyAddress(updates.address)
+        } as any;
+      }
       if (updates.price) {
         dto.pricing = { sale_price: { current_amount: updates.price } };
       }

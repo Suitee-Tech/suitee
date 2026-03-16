@@ -54,6 +54,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
+import { formatPropertyAddress } from "../data";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
 import { ChartCard } from "../components/reports/ChartCard";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
@@ -541,7 +542,7 @@ export function Reports() {
         records: matched.map((p) => ({
           id: p.id,
           label: p.title,
-          sublabel: p.address,
+          sublabel: formatPropertyAddress(p.address),
           value: currency(p.price),
           status: p.status,
           statusColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
