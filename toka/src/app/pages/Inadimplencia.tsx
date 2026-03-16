@@ -18,16 +18,8 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
+import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
-
-const FALLBACK_DATA = [
-  { id: 'CTR-2024-018', inquilino: 'Ricardo Tavares & Família', imovel: 'Apt 904 - Ed. Ville de France', valor: 8250, dias: 62, status: 'Em Cobrança' },
-  { id: 'CTR-2024-042', inquilino: 'Empresa Logística TransRápido LTDA', imovel: 'Galpão Industrial 1200m² - Distri...', valor: 24500, dias: 95, status: 'Garantia Acionada' },
-  { id: 'CTR-2023-087', inquilino: 'Patrícia Helena Moreira', imovel: 'Casa 3 Dorm - Residencial Green...', valor: 15780, dias: 138, status: 'Judicial' },
-  { id: 'CTR-2024-053', inquilino: 'Supermercado Compra Fácil', imovel: 'Loja Térrea 450m² - Av. Central', valor: 32100, dias: 47, status: 'Em Cobrança' },
-  { id: 'CTR-2024-029', inquilino: 'Dr. Alexandre Costa Nunes', imovel: 'Sala Médica 201 - Centro Clínico...', valor: 11450, dias: 73, status: 'Negociado' },
-  { id: 'CTR-2023-112', inquilino: 'Larissa & Bruno Fernandes', imovel: 'Cobertura Linear - Ed. Vista Pano...', valor: 19600, dias: 165, status: 'Judicial' },
-];
 
 const STATUS_MAP: Record<string, string> = {
   'ACTIVE': 'Em Cobrança',
@@ -37,25 +29,79 @@ const STATUS_MAP: Record<string, string> = {
   'RESOLVED': 'Resolvido',
 };
 
-type DisplayItem = { id: string; inquilino: string; imovel: string; valor: number; dias: number; status: string };
+type DisplayItem = { 
+  id: string; 
+  collectionId: string;
+  inquilino: string; 
+  imovel: string; 
+  valor: number; 
+  dias: number; 
+  status: string 
+};
 type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisao' | 'judicial';
 
 export function Inadimplencia() {
-  const { collections, addCollectionAction } = useCRM();
+  const { collections, addCollectionAction, updateCollection } = useCRM();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
   const [selectedItem, setSelectedItem] = useState<DisplayItem | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Form states
+  const [actionType, setActionType] = useState('Ligação Telefônica');
+  const [actionDesc, setActionDesc] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [negotiatedValue, setNegotiatedValue] = useState('');
+  const [negotiationNotes, setNegotiationNotes] = useState('');
+
+  const handleNegotiation = async () => {
+    if (!selectedItem || !negotiatedValue) {
+      toast.error("Informe o valor negociado.");
+      return;
+    }
+    setLoading(true);
+    try {
+      // Remove currency formatting if any
+      const amount = parseFloat(negotiatedValue.replace(/[^\d.,]/g, '').replace(',', '.'));
+      
+      await updateCollection(selectedItem.collectionId, {
+        status: 'NEGOTIATED',
+        negotiated_amount: amount,
+        notes: negotiationNotes
+      });
+      toast.success("Negociação registrada com sucesso!");
+      closeModal();
+      setNegotiatedValue('');
+      setNegotiationNotes('');
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao registrar negociação.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const inadimplentesData: DisplayItem[] = useMemo(() => {
-    if (collections.length === 0) return FALLBACK_DATA;
-    return collections.map(c => ({
+    let data = collections.map(c => ({
       id: c.contract_id,
+      collectionId: c.id,
       inquilino: c.debtor_name,
-      imovel: c.contract_id,
+      imovel: c.contract_id, // Idealmente viria do backend o nome do imóvel
       valor: c.total_debt,
       dias: c.days_overdue,
       status: STATUS_MAP[c.status] || c.status,
     }));
-  }, [collections]);
+
+    if (searchTerm) {
+      const lower = searchTerm.toLowerCase();
+      data = data.filter(item => 
+        item.inquilino.toLowerCase().includes(lower) ||
+        item.id.toLowerCase().includes(lower) ||
+        item.imovel.toLowerCase().includes(lower)
+      );
+    }
+
+    return data;
+  }, [collections, searchTerm]);
   
   const [isExpanded, setIsExpanded] = useState(false);
   const toggleExpand = () => setIsExpanded(prev => !prev);
@@ -72,6 +118,28 @@ export function Inadimplencia() {
   const closeModal = () => {
     setActiveModal('none');
     setTimeout(() => setSelectedItem(null), 300);
+  };
+
+  const handleRegisterAction = async () => {
+    if (!selectedItem || !actionDesc) {
+      toast.error("Preencha a descrição da ação.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await addCollectionAction(selectedItem.collectionId, {
+        type: actionType,
+        description: actionDesc
+      });
+      toast.success("Ação registrada com sucesso!");
+      closeModal();
+      setActionDesc('');
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao registrar ação.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const getStatusStyle = (status: string) => {
@@ -200,6 +268,8 @@ export function Inadimplencia() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input 
                 type="text" 
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar por inquilino, contrato ou imóvel..." 
                 className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
               />
@@ -292,7 +362,11 @@ export function Inadimplencia() {
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Tipo de Procedimento *</label>
                       <div className="relative">
-                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none">
+                        <select 
+                          value={actionType}
+                          onChange={(e) => setActionType(e.target.value)}
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none"
+                        >
                           <option>Ligação Telefônica</option>
                           <option>Mensagem WhatsApp</option>
                           <option>E-mail</option>
@@ -318,7 +392,13 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Resposta/Retorno *</label>
-                      <textarea rows={4} placeholder="Descreva o retorno obtido no contato..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea 
+                        rows={4} 
+                        value={actionDesc}
+                        onChange={(e) => setActionDesc(e.target.value)}
+                        placeholder="Descreva o retorno obtido no contato..." 
+                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"
+                      ></textarea>
                     </div>
 
                     <div>
@@ -338,8 +418,15 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">
-                      Registrar Procedimento
+                    <button 
+                      onClick={handleRegisterAction}
+                      disabled={loading}
+                      className={clsx(
+                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        loading && "opacity-70 cursor-not-allowed"
+                      )}
+                    >
+                      {loading ? "Registrando..." : "Registrar Procedimento"}
                     </button>
                   </div>
                 </>
@@ -362,18 +449,24 @@ export function Inadimplencia() {
                       <div className="h-px bg-slate-200 w-full my-2"></div>
                       <div className="flex justify-between items-center">
                         <span className="font-bold text-slate-900">Valor Negociado:</span>
-                        <span className="text-xl font-bold text-indigo-600">{formatCurrency(selectedItem.valor)}</span>
+                        <span className="text-xl font-bold text-indigo-600">{negotiatedValue ? formatCurrency(parseFloat(negotiatedValue)) : 'R$ 0,00'}</span>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Valor Original *</label>
-                        <input type="text" defaultValue={selectedItem.valor} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none text-slate-500" readOnly />
+                        <input type="text" defaultValue={formatCurrency(selectedItem.valor)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none text-slate-500" readOnly />
                       </div>
                       <div>
-                        <label className="block text-sm font-bold text-slate-900 mb-1.5">Desconto</label>
-                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <label className="block text-sm font-bold text-slate-900 mb-1.5">Valor Negociado *</label>
+                        <input 
+                          type="number" 
+                          value={negotiatedValue}
+                          onChange={(e) => setNegotiatedValue(e.target.value)}
+                          placeholder="0,00" 
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" 
+                        />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Número de Parcelas *</label>
@@ -395,15 +488,28 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Observações</label>
-                      <textarea rows={3} placeholder="Informações adicionais sobre a negociação..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea 
+                        rows={3} 
+                        value={negotiationNotes}
+                        onChange={(e) => setNegotiationNotes(e.target.value)}
+                        placeholder="Informações adicionais sobre a negociação..." 
+                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"
+                      ></textarea>
                     </div>
                   </div>
                   <div className="px-6 py-4 border-t border-slate-200 flex gap-3 bg-slate-50">
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">
-                      Propor Negociação
+                    <button 
+                      onClick={handleNegotiation}
+                      disabled={loading}
+                      className={clsx(
+                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        loading && "opacity-70 cursor-not-allowed"
+                      )}
+                    >
+                      {loading ? "Registrando..." : "Propor Negociação"}
                     </button>
                   </div>
                 </>

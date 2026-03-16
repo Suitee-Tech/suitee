@@ -690,10 +690,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const fetchContracts = async () => {
     try {
       const apiContracts = await contractService.getAll();
-      const mapped = apiContracts.map(mapApiContractToContract);
-      setContracts(mapped);
+      if (Array.isArray(apiContracts)) {
+        const mapped = apiContracts.map(mapApiContractToContract);
+        setContracts(mapped);
+      } else {
+        setContracts([]);
+      }
     } catch (error) {
       console.error("Erro ao buscar contratos:", error);
+      setContracts([]);
     }
   };
 
@@ -1450,11 +1455,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const fetchDocuments = async () => {
     try {
       const res = await documentService.getAll();
-      const raw = unwrapApiData<DocumentDTO[]>(res) ?? [];
-      const mapped = raw.map(mapDocDTO);
-      setDocuments(mapped);
+      const raw = unwrapApiData<DocumentDTO[]>(res);
+      if (Array.isArray(raw)) {
+        const mapped = raw.map(mapDocDTO);
+        setDocuments(mapped);
+      } else {
+        setDocuments([]);
+      }
     } catch (error) {
       console.error("Erro ao buscar documentos:", error);
+      setDocuments([]);
     }
   };
 
