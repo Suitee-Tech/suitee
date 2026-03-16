@@ -24,7 +24,13 @@ import {
   FileSignature,
   Link as LinkIcon,
   Plus,
-  Loader2
+  Loader2,
+  Copy,
+  ClipboardCheck,
+  FileUp,
+  Search as SearchIcon,
+  UserCheck2,
+  ScrollText
 } from "lucide-react";
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
@@ -330,6 +336,41 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
 function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   const [realDocs, setRealDocs] = useState<DocumentDTO[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const generatePortalLink = (dealId: string) => {
+    const token = btoa(dealId);
+    return `${window.location.origin}/portal/${token}`;
+  };
+
+  const portalLink = dealDetails?.id ? generatePortalLink(dealDetails.id) : '';
+
+  const handleCopyLink = async () => {
+    if (!portalLink) {
+      toast.error("Nao foi possivel gerar o link. Aguarde o carregamento dos dados.");
+      return;
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(portalLink);
+      } else {
+        // Fallback for non-secure contexts (e.g. http://localhost)
+        const textarea = document.createElement("textarea");
+        textarea.value = portalLink;
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopied(true);
+      toast.success("Link do portal copiado para a area de transferencia!");
+      setTimeout(() => setCopied(false), 3000);
+    } catch {
+      toast.error("Erro ao copiar o link. Tente novamente.");
+    }
+  };
 
   useEffect(() => {
     if (dealDetails?.id) {
@@ -363,22 +404,75 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
     cancelado: XCircle,
   };
 
+  const portalFeatures = [
+    { icon: SearchIcon, label: "Acompanhamento do processo" },
+    { icon: AlertCircle, label: "Solucao de pendencias" },
+    { icon: FileUp, label: "Upload de documentos" },
+    { icon: ScrollText, label: "Aceite de termos" },
+    { icon: UserCheck2, label: "KYC - Verificacao de identidade" },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Portal Cliente */}
-      <div className="bg-indigo-600 rounded-2xl p-5 text-white flex flex-col sm:flex-row items-center justify-between gap-4 shadow-md">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-            <UploadCloud className="w-6 h-6 text-white" />
+      <div className="bg-indigo-600 rounded-2xl overflow-hidden shadow-md">
+        <div className="p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
+              <ShieldCheck className="w-6 h-6 text-white" />
+            </div>
+            <div>
+              <h3 className="font-bold text-lg">Portal Seguro do Cliente</h3>
+              <p className="text-indigo-100 text-sm">Link individual e seguro para o cliente.</p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-bold text-lg">Portal Seguro do Cliente</h3>
-            <p className="text-indigo-100 text-sm">Link individual para upload de documentos.</p>
-          </div>
+          <button
+            onClick={handleCopyLink}
+            disabled={!portalLink}
+            className={clsx(
+              "px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap",
+              copied
+                ? "bg-emerald-500 text-white"
+                : "bg-white text-indigo-600 hover:bg-indigo-50",
+              !portalLink && "opacity-50 cursor-not-allowed"
+            )}
+          >
+            {copied ? <ClipboardCheck className="w-4 h-4" /> : <LinkIcon className="w-4 h-4" />}
+            {copied ? "Link Copiado!" : "Copiar Link de Acesso"}
+          </button>
         </div>
-        <button className="bg-white text-indigo-600 px-4 py-2 rounded-lg font-bold text-sm hover:bg-indigo-50 transition-colors flex items-center gap-2 whitespace-nowrap">
-          <LinkIcon className="w-4 h-4" /> Copiar Link de Acesso
-        </button>
+
+        {/* Features list */}
+        <div className="px-5 pb-4 flex flex-wrap gap-2">
+          {portalFeatures.map((feat, i) => (
+            <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white/10 rounded-lg text-xs text-indigo-100 font-medium">
+              <feat.icon className="w-3.5 h-3.5" />
+              {feat.label}
+            </span>
+          ))}
+        </div>
+
+        {/* Copyable link field */}
+        {portalLink && (
+          <div className="px-5 pb-5">
+            <div className="flex items-center gap-2 bg-white/10 rounded-lg p-2 backdrop-blur-sm">
+              <input
+                type="text"
+                readOnly
+                value={portalLink}
+                className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-indigo-200 select-all min-w-0"
+                onClick={(e) => (e.target as HTMLInputElement).select()}
+              />
+              <button
+                onClick={handleCopyLink}
+                className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded transition-colors flex-shrink-0"
+                title="Copiar link"
+              >
+                {copied ? <ClipboardCheck className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Checklist Dinâmico */}
