@@ -135,7 +135,7 @@ interface CRMContextType {
   addProperty: (property: Omit<Property, 'id'>) => void;
   updateProperty: (id: string, property: Partial<Property>) => void;
   createContract: (contract: Omit<Contract, 'id' | 'date' | 'status'>) => void;
-  createContractFromDeal: (dealId: string, data: any) => Promise<void>;
+  createContractFromDeal: (dealId: string, data: any) => Promise<ApiContract | void>;
 
   // Lead Roulette
   isRouletteEnabled: boolean;
@@ -677,7 +677,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     return {
       id: apiContract.id,
       propertyId: apiContract.property_id || '',
-      type: (apiContract.type === 'SALE' ? 'venda' : 'locacao') as any,
+      type: (apiContract.type === 'SALE' || apiContract.type === 'venda' ? 'venda' : 'locacao') as any,
       client: apiContract.client || 'Cliente Desconhecido',
       propertyTitle: apiContract.property_title || 'Imóvel',
       value: apiContract.value || 0,
@@ -714,7 +714,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const clientId = deal.customer_id; // Mapping to tenant_party_id
 
       // 1. Create Contract
-      const contractData = {
+      const contractData = data || {
         deal_id: dealId,
         property_id: propertyId,
         client: clientId,
@@ -815,6 +815,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       await moveDeal(dealId, 'Concluído');
 
       toast.success("Contrato e financeiro gerados com sucesso!");
+      return newApiContract;
     } catch (error) {
       console.error("Erro ao gerar contrato:", error);
       toast.error("Erro ao gerar contrato.");
