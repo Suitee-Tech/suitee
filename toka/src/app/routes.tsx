@@ -25,11 +25,13 @@ import { Reports } from "./pages/Reports";
 import { Empresas } from "./pages/Empresas";
 import { Documents } from "./pages/Documents";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import { ClientPortal } from "./pages/ClientPortal";
 
 export const router = createBrowserRouter([
   { path: "/login", Component: Login },
   { path: "/company-selection", Component: CompanySelection },
   { path: "/onboarding", Component: Onboarding },
+  { path: "/portal/:token", Component: ClientPortal },
   {
     element: <ProtectedRoute />,
     children: [
