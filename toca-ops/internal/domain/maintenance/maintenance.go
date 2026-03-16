@@ -3,21 +3,53 @@ package maintenance
 import (
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/google/uuid"
+)
+
+const (
+	StatusEmAnalise   = "Em Análise"
+	StatusEmAndamento = "Em Andamento"
+	StatusConcluido   = "Concluído"
+	StatusCancelado   = "Cancelado"
 )
 
 type MaintenanceTicket struct {
-	ID            bson.ObjectID `bson:"_id,omitempty" json:"id"`
-	Type          string        `bson:"type" json:"type"` // Manutenção, Vistoria
-	Category      string        `bson:"category" json:"category"`
-	PropertyID    string        `bson:"property_id" json:"propertyId"`
-	ContractID    string        `bson:"contract_id" json:"contractId"`
-	PropertyTitle string        `bson:"property_title" json:"propertyTitle"`
-	Requester     string        `bson:"requester" json:"requester"`
-	Profile       string        `bson:"profile" json:"profile"` // Inquilino, Proprietário, Sistema
-	Status        string        `bson:"status" json:"status"`
-	Priority      string        `bson:"priority" json:"priority"`
-	Description   string        `bson:"description,omitempty" json:"description,omitempty"`
-	CreatedAt     time.Time     `bson:"created_at" json:"date"`
-	UpdatedAt     time.Time     `bson:"updated_at" json:"updated_at"`
+	ID            string     `json:"id" bson:"_id"`
+	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
+	Type          string     `json:"type" bson:"type"`
+	Category      string     `json:"category" bson:"category"`
+	PropertyID    string     `json:"property_id" bson:"property_id"`
+	ContractID    string     `json:"contract_id" bson:"contract_id"`
+	PropertyTitle string     `json:"property_title" bson:"property_title"`
+	Requester     string     `json:"requester" bson:"requester"`
+	Profile       string     `json:"profile" bson:"profile"`
+	Status        string     `json:"status" bson:"status"`
+	Priority      string     `json:"priority" bson:"priority"`
+	Description   string     `json:"description" bson:"description"`
+	AssignedTo    string     `json:"assigned_to" bson:"assigned_to"`
+	EstimatedCost float64   `json:"estimated_cost" bson:"estimated_cost"`
+	ActualCost    float64   `json:"actual_cost" bson:"actual_cost"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
+}
+
+func New(ticketType, category, propertyID, contractID, propertyTitle, requester, profile, priority, description, tenantID string) *MaintenanceTicket {
+	now := time.Now()
+	return &MaintenanceTicket{
+		ID:            uuid.New().String(),
+		TenantID:      tenantID,
+		Type:          ticketType,
+		Category:      category,
+		PropertyID:    propertyID,
+		ContractID:    contractID,
+		PropertyTitle: propertyTitle,
+		Requester:     requester,
+		Profile:       profile,
+		Status:        StatusEmAnalise,
+		Priority:      priority,
+		Description:   description,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
 }

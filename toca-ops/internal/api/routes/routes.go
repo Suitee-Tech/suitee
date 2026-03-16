@@ -2,21 +2,23 @@ package routes
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
-	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-ops/internal/api/handlers"
-	"github.com/oginoino/toca/toca-ops/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
-func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
-	r := gin.Default()
-
-	// Repositories
-	maintenanceRepo := mongodb.NewMaintenanceRepository(db)
+func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceService, keyService *service.KeyService, inspectionService *service.InspectionService) *gin.Engine {
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(gin.Logger())
 
 	// Handlers
-	maintenanceHandler := handlers.NewMaintenanceHandler(maintenanceRepo)
+	maintenanceHandler := handlers.NewMaintenanceHandler(maintenanceService)
+	keyHandler := handlers.NewKeyHandler(keyService)
+	inspectionHandler := handlers.NewInspectionHandler(inspectionService)
 
+	// Health check
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"status":  "ok",
@@ -24,27 +26,40 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 		})
 	})
 
-	// Maintenance Routes
-	// Assuming Gateway strips /api/v1/maintenance prefix?
-	// The gateway uses reverseProxy(opsServiceURL), which forwards the FULL path unless rewritten.
-	// Gin reverse proxy usually keeps the path.
-	// So if gateway receives /api/v1/maintenance, it forwards /api/v1/maintenance to toca-ops.
-	// BUT, usually we want microservices to serve on root or specific path.
-	// Let's assume the gateway passes the path as is.
-
-	// If the gateway config is just `reverseProxy(opsServiceURL)`, it passes `/api/v1/maintenance`.
-	// So I should group under `/api/v1/maintenance` OR handle rewriting in gateway.
-	// Given the gateway code, it doesn't seem to rewrite.
-	// So I will match the path here.
-
+	// API V1
 	v1 := r.Group("/api/v1")
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+
+	// Maintenance Routes
+	maintenanceGroup := v1.Group("/maintenance")
 	{
-		maintenance := v1.Group("/maintenance")
-		{
-			maintenance.POST("", maintenanceHandler.Create)
-			maintenance.GET("", maintenanceHandler.GetAll)
-			// Add GET /:id, PUT /:id, DELETE /:id later
-		}
+		maintenanceGroup.POST("", maintenanceHandler.Create)
+		maintenanceGroup.GET("", maintenanceHandler.List)
+		maintenanceGroup.GET("/:id", maintenanceHandler.GetByID)
+		maintenanceGroup.PUT("/:id", maintenanceHandler.Update)
+		maintenanceGroup.DELETE("/:id", maintenanceHandler.Delete)
+		maintenanceGroup.PATCH("/:id/status", maintenanceHandler.ChangeStatus)
+	}
+
+	// Key Routes
+	keysGroup := v1.Group("/keys")
+	{
+		keysGroup.POST("", keyHandler.Create)
+		keysGroup.GET("", keyHandler.List)
+		keysGroup.GET("/:id", keyHandler.GetByID)
+		keysGroup.DELETE("/:id", keyHandler.Delete)
+		keysGroup.POST("/:id/checkout", keyHandler.CheckOut)
+		keysGroup.POST("/:id/checkin", keyHandler.CheckIn)
+	}
+
+	// Inspection Routes
+	inspectionsGroup := v1.Group("/inspections")
+	{
+		inspectionsGroup.POST("", inspectionHandler.Create)
+		inspectionsGroup.GET("", inspectionHandler.List)
+		inspectionsGroup.GET("/:id", inspectionHandler.GetByID)
+		inspectionsGroup.PUT("/:id", inspectionHandler.Update)
+		inspectionsGroup.DELETE("/:id", inspectionHandler.Delete)
 	}
 
 	return r

@@ -1,0 +1,127 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-ops/internal/domain/maintenance"
+)
+
+type simpleEvent struct {
+	eventName    string
+	eventPayload interface{}
+}
+
+func (e *simpleEvent) Name() string        { return e.eventName }
+func (e *simpleEvent) Payload() interface{} { return e.eventPayload }
+
+type MaintenanceService struct {
+	repo     maintenance.Repository
+	eventBus events.EventBus
+}
+
+func NewMaintenanceService(repo maintenance.Repository, eventBus events.EventBus) *MaintenanceService {
+	return &MaintenanceService{repo: repo, eventBus: eventBus}
+}
+
+func (s *MaintenanceService) Create(ctx context.Context, ticket *maintenance.MaintenanceTicket) error {
+	if ticket.PropertyID == "" {
+		return fmt.Errorf("property_id is required")
+	}
+	if err := s.repo.Create(ctx, ticket); err != nil {
+		return err
+	}
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, &simpleEvent{
+			eventName:    "maintenance.created",
+			eventPayload: ticket,
+		})
+	}
+	return nil
+}
+
+func (s *MaintenanceService) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
+	ticket, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if ticket == nil {
+		return nil, fmt.Errorf("maintenance ticket not found")
+	}
+	return ticket, nil
+}
+
+func (s *MaintenanceService) Update(ctx context.Context, ticket *maintenance.MaintenanceTicket) error {
+	existing, err := s.repo.GetByID(ctx, ticket.ID)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return fmt.Errorf("maintenance ticket not found")
+	}
+	ticket.TenantID = existing.TenantID
+	ticket.CreatedAt = existing.CreatedAt
+	return s.repo.Update(ctx, ticket)
+}
+
+func (s *MaintenanceService) Delete(ctx context.Context, id string) error {
+	return s.repo.Delete(ctx, id)
+}
+
+func (s *MaintenanceService) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	return s.repo.List(ctx, tenantID, status, limit, offset)
+}
+
+var validTransitions = map[string][]string{
+	maintenance.StatusEmAnalise:   {maintenance.StatusEmAndamento, maintenance.StatusCancelado},
+	maintenance.StatusEmAndamento: {maintenance.StatusConcluido, maintenance.StatusCancelado},
+	maintenance.StatusConcluido:   {},
+	maintenance.StatusCancelado:   {},
+}
+
+func (s *MaintenanceService) ChangeStatus(ctx context.Context, id, newStatus string) (*maintenance.MaintenanceTicket, error) {
+	ticket, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if ticket == nil {
+		return nil, fmt.Errorf("maintenance ticket not found")
+	}
+
+	allowed, ok := validTransitions[ticket.Status]
+	if !ok {
+		return nil, fmt.Errorf("unknown current status: %s", ticket.Status)
+	}
+
+	valid := false
+	for _, s := range allowed {
+		if s == newStatus {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return nil, fmt.Errorf("invalid status transition from %s to %s", ticket.Status, newStatus)
+	}
+
+	ticket.Status = newStatus
+	if newStatus == maintenance.StatusConcluido {
+		now := time.Now()
+		ticket.CompletedAt = &now
+	}
+
+	if err := s.repo.Update(ctx, ticket); err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, &simpleEvent{
+			eventName:    "maintenance.status_changed",
+			eventPayload: ticket,
+		})
+	}
+
+	return ticket, nil
+}

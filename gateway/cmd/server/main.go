@@ -79,6 +79,14 @@ func main() {
 	r.Any("/api/v1/commissions/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/invoices", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/invoices/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/transactions", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/transactions/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/charges", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/charges/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/transfers", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/transfers/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/collections", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/collections/*path", reverseProxy(financialServiceURL))
 
 	r.Any("/api/v1/leads", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/leads/*path", reverseProxy(crmServiceURL))
@@ -95,6 +103,10 @@ func main() {
 
 	r.Any("/api/v1/maintenance", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/maintenance/*path", reverseProxy(opsServiceURL))
+	r.Any("/api/v1/keys", reverseProxy(opsServiceURL))
+	r.Any("/api/v1/keys/*path", reverseProxy(opsServiceURL))
+	r.Any("/api/v1/inspections", reverseProxy(opsServiceURL))
+	r.Any("/api/v1/inspections/*path", reverseProxy(opsServiceURL))
 
 	r.Any("/api/v1/appointments", reverseProxy(calendarServiceURL))
 	r.Any("/api/v1/appointments/*path", reverseProxy(calendarServiceURL))

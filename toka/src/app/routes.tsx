@@ -22,6 +22,7 @@ import { Settings } from "./pages/Settings";
 import { AuditTrail } from "./pages/AuditTrail";
 import { Subscription } from "./pages/Subscription";
 import { Reports } from "./pages/Reports";
+import { Empresas } from "./pages/Empresas";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
 export const router = createBrowserRouter([
@@ -53,6 +54,7 @@ export const router = createBrowserRouter([
           { path: "agenda", Component: Calendar },
           { path: "assinatura", Component: Subscription },
           { path: "audit-trail", Component: AuditTrail },
+          { path: "empresas", Component: Empresas },
           { path: "configuracoes", Component: Settings },
           { path: "*", Component: () => <div className="p-8 text-center text-slate-500 dark:text-slate-400">Pagina em construcao...</div> },
         ],
