@@ -95,6 +95,8 @@ func main() {
 	r.Any("/api/v1/deals/*path", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/contracts", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/contracts/*path", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/documents", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/documents/*path", reverseProxy(dealServiceURL))
 
 	r.Any("/api/v1/notifications", reverseProxy(commServiceURL))
 	r.Any("/api/v1/notifications/*path", reverseProxy(commServiceURL))

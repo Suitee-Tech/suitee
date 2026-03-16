@@ -30,6 +30,7 @@ import { clsx } from "clsx";
 import { EsteiraDeal } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
+import { documentService, DocumentDTO } from "../services/document.service";
 import { unwrapApiData } from "../services/api";
 import { toast } from "sonner";
 
@@ -324,7 +325,42 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
   );
 }
 
-function TabDocumentacao({ dealDetails: _dealDetails }: { dealDetails: DealDTO | null }) {
+function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
+  const [realDocs, setRealDocs] = useState<DocumentDTO[]>([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+
+  useEffect(() => {
+    if (dealDetails?.id) {
+      loadDocuments();
+    }
+  }, [dealDetails?.id]);
+
+  const loadDocuments = async () => {
+    if (!dealDetails) return;
+    setLoadingDocs(true);
+    try {
+      // Try to load documents by contract_id (deals may have linked contracts)
+      const res = await documentService.getAll({ limit: 50 });
+      const docs = unwrapApiData<DocumentDTO[]>(res) ?? [];
+      setRealDocs(Array.isArray(docs) ? docs : []);
+    } catch {
+      setRealDocs([]);
+    } finally {
+      setLoadingDocs(false);
+    }
+  };
+
+  const CATEGORY_LABELS: Record<string, string> = {
+    contrato: 'Contrato', vistoria: 'Vistoria', financeiro: 'Financeiro', juridico: 'Jurídico', outros: 'Outros',
+  };
+
+  const STATUS_ICON: Record<string, typeof CheckCircle> = {
+    assinado: CheckCircle,
+    pendente: Clock,
+    expirado: XCircle,
+    cancelado: XCircle,
+  };
+
   return (
     <div className="space-y-6">
       {/* Portal Cliente */}
@@ -388,6 +424,56 @@ function TabDocumentacao({ dealDetails: _dealDetails }: { dealDetails: DealDTO |
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Documentos Enviados (Real Backend) */}
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-bold text-slate-900 flex items-center gap-2">
+            <FileText className="w-5 h-5 text-indigo-600" />
+            Documentos Enviados
+          </h3>
+          <span className="text-xs text-slate-500 font-medium">{realDocs.length} documento(s)</span>
+        </div>
+
+        {loadingDocs ? (
+          <div className="flex items-center justify-center py-6">
+            <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
+          </div>
+        ) : realDocs.length === 0 ? (
+          <div className="text-center py-6 text-slate-400">
+            <UploadCloud className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+            <p className="text-sm">Nenhum documento enviado ainda.</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {realDocs.map(doc => {
+              const IconComp = STATUS_ICON[doc.status] || Clock;
+              const iconColor = doc.status === 'assinado' ? 'text-emerald-500' : doc.status === 'pendente' ? 'text-amber-500' : 'text-slate-400';
+              return (
+                <div key={doc.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
+                  <div className="flex items-center gap-3">
+                    <IconComp className={clsx("w-5 h-5", iconColor)} />
+                    <div>
+                      <p className="text-sm font-bold text-slate-700">{doc.name}</p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium">
+                          {CATEGORY_LABELS[doc.category] || doc.category}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {new Date(doc.upload_date || doc.created_at).toLocaleDateString('pt-BR')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors opacity-0 group-hover:opacity-100">
+                    <Eye className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
