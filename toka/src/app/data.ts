@@ -10,6 +10,8 @@ export type LeadStatus =
 
 export type LeadType = 'captacao' | 'compra_venda' | 'locacao';
 
+export type LeadSource = 'Site' | 'Indicacao' | 'Redes Sociais' | 'Manual' | 'Campanha' | 'Outros';
+
 export interface Lead {
   id: string;
   name: string;
@@ -24,6 +26,7 @@ export interface Lead {
   role?: string;
   isClient?: boolean;
   leadType?: LeadType;
+  source?: LeadSource;
 }
 
 export const initialLeads: Lead[] = [

@@ -6,7 +6,7 @@ import { List, LayoutGrid, Plus, Filter, Download, Search, X, Settings, Users, T
 import { clsx } from "clsx";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
-import { Lead, LeadStatus, LeadType } from "../data";
+import { Lead, LeadStatus, LeadType, LeadSource } from "../data";
 import { useCRM } from "../context/CRMContext";
 import { BoardView } from "../components/BoardView";
 import { ListView } from "../components/ListView";
@@ -251,6 +251,7 @@ type LeadFormData = {
   property?: string;
   budget?: number;
   status: "Novo" | "Em Atendimento" | "Qualificado";
+  source: LeadSource;
 };
 
 const leadSchema: z.ZodType<LeadFormData> = z.object({
@@ -259,7 +260,8 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
   phone: z.string().regex(/^\(\d{2}\)\s\d{4,5}-\d{4}$/, "Telefone deve estar no formato (99) 99999-9999"),
   property: z.string().optional(),
   budget: z.coerce.number().min(0, "O orçamento não pode ser negativo").optional(),
-  status: z.enum(["Novo", "Em Atendimento", "Qualificado"])
+  status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
+  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"])
 });
 
 // Subcomponent: Roulette Configuration Modal
@@ -400,7 +402,8 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
       phone: "",
       property: "",
       budget: 0,
-      status: "Novo"
+      status: "Novo",
+      source: "Manual"
     }
   });
 
@@ -431,6 +434,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
       avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name)}&background=355872&color=fff`,
       date: new Date().toISOString(),
       leadType: selectedLeadType || undefined,
+      source: data.source,
     };
     onSave(newLead);
   };
@@ -532,6 +536,20 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
               placeholder="Ex: (11) 99999-9999"
             />
             {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Origem do Lead *</label>
+            <select
+              {...register("source")}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
+            >
+              <option value="Manual">Manual</option>
+              <option value="Site">Site</option>
+              <option value="Indicacao">Indicacao</option>
+              <option value="Redes Sociais">Redes Sociais</option>
+              <option value="Campanha">Campanha</option>
+              <option value="Outros">Outros</option>
+            </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">{propertyLabel}</label>

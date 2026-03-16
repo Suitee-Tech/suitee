@@ -373,6 +373,24 @@ const roleToLeadType: Record<string, 'captacao' | 'compra_venda' | 'locacao'> = 
   tenant: 'locacao',
 };
 
+const sourceMapReverse: Record<string, Lead['source']> = {
+  'WEBSITE': 'Site',
+  'REFERRAL': 'Indicacao',
+  'SOCIAL': 'Redes Sociais',
+  'MANUAL': 'Manual',
+  'CAMPAIGN': 'Campanha',
+  'OTHER': 'Outros',
+};
+
+const sourceMap: Record<string, string> = {
+  'Site': 'WEBSITE',
+  'Indicacao': 'REFERRAL',
+  'Redes Sociais': 'SOCIAL',
+  'Manual': 'MANUAL',
+  'Campanha': 'CAMPAIGN',
+  'Outros': 'OTHER',
+};
+
 const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
   return {
     id: apiLead.id,
@@ -391,6 +409,7 @@ const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     role: apiLead.role,
     isClient: apiLead.is_client,
     leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
+    source: apiLead.source ? sourceMapReverse[apiLead.source] : undefined,
   };
 };
 
@@ -925,7 +944,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         phone: lead.phone,
         avatar: lead.avatar,
         status: (statusMap[lead.status as string] || 'NEW') as any,
-        source: 'WEBSITE',
+        source: (lead.source ? sourceMap[lead.source] || 'MANUAL' : 'MANUAL') as any,
         assigned_broker_id: undefined, // Let backend decide
         role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
         property_interest: {
