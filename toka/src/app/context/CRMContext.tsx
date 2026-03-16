@@ -14,6 +14,7 @@ import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/t
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
 import { keyService, Key, CreateKeyDTO } from "../services/key.service";
 import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO } from "../services/inspection.service";
+import { documentService, DocumentDTO, CreateDocumentDTO, UpdateDocumentDTO } from "../services/document.service";
 
 export interface Agent {
   id: string;
@@ -160,9 +161,10 @@ interface CRMContextType {
 
   // Documentos
   documents: ContractDocument[];
-  addDocument: (doc: ContractDocument) => void;
-  updateDocument: (id: string, updates: Partial<ContractDocument>) => void;
-  deleteDocument: (id: string) => void;
+  addDocument: (doc: CreateDocumentDTO) => Promise<void>;
+  updateDocument: (id: string, updates: UpdateDocumentDTO) => Promise<void>;
+  deleteDocument: (id: string) => Promise<void>;
+  fetchDocumentsByContract: (contractId: string) => Promise<ContractDocument[]>;
 
   // Audit Trail
   auditLog: AuditLogEntry[];
@@ -244,9 +246,10 @@ const defaultContextValue: CRMContextType = {
   addTicket: noop,
   updateTicket: noop,
   documents: [],
-  addDocument: noop,
-  updateDocument: noop,
-  deleteDocument: noop,
+  addDocument: async () => { },
+  updateDocument: async () => { },
+  deleteDocument: async () => { },
+  fetchDocumentsByContract: async () => [],
   auditLog: [],
   getAuditLog: () => [],
   appointments: [],
@@ -1240,92 +1243,119 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const addDocument = (doc: ContractDocument) => {
-    setDocuments(prev => [...prev, doc]);
-    // Audit log for document creation
-    setAuditLog(prev => [...prev, {
-      id: `AUD-${Date.now()}-d`,
-      entityType: 'document',
-      entityId: doc.id,
-      action: 'criacao',
-      changes: [
-        { field: 'Nome', oldValue: '', newValue: doc.name },
-        { field: 'Categoria', oldValue: '', newValue: doc.category },
-        { field: 'Enviado por', oldValue: '', newValue: doc.uploadedBy },
-      ],
-      timestamp: new Date().toISOString(),
-      user: 'Usuario Atual',
-    }]);
+  const mapDocDTO = (d: DocumentDTO): ContractDocument => ({
+    id: d.id,
+    contractId: d.contract_id,
+    name: d.name,
+    category: d.category as DocumentCategory,
+    fileType: d.file_type,
+    fileSize: d.file_size,
+    uploadDate: d.upload_date,
+    uploadedBy: d.uploaded_by,
+    status: (d.status === 'pendente' ? 'pendente_assinatura' : d.status) as DocumentStatus,
+    signers: (d.signers || []).map(s => ({ ...s, signedAt: s.signed_at })),
+    expiresAt: d.expires_at,
+    notes: d.notes,
+  });
+
+  const fetchDocumentsByContract = async (contractId: string): Promise<ContractDocument[]> => {
+    try {
+      const res = await documentService.getByContract(contractId);
+      const raw = unwrapApiData<DocumentDTO[]>(res) ?? [];
+      const mapped = raw.map(mapDocDTO);
+      setDocuments(prev => {
+        const otherDocs = prev.filter(d => d.contractId !== contractId);
+        return [...otherDocs, ...mapped];
+      });
+      return mapped;
+    } catch (error) {
+      console.error("Erro ao buscar documentos:", error);
+      return [];
+    }
   };
 
-  const updateDocument = (id: string, updates: Partial<ContractDocument>) => {
-    setDocuments(prev => {
-      const oldDoc = prev.find(d => d.id === id);
-      if (oldDoc) {
-        const changes: { field: string; oldValue: string; newValue: string }[] = [];
-        const isStatusChange = 'status' in updates && updates.status !== oldDoc.status;
-        const skipFields = ['id', 'contractId', 'signers'];
+  const addDocument = async (dto: CreateDocumentDTO) => {
+    try {
+      const res = await documentService.create(dto);
+      const created = unwrapApiData<DocumentDTO>(res);
+      if (created) {
+        const doc = mapDocDTO(created);
+        setDocuments(prev => [...prev, doc]);
+        setAuditLog(prev => [...prev, {
+          id: `AUD-${Date.now()}-d`,
+          entityType: 'document',
+          entityId: doc.id,
+          action: 'criacao',
+          changes: [
+            { field: 'Nome', oldValue: '', newValue: doc.name },
+            { field: 'Categoria', oldValue: '', newValue: doc.category },
+          ],
+          timestamp: new Date().toISOString(),
+          user: 'Usuario Atual',
+        }]);
+        toast.success("Documento adicionado com sucesso!");
+      }
+    } catch (error) {
+      console.error("Erro ao criar documento:", error);
+      toast.error("Erro ao adicionar documento.");
+    }
+  };
 
-        for (const key of Object.keys(updates) as (keyof ContractDocument)[]) {
-          if (skipFields.includes(key)) continue;
-          const oldVal = oldDoc[key];
-          const newVal = updates[key];
-          if (String(oldVal ?? '') !== String(newVal ?? '')) {
-            const label = FIELD_LABELS[key] || key;
-            changes.push({
-              field: label,
-              oldValue: oldVal != null ? String(oldVal) : '',
-              newValue: newVal != null ? String(newVal) : '',
-            });
+  const updateDocument = async (id: string, updates: UpdateDocumentDTO) => {
+    const oldDoc = documents.find(d => d.id === id);
+    try {
+      const res = await documentService.update(id, updates);
+      const updated = unwrapApiData<DocumentDTO>(res);
+      if (updated) {
+        const mapped = mapDocDTO(updated);
+        setDocuments(prev => prev.map(d => d.id === id ? mapped : d));
+        if (oldDoc) {
+          const changes: { field: string; oldValue: string; newValue: string }[] = [];
+          if (updates.name && updates.name !== oldDoc.name) changes.push({ field: 'Nome', oldValue: oldDoc.name, newValue: updates.name });
+          if (updates.status && updates.status !== oldDoc.status) changes.push({ field: 'Status', oldValue: oldDoc.status, newValue: updates.status });
+          if (updates.category && updates.category !== oldDoc.category) changes.push({ field: 'Categoria', oldValue: oldDoc.category, newValue: updates.category });
+          if (changes.length > 0) {
+            setAuditLog(prev => [...prev, {
+              id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+              entityType: 'document',
+              entityId: id,
+              action: updates.status ? 'status_change' : 'edicao',
+              changes,
+              timestamp: new Date().toISOString(),
+              user: 'Usuario Atual',
+            }]);
           }
-        }
-
-        // Check signers changes
-        if ('signers' in updates && updates.signers) {
-          const oldSignedCount = oldDoc.signers.filter(s => s.status === 'assinado').length;
-          const newSignedCount = updates.signers.filter(s => s.status === 'assinado').length;
-          if (oldSignedCount !== newSignedCount) {
-            changes.push({
-              field: 'Assinantes',
-              oldValue: `${oldSignedCount}/${oldDoc.signers.length} assinados`,
-              newValue: `${newSignedCount}/${updates.signers.length} assinados`,
-            });
-          }
-        }
-
-        if (changes.length > 0) {
-          setAuditLog(prevLog => [...prevLog, {
-            id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-            entityType: 'document',
-            entityId: id,
-            action: isStatusChange ? 'status_change' : 'edicao',
-            changes,
-            timestamp: new Date().toISOString(),
-            user: 'Usuario Atual',
-          }]);
         }
       }
-      return prev.map(d => d.id === id ? { ...d, ...updates } : d);
-    });
+    } catch (error) {
+      console.error("Erro ao atualizar documento:", error);
+      toast.error("Erro ao atualizar documento.");
+    }
   };
 
-  const deleteDocument = (id: string) => {
+  const deleteDocument = async (id: string) => {
     const doc = documents.find(d => d.id === id);
-    setDocuments(prev => prev.filter(d => d.id !== id));
-    // Audit log for document deletion
-    if (doc) {
-      setAuditLog(prev => [...prev, {
-        id: `AUD-${Date.now()}-dd`,
-        entityType: 'document',
-        entityId: id,
-        action: 'exclusao',
-        changes: [
-          { field: 'Nome', oldValue: doc.name, newValue: '' },
-          { field: 'Categoria', oldValue: doc.category, newValue: '' },
-        ],
-        timestamp: new Date().toISOString(),
-        user: 'Usuario Atual',
-      }]);
+    try {
+      await documentService.delete(id);
+      setDocuments(prev => prev.filter(d => d.id !== id));
+      if (doc) {
+        setAuditLog(prev => [...prev, {
+          id: `AUD-${Date.now()}-dd`,
+          entityType: 'document',
+          entityId: id,
+          action: 'exclusao',
+          changes: [
+            { field: 'Nome', oldValue: doc.name, newValue: '' },
+            { field: 'Categoria', oldValue: doc.category, newValue: '' },
+          ],
+          timestamp: new Date().toISOString(),
+          user: 'Usuario Atual',
+        }]);
+        toast.success("Documento removido.");
+      }
+    } catch (error) {
+      console.error("Erro ao excluir documento:", error);
+      toast.error("Erro ao excluir documento.");
     }
   };
 
@@ -1657,7 +1687,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       deals, addDeal, updateDeal, deleteDeal, moveDeal,
       addProposal, updateDueDiligence, addSigner, updateSignerStatus,
       tickets, addTicket, updateTicket,
-      documents, addDocument, updateDocument, deleteDocument,
+      documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract,
       auditLog, getAuditLog,
       appointments, addAppointment, updateAppointment, deleteAppointment,
       charges, addCharge, markChargePaid, overdueCharges,

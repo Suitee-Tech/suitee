@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   ArrowLeft,
   FileText,
@@ -13,20 +13,18 @@ import {
   Briefcase,
   Percent,
   History,
-  PenTool
+  PenTool,
+  Plus,
+  Upload,
+  X,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
+import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } from "../services/document.service";
+import { unwrapApiData } from "../services/api";
 import { Contract, ContractStatus } from "../types";
 import { toast } from "sonner";
-
-const MOCK_DOCUMENTS = [
-  { id: 1, name: "Minuta_Contrato_Venda.pdf", date: "2023-10-02", size: "1.2 MB", type: "PDF", status: "Assinado" },
-  { id: 2, name: "Matricula_Imovel_Atualizada.pdf", date: "2023-10-01", size: "850 KB", type: "PDF", status: "Aprovado" },
-  { id: 3, name: "Comprovante_Renda_Comprador.pdf", date: "2023-09-28", size: "2.1 MB", type: "PDF", status: "Aprovado" },
-  { id: 4, name: "Certidoes_Negativas.zip", date: "2023-09-29", size: "5.4 MB", type: "ZIP", status: "Aprovado" }
-];
 
 const MOCK_INSTALLMENTS = [
   { id: 1, description: "Sinal", dueDate: "2023-10-05", amount: 250000, status: "Pago" },
@@ -48,9 +46,13 @@ export function ContractDetails() {
   const navigate = useNavigate();
   
   const [contract, setContract] = useState<Contract | null>(null);
+  const [documents, setDocuments] = useState<DocumentDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"geral" | "financeiro" | "documentos">("geral");
   const [signing, setSigning] = useState(false);
+  const [showAddDoc, setShowAddDoc] = useState(false);
+  const [addingDoc, setAddingDoc] = useState(false);
+  const [newDoc, setNewDoc] = useState<CreateDocumentDTO>({ contract_id: '', name: '', category: 'outros', file_type: 'application/pdf' });
 
   useEffect(() => {
     if (id) {
@@ -63,12 +65,68 @@ export function ContractDetails() {
       setLoading(true);
       const data = await contractService.getById(contractId);
       setContract(data);
+      // Load documents for this contract
+      try {
+        const docRes = await documentService.getByContract(contractId);
+        const docs = unwrapApiData<DocumentDTO[]>(docRes) ?? [];
+        setDocuments(Array.isArray(docs) ? docs : []);
+      } catch {
+        setDocuments([]);
+      }
     } catch (error) {
       console.error("Failed to load contract", error);
       toast.error("Erro ao carregar contrato");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAddDocument = async () => {
+    if (!contract || !newDoc.name) return;
+    setAddingDoc(true);
+    try {
+      const res = await documentService.create({ ...newDoc, contract_id: contract.id });
+      const created = unwrapApiData<DocumentDTO>(res);
+      if (created) {
+        setDocuments(prev => [...prev, created]);
+        toast.success("Documento adicionado!");
+      }
+      setShowAddDoc(false);
+      setNewDoc({ contract_id: '', name: '', category: 'outros', file_type: 'application/pdf' });
+    } catch {
+      toast.error("Erro ao adicionar documento.");
+    } finally {
+      setAddingDoc(false);
+    }
+  };
+
+  const handleDeleteDocument = async (docId: string) => {
+    try {
+      await documentService.delete(docId);
+      setDocuments(prev => prev.filter(d => d.id !== docId));
+      toast.success("Documento removido.");
+    } catch {
+      toast.error("Erro ao remover documento.");
+    }
+  };
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  };
+
+  const CATEGORY_LABELS: Record<string, string> = {
+    contrato: 'Contrato', vistoria: 'Vistoria', financeiro: 'Financeiro', juridico: 'Jurídico', outros: 'Outros',
+  };
+
+  const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
+    pendente: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
+    assinado: { bg: 'bg-green-50', text: 'text-green-700', border: 'border-green-200' },
+    expirado: { bg: 'bg-slate-100', text: 'text-slate-600', border: 'border-slate-200' },
+    cancelado: { bg: 'bg-red-50', text: 'text-red-600', border: 'border-red-200' },
   };
 
   const handleSign = async () => {
@@ -419,7 +477,7 @@ export function ContractDetails() {
           )}
 
           {activeTab === "documentos" && (
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className="space-y-6"
@@ -429,34 +487,150 @@ export function ContractDetails() {
                   <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                     <FileText className="w-5 h-5 text-indigo-600" />
                     Documentação Anexada
+                    <span className="text-sm font-normal text-slate-400">({documents.length})</span>
                   </h3>
-                  <button className="bg-indigo-50 text-indigo-600 px-4 py-2 rounded-lg font-medium hover:bg-indigo-100 transition-colors text-sm flex items-center gap-2 justify-center">
-                    <Download className="w-4 h-4" />
+                  <button
+                    onClick={() => setShowAddDoc(true)}
+                    className="bg-indigo-50 text-indigo-600 px-4 py-2 rounded-lg font-medium hover:bg-indigo-100 transition-colors text-sm flex items-center gap-2 justify-center"
+                  >
+                    <Plus className="w-4 h-4" />
                     Adicionar Documento
                   </button>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-6">
-                  {MOCK_DOCUMENTS.map((doc) => (
-                    <div key={doc.id} className="flex items-center p-4 border border-slate-200 rounded-lg hover:border-indigo-300 transition-colors group bg-slate-50 hover:bg-white">
-                      <div className="w-10 h-10 rounded bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-                        <FileText className="w-5 h-5" />
-                      </div>
-                      <div className="ml-4 flex-1 min-w-0">
-                        <p className="font-medium text-slate-900 text-sm truncate">{doc.name}</p>
-                        <p className="text-xs text-slate-500 mt-0.5">{doc.size} • Anexado em {doc.date.split('-').reverse().join('/')}</p>
-                      </div>
-                      <div className="ml-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button className="p-2 text-slate-400 hover:text-indigo-600 bg-white rounded-full shadow-sm border border-slate-200">
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button className="p-2 text-slate-400 hover:text-indigo-600 bg-white rounded-full shadow-sm border border-slate-200">
-                          <Download className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+
+                {documents.length === 0 ? (
+                  <div className="p-12 text-center">
+                    <Upload className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                    <p className="text-slate-500 font-medium">Nenhum documento anexado</p>
+                    <p className="text-xs text-slate-400 mt-1">Clique em "Adicionar Documento" para enviar arquivos.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-6">
+                    {documents.map((doc) => {
+                      const sc = STATUS_COLORS[doc.status] || STATUS_COLORS.pendente;
+                      return (
+                        <div key={doc.id} className="flex items-center p-4 border border-slate-200 rounded-lg hover:border-indigo-300 transition-colors group bg-slate-50 hover:bg-white">
+                          <div className="w-10 h-10 rounded bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                            <FileText className="w-5 h-5" />
+                          </div>
+                          <div className="ml-4 flex-1 min-w-0">
+                            <p className="font-medium text-slate-900 text-sm truncate">{doc.name}</p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <span className="text-xs text-slate-500">
+                                {doc.file_size ? formatFileSize(doc.file_size) : doc.file_type} • {new Date(doc.upload_date || doc.created_at).toLocaleDateString('pt-BR')}
+                              </span>
+                              <span className={clsx("text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border", sc.bg, sc.text, sc.border)}>
+                                {doc.status}
+                              </span>
+                              <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                                {CATEGORY_LABELS[doc.category] || doc.category}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="ml-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button className="p-2 text-slate-400 hover:text-indigo-600 bg-white rounded-full shadow-sm border border-slate-200">
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteDocument(doc.id)}
+                              className="p-2 text-slate-400 hover:text-rose-600 bg-white rounded-full shadow-sm border border-slate-200"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+
+              {/* Add Document Modal */}
+              <AnimatePresence>
+                {showAddDoc && (
+                  <>
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm" onClick={() => setShowAddDoc(false)} />
+                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+                          <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <Upload className="w-5 h-5 text-indigo-600" />
+                            Novo Documento
+                          </h3>
+                          <button onClick={() => setShowAddDoc(false)} className="p-1 text-slate-400 hover:text-slate-600 rounded">
+                            <X className="w-5 h-5" />
+                          </button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Nome do Documento</label>
+                            <input
+                              type="text"
+                              value={newDoc.name}
+                              onChange={e => setNewDoc(prev => ({ ...prev, name: e.target.value }))}
+                              placeholder="Ex: Contrato_Locacao.pdf"
+                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Categoria</label>
+                              <select
+                                value={newDoc.category}
+                                onChange={e => setNewDoc(prev => ({ ...prev, category: e.target.value as DocumentCategory }))}
+                                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none appearance-none"
+                              >
+                                <option value="contrato">Contrato</option>
+                                <option value="vistoria">Vistoria</option>
+                                <option value="financeiro">Financeiro</option>
+                                <option value="juridico">Jurídico</option>
+                                <option value="outros">Outros</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Tipo de Arquivo</label>
+                              <select
+                                value={newDoc.file_type}
+                                onChange={e => setNewDoc(prev => ({ ...prev, file_type: e.target.value }))}
+                                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none appearance-none"
+                              >
+                                <option value="application/pdf">PDF</option>
+                                <option value="image/jpeg">JPEG</option>
+                                <option value="image/png">PNG</option>
+                                <option value="application/zip">ZIP</option>
+                                <option value="application/msword">DOC</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Observações</label>
+                            <input
+                              type="text"
+                              value={newDoc.notes || ''}
+                              onChange={e => setNewDoc(prev => ({ ...prev, notes: e.target.value }))}
+                              placeholder="Opcional"
+                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                            />
+                          </div>
+                        </div>
+                        <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-3">
+                          <button onClick={() => setShowAddDoc(false)} className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
+                            Cancelar
+                          </button>
+                          <button
+                            onClick={handleAddDocument}
+                            disabled={addingDoc || !newDoc.name}
+                            className="px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+                          >
+                            {addingDoc ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Plus className="w-4 h-4" />}
+                            Adicionar
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </motion.div>
           )}
 
