@@ -8,16 +8,18 @@ COPY gateway/go.mod gateway/go.sum ./gateway/
 
 # Download dependencies
 WORKDIR /app/gateway
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
 COPY gateway/ .
 
 # Build
-RUN CGO_ENABLED=0 GOOS=linux go build -o /server ./cmd/server
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -o /server ./cmd/server
 
 # Run stage
 FROM alpine:latest
+
+RUN apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 COPY --from=builder /server .

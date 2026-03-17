@@ -1,11 +1,11 @@
 .PHONY: build run stop clean test-e2e logs swagger-all
 
 # Variables
-DOCKER_COMPOSE = docker-compose --env-file .env
+DOCKER_COMPOSE = docker compose --env-file .env
 
 # Build all services sequentially to avoid memory exhaustion
 build:
-	@echo "Building services sequentially..."
+	@echo "Building services sequentially to avoid memory exhaustion..."
 	$(DOCKER_COMPOSE) build gateway
 	$(DOCKER_COMPOSE) build toca-auth
 	$(DOCKER_COMPOSE) build toca-core

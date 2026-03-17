@@ -11,17 +11,19 @@ COPY toca-calendar/go.mod toca-calendar/go.sum ./toca-calendar/
 
 # Download dependencies
 WORKDIR /app/toca-calendar
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
 COPY pkg/ ../pkg/
 COPY toca-calendar/ .
 
 # Build
-RUN CGO_ENABLED=0 GOOS=linux go build -o /server ./cmd/server
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -o /server ./cmd/server
 
 # Run stage
 FROM alpine:latest
+
+RUN apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 COPY --from=builder /server .
