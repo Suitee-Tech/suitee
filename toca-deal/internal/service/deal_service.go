@@ -221,6 +221,96 @@ func (s *DealService) AddBrokerParticipation(ctx context.Context, dealID, broker
 	return d, nil
 }
 
+// ── Checklist operations ──
+
+func (s *DealService) InitDealChecklist(ctx context.Context, dealID string, items []deal.ChecklistItem, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.InitChecklist(items)
+	d.AddHistory(d.Status, userID, "Checklist initialized")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) AddChecklistItem(ctx context.Context, dealID, name string, category deal.ChecklistItemCategory, required bool, description, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.AddChecklistItem(name, category, required, description)
+	d.AddHistory(d.Status, userID, "Checklist item added: "+name)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) RemoveChecklistItem(ctx context.Context, dealID, itemID, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.RemoveChecklistItem(itemID)
+	d.AddHistory(d.Status, userID, "Checklist item removed")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, dealID, itemID string, status deal.ChecklistItemStatus, rejectionReason, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.UpdateChecklistItemStatus(itemID, status, rejectionReason)
+	d.AddHistory(d.Status, userID, "Checklist item status updated to "+string(status))
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) SolicitChecklistItem(ctx context.Context, dealID, itemID, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.SolicitChecklistItem(itemID)
+	d.AddHistory(d.Status, userID, "Checklist item solicited")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// GetDealChecklist returns checklist items for a deal (used by portal).
+func (s *DealService) GetDealChecklist(ctx context.Context, dealID string) ([]deal.ChecklistItem, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	return d.Checklist, nil
+}
+
+// PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).
+func (s *DealService) PortalUploadChecklistItem(ctx context.Context, dealID, itemID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.UpdateChecklistItemStatus(itemID, deal.ChecklistUploaded, "")
+	d.AddHistory(d.Status, "portal", "Document uploaded via client portal")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 func isValidTransition(current, next deal.Status) bool {
 	// Simplified state machine logic
 	switch current {
