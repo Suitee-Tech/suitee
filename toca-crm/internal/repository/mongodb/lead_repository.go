@@ -116,8 +116,8 @@ func (r *LeadRepository) GetStats(ctx context.Context, tenantID string) (int64, 
 	}
 
 	pipeline := mongo.Pipeline{
-		{{"$match", match}},
-		{{"$group", bson.M{
+		{{Key: "$match", Value: match}},
+		{{Key: "$group", Value: bson.M{
 			"_id":   "$status",
 			"count": bson.M{"$sum": 1},
 		}}},

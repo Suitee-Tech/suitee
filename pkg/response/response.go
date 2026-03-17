@@ -45,6 +45,9 @@ func Created(c *gin.Context, message string, data interface{}) {
 
 // Paginated sends a success response with pagination metadata
 func Paginated(c *gin.Context, message string, data interface{}, page, limit int, total int64) {
+	if limit <= 0 {
+		limit = 50
+	}
 	totalPages := int((total + int64(limit) - 1) / int64(limit))
 	
 	c.JSON(http.StatusOK, Response{
