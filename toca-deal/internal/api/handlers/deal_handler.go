@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/base64"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -387,6 +388,243 @@ func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
 	}
 
 	response.Success(c, "Signer status updated successfully", d)
+}
+
+// ── Checklist handlers ──
+
+type InitChecklistRequest struct {
+	Items []deal.ChecklistItem `json:"items" binding:"required"`
+}
+
+type AddChecklistItemRequest struct {
+	Name        string                    `json:"name" binding:"required"`
+	Category    deal.ChecklistItemCategory `json:"category" binding:"required"`
+	Required    bool                      `json:"required"`
+	Description string                    `json:"description"`
+}
+
+type UpdateChecklistItemStatusRequest struct {
+	Status          deal.ChecklistItemStatus `json:"status" binding:"required"`
+	RejectionReason string                   `json:"rejection_reason"`
+}
+
+// InitChecklist godoc
+// @Summary      Initialize checklist
+// @Description  Replace the entire checklist (apply a template)
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.InitChecklistRequest true "Init Checklist Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/checklist [put]
+func (h *DealHandler) InitChecklist(c *gin.Context) {
+	id := c.Param("id")
+	var req InitChecklistRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.InitDealChecklist(c.Request.Context(), id, req.Items, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Checklist initialized successfully", d)
+}
+
+// AddChecklistItem godoc
+// @Summary      Add checklist item
+// @Description  Add a single item to the deal checklist
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.AddChecklistItemRequest true "Add Checklist Item Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/checklist [post]
+func (h *DealHandler) AddChecklistItem(c *gin.Context) {
+	id := c.Param("id")
+	var req AddChecklistItemRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.AddChecklistItem(c.Request.Context(), id, req.Name, req.Category, req.Required, req.Description, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Checklist item added successfully", d)
+}
+
+// RemoveChecklistItem godoc
+// @Summary      Remove checklist item
+// @Description  Remove an item from the deal checklist
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/checklist/{itemId} [delete]
+func (h *DealHandler) RemoveChecklistItem(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.RemoveChecklistItem(c.Request.Context(), id, itemID, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Checklist item removed successfully", d)
+}
+
+// UpdateChecklistItemStatus godoc
+// @Summary      Update checklist item status
+// @Description  Update the status of a checklist item (approve, reject, upload)
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Param        request body handlers.UpdateChecklistItemStatusRequest true "Update Status Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/checklist/{itemId} [patch]
+func (h *DealHandler) UpdateChecklistItemStatus(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	var req UpdateChecklistItemStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.UpdateChecklistItemStatus(c.Request.Context(), id, itemID, req.Status, req.RejectionReason, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Checklist item status updated successfully", d)
+}
+
+// SolicitChecklistItem godoc
+// @Summary      Solicit checklist item
+// @Description  Mark a checklist item as solicited (requested from client)
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/checklist/{itemId}/solicit [post]
+func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.SolicitChecklistItem(c.Request.Context(), id, itemID, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Checklist item solicited successfully", d)
+}
+
+// ── Portal (public) handlers ──
+
+// GetPortalChecklist godoc
+// @Summary      Get portal checklist
+// @Description  Get checklist items for a deal via portal token (public, no auth)
+// @Tags         portal
+// @Produce      json
+// @Param        token path string true "Portal Token (base64 encoded deal ID)"
+// @Success      200  {object}  response.Response{data=[]deal.ChecklistItem}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /portal/{token}/checklist [get]
+func (h *DealHandler) GetPortalChecklist(c *gin.Context) {
+	token := c.Param("token")
+	dealID, err := decodePortalToken(token)
+	if err != nil {
+		response.ValidationError(c, "invalid portal token")
+		return
+	}
+	items, err := h.service.GetDealChecklist(c.Request.Context(), dealID)
+	if err != nil {
+		response.NotFound(c, "deal not found")
+		return
+	}
+	response.Success(c, "Checklist retrieved successfully", items)
+}
+
+// PortalUploadChecklistItem godoc
+// @Summary      Portal upload checklist item
+// @Description  Mark a checklist item as uploaded via client portal (public, no auth)
+// @Tags         portal
+// @Produce      json
+// @Param        token path string true "Portal Token (base64 encoded deal ID)"
+// @Param        itemId path string true "Checklist Item ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /portal/{token}/checklist/{itemId}/upload [patch]
+func (h *DealHandler) PortalUploadChecklistItem(c *gin.Context) {
+	token := c.Param("token")
+	itemID := c.Param("itemId")
+	dealID, err := decodePortalToken(token)
+	if err != nil {
+		response.ValidationError(c, "invalid portal token")
+		return
+	}
+	d, err := h.service.PortalUploadChecklistItem(c.Request.Context(), dealID, itemID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Document uploaded successfully", d)
+}
+
+func decodePortalToken(token string) (string, error) {
+	decoded, err := base64.StdEncoding.DecodeString(token)
+	if err != nil {
+		return "", err
+	}
+	return string(decoded), nil
 }
 
 type AddBrokerParticipationRequest struct {

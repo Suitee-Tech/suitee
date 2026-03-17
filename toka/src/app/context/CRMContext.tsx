@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from "react";
 import { toast } from "sonner";
-import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress } from "../data";
+import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress, DocumentChecklistItem, ChecklistItemStatus, ChecklistTemplateId, DEFAULT_CHECKLIST_TEMPLATES } from "../data";
 import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
 import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, PropertyStatus as BackendPropertyStatus } from "../services/property.service";
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
@@ -8,7 +8,7 @@ import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmen
 import { brokerService, BrokerDTO } from "../services/broker.service";
 import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
-import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO } from "../services/deal.service";
+import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -212,6 +212,16 @@ interface CRMContextType {
   addInspection: (data: CreateInspectionDTO) => Promise<void>;
   updateInspection: (id: string, data: UpdateInspectionDTO) => Promise<void>;
   deleteInspection: (id: string) => Promise<void>;
+
+  // Document Checklists (per deal, backed by API)
+  dealChecklists: Record<string, DocumentChecklistItem[]>;
+  initDealChecklist: (dealId: string, templateId: ChecklistTemplateId) => void;
+  addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => void;
+  removeChecklistItem: (dealId: string, itemId: string) => void;
+  updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
+  solicitChecklistItem: (dealId: string, itemId: string) => void;
+  solicitAllPending: (dealId: string) => void;
+  updateChecklistFromDeal: (dealId: string, dealData: any) => void;
 }
 
 const noop = () => { };
@@ -285,6 +295,14 @@ const defaultContextValue: CRMContextType = {
   addInspection: async () => { },
   updateInspection: async () => { },
   deleteInspection: async () => { },
+  dealChecklists: {},
+  initDealChecklist: noop,
+  addChecklistItem: noop,
+  removeChecklistItem: noop,
+  updateChecklistItemStatus: noop,
+  solicitChecklistItem: noop,
+  solicitAllPending: noop,
+  updateChecklistFromDeal: noop,
 };
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
@@ -536,6 +554,184 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const [keys, setKeys] = useState<Key[]>([]);
   const [inspections, setInspections] = useState<Inspection[]>([]);
 
+  // Document Checklists (backed by API, local cache for UI)
+  const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>({});
+
+  const mapChecklistDtoToLocal = (dto: ChecklistItemDTO): DocumentChecklistItem => ({
+    id: dto.id,
+    name: dto.name,
+    category: dto.category as DocumentChecklistItem['category'],
+    status: dto.status.toLowerCase() as ChecklistItemStatus,
+    required: dto.required,
+    description: dto.description,
+    rejectionReason: dto.rejection_reason,
+    uploadedAt: dto.uploaded_at,
+    reviewedAt: dto.reviewed_at,
+    solicited: dto.solicited,
+    solicitedAt: dto.solicited_at,
+  });
+
+  const updateChecklistFromDeal = (dealId: string, dealData: any) => {
+    if (dealData?.checklist) {
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (dealData.checklist as ChecklistItemDTO[]).map(mapChecklistDtoToLocal),
+      }));
+    }
+  };
+
+  const initDealChecklist = async (dealId: string, templateId: ChecklistTemplateId) => {
+    const template = DEFAULT_CHECKLIST_TEMPLATES.find(t => t.id === templateId);
+    if (!template) return;
+    try {
+      const response = await dealService.initChecklist(dealId, {
+        items: template.items.map(item => ({
+          name: item.name,
+          category: item.category,
+          required: item.required,
+          description: item.description,
+        })),
+      });
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+      toast.success(`Checklist "${template.label}" aplicado com ${template.items.length} documentos.`);
+    } catch (error) {
+      console.error("Erro ao inicializar checklist:", error);
+      // Fallback: apply locally if API fails
+      const items: DocumentChecklistItem[] = template.items.map((item, i) => ({
+        id: `chk-${dealId}-${Date.now()}-${i}`,
+        name: item.name,
+        category: item.category,
+        status: 'pending' as const,
+        required: item.required,
+        description: item.description,
+      }));
+      setDealChecklists(prev => ({ ...prev, [dealId]: items }));
+      toast.success(`Checklist "${template.label}" aplicado localmente (${items.length} documentos).`);
+    }
+  };
+
+  const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => {
+    try {
+      const response = await dealService.addChecklistItem(dealId, {
+        name: item.name,
+        category: item.category,
+        required: item.required,
+        description: item.description,
+      });
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+      toast.success(`"${item.name}" adicionado ao checklist.`);
+    } catch (error) {
+      console.error("Erro ao adicionar item:", error);
+      // Fallback local
+      const newItem: DocumentChecklistItem = {
+        id: `chk-${dealId}-${Date.now()}`,
+        name: item.name,
+        category: item.category,
+        status: 'pending',
+        required: item.required,
+        description: item.description,
+      };
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: [...(prev[dealId] || []), newItem],
+      }));
+      toast.success(`"${item.name}" adicionado localmente.`);
+    }
+  };
+
+  const removeChecklistItem = async (dealId: string, itemId: string) => {
+    try {
+      const response = await dealService.removeChecklistItem(dealId, itemId);
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+    } catch (error) {
+      console.error("Erro ao remover item:", error);
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).filter(i => i.id !== itemId),
+      }));
+    }
+  };
+
+  const updateChecklistItemStatus = async (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
+    const statusMap: Record<string, string> = { pending: 'PENDING', uploaded: 'UPLOADED', approved: 'APPROVED', rejected: 'REJECTED' };
+    try {
+      const response = await dealService.updateChecklistItemStatus(dealId, itemId, {
+        status: (statusMap[status] || status.toUpperCase()) as any,
+        rejection_reason: reason,
+      });
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+    } catch (error) {
+      console.error("Erro ao atualizar status:", error);
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).map(i =>
+          i.id === itemId ? {
+            ...i,
+            status,
+            rejectionReason: status === 'rejected' ? reason : undefined,
+            reviewedAt: (status === 'approved' || status === 'rejected') ? new Date().toISOString() : i.reviewedAt,
+            uploadedAt: status === 'uploaded' ? new Date().toISOString() : i.uploadedAt,
+          } : i
+        ),
+      }));
+    }
+  };
+
+  const solicitChecklistItem = async (dealId: string, itemId: string) => {
+    try {
+      const response = await dealService.solicitChecklistItem(dealId, itemId);
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+      toast.success("Solicitação enviada ao cliente via Portal.");
+    } catch (error) {
+      console.error("Erro ao solicitar item:", error);
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).map(i =>
+          i.id === itemId ? { ...i, solicited: true, solicitedAt: new Date().toISOString() } : i
+        ),
+      }));
+      toast.success("Solicitação registrada localmente.");
+    }
+  };
+
+  const solicitAllPending = async (dealId: string) => {
+    const items = dealChecklists[dealId] || [];
+    const pendingItems = items.filter(i => i.status === 'pending' && !i.solicited);
+    let successCount = 0;
+    for (const item of pendingItems) {
+      try {
+        await dealService.solicitChecklistItem(dealId, item.id);
+        successCount++;
+      } catch {
+        // continue with next
+      }
+    }
+    // Refresh from API
+    try {
+      const response = await dealService.getById(dealId);
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+    } catch {
+      // Fallback local
+      const now = new Date().toISOString();
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).map(i => {
+          if (i.status === 'pending' && !i.solicited) {
+            return { ...i, solicited: true, solicitedAt: now };
+          }
+          return i;
+        }),
+      }));
+    }
+    toast.success(`${successCount || 'Todas as'} solicitações enviadas ao cliente.`);
+  };
+
   useEffect(() => {
     if (isAuthenticated && user?.current_company_id) {
       fetchLeads();
@@ -601,13 +797,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       endTime,
       location: fallback?.location || "",
       status,
-      priority: fallback?.priority || defaultPriority,
+      priority: (apiApt.priority as AppointmentPriority) || fallback?.priority || defaultPriority,
       description: apiApt.description ?? fallback?.description,
       notes: fallback?.notes,
       agentId: apiApt.agentId || fallback?.agentId,
       propertyId: apiApt.propertyId || fallback?.propertyId,
       contractId: fallback?.contractId,
-      leadId: fallback?.leadId,
+      leadId: apiApt.leadId || fallback?.leadId,
       isAllDay: fallback?.isAllDay,
       reminder: fallback?.reminder,
       createdAt: apiApt.createdAt || fallback?.createdAt || new Date().toISOString(),
@@ -622,8 +818,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     if (updates.endTime !== undefined) dto.endTime = updates.endTime;
     if (updates.type !== undefined) dto.type = updates.type as any;
     if (updates.client !== undefined) dto.client = updates.client;
-    if (updates.propertyId !== undefined) dto.propertyId = updates.propertyId;
-    if (updates.agentId !== undefined) dto.agentId = updates.agentId;
+    if (updates.propertyId !== undefined) {
+      dto.propertyId = updates.propertyId;
+      const prop = properties.find(p => p.id === updates.propertyId);
+      if (prop) dto.property = `${prop.title} - ${formatPropertyAddress(prop.address)}`;
+    }
+    if (updates.agentId !== undefined) {
+      dto.agentId = updates.agentId;
+      const agent = agents.find(a => a.id === updates.agentId);
+      if (agent) dto.agent = agent.name;
+    }
+    if (updates.leadId !== undefined) dto.leadId = updates.leadId;
+    if (updates.priority !== undefined) dto.priority = updates.priority;
     if (updates.status !== undefined) dto.status = updates.status as any;
     if (updates.description !== undefined) dto.description = updates.description;
     return dto;
@@ -669,6 +875,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
         const mappedDeals = dealsData.map((d) => mapDealToEsteiraDeal(d, properties, leads));
         setDeals(mappedDeals);
+
+        // Populate checklist cache from deal API responses
+        const checklists: Record<string, DocumentChecklistItem[]> = {};
+        for (const d of dealsData) {
+          if (d.checklist && Array.isArray(d.checklist) && d.checklist.length > 0) {
+            checklists[d.id] = (d.checklist as ChecklistItemDTO[]).map(mapChecklistDtoToLocal);
+          }
+        }
+        if (Object.keys(checklists).length > 0) {
+          setDealChecklists(prev => ({ ...prev, ...checklists }));
+        }
       }
     } catch (error) {
       console.error("Erro ao buscar deals:", error);
@@ -1870,17 +2087,29 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
   const addAppointment = async (apt: Omit<Appointment, 'id' | 'createdAt'>) => {
     try {
+      // Resolve agent name from agentId (single source of truth)
+      const agent = agents.find(a => a.id === apt.agentId);
+      const agentName = agent?.name || apt.client || '';
+
+      // Resolve property name from propertyId (single source of truth)
+      const prop = apt.propertyId ? properties.find(p => p.id === apt.propertyId) : undefined;
+      const propertyName = prop ? `${prop.title} - ${formatPropertyAddress(prop.address)}` : undefined;
+
       const dto: CreateAppointmentDTO = {
         title: apt.title,
         date: apt.date,
         time: apt.time,
         endTime: apt.endTime,
-        type: apt.type as any,
+        type: apt.type,
         client: apt.client,
-        propertyId: apt.propertyId,
+        agent: agentName,
         agentId: apt.agentId,
+        property: propertyName,
+        propertyId: apt.propertyId,
+        leadId: apt.leadId,
+        priority: apt.priority,
         description: apt.description,
-        status: apt.status as any
+        status: apt.status,
       };
 
       const response = await calendarService.create(dto);
@@ -1950,6 +2179,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction,
       keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
       inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
+      dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal,
     }}>
       {children}
     </CRMContext.Provider>

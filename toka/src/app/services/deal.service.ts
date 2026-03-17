@@ -51,6 +51,44 @@ export interface Signer {
   signature_url?: string;
 }
 
+export type ChecklistItemStatusDTO = 'PENDING' | 'UPLOADED' | 'APPROVED' | 'REJECTED';
+export type ChecklistItemCategoryDTO = 'pessoal' | 'financeiro' | 'imovel' | 'juridico' | 'outros';
+
+export interface ChecklistItemDTO {
+  id: string;
+  name: string;
+  category: ChecklistItemCategoryDTO;
+  status: ChecklistItemStatusDTO;
+  required: boolean;
+  description?: string;
+  rejection_reason?: string;
+  uploaded_at?: string;
+  reviewed_at?: string;
+  solicited: boolean;
+  solicited_at?: string;
+}
+
+export interface InitChecklistDTO {
+  items: Array<{
+    name: string;
+    category: ChecklistItemCategoryDTO;
+    required: boolean;
+    description?: string;
+  }>;
+}
+
+export interface AddChecklistItemDTO {
+  name: string;
+  category: ChecklistItemCategoryDTO;
+  required: boolean;
+  description?: string;
+}
+
+export interface UpdateChecklistItemStatusDTO {
+  status: ChecklistItemStatusDTO;
+  rejection_reason?: string;
+}
+
 export interface DealDTO {
   id: string;
   type: DealType;
@@ -72,6 +110,7 @@ export interface DealDTO {
   proposals?: Proposal[];
   due_diligence?: DueDiligence;
   signers?: Signer[];
+  checklist?: ChecklistItemDTO[];
 }
 
 export interface CreateDealDTO {
@@ -178,6 +217,38 @@ class DealService {
    */
   async addBrokerParticipation(id: string, data: AddBrokerParticipationDTO) {
     return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, data);
+  }
+
+  // ── Checklist operations ──
+
+  async initChecklist(id: string, data: InitChecklistDTO) {
+    return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist`, data);
+  }
+
+  async addChecklistItem(id: string, data: AddChecklistItemDTO) {
+    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist`, data);
+  }
+
+  async removeChecklistItem(id: string, itemId: string) {
+    return api.delete<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`);
+  }
+
+  async updateChecklistItemStatus(id: string, itemId: string, data: UpdateChecklistItemStatusDTO) {
+    return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
+  }
+
+  async solicitChecklistItem(id: string, itemId: string) {
+    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, {});
+  }
+
+  // ── Portal (public, no auth) ──
+
+  async getPortalChecklist(token: string) {
+    return api.get<{ data: ChecklistItemDTO[] }>(`/portal/${token}/checklist`);
+  }
+
+  async portalUploadItem(token: string, itemId: string) {
+    return api.patch<{ data: DealDTO }>(`/portal/${token}/checklist/${itemId}/upload`, {});
   }
 }
 
