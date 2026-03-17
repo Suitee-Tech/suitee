@@ -38,6 +38,13 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	// Swagger
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
+	// Public portal endpoints (no auth required)
+	portal := v1.Group("/portal")
+	{
+		portal.GET("/:token/checklist", dealHandler.GetPortalChecklist)
+		portal.PATCH("/:token/checklist/:itemId/upload", dealHandler.PortalUploadChecklistItem)
+	}
+
 	// Apply Auth Middleware
 	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
@@ -57,6 +64,13 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		deals.PATCH("/:id/signers/:signerId", dealHandler.UpdateSignerStatus)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
 		deals.POST("/:id/broker-participations", dealHandler.AddBrokerParticipation)
+
+		// Document checklist
+		deals.PUT("/:id/checklist", dealHandler.InitChecklist)
+		deals.POST("/:id/checklist", dealHandler.AddChecklistItem)
+		deals.DELETE("/:id/checklist/:itemId", dealHandler.RemoveChecklistItem)
+		deals.PATCH("/:id/checklist/:itemId", dealHandler.UpdateChecklistItemStatus)
+		deals.POST("/:id/checklist/:itemId/solicit", dealHandler.SolicitChecklistItem)
 
 		// Contracts within Deals context
 		deals.GET("/:id/contracts", contractHandler.ListByDeal)

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useParams } from "react-router";
 import {
   ShieldCheck,
@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
+import { CHECKLIST_CATEGORY_LABELS } from "../data";
+import { dealService, ChecklistItemDTO } from "../services/deal.service";
+import { unwrapApiData } from "../services/api";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -180,7 +183,7 @@ export function ClientPortal() {
           dealId={dealId}
         />
       ) : (
-        <DashboardScreen onLogout={handleLogout} />
+        <DashboardScreen onLogout={handleLogout} dealId={dealId} />
       )}
     </div>
   );
@@ -338,10 +341,28 @@ function LoginScreen({
 
 // ── Dashboard Screen ───────────────────────────────────────────────
 
-function DashboardScreen({ onLogout }: { onLogout: () => void }) {
+function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: string }) {
+  const { token } = useParams<{ token: string }>();
   const [acceptedTerms, setAcceptedTerms] = useState<Set<number>>(
     new Set(MOCK_TERMS.filter(t => t.accepted).map(t => t.id))
   );
+  const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
+  const [loadingChecklist, setLoadingChecklist] = useState(true);
+
+  // Fetch checklist from API on mount
+  useEffect(() => {
+    if (!token) return;
+    setLoadingChecklist(true);
+    dealService.getPortalChecklist(token)
+      .then(response => {
+        const items = unwrapApiData<ChecklistItemDTO[]>(response);
+        if (Array.isArray(items)) setChecklist(items);
+      })
+      .catch(() => {
+        // API unavailable — checklist stays empty, fallback to mock
+      })
+      .finally(() => setLoadingChecklist(false));
+  }, [token]);
 
   const toggleTerm = (id: number) => {
     setAcceptedTerms(prev => {
@@ -362,13 +383,56 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
     toast.success("Termos aceitos com sucesso!");
   };
 
-  const handleUpload = () => {
-    toast.success("Upload simulado com sucesso! O documento sera analisado em breve.");
-  };
+  // Read real checklist data from API
+  const hasRealChecklist = checklist.length > 0;
 
-  const pendingCount = MOCK_PENDENCIES.length;
-  const docsApproved = MOCK_DOCUMENTS.filter(d => d.status === "approved").length;
-  const docsTotal = MOCK_DOCUMENTS.length;
+  // Documents: use real checklist if available, otherwise fallback to mock
+  const documents = hasRealChecklist
+    ? checklist.map(item => ({
+        id: item.id,
+        name: item.name,
+        category: CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category,
+        status: item.status === "UPLOADED" ? ("pending" as const) : (item.status.toLowerCase() as "approved" | "pending" | "rejected"),
+        date: item.uploaded_at ? new Date(item.uploaded_at).toLocaleDateString("pt-BR") : null,
+        reason: item.rejection_reason || undefined,
+        uploadedLabel: item.status === "UPLOADED" ? "Enviado — em analise" : undefined,
+      }))
+    : MOCK_DOCUMENTS.map(d => ({ ...d, uploadedLabel: undefined }));
+
+  // Pendencies: derive from real checklist (pending + rejected items)
+  const pendencies = hasRealChecklist
+    ? checklist
+        .filter(item => item.status === "PENDING" || item.status === "REJECTED")
+        .map(item => ({
+          id: item.id,
+          text: item.status === "REJECTED"
+            ? `Reenviar: ${item.name}${item.rejection_reason ? ` (${item.rejection_reason})` : ""}`
+            : `Enviar: ${item.name}`,
+          type: "document" as const,
+          urgent: item.required && item.status === "REJECTED",
+        }))
+    : MOCK_PENDENCIES;
+
+  const handleUpload = useCallback(async (itemId?: string) => {
+    if (hasRealChecklist && itemId && token) {
+      try {
+        await dealService.portalUploadItem(token, itemId);
+        // Update local state
+        setChecklist(prev => prev.map(item =>
+          item.id === itemId ? { ...item, status: "UPLOADED" as const, uploaded_at: new Date().toISOString() } : item
+        ));
+        toast.success("Documento enviado com sucesso! Sera analisado em breve.");
+      } catch {
+        toast.error("Erro ao enviar documento. Tente novamente.");
+      }
+    } else {
+      toast.success("Upload simulado com sucesso! O documento sera analisado em breve.");
+    }
+  }, [hasRealChecklist, token]);
+
+  const pendingCount = pendencies.length;
+  const docsApproved = documents.filter(d => d.status === "approved").length;
+  const docsTotal = documents.length;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -470,7 +534,7 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
             <AlertTriangle className="w-5 h-5 text-amber-500" /> Pendencias ({pendingCount})
           </h2>
           <div className="space-y-2">
-            {MOCK_PENDENCIES.map(p => (
+            {pendencies.map(p => (
               <div key={p.id} className={clsx(
                 "flex items-center justify-between p-3 rounded-xl border transition-colors",
                 p.urgent ? "bg-rose-50 border-rose-200" : "bg-slate-50 border-slate-200"
@@ -484,6 +548,9 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
                 )}
               </div>
             ))}
+            {pendencies.length === 0 && (
+              <div className="text-center py-4 text-sm text-slate-400">Nenhuma pendencia no momento.</div>
+            )}
           </div>
         </section>
 
@@ -496,7 +563,7 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
             <span className="text-xs text-slate-500 font-medium">{docsApproved}/{docsTotal} aprovados</span>
           </div>
           <div className="space-y-2">
-            {MOCK_DOCUMENTS.map(doc => (
+            {documents.map(doc => (
               <div key={doc.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
                 <div className="flex items-center gap-3">
                   {doc.status === "approved" && <CheckCircle className="w-5 h-5 text-emerald-500" />}
@@ -506,6 +573,7 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
                     <p className={clsx("text-sm font-medium", doc.status === "rejected" ? "text-rose-900" : "text-slate-700")}>{doc.name}</p>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium">{doc.category}</span>
+                      {doc.uploadedLabel && <span className="text-[10px] bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded font-medium">{doc.uploadedLabel}</span>}
                       {doc.date && <span className="text-[10px] text-slate-400">{doc.date}</span>}
                       {doc.reason && <span className="text-[10px] text-rose-600 font-medium">{doc.reason}</span>}
                     </div>
@@ -513,7 +581,7 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
                 </div>
                 {doc.status === "pending" && (
                   <button
-                    onClick={handleUpload}
+                    onClick={() => handleUpload(typeof doc.id === "string" ? doc.id : undefined)}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" /> Enviar
@@ -521,7 +589,7 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
                 )}
                 {doc.status === "rejected" && (
                   <button
-                    onClick={handleUpload}
+                    onClick={() => handleUpload(typeof doc.id === "string" ? doc.id : undefined)}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-600 bg-rose-50 rounded-lg hover:bg-rose-100 transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" /> Reenviar
@@ -529,6 +597,9 @@ function DashboardScreen({ onLogout }: { onLogout: () => void }) {
                 )}
               </div>
             ))}
+            {documents.length === 0 && (
+              <div className="text-center py-4 text-sm text-slate-400">Nenhum documento configurado.</div>
+            )}
           </div>
         </section>
 
