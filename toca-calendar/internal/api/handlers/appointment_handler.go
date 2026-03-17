@@ -218,11 +218,33 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
 
+	if limit <= 0 {
+		limit = 50
+	}
+
+	// Accept both camelCase and snake_case query params
+	agentID := c.Query("agent_id")
+	if agentID == "" {
+		agentID = c.Query("agentId")
+	}
+	propertyID := c.Query("property_id")
+	if propertyID == "" {
+		propertyID = c.Query("propertyId")
+	}
+	startDate := c.Query("start_date")
+	if startDate == "" {
+		startDate = c.Query("startDate")
+	}
+	endDate := c.Query("end_date")
+	if endDate == "" {
+		endDate = c.Query("endDate")
+	}
+
 	filters := appointment.ListFilters{
-		AgentID:    c.Query("agentId"),
-		PropertyID: c.Query("propertyId"),
-		StartDate:  c.Query("startDate"),
-		EndDate:    c.Query("endDate"),
+		AgentID:    agentID,
+		PropertyID: propertyID,
+		StartDate:  startDate,
+		EndDate:    endDate,
 		Status:     c.Query("status"),
 		Type:       c.Query("type"),
 		Limit:      limit,

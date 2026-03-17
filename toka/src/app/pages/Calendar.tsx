@@ -92,7 +92,7 @@ const EMPTY_FORM = {
 };
 
 export function Calendar() {
-  const { appointments, addAppointment, updateAppointment, deleteAppointment, agents } = useCRM();
+  const { appointments, addAppointment, updateAppointment, deleteAppointment, agents, properties, leads } = useCRM();
 
   // === State ===
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -166,17 +166,25 @@ export function Calendar() {
   };
 
   const handleSave = () => {
-    if (!form.title.trim() || !form.date) {
-      toast.error("Preencha pelo menos o titulo e a data.");
+    const errors: string[] = [];
+    if (!form.title.trim()) errors.push("Titulo");
+    if (!form.client.trim()) errors.push("Cliente");
+    if (!form.date) errors.push("Data");
+    if (!form.time) errors.push("Horario de inicio");
+    if (!form.endTime) errors.push("Horario de fim");
+    if (!form.type) errors.push("Tipo de evento");
+
+    if (errors.length > 0) {
+      toast.error(`Preencha os campos obrigatorios: ${errors.join(", ")}.`);
       return;
     }
+
     if (editMode && detailApt) {
       updateAppointment(detailApt.id, form);
       toast.success("Evento atualizado com sucesso.");
       setDetailApt({ ...detailApt, ...form });
     } else {
       addAppointment(form);
-      toast.success("Evento criado com sucesso.");
     }
     setShowCreatePanel(false);
   };
@@ -480,7 +488,7 @@ export function Calendar() {
           </div>
         )}
       >
-        <EventForm form={form} updateField={updateField} agents={agents} />
+        <EventForm form={form} updateField={updateField} agents={agents} properties={properties} leads={leads} />
         {/* Footer */}
         <div className="bg-white px-6 py-4 border-t border-slate-200 flex items-center justify-end gap-3 flex-shrink-0">
           <button onClick={() => setShowCreatePanel(false)} className="px-5 py-2.5 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
@@ -1114,7 +1122,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
 // ============================================================
 // EVENT FORM
 // ============================================================
-function EventForm({ form, updateField, agents }: { form: typeof EMPTY_FORM; updateField: (f: string, v: any) => void; agents: any[] }) {
+function EventForm({ form, updateField, agents, properties, leads }: { form: typeof EMPTY_FORM; updateField: (f: string, v: any) => void; agents: any[]; properties: any[]; leads: any[] }) {
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
       {/* Type selector */}
