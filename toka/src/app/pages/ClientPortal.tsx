@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useParams } from "react-router";
 import {
   ShieldCheck,
@@ -19,7 +19,9 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
-import { DocumentChecklistItem, CHECKLIST_CATEGORY_LABELS } from "../data";
+import { CHECKLIST_CATEGORY_LABELS } from "../data";
+import { dealService, ChecklistItemDTO } from "../services/deal.service";
+import { unwrapApiData } from "../services/api";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -44,36 +46,6 @@ const ROLE_COLORS: Record<ClientRole, string> = {
   landlord: "bg-indigo-100 text-indigo-800",
   guarantor: "bg-slate-100 text-slate-800",
 };
-
-// ── localStorage bridge ────────────────────────────────────────────
-
-function getChecklistForDeal(dealId: string): DocumentChecklistItem[] {
-  try {
-    const raw = localStorage.getItem("toka_deal_checklists");
-    if (!raw) return [];
-    const all: Record<string, DocumentChecklistItem[]> = JSON.parse(raw);
-    return all[dealId] || [];
-  } catch {
-    return [];
-  }
-}
-
-function updateChecklistItemInStorage(dealId: string, itemId: string, status: DocumentChecklistItem["status"]) {
-  try {
-    const raw = localStorage.getItem("toka_deal_checklists");
-    if (!raw) return;
-    const all: Record<string, DocumentChecklistItem[]> = JSON.parse(raw);
-    const items = all[dealId];
-    if (!items) return;
-    const idx = items.findIndex(i => i.id === itemId);
-    if (idx === -1) return;
-    items[idx] = { ...items[idx], status, uploadedAt: new Date().toISOString() };
-    all[dealId] = items;
-    localStorage.setItem("toka_deal_checklists", JSON.stringify(all));
-  } catch {
-    // ignore
-  }
-}
 
 // ── Mock Data ──────────────────────────────────────────────────────
 
@@ -370,10 +342,27 @@ function LoginScreen({
 // ── Dashboard Screen ───────────────────────────────────────────────
 
 function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: string }) {
+  const { token } = useParams<{ token: string }>();
   const [acceptedTerms, setAcceptedTerms] = useState<Set<number>>(
     new Set(MOCK_TERMS.filter(t => t.accepted).map(t => t.id))
   );
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
+  const [loadingChecklist, setLoadingChecklist] = useState(true);
+
+  // Fetch checklist from API on mount
+  useEffect(() => {
+    if (!token) return;
+    setLoadingChecklist(true);
+    dealService.getPortalChecklist(token)
+      .then(response => {
+        const items = unwrapApiData<ChecklistItemDTO[]>(response);
+        if (Array.isArray(items)) setChecklist(items);
+      })
+      .catch(() => {
+        // API unavailable — checklist stays empty, fallback to mock
+      })
+      .finally(() => setLoadingChecklist(false));
+  }, [token]);
 
   const toggleTerm = (id: number) => {
     setAcceptedTerms(prev => {
@@ -394,8 +383,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
     toast.success("Termos aceitos com sucesso!");
   };
 
-  // Read real checklist data from localStorage (bridge with CRM)
-  const checklist = getChecklistForDeal(dealId);
+  // Read real checklist data from API
   const hasRealChecklist = checklist.length > 0;
 
   // Documents: use real checklist if available, otherwise fallback to mock
@@ -403,37 +391,44 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
     ? checklist.map(item => ({
         id: item.id,
         name: item.name,
-        category: CHECKLIST_CATEGORY_LABELS[item.category] || item.category,
-        status: item.status === "uploaded" ? ("pending" as const) : (item.status as "approved" | "pending" | "rejected"),
-        date: item.uploadedAt ? new Date(item.uploadedAt).toLocaleDateString("pt-BR") : null,
-        reason: item.rejectionReason || undefined,
-        uploadedLabel: item.status === "uploaded" ? "Enviado — em analise" : undefined,
+        category: CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category,
+        status: item.status === "UPLOADED" ? ("pending" as const) : (item.status.toLowerCase() as "approved" | "pending" | "rejected"),
+        date: item.uploaded_at ? new Date(item.uploaded_at).toLocaleDateString("pt-BR") : null,
+        reason: item.rejection_reason || undefined,
+        uploadedLabel: item.status === "UPLOADED" ? "Enviado — em analise" : undefined,
       }))
     : MOCK_DOCUMENTS.map(d => ({ ...d, uploadedLabel: undefined }));
 
-  // Pendencies: derive from real checklist (pending + rejected + solicited items)
+  // Pendencies: derive from real checklist (pending + rejected items)
   const pendencies = hasRealChecklist
     ? checklist
-        .filter(item => item.status === "pending" || item.status === "rejected")
+        .filter(item => item.status === "PENDING" || item.status === "REJECTED")
         .map(item => ({
           id: item.id,
-          text: item.status === "rejected"
-            ? `Reenviar: ${item.name}${item.rejectionReason ? ` (${item.rejectionReason})` : ""}`
+          text: item.status === "REJECTED"
+            ? `Reenviar: ${item.name}${item.rejection_reason ? ` (${item.rejection_reason})` : ""}`
             : `Enviar: ${item.name}`,
           type: "document" as const,
-          urgent: item.required && item.status === "rejected",
+          urgent: item.required && item.status === "REJECTED",
         }))
     : MOCK_PENDENCIES;
 
-  const handleUpload = useCallback((itemId?: string) => {
-    if (hasRealChecklist && itemId) {
-      updateChecklistItemInStorage(dealId, itemId, "uploaded");
-      setRefreshKey(k => k + 1);
-      toast.success("Documento enviado com sucesso! Sera analisado em breve.");
+  const handleUpload = useCallback(async (itemId?: string) => {
+    if (hasRealChecklist && itemId && token) {
+      try {
+        await dealService.portalUploadItem(token, itemId);
+        // Update local state
+        setChecklist(prev => prev.map(item =>
+          item.id === itemId ? { ...item, status: "UPLOADED" as const, uploaded_at: new Date().toISOString() } : item
+        ));
+        toast.success("Documento enviado com sucesso! Sera analisado em breve.");
+      } catch {
+        toast.error("Erro ao enviar documento. Tente novamente.");
+      }
     } else {
       toast.success("Upload simulado com sucesso! O documento sera analisado em breve.");
     }
-  }, [hasRealChecklist, dealId]);
+  }, [hasRealChecklist, token]);
 
   const pendingCount = pendencies.length;
   const docsApproved = documents.filter(d => d.status === "approved").length;
@@ -567,7 +562,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
             </h2>
             <span className="text-xs text-slate-500 font-medium">{docsApproved}/{docsTotal} aprovados</span>
           </div>
-          <div className="space-y-2" key={refreshKey}>
+          <div className="space-y-2">
             {documents.map(doc => (
               <div key={doc.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
                 <div className="flex items-center gap-3">

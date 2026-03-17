@@ -72,6 +72,7 @@ type Deal struct {
 	Proposals    []Proposal   `json:"proposals,omitempty" bson:"proposals,omitempty"`
 	DueDiligence DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
 	Signers      []Signer     `json:"signers,omitempty" bson:"signers,omitempty"`
+	Checklist    []ChecklistItem `json:"checklist,omitempty" bson:"checklist,omitempty"`
 }
 
 type DocumentType string
@@ -293,6 +294,114 @@ func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatur
 				d.Signers[i].SignedAt = &now
 				d.Signers[i].SignatureURL = signatureURL
 			}
+			return
+		}
+	}
+}
+
+// ── Checklist (document checklist for esteira digital) ──
+
+type ChecklistItemStatus string
+
+const (
+	ChecklistPending  ChecklistItemStatus = "PENDING"
+	ChecklistUploaded ChecklistItemStatus = "UPLOADED"
+	ChecklistApproved ChecklistItemStatus = "APPROVED"
+	ChecklistRejected ChecklistItemStatus = "REJECTED"
+)
+
+type ChecklistItemCategory string
+
+const (
+	CategoryPessoal    ChecklistItemCategory = "pessoal"
+	CategoryFinanceiro ChecklistItemCategory = "financeiro"
+	CategoryImovel     ChecklistItemCategory = "imovel"
+	CategoryJuridico   ChecklistItemCategory = "juridico"
+	CategoryOutros     ChecklistItemCategory = "outros"
+)
+
+type ChecklistItem struct {
+	ID              string                `json:"id" bson:"_id"`
+	Name            string                `json:"name" bson:"name"`
+	Category        ChecklistItemCategory `json:"category" bson:"category"`
+	Status          ChecklistItemStatus   `json:"status" bson:"status"`
+	Required        bool                  `json:"required" bson:"required"`
+	Description     string                `json:"description,omitempty" bson:"description,omitempty"`
+	RejectionReason string                `json:"rejection_reason,omitempty" bson:"rejection_reason,omitempty"`
+	UploadedAt      *time.Time            `json:"uploaded_at,omitempty" bson:"uploaded_at,omitempty"`
+	ReviewedAt      *time.Time            `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
+	Solicited       bool                  `json:"solicited" bson:"solicited"`
+	SolicitedAt     *time.Time            `json:"solicited_at,omitempty" bson:"solicited_at,omitempty"`
+}
+
+// InitChecklist replaces the entire checklist (used when applying a template).
+func (d *Deal) InitChecklist(items []ChecklistItem) {
+	for i := range items {
+		if items[i].ID == "" {
+			items[i].ID = uuid.New().String()
+		}
+		if items[i].Status == "" {
+			items[i].Status = ChecklistPending
+		}
+	}
+	d.Checklist = items
+	d.UpdatedAt = time.Now()
+}
+
+// AddChecklistItem appends a single item to the checklist.
+func (d *Deal) AddChecklistItem(name string, category ChecklistItemCategory, required bool, description string) {
+	item := ChecklistItem{
+		ID:          uuid.New().String(),
+		Name:        name,
+		Category:    category,
+		Status:      ChecklistPending,
+		Required:    required,
+		Description: description,
+	}
+	d.Checklist = append(d.Checklist, item)
+	d.UpdatedAt = time.Now()
+}
+
+// RemoveChecklistItem removes an item by ID.
+func (d *Deal) RemoveChecklistItem(itemID string) {
+	for i, item := range d.Checklist {
+		if item.ID == itemID {
+			d.Checklist = append(d.Checklist[:i], d.Checklist[i+1:]...)
+			d.UpdatedAt = time.Now()
+			return
+		}
+	}
+}
+
+// UpdateChecklistItemStatus updates the status of a checklist item.
+func (d *Deal) UpdateChecklistItemStatus(itemID string, status ChecklistItemStatus, rejectionReason string) {
+	now := time.Now()
+	for i, item := range d.Checklist {
+		if item.ID == itemID {
+			d.Checklist[i].Status = status
+			if status == ChecklistRejected {
+				d.Checklist[i].RejectionReason = rejectionReason
+				d.Checklist[i].ReviewedAt = &now
+			} else if status == ChecklistApproved {
+				d.Checklist[i].RejectionReason = ""
+				d.Checklist[i].ReviewedAt = &now
+			} else if status == ChecklistUploaded {
+				d.Checklist[i].UploadedAt = &now
+			}
+			d.UpdatedAt = now
+			return
+		}
+	}
+}
+
+// SolicitChecklistItem marks an item as solicited (requested from client).
+func (d *Deal) SolicitChecklistItem(itemID string) {
+	now := time.Now()
+	for i, item := range d.Checklist {
+		if item.ID == itemID {
+			d.Checklist[i].Solicited = true
+			d.Checklist[i].SolicitedAt = &now
+			d.UpdatedAt = now
 			return
 		}
 	}

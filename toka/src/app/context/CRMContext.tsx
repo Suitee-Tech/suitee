@@ -8,7 +8,7 @@ import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmen
 import { brokerService, BrokerDTO } from "../services/broker.service";
 import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
-import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO } from "../services/deal.service";
+import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -213,7 +213,7 @@ interface CRMContextType {
   updateInspection: (id: string, data: UpdateInspectionDTO) => Promise<void>;
   deleteInspection: (id: string) => Promise<void>;
 
-  // Document Checklists (per deal)
+  // Document Checklists (per deal, backed by API)
   dealChecklists: Record<string, DocumentChecklistItem[]>;
   initDealChecklist: (dealId: string, templateId: ChecklistTemplateId) => void;
   addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => void;
@@ -221,6 +221,7 @@ interface CRMContextType {
   updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
   solicitChecklistItem: (dealId: string, itemId: string) => void;
   solicitAllPending: (dealId: string) => void;
+  updateChecklistFromDeal: (dealId: string, dealData: any) => void;
 }
 
 const noop = () => { };
@@ -301,6 +302,7 @@ const defaultContextValue: CRMContextType = {
   updateChecklistItemStatus: noop,
   solicitChecklistItem: noop,
   solicitAllPending: noop,
+  updateChecklistFromDeal: noop,
 };
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
@@ -552,96 +554,182 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const [keys, setKeys] = useState<Key[]>([]);
   const [inspections, setInspections] = useState<Inspection[]>([]);
 
-  // Document Checklists (persisted in localStorage)
-  const CHECKLIST_STORAGE_KEY = 'toka_deal_checklists';
-  const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>(() => {
-    try {
-      const stored = localStorage.getItem(CHECKLIST_STORAGE_KEY);
-      return stored ? JSON.parse(stored) : {};
-    } catch { return {}; }
+  // Document Checklists (backed by API, local cache for UI)
+  const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>({});
+
+  const mapChecklistDtoToLocal = (dto: ChecklistItemDTO): DocumentChecklistItem => ({
+    id: dto.id,
+    name: dto.name,
+    category: dto.category as DocumentChecklistItem['category'],
+    status: dto.status.toLowerCase() as ChecklistItemStatus,
+    required: dto.required,
+    description: dto.description,
+    rejectionReason: dto.rejection_reason,
+    uploadedAt: dto.uploaded_at,
+    reviewedAt: dto.reviewed_at,
+    solicited: dto.solicited,
+    solicitedAt: dto.solicited_at,
   });
 
-  useEffect(() => {
-    localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(dealChecklists));
-  }, [dealChecklists]);
+  const updateChecklistFromDeal = (dealId: string, dealData: any) => {
+    if (dealData?.checklist) {
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (dealData.checklist as ChecklistItemDTO[]).map(mapChecklistDtoToLocal),
+      }));
+    }
+  };
 
-  const initDealChecklist = (dealId: string, templateId: ChecklistTemplateId) => {
+  const initDealChecklist = async (dealId: string, templateId: ChecklistTemplateId) => {
     const template = DEFAULT_CHECKLIST_TEMPLATES.find(t => t.id === templateId);
     if (!template) return;
-    const items: DocumentChecklistItem[] = template.items.map((item, i) => ({
-      id: `chk-${dealId}-${Date.now()}-${i}`,
-      name: item.name,
-      category: item.category,
-      status: 'pending' as const,
-      required: item.required,
-      description: item.description,
-    }));
-    setDealChecklists(prev => ({ ...prev, [dealId]: items }));
-    toast.success(`Checklist "${template.label}" aplicado com ${items.length} documentos.`);
+    try {
+      const response = await dealService.initChecklist(dealId, {
+        items: template.items.map(item => ({
+          name: item.name,
+          category: item.category,
+          required: item.required,
+          description: item.description,
+        })),
+      });
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+      toast.success(`Checklist "${template.label}" aplicado com ${template.items.length} documentos.`);
+    } catch (error) {
+      console.error("Erro ao inicializar checklist:", error);
+      // Fallback: apply locally if API fails
+      const items: DocumentChecklistItem[] = template.items.map((item, i) => ({
+        id: `chk-${dealId}-${Date.now()}-${i}`,
+        name: item.name,
+        category: item.category,
+        status: 'pending' as const,
+        required: item.required,
+        description: item.description,
+      }));
+      setDealChecklists(prev => ({ ...prev, [dealId]: items }));
+      toast.success(`Checklist "${template.label}" aplicado localmente (${items.length} documentos).`);
+    }
   };
 
-  const addChecklistItem = (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => {
-    const newItem: DocumentChecklistItem = {
-      id: `chk-${dealId}-${Date.now()}`,
-      name: item.name,
-      category: item.category,
-      status: 'pending',
-      required: item.required,
-      description: item.description,
-    };
-    setDealChecklists(prev => ({
-      ...prev,
-      [dealId]: [...(prev[dealId] || []), newItem],
-    }));
-    toast.success(`"${item.name}" adicionado ao checklist.`);
+  const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => {
+    try {
+      const response = await dealService.addChecklistItem(dealId, {
+        name: item.name,
+        category: item.category,
+        required: item.required,
+        description: item.description,
+      });
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+      toast.success(`"${item.name}" adicionado ao checklist.`);
+    } catch (error) {
+      console.error("Erro ao adicionar item:", error);
+      // Fallback local
+      const newItem: DocumentChecklistItem = {
+        id: `chk-${dealId}-${Date.now()}`,
+        name: item.name,
+        category: item.category,
+        status: 'pending',
+        required: item.required,
+        description: item.description,
+      };
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: [...(prev[dealId] || []), newItem],
+      }));
+      toast.success(`"${item.name}" adicionado localmente.`);
+    }
   };
 
-  const removeChecklistItem = (dealId: string, itemId: string) => {
-    setDealChecklists(prev => ({
-      ...prev,
-      [dealId]: (prev[dealId] || []).filter(i => i.id !== itemId),
-    }));
+  const removeChecklistItem = async (dealId: string, itemId: string) => {
+    try {
+      const response = await dealService.removeChecklistItem(dealId, itemId);
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+    } catch (error) {
+      console.error("Erro ao remover item:", error);
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).filter(i => i.id !== itemId),
+      }));
+    }
   };
 
-  const updateChecklistItemStatus = (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
-    setDealChecklists(prev => ({
-      ...prev,
-      [dealId]: (prev[dealId] || []).map(i =>
-        i.id === itemId ? {
-          ...i,
-          status,
-          rejectionReason: status === 'rejected' ? reason : undefined,
-          reviewedAt: (status === 'approved' || status === 'rejected') ? new Date().toISOString() : i.reviewedAt,
-          uploadedAt: status === 'uploaded' ? new Date().toISOString() : i.uploadedAt,
-        } : i
-      ),
-    }));
+  const updateChecklistItemStatus = async (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
+    const statusMap: Record<string, string> = { pending: 'PENDING', uploaded: 'UPLOADED', approved: 'APPROVED', rejected: 'REJECTED' };
+    try {
+      const response = await dealService.updateChecklistItemStatus(dealId, itemId, {
+        status: (statusMap[status] || status.toUpperCase()) as any,
+        rejection_reason: reason,
+      });
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+    } catch (error) {
+      console.error("Erro ao atualizar status:", error);
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).map(i =>
+          i.id === itemId ? {
+            ...i,
+            status,
+            rejectionReason: status === 'rejected' ? reason : undefined,
+            reviewedAt: (status === 'approved' || status === 'rejected') ? new Date().toISOString() : i.reviewedAt,
+            uploadedAt: status === 'uploaded' ? new Date().toISOString() : i.uploadedAt,
+          } : i
+        ),
+      }));
+    }
   };
 
-  const solicitChecklistItem = (dealId: string, itemId: string) => {
-    setDealChecklists(prev => ({
-      ...prev,
-      [dealId]: (prev[dealId] || []).map(i =>
-        i.id === itemId ? { ...i, solicited: true, solicitedAt: new Date().toISOString() } : i
-      ),
-    }));
-    toast.success("Solicitação enviada ao cliente via Portal.");
+  const solicitChecklistItem = async (dealId: string, itemId: string) => {
+    try {
+      const response = await dealService.solicitChecklistItem(dealId, itemId);
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+      toast.success("Solicitação enviada ao cliente via Portal.");
+    } catch (error) {
+      console.error("Erro ao solicitar item:", error);
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).map(i =>
+          i.id === itemId ? { ...i, solicited: true, solicitedAt: new Date().toISOString() } : i
+        ),
+      }));
+      toast.success("Solicitação registrada localmente.");
+    }
   };
 
-  const solicitAllPending = (dealId: string) => {
-    const now = new Date().toISOString();
-    let count = 0;
-    setDealChecklists(prev => ({
-      ...prev,
-      [dealId]: (prev[dealId] || []).map(i => {
-        if (i.status === 'pending' && !i.solicited) {
-          count++;
-          return { ...i, solicited: true, solicitedAt: now };
-        }
-        return i;
-      }),
-    }));
-    toast.success(`${count || 'Todas as'} solicitações enviadas ao cliente.`);
+  const solicitAllPending = async (dealId: string) => {
+    const items = dealChecklists[dealId] || [];
+    const pendingItems = items.filter(i => i.status === 'pending' && !i.solicited);
+    let successCount = 0;
+    for (const item of pendingItems) {
+      try {
+        await dealService.solicitChecklistItem(dealId, item.id);
+        successCount++;
+      } catch {
+        // continue with next
+      }
+    }
+    // Refresh from API
+    try {
+      const response = await dealService.getById(dealId);
+      const deal = unwrapApiData<any>(response);
+      updateChecklistFromDeal(dealId, deal);
+    } catch {
+      // Fallback local
+      const now = new Date().toISOString();
+      setDealChecklists(prev => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).map(i => {
+          if (i.status === 'pending' && !i.solicited) {
+            return { ...i, solicited: true, solicitedAt: now };
+          }
+          return i;
+        }),
+      }));
+    }
+    toast.success(`${successCount || 'Todas as'} solicitações enviadas ao cliente.`);
   };
 
   useEffect(() => {
@@ -777,6 +865,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
         const mappedDeals = dealsData.map((d) => mapDealToEsteiraDeal(d, properties, leads));
         setDeals(mappedDeals);
+
+        // Populate checklist cache from deal API responses
+        const checklists: Record<string, DocumentChecklistItem[]> = {};
+        for (const d of dealsData) {
+          if (d.checklist && Array.isArray(d.checklist) && d.checklist.length > 0) {
+            checklists[d.id] = (d.checklist as ChecklistItemDTO[]).map(mapChecklistDtoToLocal);
+          }
+        }
+        if (Object.keys(checklists).length > 0) {
+          setDealChecklists(prev => ({ ...prev, ...checklists }));
+        }
       }
     } catch (error) {
       console.error("Erro ao buscar deals:", error);
@@ -2058,7 +2157,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction,
       keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
       inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
-      dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending,
+      dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal,
     }}>
       {children}
     </CRMContext.Provider>
