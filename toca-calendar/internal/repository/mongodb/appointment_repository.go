@@ -124,7 +124,7 @@ func (r *appointmentRepository) List(ctx context.Context, tenantID string, filte
 	}
 	defer cursor.Close(ctx)
 
-	var appointments []*appointment.Appointment
+	appointments := make([]*appointment.Appointment, 0)
 	if err := cursor.All(ctx, &appointments); err != nil {
 		return nil, 0, fmt.Errorf("failed to decode appointments: %w", err)
 	}
