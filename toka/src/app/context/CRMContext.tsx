@@ -797,13 +797,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       endTime,
       location: fallback?.location || "",
       status,
-      priority: fallback?.priority || defaultPriority,
+      priority: (apiApt.priority as AppointmentPriority) || fallback?.priority || defaultPriority,
       description: apiApt.description ?? fallback?.description,
       notes: fallback?.notes,
       agentId: apiApt.agentId || fallback?.agentId,
       propertyId: apiApt.propertyId || fallback?.propertyId,
       contractId: fallback?.contractId,
-      leadId: fallback?.leadId,
+      leadId: apiApt.leadId || fallback?.leadId,
       isAllDay: fallback?.isAllDay,
       reminder: fallback?.reminder,
       createdAt: apiApt.createdAt || fallback?.createdAt || new Date().toISOString(),
@@ -818,8 +818,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     if (updates.endTime !== undefined) dto.endTime = updates.endTime;
     if (updates.type !== undefined) dto.type = updates.type as any;
     if (updates.client !== undefined) dto.client = updates.client;
-    if (updates.propertyId !== undefined) dto.propertyId = updates.propertyId;
-    if (updates.agentId !== undefined) dto.agentId = updates.agentId;
+    if (updates.propertyId !== undefined) {
+      dto.propertyId = updates.propertyId;
+      const prop = properties.find(p => p.id === updates.propertyId);
+      if (prop) dto.property = `${prop.title} - ${formatPropertyAddress(prop.address)}`;
+    }
+    if (updates.agentId !== undefined) {
+      dto.agentId = updates.agentId;
+      const agent = agents.find(a => a.id === updates.agentId);
+      if (agent) dto.agent = agent.name;
+    }
+    if (updates.leadId !== undefined) dto.leadId = updates.leadId;
+    if (updates.priority !== undefined) dto.priority = updates.priority;
     if (updates.status !== undefined) dto.status = updates.status as any;
     if (updates.description !== undefined) dto.description = updates.description;
     return dto;
@@ -2077,17 +2087,29 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
   const addAppointment = async (apt: Omit<Appointment, 'id' | 'createdAt'>) => {
     try {
+      // Resolve agent name from agentId (single source of truth)
+      const agent = agents.find(a => a.id === apt.agentId);
+      const agentName = agent?.name || apt.client || '';
+
+      // Resolve property name from propertyId (single source of truth)
+      const prop = apt.propertyId ? properties.find(p => p.id === apt.propertyId) : undefined;
+      const propertyName = prop ? `${prop.title} - ${formatPropertyAddress(prop.address)}` : undefined;
+
       const dto: CreateAppointmentDTO = {
         title: apt.title,
         date: apt.date,
         time: apt.time,
         endTime: apt.endTime,
-        type: apt.type as any,
+        type: apt.type,
         client: apt.client,
-        propertyId: apt.propertyId,
+        agent: agentName,
         agentId: apt.agentId,
+        property: propertyName,
+        propertyId: apt.propertyId,
+        leadId: apt.leadId,
+        priority: apt.priority,
         description: apt.description,
-        status: apt.status as any
+        status: apt.status,
       };
 
       const response = await calendarService.create(dto);
