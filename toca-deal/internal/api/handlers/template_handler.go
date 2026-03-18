@@ -1,0 +1,139 @@
+package handlers
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/service"
+)
+
+type TemplateHandler struct {
+	service *service.TemplateService
+}
+
+func NewTemplateHandler(service *service.TemplateService) *TemplateHandler {
+	return &TemplateHandler{
+		service: service,
+	}
+}
+
+type CreateTemplateRequest struct {
+	Name        string   `json:"name" binding:"required"`
+	Description string   `json:"description"`
+	Content     string   `json:"content" binding:"required"` // Base64 encoded DOCX
+	Variables   []string `json:"variables"`
+}
+
+func (h *TemplateHandler) Create(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "tenant_id required")
+		return
+	}
+
+	var req CreateTemplateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tpl := &contract.ContractTemplate{
+		Name:        req.Name,
+		Description: req.Description,
+		Content:     req.Content,
+		Variables:   req.Variables,
+		TenantID:    tenantID,
+	}
+
+	if err := h.service.CreateTemplate(c.Request.Context(), tpl); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Template created successfully", tpl)
+}
+
+func (h *TemplateHandler) List(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "tenant_id required")
+		return
+	}
+
+	templates, err := h.service.ListTemplates(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Templates retrieved successfully", templates)
+}
+
+func (h *TemplateHandler) GetByID(c *gin.Context) {
+	id := c.Param("id")
+	tpl, err := h.service.GetTemplate(c.Request.Context(), id)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	if tpl == nil {
+		response.NotFound(c, "template not found")
+		return
+	}
+
+	tenantID, _ := context.GetTenantID(c.Request.Context())
+	if tpl.TenantID != tenantID {
+		response.NotFound(c, "template not found") // Avoid leaking existence
+		return
+	}
+
+	response.Success(c, "Template retrieved successfully", tpl)
+}
+
+func (h *TemplateHandler) Update(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "tenant_id required")
+		return
+	}
+
+	id := c.Param("id")
+	var req CreateTemplateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tpl := &contract.ContractTemplate{
+		ID:          id,
+		Name:        req.Name,
+		Description: req.Description,
+		Content:     req.Content,
+		Variables:   req.Variables,
+		TenantID:    tenantID,
+	}
+
+	if err := h.service.UpdateTemplate(c.Request.Context(), tpl); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Template updated successfully", tpl)
+}
+
+func (h *TemplateHandler) Delete(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "tenant_id required")
+		return
+	}
+
+	id := c.Param("id")
+	if err := h.service.DeleteTemplate(c.Request.Context(), id, tenantID); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Template deleted successfully", nil)
+}

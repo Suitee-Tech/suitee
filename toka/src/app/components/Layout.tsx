@@ -36,6 +36,7 @@ const navItems = [
   { icon: Shuffle, label: "Roleta de Leads", to: "/roleta" },
   { icon: Building2, label: "Imóveis", to: "/imoveis" },
   { icon: FileCheck, label: "Esteira Digital", to: "/esteira" },
+  { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato" },
   { icon: FileText, label: "Documentos", to: "/documentos" },
   { icon: Key, label: "Locação", to: "/locacao" },
   { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao" },

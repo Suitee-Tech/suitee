@@ -26,6 +26,7 @@ import { Empresas } from "./pages/Empresas";
 import { Documents } from "./pages/Documents";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ClientPortal } from "./pages/ClientPortal";
+import { ContractTemplates } from "./pages/ContractTemplates";
 
 export const router = createBrowserRouter([
   { path: "/login", Component: Login },
@@ -46,6 +47,7 @@ export const router = createBrowserRouter([
           { path: "imoveis", Component: Properties },
           { path: "imoveis/:id", Component: PropertyDetails },
           { path: "contratos/:id", Component: ContractDetails },
+          { path: "modelos-contrato", Component: ContractTemplates },
           { path: "documentos", Component: Documents },
           { path: "esteira", Component: Esteira },
           { path: "financeiro", Component: Finance },

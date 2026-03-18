@@ -32,6 +32,10 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	docService := service.NewDocumentService(docRepo)
 	docHandler := handlers.NewDocumentHandler(docService)
 
+	templateRepo := mongodb.NewTemplateRepository(db.DB)
+	templateService := service.NewTemplateService(templateRepo)
+	templateHandler := handlers.NewTemplateHandler(templateService)
+
 	// API V1
 	v1 := r.Group("/api/v1")
 
@@ -84,6 +88,15 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		contracts.PUT("/:id", contractHandler.Update)
 		contracts.DELETE("/:id", contractHandler.Delete)
 		contracts.POST("/:id/sign", contractHandler.Sign)
+	}
+
+	templates := v1.Group("/contract-templates")
+	{
+		templates.POST("", templateHandler.Create)
+		templates.GET("", templateHandler.List)
+		templates.GET("/:id", templateHandler.GetByID)
+		templates.PUT("/:id", templateHandler.Update)
+		templates.DELETE("/:id", templateHandler.Delete)
 	}
 
 	documents := v1.Group("/documents")

@@ -10,3 +10,11 @@ type Repository interface {
 	Delete(ctx context.Context, id, tenantID string) error
 	List(ctx context.Context, tenantID string, status *Status) ([]*Contract, error)
 }
+
+type TemplateRepository interface {
+	CreateTemplate(ctx context.Context, tpl *ContractTemplate) error
+	GetTemplateByID(ctx context.Context, id string) (*ContractTemplate, error)
+	ListTemplates(ctx context.Context, tenantID string) ([]*ContractTemplate, error)
+	UpdateTemplate(ctx context.Context, tpl *ContractTemplate) error
+	DeleteTemplate(ctx context.Context, id, tenantID string) error
+}
