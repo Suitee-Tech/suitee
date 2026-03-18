@@ -40,9 +40,14 @@ import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { documentService, DocumentDTO } from "../services/document.service";
 import { contractService } from "../services/contract.service";
+import { templateService, ContractTemplate } from "../services/template.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { unwrapApiData } from "../services/api";
 import { toast } from "sonner";
+import { fillDocxTemplate, base64ToFile } from "../utils/docx";
+import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
+import "@superdoc-dev/react/style.css";
+import { useRef } from "react";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -727,43 +732,12 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
   );
 }
 
-const TEMPLATE_OPTIONS = [
-  { id: 'compra_venda', label: 'Compra e Venda Padrão', type: 'venda' },
-  { id: 'locacao_residencial', label: 'Locação Residencial', type: 'locacao' },
-  { id: 'locacao_comercial', label: 'Locação Comercial', type: 'locacao' },
-] as const;
-
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   DRAFT: { label: 'Rascunho', color: 'bg-slate-100 text-slate-600 border-slate-200' },
   PENDING_SIGNATURE: { label: 'Aguardando Assinatura', color: 'bg-amber-50 text-amber-600 border-amber-200' },
   SIGNED: { label: 'Assinado', color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
   ACTIVE: { label: 'Ativo', color: 'bg-blue-50 text-blue-600 border-blue-200' },
 };
-
-function generateContractHTML(deal: DealDTO, templateId: string): string {
-  const signersList = (deal.signers || []).map(s => `<li>${s.role}: ${s.name} (${s.email})</li>`).join('');
-  const dateStr = new Date().toLocaleDateString('pt-BR');
-  const valueStr = (deal.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
-  const templateName = TEMPLATE_OPTIONS.find(t => t.id === templateId)?.label || templateId;
-
-  return `<h1>CONTRATO DE ${deal.type === 'SALE' ? 'COMPRA E VENDA' : 'LOCAÇÃO'}</h1>
-<p><strong>Template:</strong> ${templateName}</p>
-<p><strong>Data de Emissão:</strong> ${dateStr}</p>
-<hr/>
-<h2>1. PARTES</h2>
-<ul>${signersList || '<li>Nenhum signatário definido</li>'}</ul>
-<h2>2. OBJETO</h2>
-<p>O presente contrato tem por objeto o imóvel identificado como <strong>${deal.property_id || 'N/A'}</strong>.</p>
-<h2>3. VALOR</h2>
-<p>O valor total da transação é de <strong>${valueStr}</strong>.</p>
-<h2>4. COMISSÃO</h2>
-<p>A comissão de corretagem será de <strong>${deal.commission || 0}%</strong> sobre o valor total.</p>
-<h2>5. DISPOSIÇÕES GERAIS</h2>
-<p>As partes elegem o foro da comarca do imóvel para dirimir quaisquer questões decorrentes deste contrato.</p>
-<hr/>
-<p><em>Documento gerado automaticamente pela plataforma TOKA em ${dateStr}.</em></p>`;
-}
 
 function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
   const { createContractFromDeal } = useCRM();
@@ -775,10 +749,23 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [contract, setContract] = useState<Contract | null>(null);
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState('compra_venda');
+  const [templates, setTemplates] = useState<ContractTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [showPreview, setShowPreview] = useState(false);
+  const [previewFile, setPreviewFile] = useState<File | null>(null);
+  const editorRef = useRef<SuperDocRef>(null);
 
   const signers = dealDetails?.signers || [];
+
+  useEffect(() => {
+    // Load available templates
+    templateService.list().then(data => {
+      setTemplates(data || []);
+      if (data && data.length > 0) {
+        setSelectedTemplateId(data[0].id);
+      }
+    }).catch(err => console.error("Error loading templates", err));
+  }, []);
 
   // Load existing contract for this deal
   useEffect(() => {
@@ -792,20 +779,71 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       .finally(() => setLoadingContract(false));
   }, [dealDetails?.id]);
 
-  // Auto-select template based on deal type
-  useEffect(() => {
-    if (dealDetails?.type === 'RENT') {
-      setSelectedTemplate('locacao_residencial');
-    } else {
-      setSelectedTemplate('compra_venda');
+  const handlePreviewContract = async () => {
+    if (!dealDetails) return;
+    const template = templates.find(t => t.id === selectedTemplateId);
+    if (!template) {
+      toast.error("Selecione um template");
+      return;
     }
-  }, [dealDetails?.type]);
+    
+    // Variables mapping
+    const data = {
+      buyer_name: signers.find(s => s.role === 'Comprador')?.name || 'N/A',
+      buyer_document: 'N/A', // from detailed client
+      seller_name: signers.find(s => s.role === 'Vendedor')?.name || 'N/A',
+      property_address: dealDetails.property_id || 'N/A',
+      deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+      current_date: new Date().toLocaleDateString('pt-BR'),
+    };
+
+    try {
+      const base64Filled = fillDocxTemplate(template.content, data);
+      const file = base64ToFile(base64Filled, `Preview_${template.name}.docx`);
+      setPreviewFile(file);
+      setShowPreview(true);
+    } catch (e) {
+      toast.error("Erro ao gerar preview. Verifique as variáveis do template.");
+      console.error(e);
+    }
+  };
+
+  const fileToBase64 = (file: File | Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = (error) => reject(error);
+    });
+  };
 
   const handleGenerateContract = async () => {
     if (!dealDetails) return;
     setGenerating(true);
     try {
-      const content = generateContractHTML(dealDetails, selectedTemplate);
+      let finalContent = "";
+      
+      if (showPreview && editorRef.current) {
+        // If preview is open, get modified docx
+        const superdoc = editorRef.current.getInstance();
+        if (superdoc) {
+          const blobs = await superdoc.exportEditorsToDOCX();
+          if (blobs && blobs.length > 0) {
+            finalContent = await fileToBase64(blobs[0]);
+          }
+        }
+      } 
+      
+      if (!finalContent && previewFile) {
+         finalContent = await fileToBase64(previewFile);
+      }
+
+      if (!finalContent) {
+        toast.error("Gere o preview antes de salvar");
+        setGenerating(false);
+        return;
+      }
+
       const signatories = signers.map(s => ({
         id: s.id || crypto.randomUUID(),
         name: s.name,
@@ -815,7 +853,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
       const req: CreateContractRequest = {
         deal_id: dealDetails.id,
-        content,
+        content: finalContent, // Now passing Base64 DOCX
         signatories,
         start_date: new Date().toISOString(),
         type: dealDetails.type === 'SALE' ? 'SALE' : 'RENT',
@@ -825,11 +863,11 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         commission_pct: dealDetails.commission,
       };
 
-      // Use Context method to ensure financial triggers (charges/transfers) are generated
       const created = await createContractFromDeal(dealDetails.id, req);
       if (created) {
         setContract(created);
-        toast.success("Contrato gerado com sucesso! Financeiro configurado.");
+        setShowPreview(false);
+        toast.success("Contrato gerado com sucesso!");
       }
     } catch (error) {
       console.error("Erro ao gerar contrato:", error);
@@ -883,23 +921,29 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           {/* Template Selection */}
           <div className="mb-5">
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">Template</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {TEMPLATE_OPTIONS.map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => setSelectedTemplate(t.id)}
-                  className={clsx(
-                    "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
-                    selectedTemplate === t.id
-                      ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                  )}
-                >
-                  <FileText className="w-4 h-4 mb-1" />
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            {templates.length === 0 ? (
+                <div className="text-sm text-slate-500 p-3 border border-slate-200 rounded-lg">
+                    Nenhum template encontrado. Crie um em Configurações.
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {templates.map(t => (
+                    <button
+                    key={t.id}
+                    onClick={() => setSelectedTemplateId(t.id)}
+                    className={clsx(
+                        "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
+                        selectedTemplateId === t.id
+                        ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                    )}
+                    >
+                    <FileText className="w-4 h-4 mb-1" />
+                    {t.name}
+                    </button>
+                ))}
+                </div>
+            )}
           </div>
 
           {/* Data Preview */}
@@ -933,23 +977,48 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
             )}
           </div>
 
-          {/* Generate Button */}
-          <button
-            onClick={handleGenerateContract}
-            disabled={generating}
-            className={clsx(
-              "w-full py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
-              generating
-                ? "bg-indigo-400 cursor-not-allowed"
-                : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98]"
-            )}
-          >
-            {generating ? (
-              <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
+          {/* Preview / Editor */}
+          {showPreview && previewFile && (
+            <div className="mb-5 border border-slate-200 rounded-xl overflow-hidden h-[400px]">
+              <SuperDocEditor 
+                ref={editorRef} 
+                document={previewFile}
+                user={{ name: "Admin", email: "admin@toka.com" }}
+                isInternal={true}
+                hideToolbar={false}
+              />
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex gap-3">
+            {!showPreview ? (
+                <button
+                    onClick={handlePreviewContract}
+                    disabled={templates.length === 0 || signers.length === 0}
+                    className="flex-1 py-3 rounded-xl font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 flex items-center justify-center gap-2 hover:bg-indigo-100 transition-all disabled:opacity-50"
+                >
+                    <Eye className="w-4 h-4" /> Pré-visualizar Contrato
+                </button>
             ) : (
-              <><FileText className="w-4 h-4" /> Gerar Contrato</>
+                <button
+                    onClick={handleGenerateContract}
+                    disabled={generating}
+                    className={clsx(
+                    "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
+                    generating
+                        ? "bg-indigo-400 cursor-not-allowed"
+                        : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98]"
+                    )}
+                >
+                    {generating ? (
+                    <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
+                    ) : (
+                    <><FileText className="w-4 h-4" /> Finalizar e Gerar Contrato</>
+                    )}
+                </button>
             )}
-          </button>
+          </div>
         </div>
       ) : (
         /* Contract exists — show status */
@@ -975,7 +1044,18 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 >
                   <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
                 </button>
-                <button className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200 flex items-center gap-1.5">
+                <button 
+                  onClick={() => {
+                    const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
+                    const url = URL.createObjectURL(file);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = file.name;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200 flex items-center gap-1.5"
+                >
                   <Download className="w-3.5 h-3.5" /> Baixar DOCX
                 </button>
                 {contract.status === 'DRAFT' && (
@@ -1010,8 +1090,13 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 exit={{ height: 0, opacity: 0 }}
                 className="overflow-hidden"
               >
-                <div className="mt-4 bg-slate-50 rounded-xl border border-slate-200 p-5 max-h-80 overflow-y-auto prose prose-sm prose-slate">
-                  <div dangerouslySetInnerHTML={{ __html: contract.content }} />
+                <div className="mt-4 border border-slate-200 rounded-xl overflow-hidden h-[500px]">
+                  <SuperDocEditor 
+                    document={base64ToFile(contract.content, 'contrato.docx')}
+                    user={{ name: "Admin", email: "admin@toka.com" }}
+                    isInternal={true}
+                    hideToolbar={true}
+                  />
                 </div>
               </motion.div>
             )}
