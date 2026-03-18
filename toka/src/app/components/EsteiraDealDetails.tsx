@@ -31,7 +31,9 @@ import {
   Search as SearchIcon,
   UserCheck2,
   ScrollText,
-  Trash2
+  Trash2,
+  Maximize2,
+  Minimize2
 } from "lucide-react";
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
@@ -751,6 +753,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Comprador');
+  const [isFullScreen, setIsFullScreen] = useState(false);
 
   // Selection state
   const [selectionType, setSelectionType] = useState<'buyer' | 'seller' | 'broker' | 'other'>('other');
@@ -865,19 +868,54 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
     }
 
+    // Get buyer/seller specific data
+    const buyerSigner = signers.find(s => s.role === 'Comprador');
+    const sellerSigner = signers.find(s => s.role === 'Vendedor');
+
     // Variables mapping
     const data = {
-      buyer_name: signers.find(s => s.role === 'Comprador')?.name || 'N/A',
+      // Pessoas - Comprador
+      buyer_name: buyerSigner?.name || buyerLead?.name || '______________________',
+      buyer_email: buyerSigner?.email || buyerLead?.email || '______________________',
       buyer_document: '______________________', // Placeholder for manual fill if missing
-      seller_name: signers.find(s => s.role === 'Vendedor')?.name || 'N/A',
+      buyer_phone: buyerLead?.phone || '______________________',
+      buyer_address: '______________________', // TODO: Get from lead/client details
+
+      // Pessoas - Vendedor
+      seller_name: sellerSigner?.name || '______________________',
+      seller_email: sellerSigner?.email || '______________________',
       seller_document: '______________________',
+      seller_phone: '______________________',
+      seller_address: '______________________',
+
+      // Imóvel
       property_address: formattedAddress,
+      property_street: property?.address?.street || '',
+      property_number: property?.address?.number || '',
+      property_complement: property?.address?.complement || '',
+      property_neighborhood: property?.address?.neighborhood || '',
+      property_city: property?.address?.city || '',
+      property_state: property?.address?.state || '',
+      property_zip: property?.address?.postal_code || '',
       property_registration: '______________________', // Matrícula
+      property_area: property?.areas?.total_area_m2?.toString() || '',
+      property_rooms: property?.features?.bedrooms?.toString() || '',
+
+      // Negócio
       deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      down_payment: '0,00', // TODO: Get from proposal
-      installments: '1',
+      deal_value_written: '______________________', // TODO: Implement number to text
+      down_payment: (dealDetails.proposals?.[0]?.down_payment || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+      installments: dealDetails.proposals?.[0]?.installments?.toString() || '1',
+      installment_value: '______________________',
       commission_value: ((dealDetails.value || 0) * (dealDetails.commission || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+      commission_pct: dealDetails.commission?.toString() || '0',
+      payment_method: dealDetails.proposals?.[0]?.payment_method || 'À Vista',
+
+      // Datas
       current_date: new Date().toLocaleDateString('pt-BR'),
+      current_day: new Date().getDate().toString(),
+      current_month: new Date().toLocaleString('pt-BR', { month: 'long' }),
+      current_year: new Date().getFullYear().toString(),
       city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString('pt-BR')}` : new Date().toLocaleDateString('pt-BR'),
     };
 
@@ -886,8 +924,13 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       const file = base64ToFile(base64Filled, `Preview_${template.name}.docx`);
       setPreviewFile(file);
       setShowPreview(true);
-    } catch (e) {
-      toast.error("Erro ao gerar preview. Verifique as variáveis do template.");
+    } catch (e: any) {
+      if (e.properties && e.properties.errors) {
+        const errorMessages = e.properties.errors.map((err: any) => err.properties.explanation || err.message).join(", ");
+        toast.error(`Erro de formatação no template: ${errorMessages}`);
+      } else {
+        toast.error("Erro ao gerar preview. Verifique as variáveis do template.");
+      }
       console.error(e);
     }
   };
@@ -1064,14 +1107,28 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
           {/* Preview / Editor */}
           {showPreview && previewFile && (
-            <div className="mb-5 border border-slate-200 rounded-xl overflow-hidden h-[400px]">
-              <SuperDocEditor
-                ref={editorRef}
-                document={previewFile}
-                user={{ name: "Admin", email: "admin@toka.com" }}
-                isInternal={true}
-                hideToolbar={false}
-              />
+            <div className={clsx(
+              "flex flex-col bg-white",
+              isFullScreen ? "fixed inset-0 z-50 p-4" : "mb-5 border border-slate-200 rounded-xl h-[500px]"
+            )}>
+              <div className="flex justify-between items-center px-4 py-2 border-b border-slate-100 bg-slate-50">
+                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Editor de Contrato</h4>
+                <button
+                  onClick={() => setIsFullScreen(!isFullScreen)}
+                  className="p-1.5 text-slate-500 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
+                >
+                  {isFullScreen ? <><Minimize2 className="w-4 h-4" /> Sair da Tela Cheia</> : <><Maximize2 className="w-4 h-4" /> Tela Cheia</>}
+                </button>
+              </div>
+              <div className="flex-1 overflow-hidden">
+                <SuperDocEditor
+                  ref={editorRef}
+                  document={previewFile}
+                  user={{ name: "Admin", email: "admin@toka.com" }}
+                  isInternal={true}
+                  hideToolbar={false}
+                />
+              </div>
             </div>
           )}
 
