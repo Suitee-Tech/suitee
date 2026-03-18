@@ -40,6 +40,7 @@ import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { documentService, DocumentDTO } from "../services/document.service";
 import { contractService } from "../services/contract.service";
+import { propertyService, PropertyDTO } from "../services/property.service";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { unwrapApiData } from "../services/api";
@@ -779,6 +780,16 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       .finally(() => setLoadingContract(false));
   }, [dealDetails?.id]);
 
+  const [property, setProperty] = useState<PropertyDTO | null>(null);
+
+  // Fetch Property Details
+  useEffect(() => {
+    if (!dealDetails?.property_id) return;
+    propertyService.getById(dealDetails.property_id)
+      .then(data => setProperty(unwrapApiData(data)))
+      .catch(err => console.error("Error loading property", err));
+  }, [dealDetails?.property_id]);
+
   const handlePreviewContract = async () => {
     if (!dealDetails) return;
     const template = templates.find(t => t.id === selectedTemplateId);
@@ -787,14 +798,27 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       return;
     }
     
+    // Format address
+    let formattedAddress = 'N/A';
+    if (property?.address) {
+      const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
+      formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
+    }
+    
     // Variables mapping
     const data = {
       buyer_name: signers.find(s => s.role === 'Comprador')?.name || 'N/A',
-      buyer_document: 'N/A', // from detailed client
+      buyer_document: '______________________', // Placeholder for manual fill if missing
       seller_name: signers.find(s => s.role === 'Vendedor')?.name || 'N/A',
-      property_address: dealDetails.property_id || 'N/A',
+      seller_document: '______________________',
+      property_address: formattedAddress,
+      property_registration: '______________________', // Matrícula
       deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+      down_payment: '0,00', // TODO: Get from proposal
+      installments: '1',
+      commission_value: ((dealDetails.value || 0) * (dealDetails.commission || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
       current_date: new Date().toLocaleDateString('pt-BR'),
+      city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString('pt-BR')}` : new Date().toLocaleDateString('pt-BR'),
     };
 
     try {
@@ -807,6 +831,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       console.error(e);
     }
   };
+
 
   const fileToBase64 = (file: File | Blob): Promise<string> => {
     return new Promise((resolve, reject) => {
