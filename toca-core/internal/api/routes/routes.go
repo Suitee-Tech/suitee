@@ -11,7 +11,7 @@ import (
 	_ "github.com/oginoino/toca-core/docs"
 )
 
-func SetupRouter(cfg *app.Config, propertyService service.PropertyService) *gin.Engine {
+func SetupRouter(cfg *app.Config, propertyService service.PropertyService, partnershipService *service.PartnershipService) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -31,6 +31,7 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService) *gin.
 
 	// Dependencies
 	propertyHandler := handlers.NewPropertyHandler(propertyService)
+	partnershipHandler := handlers.NewPartnershipHandler(partnershipService)
 	healthHandler := handlers.NewHealthHandler()
 
 	// API Versioning
@@ -55,6 +56,15 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService) *gin.
 			properties.POST("/:id/capturing-brokers", propertyHandler.AddCapturingBroker)
 			properties.POST("/:id/owners", propertyHandler.AddOwner)
 			properties.PATCH("/:id/active-deal", propertyHandler.SetActiveDeal)
+		}
+
+		partnerships := v1.Group("/partnerships")
+		{
+			partnerships.POST("", partnershipHandler.Create)
+			partnerships.GET("", partnershipHandler.List)
+			partnerships.GET("/:id", partnershipHandler.GetByID)
+			partnerships.PUT("/:id/financial-config", partnershipHandler.UpdateFinancialConfig)
+			partnerships.PUT("/:id/permissions", partnershipHandler.UpdatePermissions)
 		}
 	}
 

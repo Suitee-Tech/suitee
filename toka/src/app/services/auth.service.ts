@@ -203,6 +203,27 @@ export const createCompany = async (data: CreateCompanyRequest): Promise<Company
   throw new Error("Invalid company response");
 };
 
+export const getCompany = async (id: string): Promise<Company> => {
+  const response = await api.get<any>(`/companies/${id}`);
+  const acc = extractData<AccountResponse>(response);
+  
+  if (acc.type === 'company' && acc.company) {
+    return {
+      id: acc.id,
+      name: acc.company.name,
+      legal_name: acc.company.legal_name,
+      tax_id: acc.company.tax_id,
+      email: acc.company.email,
+      phone: acc.company.phone,
+      address: acc.company.address,
+      type: acc.type,
+      is_active: acc.company.is_active,
+      role: 'owner' // TODO: Get role from backend
+    };
+  }
+  throw new Error("Invalid company response");
+};
+
 export const switchContext = async (companyId: string): Promise<LoginResponse> => {
   return tryPost<LoginResponse>(['/auth/switch-context', '/auth/switch-company'], { company_id: companyId });
 };
