@@ -129,6 +129,8 @@ func main() {
 	// Option 1: Map Core specific resources explicitly
 	r.Any("/api/v1/properties", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/properties/*path", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/partnerships", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/partnerships/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/health", reverseProxy(coreServiceURL))
 	// Add other Core resources here if any
 

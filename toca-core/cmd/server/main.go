@@ -58,6 +58,9 @@ func main() {
 	propertyRepo := repository.NewPropertyRepository(db.DB)
 	propertyService := service.NewPropertyService(propertyRepo)
 
+	partnershipRepo := repository.NewPartnershipRepository(db.DB)
+	partnershipService := service.NewPartnershipService(partnershipRepo)
+
 	// RabbitMQ & Events
 	if cfg.RabbitMQ.URI != "" {
 		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
@@ -79,7 +82,7 @@ func main() {
 		logger.Warn("RabbitMQ URI not configured. Event subscription disabled.")
 	}
 
-	router := routes.SetupRouter(cfg, propertyService)
+	router := routes.SetupRouter(cfg, propertyService, partnershipService)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
