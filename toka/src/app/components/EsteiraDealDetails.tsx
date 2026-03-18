@@ -740,6 +740,11 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   ACTIVE: { label: 'Ativo', color: 'bg-blue-50 text-blue-600 border-blue-200' },
 };
 
+import { leadService, ApiLead } from "../services/lead.service";
+import { brokerService, BrokerDTO } from "../services/broker.service";
+
+// ... existing imports ...
+
 function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
   const { createContractFromDeal } = useCRM();
   const [isAdding, setIsAdding] = useState(false);
@@ -747,7 +752,62 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('Comprador');
 
+  // Selection state
+  const [selectionType, setSelectionType] = useState<'buyer' | 'seller' | 'broker' | 'other'>('other');
+  const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
+  const [brokers, setBrokers] = useState<BrokerDTO[]>([]);
+
   const [contract, setContract] = useState<Contract | null>(null);
+  // ... existing state ...
+
+  // Fetch potential signers data
+  useEffect(() => {
+    if (!dealDetails) return;
+
+    // Fetch Buyer (Lead/Client)
+    if (dealDetails.customer_id) {
+      leadService.getById(dealDetails.customer_id)
+        .then(data => setBuyerLead(data))
+        .catch(() => console.log("Could not fetch buyer lead details"));
+    }
+
+    // Fetch Brokers
+    brokerService.getAll()
+      .then(res => {
+        const data = unwrapApiData(res);
+        setBrokers(Array.isArray(data) ? data : []);
+      })
+      .catch(() => console.log("Could not fetch brokers"));
+
+  }, [dealDetails]);
+
+  // Auto-fill form when selection changes
+  useEffect(() => {
+    if (selectionType === 'buyer' && buyerLead) {
+      setName(buyerLead.name);
+      setEmail(buyerLead.email);
+      setRole('Comprador');
+    } else if (selectionType === 'seller' && dealDetails?.property_id) {
+      // Try to fetch owner details if available
+      // Placeholder for now
+      setName('');
+      setEmail('');
+      setRole('Vendedor');
+    } else if (selectionType === 'broker' && dealDetails?.broker_id) {
+      const broker = brokers.find(b => b.id === dealDetails.broker_id);
+      if (broker) {
+        setName(broker.name);
+        setEmail(broker.email || '');
+        setRole('Testemunha');
+      }
+    } else if (selectionType === 'other') {
+      setName('');
+      setEmail('');
+    }
+  }, [selectionType, buyerLead, dealDetails, brokers]);
+
+  // ... existing code ...
+
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
@@ -797,14 +857,14 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       toast.error("Selecione um template");
       return;
     }
-    
+
     // Format address
     let formattedAddress = 'N/A';
     if (property?.address) {
       const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
       formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
     }
-    
+
     // Variables mapping
     const data = {
       buyer_name: signers.find(s => s.role === 'Comprador')?.name || 'N/A',
@@ -847,7 +907,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     setGenerating(true);
     try {
       let finalContent = "";
-      
+
       if (showPreview && editorRef.current) {
         // If preview is open, get modified docx
         const superdoc = editorRef.current.getInstance();
@@ -857,10 +917,10 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
             finalContent = await fileToBase64(blobs[0]);
           }
         }
-      } 
-      
+      }
+
       if (!finalContent && previewFile) {
-         finalContent = await fileToBase64(previewFile);
+        finalContent = await fileToBase64(previewFile);
       }
 
       if (!finalContent) {
@@ -947,27 +1007,27 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           <div className="mb-5">
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">Template</label>
             {templates.length === 0 ? (
-                <div className="text-sm text-slate-500 p-3 border border-slate-200 rounded-lg">
-                    Nenhum template encontrado. Crie um em Configurações.
-                </div>
+              <div className="text-sm text-slate-500 p-3 border border-slate-200 rounded-lg">
+                Nenhum template encontrado. Crie um em Configurações.
+              </div>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {templates.map(t => (
-                    <button
+                  <button
                     key={t.id}
                     onClick={() => setSelectedTemplateId(t.id)}
                     className={clsx(
-                        "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
-                        selectedTemplateId === t.id
+                      "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
+                      selectedTemplateId === t.id
                         ? "border-indigo-500 bg-indigo-50 text-indigo-700"
                         : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                     )}
-                    >
+                  >
                     <FileText className="w-4 h-4 mb-1" />
                     {t.name}
-                    </button>
+                  </button>
                 ))}
-                </div>
+              </div>
             )}
           </div>
 
@@ -1005,8 +1065,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           {/* Preview / Editor */}
           {showPreview && previewFile && (
             <div className="mb-5 border border-slate-200 rounded-xl overflow-hidden h-[400px]">
-              <SuperDocEditor 
-                ref={editorRef} 
+              <SuperDocEditor
+                ref={editorRef}
                 document={previewFile}
                 user={{ name: "Admin", email: "admin@toka.com" }}
                 isInternal={true}
@@ -1018,30 +1078,30 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           {/* Action Buttons */}
           <div className="flex gap-3">
             {!showPreview ? (
-                <button
-                    onClick={handlePreviewContract}
-                    disabled={templates.length === 0 || signers.length === 0}
-                    className="flex-1 py-3 rounded-xl font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 flex items-center justify-center gap-2 hover:bg-indigo-100 transition-all disabled:opacity-50"
-                >
-                    <Eye className="w-4 h-4" /> Pré-visualizar Contrato
-                </button>
+              <button
+                onClick={handlePreviewContract}
+                disabled={templates.length === 0 || signers.length === 0}
+                className="flex-1 py-3 rounded-xl font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 flex items-center justify-center gap-2 hover:bg-indigo-100 transition-all disabled:opacity-50"
+              >
+                <Eye className="w-4 h-4" /> Pré-visualizar Contrato
+              </button>
             ) : (
-                <button
-                    onClick={handleGenerateContract}
-                    disabled={generating}
-                    className={clsx(
-                    "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
-                    generating
-                        ? "bg-indigo-400 cursor-not-allowed"
-                        : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98]"
-                    )}
-                >
-                    {generating ? (
-                    <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
-                    ) : (
-                    <><FileText className="w-4 h-4" /> Finalizar e Gerar Contrato</>
-                    )}
-                </button>
+              <button
+                onClick={handleGenerateContract}
+                disabled={generating}
+                className={clsx(
+                  "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
+                  generating
+                    ? "bg-indigo-400 cursor-not-allowed"
+                    : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98]"
+                )}
+              >
+                {generating ? (
+                  <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
+                ) : (
+                  <><FileText className="w-4 h-4" /> Finalizar e Gerar Contrato</>
+                )}
+              </button>
             )}
           </div>
         </div>
@@ -1069,7 +1129,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 >
                   <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
                 </button>
-                <button 
+                <button
                   onClick={() => {
                     const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
                     const url = URL.createObjectURL(file);
@@ -1116,7 +1176,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 className="overflow-hidden"
               >
                 <div className="mt-4 border border-slate-200 rounded-xl overflow-hidden h-[500px]">
-                  <SuperDocEditor 
+                  <SuperDocEditor
                     document={base64ToFile(contract.content, 'contrato.docx')}
                     user={{ name: "Admin", email: "admin@toka.com" }}
                     isInternal={true}
@@ -1147,6 +1207,35 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         {isAdding && (
           <div className="p-4 bg-slate-100 border-b border-slate-200 animate-in fade-in slide-in-from-top-2">
             <h4 className="font-bold text-sm text-slate-900 mb-3">Novo Assinante</h4>
+
+            {/* Party Selector */}
+            <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
+              <button
+                onClick={() => setSelectionType('buyer')}
+                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'buyer' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
+              >
+                Comprador ({buyerLead?.name || 'Carregando...'})
+              </button>
+              <button
+                onClick={() => setSelectionType('seller')}
+                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'seller' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
+              >
+                Vendedor
+              </button>
+              <button
+                onClick={() => setSelectionType('broker')}
+                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'broker' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
+              >
+                Corretor
+              </button>
+              <button
+                onClick={() => setSelectionType('other')}
+                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'other' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
+              >
+                Outro / Terceiro
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <input
                 type="text"
@@ -1170,6 +1259,9 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 <option value="Comprador">Comprador</option>
                 <option value="Vendedor">Vendedor</option>
                 <option value="Testemunha">Testemunha</option>
+                <option value="Fiador">Fiador</option>
+                <option value="Advogado">Advogado</option>
+                <option value="Outro">Outro</option>
               </select>
             </div>
             <div className="flex gap-2 pt-3 justify-end">
