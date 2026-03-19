@@ -1,7 +1,7 @@
 {
   "name": "Toka",
   "short_name": "Toka",
-  "description": "Sistema Imobiliário completo para gestão de imóveis, leads e negociações",
+  "description": "Seu sistema imobiliário completo para gestão de imóveis, leads e negociações",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
