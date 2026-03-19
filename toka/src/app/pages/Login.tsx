@@ -22,6 +22,9 @@ import { clsx } from "clsx";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
+import tokaLogo from "../../assets/logo.png";
+import tokaIcon from "../../../public/icon.png";
+
 // Schemas de Validação
 const loginSchema = z.object({
   email: z.string().email("E-mail inválido"),
@@ -223,9 +226,8 @@ export function Login() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/60 to-transparent"></div>
         <div className="relative z-10 p-16 flex flex-col justify-end h-full">
-          <div className="flex items-center gap-2 text-white mb-8">
-            <Building2 className="w-8 h-8 text-indigo-400" />
-            <span className="text-2xl font-bold tracking-tight">Toka</span>
+          <div className="flex items-center text-white mb-8">
+            <img src={tokaLogo} alt="Toka Logo" className="h-10 object-contain" />
           </div>
           <h2 className="text-4xl font-bold text-white leading-tight mb-4">
             {themeSettings.loginTagline || "A plataforma completa para a nova era do mercado imobiliario."}
@@ -240,9 +242,8 @@ export function Login() {
       <div className="w-full lg:w-1/2 flex flex-col items-center justify-center p-8 sm:p-12 lg:p-20 overflow-y-auto relative bg-slate-50 lg:bg-white">
 
         {/* Mobile Header */}
-        <div className="flex lg:hidden items-center gap-2 mb-10 w-full justify-center">
-          <Building2 className="w-8 h-8 text-indigo-600" />
-          <span className="text-2xl font-bold tracking-tight text-slate-900">Toka</span>
+        <div className="flex lg:hidden items-center justify-center mb-10 w-full">
+          <img src={tokaLogo} alt="Toka Logo" className="h-8 object-contain" />
         </div>
 
         <div className="w-full max-w-md">
@@ -387,8 +388,8 @@ export function Login() {
                 </div>
 
                 <div className="mt-8 bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex gap-3">
-                  <div className="mt-1">
-                    <Building2 className="w-5 h-5 text-indigo-600" />
+                  <div className="mt-1 shrink-0">
+                    <img src={tokaIcon} alt="Toka Icon" className="w-5 h-5 object-contain" />
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-indigo-900">Recebeu um convite?</h4>
