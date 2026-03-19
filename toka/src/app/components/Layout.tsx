@@ -41,7 +41,7 @@ const navItems = [
   { icon: Key, label: "Locação", to: "/locacao" },
   { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao" },
   { icon: Wallet, label: "Financeiro", to: "/financeiro" },
-  { icon: AlertCircle, label: "Cobrança", to: "/inadimplencia" },
+  { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia" },
   { icon: FileBarChart, label: "Relatórios", to: "/relatorios" },
   { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
   { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
