@@ -42,7 +42,7 @@ export interface Contract {
   nextAdjustment?: string;
 }
 
-export type DealStage = 'Em Negociação' | 'Proposta' | 'Análise' | 'Contrato' | 'Concluído';
+export type DealStage = 'Em Negociação' | 'Proposta' | 'Análise' | 'Contrato' | 'Concluído' | 'Perdido';
 
 export interface EsteiraDeal {
   id: string;
@@ -514,7 +514,7 @@ const dealStatusReverseMap: Record<string, DealStage> = {
   'ANALYSIS': 'Análise',
   'CONTRACT': 'Contrato',
   'CONVERTED': 'Concluído',
-  'CANCELLED': 'Concluído'
+  'CANCELLED': 'Perdido'
 };
 
 const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]): EsteiraDeal => {

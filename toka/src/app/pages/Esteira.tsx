@@ -46,6 +46,8 @@ const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgC
   { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-emerald-500', bgClass: 'bg-emerald-50' }
 ];
 
+const ALL_STAGES = [...STAGES, { id: 'Perdido', label: 'Perdido', icon: XCircle, colorClass: 'text-rose-500', bgClass: 'bg-rose-50' }] as { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[];
+
 const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
@@ -260,7 +262,7 @@ function EsteiraBoard() {
           >
             Visão Consolidada
           </button>
-          {STAGES.map(stage => (
+          {ALL_STAGES.map(stage => (
             <button
               key={stage.id}
               onClick={() => setActiveTab(stage.id)}
@@ -269,7 +271,7 @@ function EsteiraBoard() {
                 activeTab === stage.id ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
               )}
             >
-              <stage.icon className="w-4 h-4" />
+              {stage.icon && <stage.icon className="w-4 h-4" />}
               {stage.label}
               <span className={clsx(
                 "px-2 py-0.5 rounded-full text-[10px]",
@@ -287,9 +289,12 @@ function EsteiraBoard() {
         viewMode === 'kanban' ? (
           <div className="flex-1 overflow-x-auto p-6 lg:p-8">
             <div className="flex gap-6 h-full min-w-max pb-4">
-              {STAGES.map((stage) => {
+              {ALL_STAGES.map((stage) => {
                 const stageDeals = filteredDeals.filter(c => c.stage === stage.id);
                 const totalValue = stageDeals.reduce((acc, curr) => acc + curr.value, 0);
+
+                // Ocultar coluna "Perdido" se estiver vazia no modo Kanban para não poluir
+                if (stage.id === 'Perdido' && stageDeals.length === 0) return null;
 
                 return (
                   <KanbanColumn 
@@ -330,7 +335,7 @@ function EsteiraBoard() {
                     </tr>
                   ) : (
                     filteredDeals.map((deal) => {
-                      const stageInfo = STAGES.find(s => s.id === deal.stage);
+                      const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
                       const StageIcon = stageInfo?.icon || ArrowRightLeft;
 
                       return (
@@ -396,13 +401,23 @@ function EsteiraBoard() {
                               >
                                 <History className="w-4 h-4" />
                               </button>
-                              <button 
-                                onClick={() => deleteDeal(deal.id)}
-                                className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" 
-                                title="Excluir"
-                              >
-                                <XCircle className="w-4 h-4" />
-                              </button>
+                              {deal.stage !== 'Perdido' ? (
+                                <button 
+                                  onClick={() => moveDeal(deal.id, 'Perdido')}
+                                  className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" 
+                                  title="Marcar como Perdido"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <button 
+                                  onClick={() => deleteDeal(deal.id)}
+                                  className="p-2 text-rose-400 hover:text-white hover:bg-rose-500 rounded-lg transition-colors" 
+                                  title="Excluir Definitivamente"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -416,13 +431,14 @@ function EsteiraBoard() {
         )
       ) : (
         <StageDashboard 
-          stage={STAGES.find(s => s.id === activeTab)!}
+          stage={ALL_STAGES.find(s => s.id === activeTab)!}
           deals={filteredDeals.filter(c => c.stage === activeTab)}
           formatCurrency={formatCurrency}
           onOpenDetails={(c) => setSelectedDeal(c)}
           onEdit={handleOpenEdit}
           onDelete={deleteDeal}
           onAuditTrail={(id) => setAuditDealId(id)}
+          moveDeal={moveDeal}
         />
       )}
 
@@ -463,7 +479,7 @@ function KanbanColumn({
   onDelete,
   onAuditTrail
 }: { 
-  stage: typeof STAGES[0]; 
+  stage: typeof ALL_STAGES[0]; 
   deals: EsteiraDeal[]; 
   totalValue: number;
   formatCurrency: (val: number) => string;
@@ -475,7 +491,7 @@ function KanbanColumn({
 }) {
   const [{ isOver }, dropRef] = useDrop({
     accept: ITEM_TYPE,
-    drop: (item: { id: string }) => moveDeal(item.id, stage.id),
+    drop: (item: { id: string }) => moveDeal(item.id, stage?.id),
     collect: (monitor) => ({
       isOver: monitor.isOver(),
     }),
@@ -486,16 +502,17 @@ function KanbanColumn({
       ref={dropRef as any}
       className={clsx(
         "flex flex-col bg-slate-100/50 rounded-2xl border w-80 flex-shrink-0 h-full max-h-full transition-colors",
-        isOver ? "border-indigo-400 bg-indigo-50/30" : "border-slate-200"
+        isOver ? "border-indigo-400 bg-indigo-50/30" : "border-slate-200",
+        stage?.id === 'Perdido' ? "opacity-70" : ""
       )}
     >
       <div className="p-4 border-b border-slate-200/60">
         <div className="flex items-center justify-between mb-2">
           <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
-            <span className={clsx("p-1.5 rounded-lg", stage.bgClass)}>
-              <stage.icon className={clsx("w-4 h-4", stage.colorClass)} />
+            <span className={clsx("p-1.5 rounded-lg", stage?.bgClass)}>
+              {stage?.icon && <stage.icon className={clsx("w-4 h-4", stage?.colorClass)} />}
             </span>
-            {stage.label}
+            {stage?.label}
           </h3>
           <span className="bg-slate-200 text-slate-600 text-xs font-bold px-2 py-1 rounded-full">
             {deals.length}
@@ -518,6 +535,7 @@ function KanbanColumn({
               onEdit={() => onEdit(deal)}
               onDelete={() => onDelete(deal.id)}
               onAuditTrail={() => onAuditTrail(deal.id)}
+              moveDeal={moveDeal}
             />
           ))}
         </AnimatePresence>
@@ -526,7 +544,7 @@ function KanbanColumn({
   );
 }
 
-function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAuditTrail }: { deal: EsteiraDeal; formatCurrency: (val: number) => string; onClick?: () => void, onEdit: () => void, onDelete: () => void, onAuditTrail?: () => void }) {
+function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAuditTrail, moveDeal }: { deal: EsteiraDeal; formatCurrency: (val: number) => string; onClick?: () => void, onEdit: () => void, onDelete: () => void, onAuditTrail?: () => void, moveDeal: (id: string, toStage: DealStage) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -553,27 +571,37 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
       case 'Em Negociação':
         return [
           { label: 'Editar Negócio', icon: PenTool, color: 'text-indigo-600', action: onEdit },
-          { label: 'Descartar Negócio', icon: XCircle, color: 'text-rose-600', action: onDelete },
+          { label: 'Avançar para Proposta', icon: FileCheck, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Proposta') },
+          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Proposta':
         return [
           { label: 'Editar Proposta', icon: PenTool, color: 'text-indigo-600', action: onEdit },
-          { label: 'Aprovar Proposta', icon: CheckCircle, color: 'text-emerald-600', action: () => {} },
+          { label: 'Avançar para Análise', icon: UploadCloud, color: 'text-amber-600', action: () => moveDeal(deal.id, 'Análise') },
+          { label: 'Voltar para Negociação', icon: ArrowRightLeft, color: 'text-slate-600', action: () => moveDeal(deal.id, 'Em Negociação') },
+          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Análise':
         return [
           { label: 'Editar Análise', icon: PenTool, color: 'text-indigo-600', action: onEdit },
-          { label: 'Reprovar Análise', icon: XCircle, color: 'text-rose-600', action: onDelete },
+          { label: 'Avançar para Contrato', icon: PenTool, color: 'text-purple-600', action: () => moveDeal(deal.id, 'Contrato') },
+          { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Contrato':
         return [
           { label: 'Editar Contrato', icon: PenTool, color: 'text-indigo-600', action: onEdit },
-          { label: 'Confirmar Assinaturas', icon: CheckCircle, color: 'text-emerald-600', action: () => {} },
+          { label: 'Concluir Negócio', icon: CheckCircle2, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Concluído') },
+          { label: 'Cancelar (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Concluído':
         return [
           { label: 'Editar Registro', icon: PenTool, color: 'text-indigo-600', action: onEdit },
           { label: 'Arquivar Negócio', icon: FolderArchive, color: 'text-slate-600', action: onDelete },
+        ];
+      case 'Perdido':
+        return [
+          { label: 'Reativar Negócio', icon: ArrowRightLeft, color: 'text-indigo-600', action: () => moveDeal(deal.id, 'Em Negociação') },
+          { label: 'Excluir Definitivamente', icon: XCircle, color: 'text-rose-600', action: onDelete },
         ];
       default:
         return [
@@ -701,13 +729,14 @@ function StageDashboard({
   onDelete,
   onAuditTrail
 }: { 
-  stage: typeof STAGES[0]; 
+  stage: typeof ALL_STAGES[0]; 
   deals: EsteiraDeal[]; 
   formatCurrency: (val: number) => string; 
   onOpenDetails: (c: EsteiraDeal) => void;
   onEdit: (c: EsteiraDeal) => void;
   onDelete: (id: string) => void;
   onAuditTrail?: (id: string) => void;
+  moveDeal: (id: string, stage: DealStage) => void;
 }) {
   const totalValue = deals.reduce((acc, c) => acc + c.value, 0);
 
@@ -715,11 +744,11 @@ function StageDashboard({
     <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-slate-50">
       <div className="max-w-7xl mx-auto">
         <div className="mb-8 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center gap-6">
-          <div className={clsx("w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0", stage.bgClass, stage.colorClass)}>
-            <stage.icon className="w-8 h-8" />
+          <div className={clsx("w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0", stage?.bgClass, stage?.colorClass)}>
+            {stage?.icon && <stage.icon className="w-8 h-8" />}
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-slate-900">{stage.label}</h2>
+            <h2 className="text-2xl font-bold text-slate-900">{stage?.label}</h2>
             <p className="text-slate-500 mt-1">
               <span className="font-medium text-slate-700">{deals.length}</span> negócios nesta etapa, 
               totalizando <span className="font-medium text-slate-700">{formatCurrency(totalValue)}</span>
@@ -729,9 +758,9 @@ function StageDashboard({
         
         {deals.length === 0 ? (
           <div className="py-16 flex flex-col items-center justify-center text-slate-500 border-2 border-dashed border-slate-200 rounded-3xl bg-white/50">
-            <stage.icon className="w-12 h-12 text-slate-300 mb-4" />
+            {stage?.icon && <stage.icon className="w-12 h-12 text-slate-300 mb-4" />}
             <h3 className="text-lg font-bold text-slate-700">Nenhum negócio</h3>
-            <p className="text-sm mt-1">Não há negócios na etapa {stage.label} no momento.</p>
+            <p className="text-sm mt-1">Não há negócios na etapa {stage?.label} no momento.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -744,6 +773,7 @@ function StageDashboard({
                 onEdit={() => onEdit(deal)}
                 onDelete={() => onDelete(deal.id)}
                 onAuditTrail={onAuditTrail ? () => onAuditTrail(deal.id) : undefined}
+                moveDeal={moveDeal}
               />
             ))}
           </div>
