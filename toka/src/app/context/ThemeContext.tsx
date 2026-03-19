@@ -39,7 +39,7 @@ const DEFAULT_THEME: ThemeSettings = {
   darkModeEnabled: true,
   customDomain: "crm.suaimobiliaria.com.br",
   domainVerified: false,
-  loginTagline: "Sistema imobiliário completo",
+  loginTagline: "Seu sistema imobiliário completo",
   emailFooter: "Imobiliaria TOKA - Transformando o mercado imobiliario",
 };
 
