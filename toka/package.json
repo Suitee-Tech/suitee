@@ -106,7 +106,8 @@
     "ignoredBuiltDependencies": [
       "@tailwindcss/oxide",
       "core-js",
-      "esbuild"
+      "esbuild",
+      "vue-demi"
     ]
   }
 }
