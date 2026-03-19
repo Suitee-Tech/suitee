@@ -310,14 +310,18 @@ export function ContractTemplates() {
             </div>
 
           {templateFile && (
-            <div className="flex-1 h-full w-full bg-white shadow-sm border border-slate-200 rounded-xl overflow-hidden">
-                <SuperDocEditor 
-                    ref={editorRef} 
-                    document={templateFile}
-                    user={EDITOR_USER}
-                    isInternal={true}
-                    hideToolbar={false}
-                />
+            <div className="flex-1 h-full w-full bg-[#f3f3f3] shadow-sm border border-slate-200 rounded-xl overflow-hidden flex flex-col items-center">
+              <div className="w-full h-full max-w-[850px] bg-white shadow-lg overflow-y-auto">
+                <div className="min-h-full">
+                    <SuperDocEditor 
+                        ref={editorRef} 
+                        document={templateFile}
+                        user={EDITOR_USER}
+                        isInternal={true}
+                        hideToolbar={false}
+                    />
+                </div>
+              </div>
             </div>
           )}
         </div>

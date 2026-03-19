@@ -1109,9 +1109,9 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           {showPreview && previewFile && (
             <div className={clsx(
               "flex flex-col bg-white",
-              isFullScreen ? "fixed inset-0 z-50 p-4" : "mb-5 border border-slate-200 rounded-xl h-[500px]"
+              isFullScreen ? "fixed inset-0 z-50 p-4 bg-slate-100" : "mb-5 border border-slate-200 rounded-xl h-[500px]"
             )}>
-              <div className="flex justify-between items-center px-4 py-2 border-b border-slate-100 bg-slate-50">
+              <div className="flex justify-between items-center px-4 py-2 border-b border-slate-100 bg-white">
                 <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Editor de Contrato</h4>
                 <button
                   onClick={() => setIsFullScreen(!isFullScreen)}
@@ -1120,14 +1120,24 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                   {isFullScreen ? <><Minimize2 className="w-4 h-4" /> Sair da Tela Cheia</> : <><Maximize2 className="w-4 h-4" /> Tela Cheia</>}
                 </button>
               </div>
-              <div className="flex-1 overflow-hidden">
-                <SuperDocEditor
-                  ref={editorRef}
-                  document={previewFile}
-                  user={{ name: "Admin", email: "admin@toka.com" }}
-                  isInternal={true}
-                  hideToolbar={false}
-                />
+              <div className={clsx(
+                  "flex-1 overflow-hidden",
+                  isFullScreen ? "flex justify-center bg-[#f3f3f3]" : ""
+              )}>
+                <div className={clsx(
+                    "h-full overflow-y-auto",
+                    isFullScreen ? "w-full max-w-[850px] bg-white shadow-xl" : "w-full"
+                )}>
+                    <div className="min-h-full">
+                        <SuperDocEditor
+                          ref={editorRef}
+                          document={previewFile}
+                          user={{ name: "Admin", email: "admin@toka.com" }}
+                          isInternal={true}
+                          hideToolbar={false}
+                        />
+                    </div>
+                </div>
               </div>
             </div>
           )}
@@ -1181,7 +1191,15 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
-                  onClick={() => setShowPreview(!showPreview)}
+                  onClick={() => {
+                    if (!showPreview) {
+                      setIsFullScreen(true);
+                      setShowPreview(true);
+                    } else {
+                      setIsFullScreen(false);
+                      setShowPreview(false);
+                    }
+                  }}
                   className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg hover:bg-indigo-100 flex items-center gap-1.5"
                 >
                   <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
@@ -1230,15 +1248,40 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                className="overflow-hidden"
+                className={clsx(
+                  "overflow-hidden",
+                  isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-slate-100 p-4" : ""
+                )}
               >
-                <div className="mt-4 border border-slate-200 rounded-xl overflow-hidden h-[500px]">
-                  <SuperDocEditor
-                    document={base64ToFile(contract.content, 'contrato.docx')}
-                    user={{ name: "Admin", email: "admin@toka.com" }}
-                    isInternal={true}
-                    hideToolbar={true}
-                  />
+                {isFullScreen && (
+                  <div className="flex justify-between items-center px-4 py-2 mb-4 border-b border-slate-200 bg-white rounded-xl shadow-sm">
+                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Visualização do Contrato</h4>
+                    <button
+                      onClick={() => setIsFullScreen(false)}
+                      className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
+                    >
+                      <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+                    </button>
+                  </div>
+                )}
+                
+                <div className={clsx(
+                  "flex-1 overflow-hidden",
+                  isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "mt-4 border border-slate-200 rounded-xl h-[500px]"
+                )}>
+                  <div className={clsx(
+                      "h-full overflow-y-auto",
+                      isFullScreen ? "w-full max-w-[850px] bg-white shadow-xl" : "w-full"
+                  )}>
+                    <div className="min-h-full">
+                        <SuperDocEditor
+                          document={base64ToFile(contract.content, 'contrato.docx')}
+                          user={{ name: "Admin", email: "admin@toka.com" }}
+                          isInternal={true}
+                          hideToolbar={true}
+                        />
+                    </div>
+                  </div>
                 </div>
               </motion.div>
             )}
