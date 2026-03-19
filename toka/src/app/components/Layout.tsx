@@ -29,6 +29,7 @@ import { clsx } from "clsx";
 import { Toaster } from "sonner";
 import tokaLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Painel", to: "/" },
@@ -55,6 +56,7 @@ const navItems = [
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { theme, resolvedMode } = useTheme();
+  const { user, logout } = useAuth();
 
   // Sidebar expansion is driven by theme sidebarStyle
   const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
@@ -148,6 +150,7 @@ export function Layout() {
           ))}
         </nav>
 
+        {/* User Profile */}
         <div className={clsx(
           "p-4 border-t overflow-hidden",
           resolvedMode === "dark" ? "border-slate-700" : "border-slate-200"
@@ -156,23 +159,25 @@ export function Layout() {
             "flex items-center transition-all duration-300",
             isExpanded ? "gap-3" : "lg:flex-col lg:gap-3 lg:justify-center gap-3"
           )}>
-            <img
-              src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=100&h=100"
-              alt="Corretor"
-              className={clsx(
-                "rounded-full object-cover border border-slate-200 shrink-0 transition-all duration-300",
-                isExpanded ? "w-10 h-10" : "lg:w-8 lg:h-8 w-10 h-10"
-              )}
-            />
+            <div className={clsx(
+              "rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold shrink-0 transition-all duration-300",
+              isExpanded ? "w-10 h-10 text-sm" : "lg:w-8 lg:h-8 w-10 h-10 text-xs"
+            )}>
+              {(user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'}
+            </div>
             <div className={clsx(
               "flex-1 min-w-0 transition-all duration-300",
               isExpanded ? "opacity-100 w-auto block" : "lg:hidden opacity-100 w-auto block"
             )}>
-              <p className={clsx("text-sm font-medium truncate", resolvedMode === "dark" ? "text-slate-200" : "text-slate-900")}>João Corretor</p>
-              <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-slate-400" : "text-slate-500")}>joao@imobcrm.com</p>
+              <p className={clsx("text-sm font-medium truncate", resolvedMode === "dark" ? "text-slate-200" : "text-slate-900")}>
+                {user?.fullname || user?.name || "Usuário"}
+              </p>
+              <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-slate-400" : "text-slate-500")}>
+                {user?.email || "usuario@toka.com"}
+              </p>
             </div>
-            <button
-              onClick={() => navigate('/login')}
+            <button 
+              onClick={() => logout()}
               className={clsx(
                 "p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0 flex items-center justify-center",
                 !isExpanded && "lg:w-full"
