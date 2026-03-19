@@ -727,7 +727,8 @@ function StageDashboard({
   onOpenDetails,
   onEdit,
   onDelete,
-  onAuditTrail
+  onAuditTrail,
+  moveDeal
 }: { 
   stage: typeof ALL_STAGES[0]; 
   deals: EsteiraDeal[]; 
