@@ -217,7 +217,7 @@ function LoginScreen({
             <div className="w-10 h-10 bg-slate-800 rounded-lg flex items-center justify-center">
               <Building2 className="w-5 h-5 text-white" />
             </div>
-            <span className="text-2xl font-bold text-slate-800 tracking-tight">TOKA CRM</span>
+            <span className="text-2xl font-bold text-slate-800 tracking-tight">Toka</span>
           </div>
           <p className="text-sm text-slate-500">Portal Seguro do Cliente</p>
         </div>
@@ -389,28 +389,28 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
   // Documents: use real checklist if available, otherwise fallback to mock
   const documents = hasRealChecklist
     ? checklist.map(item => ({
-        id: item.id,
-        name: item.name,
-        category: CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category,
-        status: item.status === "UPLOADED" ? ("pending" as const) : (item.status.toLowerCase() as "approved" | "pending" | "rejected"),
-        date: item.uploaded_at ? new Date(item.uploaded_at).toLocaleDateString("pt-BR") : null,
-        reason: item.rejection_reason || undefined,
-        uploadedLabel: item.status === "UPLOADED" ? "Enviado — em analise" : undefined,
-      }))
+      id: item.id,
+      name: item.name,
+      category: CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category,
+      status: item.status === "UPLOADED" ? ("pending" as const) : (item.status.toLowerCase() as "approved" | "pending" | "rejected"),
+      date: item.uploaded_at ? new Date(item.uploaded_at).toLocaleDateString("pt-BR") : null,
+      reason: item.rejection_reason || undefined,
+      uploadedLabel: item.status === "UPLOADED" ? "Enviado — em analise" : undefined,
+    }))
     : MOCK_DOCUMENTS.map(d => ({ ...d, uploadedLabel: undefined }));
 
   // Pendencies: derive from real checklist (pending + rejected items)
   const pendencies = hasRealChecklist
     ? checklist
-        .filter(item => item.status === "PENDING" || item.status === "REJECTED")
-        .map(item => ({
-          id: item.id,
-          text: item.status === "REJECTED"
-            ? `Reenviar: ${item.name}${item.rejection_reason ? ` (${item.rejection_reason})` : ""}`
-            : `Enviar: ${item.name}`,
-          type: "document" as const,
-          urgent: item.required && item.status === "REJECTED",
-        }))
+      .filter(item => item.status === "PENDING" || item.status === "REJECTED")
+      .map(item => ({
+        id: item.id,
+        text: item.status === "REJECTED"
+          ? `Reenviar: ${item.name}${item.rejection_reason ? ` (${item.rejection_reason})` : ""}`
+          : `Enviar: ${item.name}`,
+        type: "document" as const,
+        urgent: item.required && item.status === "REJECTED",
+      }))
     : MOCK_PENDENCIES;
 
   const handleUpload = useCallback(async (itemId?: string) => {
@@ -690,7 +690,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
 
         {/* Footer */}
         <footer className="text-center py-6 text-xs text-slate-400">
-          Portal Seguro · TOKA CRM · Seus dados estao protegidos
+          Portal Seguro · Toka · Seus dados estao protegidos
         </footer>
       </main>
     </div>

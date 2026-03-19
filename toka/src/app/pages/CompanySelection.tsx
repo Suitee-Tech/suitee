@@ -18,14 +18,14 @@ export function CompanySelection() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex flex-col font-sans">
-      
+
       {/* Top Bar */}
       <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 text-slate-900">
           <Building2 className="w-6 h-6 text-indigo-600" />
-          <span className="text-xl font-bold tracking-tight">TOKA CRM</span>
+          <span className="text-xl font-bold tracking-tight">Toka</span>
         </div>
-        <button 
+        <button
           onClick={logout}
           className="flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-rose-600 transition-colors"
         >
@@ -36,7 +36,7 @@ export function CompanySelection() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10">
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-2xl"
@@ -60,8 +60,8 @@ export function CompanySelection() {
                 className="w-full bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all flex items-center gap-5 group text-left relative overflow-hidden"
               >
                 <div className="w-16 h-16 rounded-xl bg-slate-100 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center">
-                   {/* Placeholder image or company logo */}
-                   <Building2 className="w-8 h-8 text-slate-400" />
+                  {/* Placeholder image or company logo */}
+                  <Building2 className="w-8 h-8 text-slate-400" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">{company.name}</h3>
@@ -90,7 +90,7 @@ export function CompanySelection() {
             </div>
           </div>
 
-          <button 
+          <button
             onClick={() => navigate("/onboarding")}
             className="w-full py-4 border-2 border-dashed border-slate-300 rounded-2xl text-slate-600 font-bold hover:bg-slate-100 hover:border-indigo-300 hover:text-indigo-600 transition-all flex items-center justify-center gap-2"
           >
