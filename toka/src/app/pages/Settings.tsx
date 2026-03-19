@@ -67,7 +67,7 @@ import { useEffect } from "react";
 // TYPES
 // ============================================================
 
-type SettingsTab = "company" | "appearance" | "permissions" | "notifications" | "integrations" | "general";
+type SettingsTab = "profile" | "company" | "appearance" | "permissions" | "notifications" | "integrations" | "general";
 
 interface CompanySettings {
   razaoSocial: string;
@@ -166,8 +166,9 @@ interface GeneralSettings {
 // INITIAL DATA
 // ============================================================
 
-const TABS: { id: SettingsTab; label: string; icon: typeof Building2; badge?: string }[] = [
-  { id: "company", label: "Empresa", icon: Building2 },
+const TABS: { id: SettingsTab; label: string; icon: any; badge?: string }[] = [
+  { id: "profile", label: "Meu Perfil", icon: Type },
+  { id: "company", label: "Empresa & Equipe", icon: Building2 },
   { id: "appearance", label: "Aparencia (White-label)", icon: Paintbrush },
   { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck },
   { id: "notifications", label: "Notificacoes", icon: Bell },
@@ -260,9 +261,9 @@ const WEBHOOK_EVENT_OPTIONS = [
 // ============================================================
 
 export function Settings() {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("company");
-  const [isSaving, setIsSaving] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
+    const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+    const [isSaving, setIsSaving] = useState(false);
+    const [hasChanges, setHasChanges] = useState(false);
 
   const markChanged = useCallback(() => setHasChanges(true), []);
 
@@ -355,6 +356,7 @@ export function Settings() {
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.15 }}
                 >
+                  {activeTab === "profile" && <ProfileTab onChange={markChanged} />}
                   {activeTab === "company" && <CompanyTab onChange={markChanged} />}
                   {activeTab === "appearance" && <AppearanceTab onChange={markChanged} />}
                   {activeTab === "permissions" && <PermissionsTab onChange={markChanged} />}
@@ -494,11 +496,120 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
 }
 
 // ============================================================
-// TAB 1 - EMPRESA
+// TAB 0 - PERFIL
+// ============================================================
+
+function ProfileTab({ onChange }: { onChange: () => void }) {
+  const { user } = useAuth();
+  const [profile, setProfile] = useState({
+    name: user?.fullname || user?.name || "",
+    email: user?.email || "",
+    phone: "",
+    bio: "",
+    avatarPreview: null as string | null,
+  });
+
+  // Atualiza o estado local quando os dados do user mudarem (ex: ao carregar)
+  useEffect(() => {
+    if (user) {
+      setProfile(prev => ({
+        ...prev,
+        name: user.fullname || user.name || prev.name,
+        email: user.email || prev.email,
+      }));
+    }
+  }, [user]);
+
+  const update = <K extends keyof typeof profile>(key: K, value: (typeof profile)[K]) => {
+    setProfile(prev => ({ ...prev, [key]: value }));
+    onChange();
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionCard title="Meu Perfil" subtitle="Informações pessoais e de conta">
+        <div className="space-y-6">
+          <div className="flex items-center gap-6 pb-6 border-b border-slate-100">
+            <div className="w-24 h-24 rounded-full bg-slate-100 border-2 border-slate-200 flex items-center justify-center shrink-0 overflow-hidden text-2xl font-bold text-slate-400">
+              {profile.avatarPreview ? (
+                <img src={profile.avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                profile.name ? profile.name.charAt(0).toUpperCase() : "U"
+              )}
+            </div>
+            <div className="space-y-2">
+              <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+                <Upload className="w-4 h-4" />
+                Trocar Foto
+              </button>
+              <p className="text-[11px] text-slate-500">JPG ou PNG, max. 2MB.</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Nome Completo</label>
+              <SettingsInput value={profile.name} onChange={(v) => update("name", v)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">E-mail (Login)</label>
+              <SettingsInput value={profile.email} onChange={(v) => update("email", v)} type="email" disabled />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Telefone</label>
+              <SettingsInput value={profile.phone} onChange={(v) => update("phone", v)} icon={<Phone className="w-4 h-4" />} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Cargo / Papel</label>
+              <div className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-600 font-medium">
+                {user?.role === 'admin' ? 'Administrador' : user?.role || 'Usuário'}
+              </div>
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Bio / Descrição Breve</label>
+              <textarea 
+                value={profile.bio}
+                onChange={(e) => update("bio", e.target.value)}
+                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 min-h-[80px]"
+                placeholder="Um pouco sobre você..."
+              />
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Segurança da Conta" subtitle="Gerencie sua senha e métodos de acesso">
+        <div className="flex items-center justify-between py-2">
+          <div>
+            <p className="text-sm font-bold text-slate-800">Senha de Acesso</p>
+            <p className="text-xs text-slate-500 mt-0.5">Última alteração: há 30 dias</p>
+          </div>
+          <button className="px-4 py-2 bg-slate-100 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-200 transition-colors flex items-center gap-2">
+            <Key className="w-4 h-4" /> Alterar Senha
+          </button>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
+// ============================================================
+// TAB 1 - EMPRESA E EQUIPE
 // ============================================================
 
 function CompanyTab({ onChange }: { onChange: () => void }) {
   const { user, companies } = useAuth();
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("corretor");
+
+  const handleInviteUser = () => {
+    if (!inviteEmail) return;
+    toast.success(`Convite enviado para ${inviteEmail}`);
+    setShowInviteModal(false);
+    setInviteEmail("");
+    setInviteRole("corretor");
+  };
   
   const [company, setCompany] = useState<CompanySettings>({
     razaoSocial: "",
@@ -823,6 +934,148 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
             </div>
           </div>
         </div>
+      </SectionCard>
+
+      <SectionCard title="Equipe da Empresa" subtitle="Gerencie os usuários que têm acesso a esta empresa" delay={0.15}>
+        <div className="space-y-4">
+          <div className="flex justify-between items-center">
+            <p className="text-sm text-slate-600">
+               Convide corretores, gerentes e assistentes para colaborar.
+             </p>
+             <button onClick={() => setShowInviteModal(true)} className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 text-sm font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors">
+               <UserPlus className="w-4 h-4" />
+               Convidar Membro
+             </button>
+           </div>
+          
+          <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-white">
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Usuário</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Papel</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-500 uppercase">Status</th>
+                  <th className="text-right px-4 py-3 text-xs font-bold text-slate-500 uppercase">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                <tr className="bg-white">
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs">
+                        {(user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'}
+                      </div>
+                      <div>
+                        <p className="font-bold text-slate-900">{user?.fullname || user?.name} (Você)</p>
+                        <p className="text-xs text-slate-500">{user?.email}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="px-2 py-1 bg-slate-100 text-slate-600 rounded-md text-xs font-medium">
+                      {user?.role === 'admin' ? 'Administrador' : 'Corretor'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
+                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div> Ativo
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button className="p-1.5 text-slate-400 hover:text-indigo-600 transition-colors" disabled title="Não é possível remover a si mesmo">
+                      <Settings2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+                {/* Mock for another user to show layout */}
+                <tr className="bg-white">
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs">
+                        J
+                      </div>
+                      <div>
+                        <p className="font-bold text-slate-900">João Corretor</p>
+                        <p className="text-xs text-slate-500">joao@imobiliaria.com</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="px-2 py-1 bg-slate-100 text-slate-600 rounded-md text-xs font-medium">
+                      Corretor
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600">
+                      <div className="w-1.5 h-1.5 rounded-full bg-amber-500"></div> Pendente
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right flex justify-end gap-1">
+                    <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors" title="Editar">
+                      <Settings2 className="w-4 h-4" />
+                    </button>
+                    <button className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" title="Remover">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Modal de Convite (Mock) */}
+        <AnimatePresence>
+          {showInviteModal && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden"
+              >
+                <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                  <h3 className="font-bold text-slate-900">Convidar novo membro</h3>
+                  <button onClick={() => setShowInviteModal(false)} className="text-slate-400 hover:text-slate-600">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="p-6 space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-600 uppercase">E-mail do usuário</label>
+                    <SettingsInput 
+                      value={inviteEmail} 
+                      onChange={setInviteEmail} 
+                      placeholder="exemplo@imobiliaria.com" 
+                      type="email" 
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-600 uppercase">Perfil de Acesso</label>
+                    <SettingsSelect
+                      value={inviteRole}
+                      onChange={setInviteRole}
+                      options={[
+                        { value: "admin", label: "Administrador" },
+                        { value: "gerente", label: "Gerente de Vendas" },
+                        { value: "corretor", label: "Corretor" },
+                        { value: "assistente", label: "Assistente Administrativo" },
+                      ]}
+                    />
+                  </div>
+                </div>
+                <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+                  <button onClick={() => setShowInviteModal(false)} className="px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">
+                    Cancelar
+                  </button>
+                  <button onClick={handleInviteUser} disabled={!inviteEmail} className="px-4 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                    <Send className="w-4 h-4" /> Enviar Convite
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
       </SectionCard>
     </div>
   );
