@@ -108,7 +108,7 @@ export function Onboarding() {
       <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 text-slate-900">
           <Building2 className="w-6 h-6 text-indigo-600" />
-          <span className="text-xl font-bold tracking-tight">TOKA CRM</span>
+          <span className="text-xl font-bold tracking-tight">Toka</span>
         </div>
         <button
           onClick={() => navigate("/login")}

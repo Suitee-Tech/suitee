@@ -110,15 +110,15 @@ function generatePDFHTML(config: ExportConfig): string {
     config.summaryRows && config.summaryRows.length > 0
       ? `<div style="margin-top:24px;display:flex;gap:16px;flex-wrap:wrap;">
         ${config.summaryRows
-          .map(
-            (sr) => `
+        .map(
+          (sr) => `
           <div style="flex:1;min-width:140px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;">
             <div style="font-size:11px;color:#64748b;margin-bottom:4px;">${sr.label}</div>
             <div style="font-size:18px;font-weight:700;color:${sr.color || "#0f172a"};">${sr.value}</div>
           </div>
         `
-          )
-          .join("")}
+        )
+        .join("")}
       </div>`
       : "";
 
@@ -127,14 +127,14 @@ function generatePDFHTML(config: ExportConfig): string {
       (row, i) => `
     <tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};">
       ${config.columns
-        .map(
-          (col) => `
+          .map(
+            (col) => `
         <td style="padding:8px 12px;font-size:12px;color:#334155;text-align:${col.align || "left"};border-bottom:1px solid #f1f5f9;">
           ${formatCellValue(col, row)}
         </td>
       `
-        )
-        .join("")}
+          )
+          .join("")}
     </tr>
   `
     )
@@ -160,7 +160,7 @@ function generatePDFHTML(config: ExportConfig): string {
     <!-- Header -->
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid #4f46e5;">
       <div>
-        <div style="font-size:10px;font-weight:700;color:#4f46e5;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">TOKA CRM Imobiliario</div>
+        <div style="font-size:10px;font-weight:700;color:#4f46e5;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">Toka Imobiliario</div>
         <h1 style="font-size:22px;font-weight:800;color:#0f172a;margin-bottom:4px;">${config.title}</h1>
         ${config.subtitle ? `<p style="font-size:12px;color:#64748b;">${config.subtitle}</p>` : ""}
         ${config.filterDescription ? `<p style="font-size:11px;color:#94a3b8;margin-top:4px;">Filtros: ${config.filterDescription}</p>` : ""}
@@ -181,14 +181,14 @@ function generatePDFHTML(config: ExportConfig): string {
         <thead>
           <tr style="background:#f1f5f9;">
             ${config.columns
-              .map(
-                (col) => `
+      .map(
+        (col) => `
               <th style="padding:10px 12px;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;text-align:${col.align || "left"};border-bottom:2px solid #e2e8f0;">
                 ${col.label}
               </th>
             `
-              )
-              .join("")}
+      )
+      .join("")}
           </tr>
         </thead>
         <tbody>
@@ -200,7 +200,7 @@ function generatePDFHTML(config: ExportConfig): string {
     <!-- Footer -->
     <div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
       <div style="font-size:10px;color:#94a3b8;">Total de registros: ${config.data.length}</div>
-      <div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo TOKA CRM - ${dateStr}</div>
+      <div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo Toka - ${dateStr}</div>
     </div>
 
     <!-- Print button (hidden on print) -->

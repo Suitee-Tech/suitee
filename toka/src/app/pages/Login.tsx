@@ -3,14 +3,14 @@ import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
 import InputMask from "react-input-mask";
-import { 
-  ArrowRight, 
-  ArrowLeft, 
-  Mail, 
-  Lock, 
-  User, 
-  Phone, 
-  Briefcase, 
+import {
+  ArrowRight,
+  ArrowLeft,
+  Mail,
+  Lock,
+  User,
+  Phone,
+  Briefcase,
   CheckCircle,
   Building2,
   ChevronRight,
@@ -55,12 +55,12 @@ export function Login() {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
-  
+
   // Login State
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  
+
   // Register State
   const [step, setStep] = useState(1);
   const [regData, setRegData] = useState({
@@ -95,15 +95,15 @@ export function Login() {
       if (currentStep === 1) {
         step1Schema.parse({ email: regData.email, phone: regData.phone });
       } else if (currentStep === 2) {
-        step2Schema.parse({ 
-          firstName: regData.firstName, 
-          lastName: regData.lastName, 
-          role: regData.role 
+        step2Schema.parse({
+          firstName: regData.firstName,
+          lastName: regData.lastName,
+          role: regData.role
         });
       } else if (currentStep === 3) {
-        step3Schema.parse({ 
-          password: regData.password, 
-          confirmPassword: regData.confirmPassword 
+        step3Schema.parse({
+          password: regData.password,
+          confirmPassword: regData.confirmPassword
         });
       }
       setFieldErrors({});
@@ -167,7 +167,7 @@ export function Login() {
       console.error(err);
       // Map backend errors to fields if possible
       const message = err.response?.data?.message || err.message || "Falha no cadastro.";
-      
+
       if (typeof message === 'string') {
         if (message.toLowerCase().includes("email")) {
           setFieldErrors(prev => ({ ...prev, email: "Este e-mail já está em uso ou é inválido." }));
@@ -201,7 +201,7 @@ export function Login() {
   const updateLoginData = (field: 'email' | 'password', value: string) => {
     if (field === 'email') setLoginEmail(value);
     if (field === 'password') setLoginPassword(value);
-    
+
     if (fieldErrors[field]) {
       setFieldErrors(prev => {
         const newErrors = { ...prev };
@@ -213,19 +213,19 @@ export function Login() {
 
   return (
     <div className="min-h-screen flex bg-white font-sans text-slate-900">
-      
+
       {/* Left side - Banner (Desktop only) */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-slate-900 overflow-hidden">
-        <img 
-          src="https://images.unsplash.com/photo-1764019097365-639b5bd93cb8?auto=format&fit=crop&q=80&w=1080" 
-          alt="Modern Building" 
+        <img
+          src="https://images.unsplash.com/photo-1764019097365-639b5bd93cb8?auto=format&fit=crop&q=80&w=1080"
+          alt="Modern Building"
           className="absolute inset-0 w-full h-full object-cover opacity-50 mix-blend-overlay"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/60 to-transparent"></div>
         <div className="relative z-10 p-16 flex flex-col justify-end h-full">
           <div className="flex items-center gap-2 text-white mb-8">
             <Building2 className="w-8 h-8 text-indigo-400" />
-            <span className="text-2xl font-bold tracking-tight">TOKA CRM</span>
+            <span className="text-2xl font-bold tracking-tight">Toka</span>
           </div>
           <h2 className="text-4xl font-bold text-white leading-tight mb-4">
             {themeSettings.loginTagline || "A plataforma completa para a nova era do mercado imobiliario."}
@@ -238,23 +238,23 @@ export function Login() {
 
       {/* Right side - Form Area */}
       <div className="w-full lg:w-1/2 flex flex-col items-center justify-center p-8 sm:p-12 lg:p-20 overflow-y-auto relative bg-slate-50 lg:bg-white">
-        
+
         {/* Mobile Header */}
         <div className="flex lg:hidden items-center gap-2 mb-10 w-full justify-center">
           <Building2 className="w-8 h-8 text-indigo-600" />
-          <span className="text-2xl font-bold tracking-tight text-slate-900">TOKA CRM</span>
+          <span className="text-2xl font-bold tracking-tight text-slate-900">Toka</span>
         </div>
 
         <div className="w-full max-w-md">
           {/* Toggle Switch */}
           <div className="bg-slate-100 p-1.5 rounded-xl flex mb-10 relative shadow-inner">
-            <div 
+            <div
               className={clsx(
                 "absolute top-1.5 bottom-1.5 w-[calc(50%-6px)] bg-white rounded-lg shadow-sm transition-all duration-300 ease-out",
                 isLogin ? "left-1.5" : "left-[calc(50%+1.5px)]"
               )}
             ></div>
-            <button 
+            <button
               onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); }}
               className={clsx(
                 "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
@@ -263,7 +263,7 @@ export function Login() {
             >
               Entrar
             </button>
-            <button 
+            <button
               onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); }}
               className={clsx(
                 "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
@@ -300,8 +300,8 @@ export function Login() {
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">E-mail Corporativo</label>
                     <div className="relative">
                       <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                      <input 
-                        type="email" 
+                      <input
+                        type="email"
                         required
                         value={loginEmail}
                         onChange={(e) => updateLoginData('email', e.target.value)}
@@ -314,7 +314,7 @@ export function Login() {
                     </div>
                     {fieldErrors.email && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.email}</p>}
                   </div>
-                  
+
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Senha</label>
@@ -322,7 +322,7 @@ export function Login() {
                     </div>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                      <input 
+                      <input
                         type={showPassword ? "text" : "password"}
                         required
                         value={loginPassword}
@@ -333,8 +333,8 @@ export function Login() {
                           fieldErrors.password ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                         )}
                       />
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         onClick={() => setShowPassword(!showPassword)}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                       >
@@ -344,8 +344,8 @@ export function Login() {
                     {fieldErrors.password && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.password}</p>}
                   </div>
 
-                  <button 
-                    type="submit" 
+                  <button
+                    type="submit"
                     disabled={isLoading}
                     className="w-full py-3.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
                   >
@@ -380,19 +380,19 @@ export function Login() {
                   </button>
                   <button type="button" className="flex justify-center items-center gap-2 py-2.5 px-4 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700 shadow-sm">
                     <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.04 2.26-.74 3.58-.74 1.25.04 2.45.54 3.25 1.45-2.82 1.64-2.36 5.53.5 6.64-.7 1.84-1.63 3.84-2.41 4.82zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.32 2.37-2.08 4.31-3.74 4.25z"/>
+                      <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.04 2.26-.74 3.58-.74 1.25.04 2.45.54 3.25 1.45-2.82 1.64-2.36 5.53.5 6.64-.7 1.84-1.63 3.84-2.41 4.82zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.32 2.37-2.08 4.31-3.74 4.25z" />
                     </svg>
                     Apple
                   </button>
                 </div>
-                
+
                 <div className="mt-8 bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex gap-3">
                   <div className="mt-1">
                     <Building2 className="w-5 h-5 text-indigo-600" />
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-indigo-900">Recebeu um convite?</h4>
-                    <p className="text-xs text-indigo-700 mt-0.5">Se a sua imobiliária já usa o TOKA CRM, peça o link de convite para ingressar no time.</p>
+                    <p className="text-xs text-indigo-700 mt-0.5">Se a sua imobiliária já usa o Toka, peça o link de convite para ingressar no time.</p>
                   </div>
                 </div>
               </motion.div>
@@ -442,8 +442,8 @@ export function Login() {
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">E-mail Corporativo</label>
                         <div className="relative">
                           <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                          <input 
-                            type="email" 
+                          <input
+                            type="email"
                             value={regData.email}
                             onChange={(e) => updateRegData('email', e.target.value)}
                             placeholder="nome@suaimobiliaria.com.br"
@@ -459,7 +459,7 @@ export function Login() {
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Telefone / Celular</label>
                         <div className="relative">
                           <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                          <InputMask 
+                          <InputMask
                             mask="(99) 99999-9999"
                             value={regData.phone}
                             onChange={(e) => updateRegData('phone', e.target.value)}
@@ -482,8 +482,8 @@ export function Login() {
                           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Nome</label>
                           <div className="relative">
                             <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                            <input 
-                              type="text" 
+                            <input
+                              type="text"
                               value={regData.firstName}
                               onChange={(e) => updateRegData('firstName', e.target.value)}
                               className={clsx(
@@ -496,8 +496,8 @@ export function Login() {
                         </div>
                         <div>
                           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Sobrenome</label>
-                          <input 
-                            type="text" 
+                          <input
+                            type="text"
                             value={regData.lastName}
                             onChange={(e) => updateRegData('lastName', e.target.value)}
                             className={clsx(
@@ -512,7 +512,7 @@ export function Login() {
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Cargo / Função</label>
                         <div className="relative">
                           <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                          <select 
+                          <select
                             value={regData.role}
                             onChange={(e) => updateRegData('role', e.target.value)}
                             className={clsx(
@@ -538,7 +538,7 @@ export function Login() {
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Senha</label>
                         <div className="relative">
                           <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                          <input 
+                          <input
                             type={showPassword ? "text" : "password"}
                             value={regData.password}
                             onChange={(e) => updateRegData('password', e.target.value)}
@@ -547,8 +547,8 @@ export function Login() {
                               fieldErrors.password ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           />
-                          <button 
-                            type="button" 
+                          <button
+                            type="button"
                             onClick={() => setShowPassword(!showPassword)}
                             className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                           >
@@ -561,7 +561,7 @@ export function Login() {
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Confirme a Senha</label>
                         <div className="relative">
                           <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                          <input 
+                          <input
                             type="password"
                             value={regData.confirmPassword}
                             onChange={(e) => updateRegData('confirmPassword', e.target.value)}
@@ -607,7 +607,7 @@ export function Login() {
 
                 <div className="flex gap-3 mt-8">
                   {step > 1 && (
-                    <button 
+                    <button
                       type="button"
                       onClick={() => setStep(step - 1)}
                       className="px-4 py-3.5 bg-white border border-slate-200 text-slate-700 rounded-xl hover:bg-slate-50 transition-colors font-bold flex items-center justify-center"
@@ -615,7 +615,7 @@ export function Login() {
                       <ArrowLeft className="w-4 h-4" />
                     </button>
                   )}
-                  <button 
+                  <button
                     type="button"
                     onClick={() => {
                       if (step < 4) {
@@ -630,7 +630,7 @@ export function Login() {
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                     ) : (
                       <>
-                        {step === 4 ? "Criar minha conta" : "Continuar"} 
+                        {step === 4 ? "Criar minha conta" : "Continuar"}
                         {step < 4 && <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />}
                       </>
                     )}

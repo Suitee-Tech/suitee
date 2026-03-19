@@ -113,7 +113,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
   const filteredEntries = allEntries.filter((e) => {
     const matchesAction = actionFilter === "Todos" || e.action === actionFilter;
     const matchesEntityType = entityTypeFilter === "Todos" || e.entityType === entityTypeFilter;
-    
+
     // Date range filter
     let matchesDate = true;
     if (dateFrom) {
@@ -122,7 +122,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
     if (dateTo) {
       matchesDate = matchesDate && e.timestamp <= dateTo + "T23:59:59";
     }
-    
+
     let matchesSearch = true;
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
@@ -138,7 +138,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
       const inEntityType = (ENTITY_TYPE_LABELS[e.entityType]?.label || '').toLowerCase().includes(q);
       matchesSearch = inUser || inEntityId || inChanges || inAction || inEntityType;
     }
-    
+
     return matchesAction && matchesEntityType && matchesSearch && matchesDate;
   });
 
@@ -150,16 +150,16 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
     const BOM = "\uFEFF";
     const sep = ";";
     const lines: string[] = [];
-    
+
     // Header
     lines.push(["Data/Hora", "Usuario", "Entidade", "ID", "Acao", "Campo", "Valor Anterior", "Novo Valor"].map(h => `"${h}"`).join(sep));
-    
+
     // Rows - one row per change
     filteredEntries.forEach((entry) => {
       const ts = formatTimestamp(entry.timestamp);
       const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
       const actionLabel = ACTION_CONFIG[entry.action]?.label || entry.action;
-      
+
       entry.changes.forEach((ch) => {
         lines.push([
           `${ts.date} ${ts.time}`,
@@ -173,7 +173,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
         ].map(v => `"${(v || '').replace(/"/g, '""')}"`).join(sep));
       });
     });
-    
+
     const content = BOM + lines.join("\r\n");
     const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -190,7 +190,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
     const now = new Date();
     const dateStr = now.toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
     const timeStr = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    
+
     const tableRows = filteredEntries.map((entry, i) => {
       const ts = formatTimestamp(entry.timestamp);
       const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
@@ -199,7 +199,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
         if (ch.oldValue) return `${ch.field}: ${ch.oldValue} → ${ch.newValue}`;
         return `${ch.field}: ${ch.newValue}`;
       }).join("; ");
-      
+
       return `<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};">
         <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;white-space:nowrap;">${ts.date}<br/><span style="color:#94a3b8;">${ts.time}</span></td>
         <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entry.user}</td>
@@ -209,17 +209,17 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
         <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;max-width:280px;word-break:break-word;">${changesText}</td>
       </tr>`;
     }).join("");
-    
+
     const titleText = entityId
       ? `Historico - ${entityLabel || entityId}`
       : "Historico de Alteracoes Completo";
-    
+
     const filterText = [
       actionFilter !== "Todos" ? `Tipo: ${ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label}` : null,
       entityTypeFilter !== "Todos" ? `Entidade: ${ENTITY_TYPE_LABELS[entityTypeFilter as AuditLogEntry["entityType"]]?.label}` : null,
       searchTerm ? `Busca: "${searchTerm}"` : null,
     ].filter(Boolean).join(" | ");
-    
+
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${titleText}</title>
       <style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } @page { size: landscape; margin: 12mm; } }</style>
     </head><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;max-width:1100px;margin:0 auto;padding:32px;">
@@ -229,7 +229,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
           <p style="font-size:12px;color:#64748b;margin:4px 0 0;">Gerado em ${dateStr} as ${timeStr} | ${filteredEntries.length} registro(s)${filterText ? ` | ${filterText}` : ""}</p>
         </div>
         <div style="text-align:right;">
-          <p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">TOKA CRM</p>
+          <p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">Toka</p>
           <p style="font-size:10px;color:#94a3b8;margin:2px 0 0;">Audit Trail</p>
         </div>
       </div>
@@ -247,10 +247,10 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
         <tbody>${tableRows}</tbody>
       </table>
       <div style="margin-top:24px;text-align:center;font-size:10px;color:#94a3b8;">
-        Documento gerado automaticamente pelo TOKA CRM - Audit Trail
+        Documento gerado automaticamente pelo Toka - Audit Trail
       </div>
     </body></html>`;
-    
+
     const printWindow = window.open("", "_blank");
     if (printWindow) {
       printWindow.document.write(html);
@@ -287,369 +287,369 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
         </div>
       )}
     >
-          {/* Filter Bar */}
-          <div className="px-6 py-3 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between flex-shrink-0 flex-wrap gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Filter className="w-3.5 h-3.5 text-slate-400" />
-              
-              {/* Entity Type Filter - only show when viewing all */}
-              {!entityId && !entityType && (
-                <div className="relative">
-                  <button
-                    onClick={() => { setEntityFilterOpen(!entityFilterOpen); setFilterOpen(false); }}
-                    className="flex items-center gap-1.5 text-sm font-medium text-slate-700 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
-                  >
-                    {entityTypeFilter === "Todos"
-                      ? "Todas as entidades"
-                      : ENTITY_TYPE_LABELS[entityTypeFilter as AuditLogEntry['entityType']]?.label || entityTypeFilter}
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                  </button>
-                  {entityFilterOpen && (
-                    <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[180px] py-1">
-                      {["Todos", "transaction", "contract", "document", "ticket", "deal", "property"].map((t) => (
-                        <button
-                          key={t}
-                          onClick={() => {
-                            setEntityTypeFilter(t);
-                            setEntityFilterOpen(false);
-                          }}
-                          className={clsx(
-                            "w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors",
-                            entityTypeFilter === t
-                              ? "font-bold text-indigo-600 bg-indigo-50"
-                              : "text-slate-700"
-                          )}
-                        >
-                          {t === "Todos"
-                            ? "Todas as entidades"
-                            : ENTITY_TYPE_LABELS[t as AuditLogEntry['entityType']]?.label || t}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+      {/* Filter Bar */}
+      <div className="px-6 py-3 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between flex-shrink-0 flex-wrap gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Filter className="w-3.5 h-3.5 text-slate-400" />
 
-              {/* Action Filter */}
-              <div className="relative">
+          {/* Entity Type Filter - only show when viewing all */}
+          {!entityId && !entityType && (
+            <div className="relative">
               <button
-                onClick={() => { setFilterOpen(!filterOpen); setEntityFilterOpen(false); }}
+                onClick={() => { setEntityFilterOpen(!entityFilterOpen); setFilterOpen(false); }}
                 className="flex items-center gap-1.5 text-sm font-medium text-slate-700 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
               >
-                {actionFilter === "Todos"
-                  ? "Todos os tipos"
-                  : ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label || actionFilter}
+                {entityTypeFilter === "Todos"
+                  ? "Todas as entidades"
+                  : ENTITY_TYPE_LABELS[entityTypeFilter as AuditLogEntry['entityType']]?.label || entityTypeFilter}
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
-              {filterOpen && (
+              {entityFilterOpen && (
                 <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[180px] py-1">
-                  {["Todos", "criacao", "edicao", "status_change", "exclusao"].map((a) => (
+                  {["Todos", "transaction", "contract", "document", "ticket", "deal", "property"].map((t) => (
                     <button
-                      key={a}
+                      key={t}
                       onClick={() => {
-                        setActionFilter(a);
-                        setFilterOpen(false);
+                        setEntityTypeFilter(t);
+                        setEntityFilterOpen(false);
                       }}
                       className={clsx(
                         "w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors",
-                        actionFilter === a
+                        entityTypeFilter === t
                           ? "font-bold text-indigo-600 bg-indigo-50"
                           : "text-slate-700"
                       )}
                     >
-                      {a === "Todos"
-                        ? "Todos os tipos"
-                        : ACTION_CONFIG[a as AuditLogEntry["action"]]?.label || a}
+                      {t === "Todos"
+                        ? "Todas as entidades"
+                        : ENTITY_TYPE_LABELS[t as AuditLogEntry['entityType']]?.label || t}
                     </button>
                   ))}
                 </div>
               )}
-              </div>
-
-              {/* Date Range Filter */}
-              <div className="relative">
-                <button
-                  onClick={() => { setShowDateFilter(!showDateFilter); setFilterOpen(false); setEntityFilterOpen(false); }}
-                  className={clsx(
-                    "flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 border rounded-lg transition-colors",
-                    dateFrom || dateTo
-                      ? "text-indigo-700 bg-indigo-50 border-indigo-200"
-                      : "text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
-                  )}
-                >
-                  <CalendarRange className="w-3.5 h-3.5" />
-                  {dateFrom || dateTo ? "Periodo" : "Periodo"}
-                  {(dateFrom || dateTo) && (
-                    <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />
-                  )}
-                </button>
-                {showDateFilter && (
-                  <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 p-3 min-w-[260px]">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">Filtrar por periodo</p>
-                    <div className="space-y-2">
-                      <div>
-                        <label className="text-xs text-slate-500 mb-0.5 block">De</label>
-                        <input
-                          type="date"
-                          value={dateFrom}
-                          onChange={(e) => setDateFrom(e.target.value)}
-                          className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-500 mb-0.5 block">Ate</label>
-                        <input
-                          type="date"
-                          value={dateTo}
-                          onChange={(e) => setDateTo(e.target.value)}
-                          className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between pt-1">
-                        <button
-                          onClick={() => { setDateFrom(""); setDateTo(""); }}
-                          className="text-xs text-slate-500 hover:text-slate-700 transition-colors"
-                        >
-                          Limpar
-                        </button>
-                        <button
-                          onClick={() => setShowDateFilter(false)}
-                          className="text-xs font-bold text-indigo-600 hover:text-indigo-700 px-3 py-1 bg-indigo-50 rounded-lg transition-colors"
-                        >
-                          Aplicar
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
             </div>
-            <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">
-              Ordenado por data
-            </span>
-          </div>
+          )}
 
-          {/* Search Bar */}
-          <div className="px-6 py-2.5 border-b border-slate-100 flex-shrink-0">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Buscar por usuario, ID, campo ou valor..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all placeholder:text-slate-400"
-              />
-              {searchTerm && (
-                <button
-                  onClick={() => setSearchTerm("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200 transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Timeline */}
-          <div className="flex-1 overflow-y-auto px-6 py-4">
-            {filteredEntries.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-48 text-center">
-                <History className="w-10 h-10 text-slate-300 mb-3" />
-                <p className="text-sm font-medium text-slate-500">
-                  Nenhum registro de alteracao encontrado
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  {searchTerm
-                    ? "Tente ajustar os termos da busca"
-                    : actionFilter !== "Todos" || entityTypeFilter !== "Todos" || dateFrom || dateTo
-                      ? "Tente remover os filtros aplicados"
-                      : "O historico sera preenchido automaticamente"}
-                </p>
-              </div>
-            ) : (
-              <div className="relative">
-                {/* Vertical line */}
-                <div className="absolute left-[19px] top-3 bottom-3 w-px bg-slate-200" />
-
-                <div className="space-y-1">
-                  {filteredEntries.map((entry, idx) => {
-                    const config = ACTION_CONFIG[entry.action];
-                    const Icon = config.icon;
-                    const ts = formatTimestamp(entry.timestamp);
-                    const isExpanded = expandedEntry === entry.id;
-
-                    return (
-                      <div key={entry.id} className="relative pl-12">
-                        {/* Dot on timeline */}
-                        <div
-                          className={clsx(
-                            "absolute left-[11px] top-4 w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center z-10",
-                            config.bg,
-                            config.border
-                          )}
-                        >
-                          <div
-                            className={clsx(
-                              "w-2 h-2 rounded-full",
-                              entry.action === "criacao"
-                                ? "bg-emerald-500"
-                                : entry.action === "edicao"
-                                  ? "bg-indigo-500"
-                                  : entry.action === "status_change"
-                                    ? "bg-amber-500"
-                                    : "bg-rose-500"
-                            )}
-                          />
-                        </div>
-
-                        <button
-                          onClick={() => toggleExpand(entry.id)}
-                          className={clsx(
-                            "w-full text-left p-3 rounded-xl border transition-all",
-                            isExpanded
-                              ? "bg-white border-slate-200 shadow-sm"
-                              : "bg-transparent border-transparent hover:bg-slate-50 hover:border-slate-200"
-                          )}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span
-                                className={clsx(
-                                  "inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md border",
-                                  config.bg,
-                                  config.color,
-                                  config.border
-                                )}
-                              >
-                                <Icon className="w-3 h-3" />
-                                {config.label}
-                              </span>
-                              {!entityId && (
-                                <>
-                                  <span className={clsx(
-                                    "text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200",
-                                    ENTITY_TYPE_LABELS[entry.entityType]?.bg || "bg-slate-100",
-                                    ENTITY_TYPE_LABELS[entry.entityType]?.color || "text-slate-500"
-                                  )}>
-                                    {ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType}
-                                  </span>
-                                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                                    {entry.entityId}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              <span className="text-[10px] text-slate-400">{ts.relative}</span>
-                              {isExpanded ? (
-                                <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
-                              ) : (
-                                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Summary line */}
-                          <p className="text-xs text-slate-600 mt-1.5">
-                            {entry.changes.length === 1
-                              ? `Campo "${entry.changes[0].field}" alterado`
-                              : `${entry.changes.length} campos alterados`}
-                          </p>
-
-                          {/* Expanded details */}
-                          {isExpanded && (
-                            <motion.div
-                              initial={{ opacity: 0, height: 0 }}
-                              animate={{ opacity: 1, height: "auto" }}
-                              className="mt-3 space-y-3"
-                            >
-                              {/* User + DateTime */}
-                              <div className="flex items-center gap-3 text-xs text-slate-500">
-                                <div className="flex items-center gap-1.5">
-                                  <User className="w-3.5 h-3.5 text-slate-400" />
-                                  <span className="font-medium">{entry.user}</span>
-                                </div>
-                                <span className="text-slate-300">|</span>
-                                <div className="flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>
-                                    {ts.date} as {ts.time}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Changes */}
-                              <div className="space-y-2">
-                                {entry.changes.map((ch, ci) => (
-                                  <div
-                                    key={ci}
-                                    className="bg-slate-50 rounded-lg p-2.5 border border-slate-100"
-                                  >
-                                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                                      {ch.field}
-                                    </p>
-                                    <div className="flex items-center gap-2 text-xs">
-                                      {ch.oldValue ? (
-                                        <>
-                                          <span className="px-2 py-0.5 bg-rose-50 text-rose-700 rounded border border-rose-100 font-medium line-through">
-                                            {ch.oldValue}
-                                          </span>
-                                          <ArrowRight className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">
-                                            {ch.newValue}
-                                          </span>
-                                        </>
-                                      ) : (
-                                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">
-                                          {ch.newValue}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </motion.div>
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+          {/* Action Filter */}
+          <div className="relative">
+            <button
+              onClick={() => { setFilterOpen(!filterOpen); setEntityFilterOpen(false); }}
+              className="flex items-center gap-1.5 text-sm font-medium text-slate-700 px-3 py-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+            >
+              {actionFilter === "Todos"
+                ? "Todos os tipos"
+                : ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label || actionFilter}
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+            {filterOpen && (
+              <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[180px] py-1">
+                {["Todos", "criacao", "edicao", "status_change", "exclusao"].map((a) => (
+                  <button
+                    key={a}
+                    onClick={() => {
+                      setActionFilter(a);
+                      setFilterOpen(false);
+                    }}
+                    className={clsx(
+                      "w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors",
+                      actionFilter === a
+                        ? "font-bold text-indigo-600 bg-indigo-50"
+                        : "text-slate-700"
+                    )}
+                  >
+                    {a === "Todos"
+                      ? "Todos os tipos"
+                      : ACTION_CONFIG[a as AuditLogEntry["action"]]?.label || a}
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
-          {/* Footer */}
-          <div className="px-6 py-3 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handleExportCSV()}
-                disabled={filteredEntries.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Exportar CSV"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
-              </button>
-              <button
-                onClick={() => handleExportPDF()}
-                disabled={filteredEntries.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Exportar PDF"
-              >
-                <FileTextIcon className="w-3.5 h-3.5" /> PDF
-              </button>
-              <span className="text-[10px] text-slate-400 ml-1">
-                {filteredEntries.length} registro(s)
-              </span>
-            </div>
+          {/* Date Range Filter */}
+          <div className="relative">
             <button
-              onClick={onClose}
-              className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors"
+              onClick={() => { setShowDateFilter(!showDateFilter); setFilterOpen(false); setEntityFilterOpen(false); }}
+              className={clsx(
+                "flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 border rounded-lg transition-colors",
+                dateFrom || dateTo
+                  ? "text-indigo-700 bg-indigo-50 border-indigo-200"
+                  : "text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
+              )}
             >
-              Fechar
+              <CalendarRange className="w-3.5 h-3.5" />
+              {dateFrom || dateTo ? "Periodo" : "Periodo"}
+              {(dateFrom || dateTo) && (
+                <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />
+              )}
             </button>
+            {showDateFilter && (
+              <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 p-3 min-w-[260px]">
+                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">Filtrar por periodo</p>
+                <div className="space-y-2">
+                  <div>
+                    <label className="text-xs text-slate-500 mb-0.5 block">De</label>
+                    <input
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => setDateFrom(e.target.value)}
+                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 mb-0.5 block">Ate</label>
+                    <input
+                      type="date"
+                      value={dateTo}
+                      onChange={(e) => setDateTo(e.target.value)}
+                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      onClick={() => { setDateFrom(""); setDateTo(""); }}
+                      className="text-xs text-slate-500 hover:text-slate-700 transition-colors"
+                    >
+                      Limpar
+                    </button>
+                    <button
+                      onClick={() => setShowDateFilter(false)}
+                      className="text-xs font-bold text-indigo-600 hover:text-indigo-700 px-3 py-1 bg-indigo-50 rounded-lg transition-colors"
+                    >
+                      Aplicar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
+        </div>
+        <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">
+          Ordenado por data
+        </span>
+      </div>
+
+      {/* Search Bar */}
+      <div className="px-6 py-2.5 border-b border-slate-100 flex-shrink-0">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar por usuario, ID, campo ou valor..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all placeholder:text-slate-400"
+          />
+          {searchTerm && (
+            <button
+              onClick={() => setSearchTerm("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Timeline */}
+      <div className="flex-1 overflow-y-auto px-6 py-4">
+        {filteredEntries.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-48 text-center">
+            <History className="w-10 h-10 text-slate-300 mb-3" />
+            <p className="text-sm font-medium text-slate-500">
+              Nenhum registro de alteracao encontrado
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              {searchTerm
+                ? "Tente ajustar os termos da busca"
+                : actionFilter !== "Todos" || entityTypeFilter !== "Todos" || dateFrom || dateTo
+                  ? "Tente remover os filtros aplicados"
+                  : "O historico sera preenchido automaticamente"}
+            </p>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Vertical line */}
+            <div className="absolute left-[19px] top-3 bottom-3 w-px bg-slate-200" />
+
+            <div className="space-y-1">
+              {filteredEntries.map((entry, idx) => {
+                const config = ACTION_CONFIG[entry.action];
+                const Icon = config.icon;
+                const ts = formatTimestamp(entry.timestamp);
+                const isExpanded = expandedEntry === entry.id;
+
+                return (
+                  <div key={entry.id} className="relative pl-12">
+                    {/* Dot on timeline */}
+                    <div
+                      className={clsx(
+                        "absolute left-[11px] top-4 w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center z-10",
+                        config.bg,
+                        config.border
+                      )}
+                    >
+                      <div
+                        className={clsx(
+                          "w-2 h-2 rounded-full",
+                          entry.action === "criacao"
+                            ? "bg-emerald-500"
+                            : entry.action === "edicao"
+                              ? "bg-indigo-500"
+                              : entry.action === "status_change"
+                                ? "bg-amber-500"
+                                : "bg-rose-500"
+                        )}
+                      />
+                    </div>
+
+                    <button
+                      onClick={() => toggleExpand(entry.id)}
+                      className={clsx(
+                        "w-full text-left p-3 rounded-xl border transition-all",
+                        isExpanded
+                          ? "bg-white border-slate-200 shadow-sm"
+                          : "bg-transparent border-transparent hover:bg-slate-50 hover:border-slate-200"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={clsx(
+                              "inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md border",
+                              config.bg,
+                              config.color,
+                              config.border
+                            )}
+                          >
+                            <Icon className="w-3 h-3" />
+                            {config.label}
+                          </span>
+                          {!entityId && (
+                            <>
+                              <span className={clsx(
+                                "text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200",
+                                ENTITY_TYPE_LABELS[entry.entityType]?.bg || "bg-slate-100",
+                                ENTITY_TYPE_LABELS[entry.entityType]?.color || "text-slate-500"
+                              )}>
+                                {ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType}
+                              </span>
+                              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                                {entry.entityId}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <span className="text-[10px] text-slate-400">{ts.relative}</span>
+                          {isExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Summary line */}
+                      <p className="text-xs text-slate-600 mt-1.5">
+                        {entry.changes.length === 1
+                          ? `Campo "${entry.changes[0].field}" alterado`
+                          : `${entry.changes.length} campos alterados`}
+                      </p>
+
+                      {/* Expanded details */}
+                      {isExpanded && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          className="mt-3 space-y-3"
+                        >
+                          {/* User + DateTime */}
+                          <div className="flex items-center gap-3 text-xs text-slate-500">
+                            <div className="flex items-center gap-1.5">
+                              <User className="w-3.5 h-3.5 text-slate-400" />
+                              <span className="font-medium">{entry.user}</span>
+                            </div>
+                            <span className="text-slate-300">|</span>
+                            <div className="flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-slate-400" />
+                              <span>
+                                {ts.date} as {ts.time}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Changes */}
+                          <div className="space-y-2">
+                            {entry.changes.map((ch, ci) => (
+                              <div
+                                key={ci}
+                                className="bg-slate-50 rounded-lg p-2.5 border border-slate-100"
+                              >
+                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                                  {ch.field}
+                                </p>
+                                <div className="flex items-center gap-2 text-xs">
+                                  {ch.oldValue ? (
+                                    <>
+                                      <span className="px-2 py-0.5 bg-rose-50 text-rose-700 rounded border border-rose-100 font-medium line-through">
+                                        {ch.oldValue}
+                                      </span>
+                                      <ArrowRight className="w-3 h-3 text-slate-400 flex-shrink-0" />
+                                      <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">
+                                        {ch.newValue}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">
+                                      {ch.newValue}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </motion.div>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="px-6 py-3 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleExportCSV()}
+            disabled={filteredEntries.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Exportar CSV"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
+          </button>
+          <button
+            onClick={() => handleExportPDF()}
+            disabled={filteredEntries.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Exportar PDF"
+          >
+            <FileTextIcon className="w-3.5 h-3.5" /> PDF
+          </button>
+          <span className="text-[10px] text-slate-400 ml-1">
+            {filteredEntries.length} registro(s)
+          </span>
+        </div>
+        <button
+          onClick={onClose}
+          className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors"
+        >
+          Fechar
+        </button>
+      </div>
     </ExpandableSidePanel>
   );
 }
