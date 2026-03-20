@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
 import { useTheme } from "../context/ThemeContext";
+import tokaIcon from "../../../public/icon.png";
 
 const companySchema = z.object({
   name: z.string().min(2, "Nome da empresa é obrigatório"),
@@ -192,9 +193,9 @@ export function Empresas() {
             <div className="flex items-center gap-4">
               <div className={clsx(
                 "w-14 h-14 rounded-xl flex items-center justify-center shrink-0",
-                dark ? "bg-indigo-900/60" : "bg-indigo-100"
+                dark ? "bg-slate-800" : "bg-white border border-slate-200"
               )}>
-                <Building2 className={clsx("w-7 h-7", dark ? "text-indigo-400" : "text-indigo-600")} />
+                <img src={tokaIcon} alt="Logo" className="w-8 h-8 object-contain opacity-80" />
               </div>
               <div className="flex-1 min-w-0">
                 <h3 className={clsx("text-lg font-bold truncate", dark ? "text-slate-100" : "text-slate-900")}>
@@ -247,16 +248,14 @@ export function Empresas() {
             >
               <div className="flex items-center gap-4">
                 <div className={clsx(
-                  "w-12 h-12 rounded-xl flex items-center justify-center shrink-0",
+                  "w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden",
                   isActive
-                    ? dark ? "bg-indigo-900/60" : "bg-indigo-100"
-                    : dark ? "bg-slate-700" : "bg-slate-100"
+                    ? dark ? "bg-slate-700" : "bg-white border border-slate-200"
+                    : dark ? "bg-slate-700/50" : "bg-slate-50 border border-slate-100"
                 )}>
-                  <Building2 className={clsx(
-                    "w-6 h-6",
-                    isActive
-                      ? dark ? "text-indigo-400" : "text-indigo-600"
-                      : dark ? "text-slate-500" : "text-slate-400"
+                  <img src={tokaIcon} alt="Logo" className={clsx(
+                    "w-6 h-6 object-contain",
+                    isActive ? "opacity-80" : "opacity-40 grayscale"
                   )} />
                 </div>
 
@@ -345,7 +344,7 @@ export function Empresas() {
             "text-center py-16 rounded-2xl border-2 border-dashed",
             dark ? "border-slate-700" : "border-slate-200"
           )}>
-            <Building2 className={clsx("w-12 h-12 mx-auto mb-4", dark ? "text-slate-600" : "text-slate-300")} />
+            <img src={tokaIcon} alt="Logo" className={clsx("w-12 h-12 mx-auto mb-4 object-contain opacity-40 grayscale", dark ? "" : "opacity-30")} />
             <h3 className={clsx("text-lg font-bold mb-1", dark ? "text-slate-300" : "text-slate-700")}>
               Nenhuma empresa cadastrada
             </h3>
@@ -411,9 +410,9 @@ export function Empresas() {
                   <div className="flex items-center gap-3">
                     <div className={clsx(
                       "w-10 h-10 rounded-xl flex items-center justify-center",
-                      dark ? "bg-indigo-900/60" : "bg-indigo-100"
+                      dark ? "bg-slate-700" : "bg-slate-100"
                     )}>
-                      <Building2 className={clsx("w-5 h-5", dark ? "text-indigo-400" : "text-indigo-600")} />
+                      <img src={tokaIcon} alt="Logo" className="w-5 h-5 object-contain opacity-50 grayscale" />
                     </div>
                     <div>
                       <h2 className={clsx("text-lg font-bold", dark ? "text-slate-100" : "text-slate-900")}>
@@ -474,9 +473,9 @@ export function Empresas() {
                           <div className="text-center mb-6">
                             <div className={clsx(
                               "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
-                              dark ? "bg-indigo-900/60 text-indigo-400" : "bg-indigo-50 text-indigo-600"
+                              dark ? "bg-slate-700" : "bg-slate-100"
                             )}>
-                              <Building2 className="w-7 h-7" />
+                              <img src={tokaIcon} alt="Logo" className="w-8 h-8 object-contain opacity-50 grayscale" />
                             </div>
                             <h3 className={clsx("text-xl font-bold mb-1", dark ? "text-slate-100" : "text-slate-900")}>
                               Dados da Empresa

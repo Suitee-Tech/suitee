@@ -22,6 +22,7 @@ import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { dealService, ChecklistItemDTO } from "../services/deal.service";
 import { unwrapApiData } from "../services/api";
+import tokaIcon from "../../../public/icon.png";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -214,8 +215,8 @@ function LoginScreen({
         {/* Logo */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
-            <div className="w-10 h-10 bg-slate-800 rounded-lg flex items-center justify-center">
-              <Building2 className="w-5 h-5 text-white" />
+            <div className="w-10 h-10 rounded-lg flex items-center justify-center">
+              <img src={tokaIcon} alt="Toka Logo" className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-slate-800 tracking-tight">Toka</span>
           </div>
@@ -440,8 +441,8 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-slate-800 rounded-lg flex items-center justify-center">
-              <Building2 className="w-4 h-4 text-white" />
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center">
+              <img src={tokaIcon} alt="Toka Logo" className="w-6 h-6 object-contain" />
             </div>
             <div className="hidden sm:block">
               <p className="text-sm font-bold text-slate-900">{MOCK_CLIENT.name}</p>

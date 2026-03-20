@@ -2,6 +2,8 @@ import { useNavigate } from "react-router";
 import { Building2, Plus, ArrowRight, LogOut, ChevronRight } from "lucide-react";
 import { motion } from "motion/react";
 import { useAuth } from "../context/AuthContext";
+import tokaLogo from "../../assets/logo.png";
+import tokaIcon from "../../../public/icon.png";
 
 export function CompanySelection() {
   const navigate = useNavigate();
@@ -22,8 +24,7 @@ export function CompanySelection() {
       {/* Top Bar */}
       <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 text-slate-900">
-          <Building2 className="w-6 h-6 text-indigo-600" />
-          <span className="text-xl font-bold tracking-tight">Toka</span>
+          <img src={tokaLogo} alt="Toka Logo" className="h-6 object-contain" />
         </div>
         <button
           onClick={logout}
@@ -42,8 +43,8 @@ export function CompanySelection() {
           className="w-full max-w-2xl"
         >
           <div className="text-center mb-10">
-            <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4 text-indigo-600">
-              <Building2 className="w-8 h-8" />
+            <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+              <img src={tokaIcon} alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
             </div>
             <h1 className="text-3xl font-bold text-slate-900 mb-2">Selecione seu Workspace</h1>
             <p className="text-slate-500">Sua conta está vinculada a múltiplos ambientes. Escolha qual imobiliária deseja acessar agora.</p>
@@ -59,9 +60,8 @@ export function CompanySelection() {
                 onClick={() => handleSelectCompany(company.id)}
                 className="w-full bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all flex items-center gap-5 group text-left relative overflow-hidden"
               >
-                <div className="w-16 h-16 rounded-xl bg-slate-100 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center">
-                  {/* Placeholder image or company logo */}
-                  <Building2 className="w-8 h-8 text-slate-400" />
+                <div className="w-16 h-16 rounded-xl bg-slate-50 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center p-3">
+                  <img src={tokaIcon} alt="Company Logo Placeholder" className="w-full h-full object-contain opacity-40 grayscale" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">{company.name}</h3>
