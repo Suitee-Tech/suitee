@@ -62,6 +62,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useEffect } from "react";
+import tokaIcon from "../../../public/icon.png";
 
 // ============================================================
 // TYPES
@@ -780,11 +781,13 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
           <div className="flex items-center gap-6 pb-6 border-b border-slate-100">
             <div className="w-24 h-24 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center shrink-0 overflow-hidden">
               {company.logoPreview ? (
-                <div className="w-full h-full bg-indigo-600 flex items-center justify-center">
-                  <span className="text-white font-bold text-xl">TK</span>
+                <div className="w-full h-full flex items-center justify-center p-2 bg-white">
+                  <img src={company.logoPreview} alt="Logo da Empresa" className="w-full h-full object-contain" />
                 </div>
               ) : (
-                <Building2 className="w-8 h-8 text-slate-400" />
+                <div className="w-full h-full bg-slate-50 flex items-center justify-center opacity-50 p-4">
+                  <img src={tokaIcon} alt="Logo Padrao" className="w-full h-full object-contain opacity-50 grayscale" />
+                </div>
               )}
             </div>
             <div className="space-y-2">
