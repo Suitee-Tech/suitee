@@ -47,8 +47,8 @@ type BrokerParticipation struct {
 type Deal struct {
 	ID        string `json:"id" bson:"_id"`
 	DisplayID string `json:"display_id,omitempty" bson:"display_id,omitempty"`
-	Type   Type   `json:"type" bson:"type" validate:"required"`
-	Status Status `json:"status" bson:"status" validate:"required"`
+	Type      Type   `json:"type" bson:"type" validate:"required"`
+	Status    Status `json:"status" bson:"status" validate:"required"`
 
 	PropertyID string `json:"property_id" bson:"property_id" validate:"required"`
 	OwnerID    string `json:"owner_id" bson:"owner_id" validate:"required"`
@@ -68,24 +68,24 @@ type Deal struct {
 	// for history and commission split purposes
 	BrokerParticipations []BrokerParticipation `json:"broker_participations,omitempty" bson:"broker_participations,omitempty"`
 
-	Documents    []Document   `json:"documents,omitempty" bson:"documents,omitempty"`
-	History      []History    `json:"history,omitempty" bson:"history,omitempty"`
-	Proposals    []Proposal   `json:"proposals,omitempty" bson:"proposals,omitempty"`
-	DueDiligence DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
-	Signers      []Signer     `json:"signers,omitempty" bson:"signers,omitempty"`
+	Documents    []Document      `json:"documents,omitempty" bson:"documents,omitempty"`
+	History      []History       `json:"history,omitempty" bson:"history,omitempty"`
+	Proposals    []Proposal      `json:"proposals,omitempty" bson:"proposals,omitempty"`
+	DueDiligence *DueDiligence   `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
+	Signers      []Signer        `json:"signers,omitempty" bson:"signers,omitempty"`
 	Checklist    []ChecklistItem `json:"checklist,omitempty" bson:"checklist,omitempty"`
 }
 
 type DocumentType string
 
 const (
-	DocumentTypeIdentity     DocumentType = "IDENTITY"      // RG, CPF
-	DocumentTypeIncome       DocumentType = "INCOME"        // Comprovante de Renda
-	DocumentTypeResidence    DocumentType = "RESIDENCE"     // Comprovante de Residência
-	DocumentTypeProperty     DocumentType = "PROPERTY"      // Matrícula, IPTU
-	DocumentTypeContract     DocumentType = "CONTRACT"      // Minuta do Contrato
+	DocumentTypeIdentity       DocumentType = "IDENTITY"        // RG, CPF
+	DocumentTypeIncome         DocumentType = "INCOME"          // Comprovante de Renda
+	DocumentTypeResidence      DocumentType = "RESIDENCE"       // Comprovante de Residência
+	DocumentTypeProperty       DocumentType = "PROPERTY"        // Matrícula, IPTU
+	DocumentTypeContract       DocumentType = "CONTRACT"        // Minuta do Contrato
 	DocumentTypeSignedContract DocumentType = "SIGNED_CONTRACT" // Contrato Assinado
-	DocumentTypeOther        DocumentType = "OTHER"
+	DocumentTypeOther          DocumentType = "OTHER"
 )
 
 type DocumentStatus string
@@ -260,6 +260,9 @@ func (d *Deal) AddProposal(value float64, paymentMethod string, installments int
 }
 
 func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status string) {
+	if d.DueDiligence == nil {
+		d.DueDiligence = &DueDiligence{}
+	}
 	d.DueDiligence.UpdatedAt = time.Now()
 	if score != nil {
 		d.DueDiligence.ScoreSerasa = score
