@@ -31,6 +31,8 @@ const (
 	RoleInquilino    SignatoryRole = "inquilino"
 	RoleProprietario SignatoryRole = "proprietario"
 	RoleFiador       SignatoryRole = "fiador"
+	RoleLocador      SignatoryRole = "locador"
+	RoleLocatario    SignatoryRole = "locatario"
 
 	RoleComprador SignatoryRole = "comprador"
 	RoleVendedor  SignatoryRole = "vendedor"
@@ -100,14 +102,14 @@ func ValidateSignatories(contractType ContractType, signatories []Signatory) err
 		switch contractType {
 		case TypeVenda:
 			switch sig.Role {
-			case RoleComprador, RoleVendedor, RoleAvalista, RoleTestemunha:
+			case RoleComprador, RoleVendedor, RoleAvalista, RoleTestemunha, RoleProprietario:
 				// Valid
 			default:
 				return fmt.Errorf("invalid signatory role '%s' for sale contract", sig.Role)
 			}
 		case TypeLocacao:
 			switch sig.Role {
-			case RoleInquilino, RoleProprietario, RoleFiador, RoleTestemunha:
+			case RoleInquilino, RoleProprietario, RoleFiador, RoleTestemunha, RoleLocador, RoleLocatario:
 				// Valid
 			default:
 				return fmt.Errorf("invalid signatory role '%s' for rental contract", sig.Role)

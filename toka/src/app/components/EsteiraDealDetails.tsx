@@ -1016,8 +1016,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
   const mapLeadRoleToSignerRole = (leadRole: string, dealType?: string): string | null => {
     switch (leadRole) {
-      case 'buyer': return dealType === 'SALE' ? 'comprador' : 'inquilino';
-      case 'owner': return dealType === 'SALE' ? 'vendedor' : 'proprietario';
+      case 'buyer': return dealType === 'SALE' ? 'comprador' : 'locatario';
+      case 'owner': return dealType === 'SALE' ? 'vendedor' : 'locador';
       case 'tenant': return 'inquilino';
       case 'guarantor': return dealType === 'SALE' ? 'avalista' : 'fiador';
       default: return null;
@@ -1539,6 +1539,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                     <option value="inquilino">Inquilino</option>
                     <option value="proprietario">Proprietário</option>
                     <option value="fiador">Fiador</option>
+                    <option value="locador">Locador</option>
+                    <option value="locatario">Locatário</option>
                     <option value="testemunha">Testemunha</option>
                   </>
                 )}

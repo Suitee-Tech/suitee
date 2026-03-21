@@ -363,6 +363,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
     if (roleLower === 'seller') return 'Vendedor';
     if (roleLower === 'tenant') return 'Inquilino';
     if (roleLower === 'landlord') return 'Proprietario';
+    if (roleLower === 'owner') return 'Locador';
     if (roleLower === 'guarantor') return 'Fiador';
     return null;
   };
@@ -373,6 +374,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
       seller: 'Vendedor',
       tenant: 'Inquilino',
       landlord: 'Proprietário',
+      owner: 'Locador',
       guarantor: 'Fiador'
     };
     return map[role?.toLowerCase()] || role || 'Desconhecido';
@@ -383,7 +385,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
     if (r === 'buyer') return 'bg-blue-100 text-blue-700';
     if (r === 'seller') return 'bg-purple-100 text-purple-700';
     if (r === 'tenant') return 'bg-emerald-100 text-emerald-700';
-    if (r === 'landlord') return 'bg-amber-100 text-amber-700';
+    if (r === 'landlord' || r === 'owner') return 'bg-amber-100 text-amber-700';
     if (r === 'guarantor') return 'bg-rose-100 text-rose-700';
     return 'bg-slate-100 text-slate-700';
   };
@@ -989,8 +991,13 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
                           >
                             <option>Inquilino</option>
                             <option>Proprietario</option>
+                            <option>Locador</option>
+                            <option>Locatário</option>
+                            <option>Comprador</option>
+                            <option>Vendedor</option>
                             <option>Testemunha</option>
                             <option>Fiador</option>
+                            <option>Avalista</option>
                             <option>Representante Legal</option>
                           </select>
                           <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
