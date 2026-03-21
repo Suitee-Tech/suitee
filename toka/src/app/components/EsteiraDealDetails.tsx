@@ -1024,13 +1024,23 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     }
   };
 
+  const getAutoRoleByContext = (dealType?: string): string => {
+    return dealType === 'SALE' ? 'comprador' : 'inquilino';
+  };
+
   const handleSelectLead = (lead: ApiLead) => {
     setSelectedLead(lead);
     setName(lead.name);
     setEmail(lead.email);
     if (lead.role) {
       const signerRole = mapLeadRoleToSignerRole(lead.role, dealDetails?.type);
-      if (signerRole) setRole(signerRole);
+      if (signerRole) {
+        setRole(signerRole);
+      } else {
+        setRole(getAutoRoleByContext(dealDetails?.type));
+      }
+    } else {
+      setRole(getAutoRoleByContext(dealDetails?.type));
     }
     setLeadComboOpen(false);
   };
