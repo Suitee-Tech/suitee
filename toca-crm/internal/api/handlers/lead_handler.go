@@ -221,9 +221,11 @@ func (h *LeadHandler) List(c *gin.Context) {
 	var isClient *bool
 	if isClientStr := c.Query("is_client"); isClientStr != "" {
 		val, err := strconv.ParseBool(isClientStr)
-		if err == nil {
-			isClient = &val
+		if err != nil {
+			response.ValidationError(c, "invalid is_client value")
+			return
 		}
+		isClient = &val
 	}
 
 	// Try to get tenant ID from context

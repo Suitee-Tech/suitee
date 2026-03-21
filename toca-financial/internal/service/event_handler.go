@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -63,10 +64,6 @@ func NewContractSignedEventHandler(chargeService *ChargeService, transferService
 		contractID, _ := payload["contract_id"].(string)
 		tenantID, _ := payload["tenant_id"].(string)
 
-		if dealID == "" || contractID == "" {
-			return nil
-		}
-		
 		// Map JSON floats properly
 		value := 0.0
 		if v, ok := payload["value"].(float64); ok {
@@ -82,7 +79,7 @@ func NewContractSignedEventHandler(chargeService *ChargeService, transferService
 		ownerID, _ := payload["owner_id"].(string)
 		propertyID, _ := payload["property_id"].(string)
 
-		// Business Rules Validations
+		// Business Rules Validations - Return Early
 		if value <= 0 {
 			return fmt.Errorf("invalid contract value: must be greater than 0")
 		}
@@ -93,8 +90,12 @@ func NewContractSignedEventHandler(chargeService *ChargeService, transferService
 			return fmt.Errorf("invalid contract parties: customer and owner are required")
 		}
 
+		if dealID == "" || contractID == "" {
+			return fmt.Errorf("invalid contract payload: deal_id and contract_id are required")
+		}
+
 		// Audit Log
-		fmt.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%)\n", contractID, dealType, value, commissionPct)
+		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n", contractID, dealType, value, commissionPct, tenantID)
 
 		// 1. Generate Charge
 		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
