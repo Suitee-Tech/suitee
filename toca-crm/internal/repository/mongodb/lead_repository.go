@@ -82,7 +82,7 @@ func (r *LeadRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string) ([]*lead.Lead, int64, error) {
+func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool) ([]*lead.Lead, int64, error) {
 	// Build filter with optional tenant ID
 	filter := bson.M{}
 	if tenantID != "" {
@@ -100,6 +100,14 @@ func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offse
 			{"name": bson.M{"$regex": search, "$options": "i"}},
 			{"email": bson.M{"$regex": search, "$options": "i"}},
 		}
+	}
+	
+	if role != "" {
+		filter["role"] = role
+	}
+	
+	if isClient != nil {
+		filter["is_client"] = *isClient
 	}
 
 	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})

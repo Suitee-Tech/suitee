@@ -306,9 +306,9 @@ func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 }
 
 type AddSignerRequest struct {
-	Name  string `json:"name" binding:"required"`
-	Email string `json:"email" binding:"required,email"`
-	Role  string `json:"role" binding:"required"`
+	Name  string             `json:"name" binding:"required"`
+	Email string             `json:"email" binding:"required,email"`
+	Role  deal.SignatoryRole `json:"role" binding:"required"`
 }
 
 // AddSigner godoc

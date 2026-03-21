@@ -118,12 +118,34 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 
 	// Publish Event if signed
 	if allSigned {
-		event := contract.ContractSignedEvent{
-			ContractID: c.ID,
-			DealID:     c.DealID,
-			TenantID:   c.TenantID,
-			SignedAt:   now.Format(time.RFC3339),
+		// Fetch deal to enrich event
+		d, _ := s.dealRepo.GetByID(ctx, c.DealID)
+		
+		var event contract.ContractSignedEvent
+		event.ContractID = c.ID
+		event.DealID = c.DealID
+		event.TenantID = c.TenantID
+		event.SignedAt = now.Format(time.RFC3339)
+		
+		if d != nil {
+			event.Type = string(d.Type)
+			event.Value = d.Value
+			event.CommissionPct = d.Commission
+			event.CustomerID = d.CustomerID
+			event.OwnerID = d.OwnerID
+			event.PropertyID = d.PropertyID
+			
+			var bps []contract.BrokerParticipationPayload
+			for _, bp := range d.BrokerParticipations {
+				bps = append(bps, contract.BrokerParticipationPayload{
+					BrokerID:   bp.BrokerID,
+					Role:       string(bp.Role),
+					Percentage: bp.Percentage,
+				})
+			}
+			event.BrokerParticipations = bps
 		}
+
 		// Fire and forget or handle error? For now log error if fails but return success
 		if err := s.eventBus.Publish(ctx, event); err != nil {
 			// Log error

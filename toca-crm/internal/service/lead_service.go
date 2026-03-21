@@ -43,8 +43,8 @@ func (s *LeadService) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)
 }
 
-func (s *LeadService) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string) ([]*lead.Lead, int64, error) {
-	return s.repo.List(ctx, tenantID, limit, offset, status, search)
+func (s *LeadService) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool) ([]*lead.Lead, int64, error) {
+	return s.repo.List(ctx, tenantID, limit, offset, status, search, role, isClient)
 }
 
 func (s *LeadService) GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, float64, error) {

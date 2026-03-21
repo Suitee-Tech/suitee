@@ -22,15 +22,16 @@ func NewTransferHandler(service *service.TransferService) *TransferHandler {
 }
 
 type CreateTransferRequest struct {
-	ContractID            string              `json:"contract_id" binding:"required"`
-	OwnerID               string              `json:"owner_id" binding:"required"`
-	PropertyID            string              `json:"property_id" binding:"required"`
-	ReferenceMonth        string              `json:"reference_month" binding:"required"`
-	GrossRent             float64             `json:"gross_rent" binding:"required,gt=0"`
-	AdminFeePercent       float64             `json:"admin_fee_percent" binding:"required,gte=0"`
-	MaintenanceDeductions float64             `json:"maintenance_deductions"`
-	OtherDeductions       float64             `json:"other_deductions"`
-	DeductionDetails      []transfer.Deduction `json:"deduction_details,omitempty"`
+	ContractID            string               `json:"contract_id" binding:"required"`
+	OwnerID               string               `json:"owner_id" binding:"required"`
+	PropertyID            string               `json:"property_id" binding:"required"`
+	ReferenceMonth        string               `json:"reference_month" binding:"required"`
+	GrossRent             float64              `json:"gross_rent" binding:"required"`
+	AdminFeePercent       float64              `json:"admin_fee_percent" binding:"required"`
+	MaintenanceDeductions float64              `json:"maintenance_deductions"`
+	OtherDeductions       float64              `json:"other_deductions"`
+	DeductionDetails      []transfer.Deduction `json:"deduction_details"`
+	Notes                 string               `json:"notes"`
 }
 
 // Create godoc
@@ -59,7 +60,20 @@ func (h *TransferHandler) Create(c *gin.Context) {
 		return
 	}
 
-	t, err := h.service.Create(c.Request.Context(), req.ContractID, req.OwnerID, req.PropertyID, tenantID, req.ReferenceMonth, req.GrossRent, req.AdminFeePercent, req.MaintenanceDeductions, req.OtherDeductions, req.DeductionDetails)
+	t, err := h.service.Create(
+		c.Request.Context(),
+		req.ContractID,
+		req.OwnerID,
+		req.PropertyID,
+		tenantID,
+		req.ReferenceMonth,
+		req.GrossRent,
+		req.AdminFeePercent,
+		req.MaintenanceDeductions,
+		req.OtherDeductions,
+		req.DeductionDetails,
+		req.Notes,
+	)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

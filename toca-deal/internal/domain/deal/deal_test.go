@@ -10,43 +10,43 @@ func TestDeal_AddSigner(t *testing.T) {
 	tests := []struct {
 		name    string
 		dType   deal.Type
-		role    string
+		role    deal.SignatoryRole
 		wantErr bool
 	}{
 		{
 			name:    "Sale - Valid Comprador",
 			dType:   deal.TypeSale,
-			role:    "comprador",
+			role:    deal.SignatoryRoleComprador,
 			wantErr: false,
 		},
 		{
 			name:    "Sale - Valid Vendedor",
 			dType:   deal.TypeSale,
-			role:    "vendedor",
+			role:    deal.SignatoryRoleVendedor,
 			wantErr: false,
 		},
 		{
 			name:    "Sale - Invalid Inquilino",
 			dType:   deal.TypeSale,
-			role:    "inquilino",
+			role:    deal.SignatoryRoleInquilino,
 			wantErr: true,
 		},
 		{
 			name:    "Rent - Valid Inquilino",
 			dType:   deal.TypeRent,
-			role:    "inquilino",
+			role:    deal.SignatoryRoleInquilino,
 			wantErr: false,
 		},
 		{
 			name:    "Rent - Valid Proprietario",
 			dType:   deal.TypeRent,
-			role:    "proprietario",
+			role:    deal.SignatoryRoleProprietario,
 			wantErr: false,
 		},
 		{
 			name:    "Rent - Invalid Comprador",
 			dType:   deal.TypeRent,
-			role:    "comprador",
+			role:    deal.SignatoryRoleComprador,
 			wantErr: true,
 		},
 	}

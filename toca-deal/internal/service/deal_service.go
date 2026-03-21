@@ -182,7 +182,7 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, dealID string, sco
 	return d, nil
 }
 
-func (s *DealService) AddSigner(ctx context.Context, dealID, name, email, role, userID string) (*deal.Deal, error) {
+func (s *DealService) AddSigner(ctx context.Context, dealID, name, email string, role deal.SignatoryRole, userID string) (*deal.Deal, error) {
 	d, err := s.repo.GetByID(ctx, dealID)
 	if err != nil {
 		return nil, err
