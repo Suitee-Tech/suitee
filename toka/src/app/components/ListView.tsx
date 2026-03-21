@@ -1,4 +1,4 @@
-import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User } from "lucide-react";
+import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User, Building2, ShoppingBag, Key, Home } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Lead } from "../data";
 import { useCRM } from "../context/CRMContext";
@@ -6,6 +6,15 @@ import { useCRM } from "../context/CRMContext";
 interface ListViewProps {
   leads: Lead[];
 }
+
+const getLeadTypeDetails = (type?: string) => {
+  switch (type) {
+    case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-purple-50 text-purple-700 border-purple-200' };
+    default: return { label: 'Geral', icon: Home, color: 'bg-slate-50 text-slate-700 border-slate-200' };
+  }
+};
 
 export function ListView({ leads }: ListViewProps) {
   const navigate = useNavigate();
@@ -57,8 +66,17 @@ export function ListView({ leads }: ListViewProps) {
                         className="w-10 h-10 rounded-full object-cover border border-slate-200"
                       />
                       <div>
-                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
                           {lead.name}
+                          {(() => {
+                            const { label, icon: Icon, color } = getLeadTypeDetails(lead.leadType);
+                            return (
+                              <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${color}`}>
+                                <Icon className="w-3 h-3 mr-1" />
+                                {label}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">ID: {lead.id}</div>
                       </div>
