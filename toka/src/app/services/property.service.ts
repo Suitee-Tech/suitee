@@ -27,7 +27,12 @@ export interface Address {
   neighborhood: string;
   city: string;
   state: string;
+  state_code?: string;
+  stateCode?: string;
   postal_code: string;
+  country?: string;
+  country_code?: string;
+  countryCode?: string;
   formatted_address?: string;
 }
 
