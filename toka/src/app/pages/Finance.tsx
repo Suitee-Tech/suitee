@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useCRM, Transaction } from "../context/CRMContext";
+import { ContractStatus } from "../types";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
@@ -345,8 +346,8 @@ export function Finance() {
 
     const contract = contracts.find(c => c.id === cId);
     if (contract) {
-      setBaseValue(contract.value);
-      setCommissionPercent(contract.commissionPct);
+      setBaseValue(contract.value || 0);
+      setCommissionPercent(contract.commission_pct || 0);
 
       if (contract.type === 'venda') {
         setParticipants([
@@ -432,7 +433,7 @@ export function Finance() {
       .slice(0, hasDateFilter ? 50 : 5)
       .map(tx => {
         const contract = contracts.find(c => c.id === tx.contractId);
-        return { ...tx, contractLabel: contract?.propertyTitle || tx.contractId, client: contract?.client || 'N/A' };
+        return { ...tx, contractLabel: contract?.property_title || tx.contractId, client: contract?.client || 'N/A' };
       });
 
     const totalReceitas = transactions.filter(t => t.type === 'receita').reduce((a, t) => a + Math.abs(t.value), 0);
@@ -573,7 +574,7 @@ export function Finance() {
                       >
                         <option value="">Selecione o contrato</option>
                         {filteredContracts.map(c => (
-                          <option key={c.id} value={c.id}>{c.id} - {c.propertyTitle} ({c.client})</option>
+                          <option key={c.id} value={c.id}>{c.id} - {c.property_title} ({c.client})</option>
                         ))}
                       </select>
                       {formTouched.contractId && formErrors.contractId && (
@@ -777,7 +778,7 @@ export function Finance() {
                     >
                       <option value="">Selecione o contrato</option>
                       {filteredContracts.map(c => (
-                        <option key={c.id} value={c.id}>{c.id} - {c.propertyTitle}</option>
+                        <option key={c.id} value={c.id}>{c.id} - {c.property_title}</option>
                       ))}
                     </select>
                     {formTouched.contractId && formErrors.contractId && (
@@ -956,7 +957,7 @@ export function Finance() {
                       <div className="flex items-center justify-between px-4 py-3">
                         <span className="text-xs font-medium text-slate-500">Contrato</span>
                         <span className="text-sm font-bold text-slate-900">
-                          {selectedContract ? `${selectedContractId} - ${selectedContract.propertyTitle}` : selectedContractId}
+                          {selectedContract ? `${selectedContractId} - ${selectedContract.property_title}` : selectedContractId}
                         </span>
                       </div>
                       {selectedContract && (
@@ -1209,7 +1210,7 @@ export function Finance() {
         id: ch.id,
         tipo: 'Cobrança',
         pessoa: contract?.client || ch.tenant_party_id || 'Inquilino',
-        imovel: contract?.propertyTitle || ch.property_id || 'N/A',
+        imovel: contract?.property_title || ch.property_id || 'N/A',
         valor: ch.total_amount,
         data: ch.due_date ? ch.due_date.split('T')[0] : ch.created_at.split('T')[0],
         status: mappedStatus,
@@ -1230,7 +1231,7 @@ export function Finance() {
         id: tx.id,
         tipo: tx.type === 'receita' ? 'Receita' : tx.type === 'despesa' ? 'Despesa' : tx.type,
         pessoa: contract?.client || 'Sistema',
-        imovel: contract?.propertyTitle || tx.contractId || 'N/A',
+        imovel: contract?.property_title || tx.contractId || 'N/A',
         valor: tx.value,
         data: tx.date,
         status: tx.status,
@@ -1544,7 +1545,7 @@ export function Finance() {
       return {
         id: tr.id,
         prop: contract?.client || tr.owner_id || 'Proprietário',
-        imovel: contract?.propertyTitle || tr.property_id || 'Imóvel',
+        imovel: contract?.property_title || tr.property_id || 'Imóvel',
         periodo: tr.reference_month,
         aluguel: tr.gross_rent,
         taxa: tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
@@ -1569,7 +1570,7 @@ export function Finance() {
         return {
           id: tx.id,
           prop: contract?.client || 'Proprietario nao identificado',
-          imovel: contract?.propertyTitle || 'Imovel avulso',
+          imovel: contract?.property_title || 'Imovel avulso',
           periodo: (tx as any).month || tx.date.substring(0, 7),
           aluguel: valorBruto,
           taxa: taxa,
@@ -1877,23 +1878,23 @@ export function Finance() {
 
   const renderContas = () => {
     // Generate utilities from active rental contracts
-    const activeRentals = contracts.filter(c => c.type === 'locacao' && c.status === 'Ativo');
+    const activeRentals = contracts.filter(c => c.type === 'locacao' && c.status === ContractStatus.ACTIVE);
 
     // Create a deterministic array of utilities based on active rentals
     const dynamicContas = activeRentals.flatMap((c, idx) => {
-      const baseValue = c.value;
+      const baseValue = c.value || 0;
       const utilities = [];
 
       // Água
-      utilities.push({ id: `${c.id}-agua`, imovel: c.propertyTitle, inquilino: c.client, tipo: 'Água', valor: Math.max(80, Math.round(baseValue * 0.05)), status: 'Automático' });
+      utilities.push({ id: `${c.id}-agua`, imovel: c.property_title, inquilino: c.client, tipo: 'Água', valor: Math.max(80, Math.round(baseValue * 0.05)), status: 'Automático' });
       // Luz
-      utilities.push({ id: `${c.id}-luz`, imovel: c.propertyTitle, inquilino: c.client, tipo: 'Luz', valor: Math.max(150, Math.round(baseValue * 0.08)), status: 'Automático' });
+      utilities.push({ id: `${c.id}-luz`, imovel: c.property_title, inquilino: c.client, tipo: 'Luz', valor: Math.max(150, Math.round(baseValue * 0.08)), status: 'Automático' });
       // Condomínio
-      utilities.push({ id: `${c.id}-condominio`, imovel: c.propertyTitle, inquilino: c.client, tipo: 'Condomínio', valor: Math.max(300, Math.round(baseValue * 0.25)), status: 'Manual' });
+      utilities.push({ id: `${c.id}-condominio`, imovel: c.property_title, inquilino: c.client, tipo: 'Condomínio', valor: Math.max(300, Math.round(baseValue * 0.25)), status: 'Manual' });
 
       // IPTU (some)
       if (idx % 2 === 0) {
-        utilities.push({ id: `${c.id}-iptu`, imovel: c.propertyTitle, inquilino: c.client, tipo: 'IPTU', valor: Math.max(100, Math.round(baseValue * 0.1)), status: 'Manual' });
+        utilities.push({ id: `${c.id}-iptu`, imovel: c.property_title, inquilino: c.client, tipo: 'IPTU', valor: Math.max(100, Math.round(baseValue * 0.1)), status: 'Manual' });
       }
 
       return utilities;

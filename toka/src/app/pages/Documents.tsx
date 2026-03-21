@@ -147,7 +147,7 @@ export function Documents() {
 
   const getContractInfo = (contractId: string) => {
     const contract = contracts.find(c => c.id === contractId);
-    return contract ? `${contract.client} - ${contract.propertyTitle}` : contractId;
+    return contract ? `${contract.client} - ${contract.property_title}` : contractId;
   };
 
   // ======== DOCUMENT DETAIL MODAL ========

@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { useCRM, Transaction, Contract } from "../context/CRMContext";
+import { useCRM, Transaction } from "../context/CRMContext";
+import { Contract } from "../types";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 
 // --- Types ---
@@ -332,7 +333,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         Imovel
                       </p>
                       <p className="text-sm font-bold text-slate-900 truncate">
-                        {contract.propertyTitle}
+                        {contract.property_title}
                       </p>
                     </div>
                     <div>
@@ -880,7 +881,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                     Imovel
                   </p>
                   <p className="text-sm font-bold text-slate-900 truncate">
-                    {contract.propertyTitle}
+                    {contract.property_title}
                   </p>
                 </div>
                 <div>
