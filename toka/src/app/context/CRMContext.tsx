@@ -1006,82 +1006,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const newApiContract = await contractService.create(contractData as any);
       setContracts(prev => [...prev, newApiContract]);
 
-      // 2. Generate Financial Records (Charges / Receivables)
-      const dueDate = new Date();
-      dueDate.setDate(dueDate.getDate() + 5); // Due in 5 days
-      
-      const chargeData: CreateChargeDTO = {
-        contract_id: newApiContract.id,
-        tenant_party_id: clientId,
-        owner_id: ownerId,
-        property_id: propertyId,
-        type: deal.type === 'SALE' ? 'SALE' : 'RENT',
-        description: deal.type === 'SALE' ? 'Parcela Inicial / Sinal' : 'Aluguel + Encargos',
-        reference_month: new Date().toISOString().slice(0, 7), // YYYY-MM
-        amount: dealValue, // Assuming full value for now, or use proposal.down_payment if available
-        due_date: dueDate.toISOString(),
-      };
-      
-      // Call Charge Service
-      await addCharge(chargeData);
-
-      // 3. Generate Owner Transfer (Payable to Owner)
-      // For rent: Value - Commission. For sale: similar logic.
-      const commissionAmount = dealValue * (commissionPct / 100);
-      const netOwnerAmount = dealValue - commissionAmount;
-
-      const transferData: CreateTransferDTO = {
-        contract_id: newApiContract.id,
-        owner_id: ownerId,
-        property_id: propertyId,
-        reference_month: new Date().toISOString().slice(0, 7),
-        gross_rent: dealValue,
-        admin_fee_percent: commissionPct,
-        maintenance_deductions: 0,
-        other_deductions: 0,
-        notes: 'Repasse gerado automaticamente pelo contrato',
-      };
-
-      // Call Transfer Service
-      await addTransfer(transferData);
-
-      // 4. Generate Broker Commission Splits (Internal Transactions)
-      if (brokers.length > 0) {
-        for (const broker of brokers) {
-          const brokerSharePct = broker.percentage || 0;
-          const brokerShareAmount = commissionAmount * (brokerSharePct / 100);
-
-          const commissionTx: Transaction = {
-            id: '', // Backend assigns ID
-            contractId: newApiContract.id,
-            type: 'comissao',
-            description: `Comissão - ${broker.role} (${brokerSharePct}%)`,
-            value: brokerShareAmount,
-            date: new Date().toISOString(),
-            status: 'Pendente',
-            category: 'Comissão',
-          };
-          await addTransaction(commissionTx);
-        }
-      } else {
-        // Fallback: Assign full commission to lead broker if no split defined
-        const commissionTx: Transaction = {
-          id: '', // Backend assigns ID
-          contractId: newApiContract.id,
-          type: 'comissao',
-          description: `Comissão Total (${commissionPct}%)`,
-          value: commissionAmount,
-          date: new Date().toISOString(),
-          status: 'Pendente',
-          category: 'Comissão',
-        };
-        await addTransaction(commissionTx);
-      }
-
-      // 5. Update Deal Stage
+      // 2. Update Deal Stage
       await moveDeal(dealId, 'Concluído');
 
-      toast.success("Contrato e financeiro gerados com sucesso!");
+      // 3. Update property status
+      if (deal.property_id) {
+        updatePropertyStatus(
+          deal.property_id,
+          deal.type === 'SALE' ? 'Vendido' : 'Alugado'
+        );
+      }
+
+      toast.success("Contrato gerado com sucesso! Financeiro será gerado automaticamente ao assinar.");
       return newApiContract;
     } catch (error) {
       console.error("Erro ao gerar contrato:", error);

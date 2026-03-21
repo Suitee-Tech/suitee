@@ -51,6 +51,15 @@ func main() {
 	commRepo := mongodb.NewCommissionRepository(db.DB)
 	commService := service.NewCommissionService(commRepo)
 
+	chargeRepo := mongodb.NewChargeRepository(db.DB)
+	chargeService := service.NewChargeService(chargeRepo)
+
+	transferRepo := mongodb.NewTransferRepository(db.DB)
+	transferService := service.NewTransferService(transferRepo)
+
+	txRepo := mongodb.NewTransactionRepository(db.DB)
+	txService := service.NewTransactionService(txRepo)
+
 	// RabbitMQ & Events
 	if cfg.RabbitMQ.URI != "" {
 		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
@@ -60,12 +69,19 @@ func main() {
 			defer rb.Close()
 			log.Println("Connected to RabbitMQ")
 
-			// Register Handler
+			// Register Handlers
 			dealHandler := service.NewDealEventHandler(commService)
 			if err := rb.Subscribe("deal.converted", dealHandler); err != nil {
 				log.Printf("Failed to subscribe to deal events: %v", err)
 			} else {
 				log.Println("Subscribed to deal.converted")
+			}
+
+			contractSignedHandler := service.NewContractSignedEventHandler(chargeService, transferService, txService)
+			if err := rb.Subscribe("contract.signed", contractSignedHandler); err != nil {
+				log.Printf("Failed to subscribe to contract.signed events: %v", err)
+			} else {
+				log.Println("Subscribed to contract.signed")
 			}
 		}
 	}

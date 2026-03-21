@@ -193,6 +193,8 @@ func (h *LeadHandler) Update(c *gin.Context) {
 // @Param        offset query int false "Offset"
 // @Param        status query string false "Status"
 // @Param        search query string false "Search"
+// @Param        role query string false "Role (owner, buyer, tenant, guarantor)"
+// @Param        is_client query bool false "Is Client"
 // @Success      200  {object}  response.Response{data=[]lead.Lead}
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
@@ -214,6 +216,15 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	status := c.Query("status")
 	search := c.Query("search")
+	role := c.Query("role")
+	
+	var isClient *bool
+	if isClientStr := c.Query("is_client"); isClientStr != "" {
+		val, err := strconv.ParseBool(isClientStr)
+		if err == nil {
+			isClient = &val
+		}
+	}
 
 	// Try to get tenant ID from context
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -227,7 +238,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search)
+	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

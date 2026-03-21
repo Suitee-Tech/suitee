@@ -128,6 +128,19 @@ type DueDiligence struct {
 	UpdatedAt    time.Time `json:"updated_at" bson:"updated_at"`
 }
 
+// SignatoryRole defines the role of a signer in a deal/contract
+type SignatoryRole string
+
+const (
+	SignatoryRoleInquilino    SignatoryRole = "inquilino"
+	SignatoryRoleProprietario SignatoryRole = "proprietario"
+	SignatoryRoleFiador       SignatoryRole = "fiador"
+	SignatoryRoleComprador    SignatoryRole = "comprador"
+	SignatoryRoleVendedor     SignatoryRole = "vendedor"
+	SignatoryRoleAvalista     SignatoryRole = "avalista"
+	SignatoryRoleTestemunha   SignatoryRole = "testemunha"
+)
+
 type SignerStatus string
 
 const (
@@ -137,13 +150,13 @@ const (
 )
 
 type Signer struct {
-	ID           string       `json:"id" bson:"_id"`
-	Name         string       `json:"name" bson:"name"`
-	Email        string       `json:"email" bson:"email"`
-	Role         string       `json:"role" bson:"role"`
-	Status       SignerStatus `json:"status" bson:"status"`
-	SignedAt     *time.Time   `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
-	SignatureURL string       `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
+	ID           string        `json:"id" bson:"_id"`
+	Name         string        `json:"name" bson:"name"`
+	Email        string        `json:"email" bson:"email"`
+	Role         SignatoryRole `json:"role" bson:"role"`
+	Status       SignerStatus  `json:"status" bson:"status"`
+	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
+	SignatureURL string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
 }
 
 type Document struct {
@@ -279,17 +292,16 @@ func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status st
 	}
 }
 
-func (d *Deal) AddSigner(name, email, role string) error {
+func (d *Deal) AddSigner(name, email string, role SignatoryRole) error {
 	// Validate role based on deal type
-	r := role
 	switch d.Type {
 	case TypeSale:
-		if r != "comprador" && r != "vendedor" && r != "avalista" && r != "testemunha" {
-			return fmt.Errorf("invalid signatory role '%s' for sale deal", r)
+		if role != SignatoryRoleComprador && role != SignatoryRoleVendedor && role != SignatoryRoleAvalista && role != SignatoryRoleTestemunha {
+			return fmt.Errorf("invalid signatory role '%s' for sale deal", role)
 		}
 	case TypeRent:
-		if r != "inquilino" && r != "proprietario" && r != "fiador" && r != "testemunha" {
-			return fmt.Errorf("invalid signatory role '%s' for rental deal", r)
+		if role != SignatoryRoleInquilino && role != SignatoryRoleProprietario && role != SignatoryRoleFiador && role != SignatoryRoleTestemunha {
+			return fmt.Errorf("invalid signatory role '%s' for rental deal", role)
 		}
 	}
 

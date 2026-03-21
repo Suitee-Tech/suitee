@@ -44,7 +44,7 @@ type OwnerTransfer struct {
 	UpdatedAt             time.Time   `json:"updated_at" bson:"updated_at"`
 }
 
-func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []Deduction) *OwnerTransfer {
+func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []Deduction, notes string) *OwnerTransfer {
 	now := time.Now()
 	t := &OwnerTransfer{
 		ID:                    uuid.New().String(),
@@ -59,6 +59,7 @@ func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, gross
 		OtherDeductions:       otherDeductions,
 		DeductionDetails:      deductionDetails,
 		Status:                StatusPending,
+		Notes:                 notes,
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}

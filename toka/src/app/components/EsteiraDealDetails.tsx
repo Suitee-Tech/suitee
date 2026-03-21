@@ -1013,12 +1013,45 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       setIsAdding(false);
       setName('');
       setEmail('');
+      setSearchLeadTerm('');
       onRefresh();
     } catch (error: any) {
       console.error(error);
       toast.error(error?.response?.data?.error || "Erro ao adicionar assinante. Verifique o tipo de negócio.");
     }
   };
+
+  const [searchLeadTerm, setSearchLeadTerm] = useState('');
+  const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
+  const [searchingLeads, setSearchingLeads] = useState(false);
+
+  useEffect(() => {
+    if (!isAdding || !role || !searchLeadTerm || searchLeadTerm.length < 2) {
+      setSuggestedLeads([]);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSearchingLeads(true);
+      
+      // Map SignatoryRole to ClientRole
+      let leadRole = '';
+      const r = role.toLowerCase();
+      if (r === 'comprador') leadRole = 'buyer';
+      else if (r === 'vendedor' || r === 'proprietario') leadRole = 'owner';
+      else if (r === 'inquilino') leadRole = 'tenant';
+      else if (r === 'fiador' || r === 'avalista') leadRole = 'guarantor';
+
+      leadService.getAll({ search: searchLeadTerm, role: leadRole, limit: 5 })
+        .then(data => {
+          setSuggestedLeads(data.data || []);
+        })
+        .catch(err => console.error("Error searching leads:", err))
+        .finally(() => setSearchingLeads(false));
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [searchLeadTerm, role, isAdding]);
 
   if (loadingContract) {
     return (
@@ -1337,13 +1370,43 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="text"
-                placeholder="Nome"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Nome (Busca inteligente...)"
+                  value={name}
+                  onChange={e => {
+                    setName(e.target.value);
+                    setSearchLeadTerm(e.target.value);
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {searchingLeads && (
+                  <Loader2 className="w-4 h-4 text-indigo-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                )}
+                {suggestedLeads.length > 0 && searchLeadTerm.length > 1 && (
+                  <div className="absolute top-full left-0 w-full mt-1 bg-white border border-slate-200 shadow-lg rounded-xl overflow-hidden z-20 max-h-48 overflow-y-auto">
+                    {suggestedLeads.map(lead => (
+                      <button
+                        key={lead.id}
+                        onClick={() => {
+                          setName(lead.name);
+                          setEmail(lead.email);
+                          setSearchLeadTerm('');
+                          setSuggestedLeads([]);
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 flex items-center justify-between border-b border-slate-100 last:border-0"
+                      >
+                        <div className="truncate pr-2">
+                          <p className="font-medium text-slate-900 truncate">{lead.name}</p>
+                          <p className="text-xs text-slate-500 truncate">{lead.email}</p>
+                        </div>
+                        {lead.isClient && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold shrink-0">Cliente</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <input
                 type="email"
                 placeholder="Email"

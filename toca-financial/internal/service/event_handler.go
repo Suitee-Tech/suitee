@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
 // DealConvertedEvent mirrors the event published by deal service
@@ -23,11 +24,24 @@ func (e DealConvertedEvent) Name() string {
 }
 
 // ContractSignedEvent mirrors the event published by deal service
+type BrokerParticipationPayload struct {
+	BrokerID   string  `json:"broker_id"`
+	Role       string  `json:"role"`
+	Percentage float64 `json:"percentage"`
+}
+
 type ContractSignedEvent struct {
-	ContractID string `json:"contract_id"`
-	DealID     string `json:"deal_id"`
-	TenantID   string `json:"tenant_id"`
-	SignedAt   string `json:"signed_at"`
+	ContractID           string                       `json:"contract_id"`
+	DealID               string                       `json:"deal_id"`
+	TenantID             string                       `json:"tenant_id"`
+	SignedAt             string                       `json:"signed_at"`
+	Type                 string                       `json:"type"`
+	Value                float64                      `json:"value"`
+	CommissionPct        float64                      `json:"commission_pct"`
+	CustomerID           string                       `json:"customer_id"`
+	OwnerID              string                       `json:"owner_id"`
+	PropertyID           string                       `json:"property_id"`
+	BrokerParticipations []BrokerParticipationPayload `json:"broker_participations"`
 }
 
 func (e ContractSignedEvent) Name() string {
@@ -38,7 +52,7 @@ func (e ContractSignedEvent) Payload() interface{} {
 	return e
 }
 
-func NewContractSignedEventHandler(invService *InvoiceService) events.EventHandler {
+func NewContractSignedEventHandler(chargeService *ChargeService, transferService *TransferService, txService *TransactionService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payload, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -52,17 +66,89 @@ func NewContractSignedEventHandler(invService *InvoiceService) events.EventHandl
 		if dealID == "" || contractID == "" {
 			return nil
 		}
+		
+		// Map JSON floats properly
+		value := 0.0
+		if v, ok := payload["value"].(float64); ok {
+			value = v
+		}
+		commissionPct := 0.0
+		if c, ok := payload["commission_pct"].(float64); ok {
+			commissionPct = c
+		}
+		
+		dealType, _ := payload["type"].(string)
+		customerID, _ := payload["customer_id"].(string)
+		ownerID, _ := payload["owner_id"].(string)
+		propertyID, _ := payload["property_id"].(string)
 
-		// Generate Invoice
-		// Default amount for now (e.g. rent value or fee)
-		// Ideally we would fetch deal details to get value
-		amount := 1000.00                             // Placeholder
+		// Business Rules Validations
+		if value <= 0 {
+			return fmt.Errorf("invalid contract value: must be greater than 0")
+		}
+		if commissionPct < 0 || commissionPct > 100 {
+			return fmt.Errorf("invalid commission percentage: must be between 0 and 100")
+		}
+		if customerID == "" || ownerID == "" {
+			return fmt.Errorf("invalid contract parties: customer and owner are required")
+		}
+
+		// Audit Log
+		fmt.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%)\n", contractID, dealType, value, commissionPct)
+
+		// 1. Generate Charge
 		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
+		chargeType := charge.TypeRent
+		desc := "Aluguel + Encargos"
+		if dealType == "SALE" {
+			chargeType = charge.TypeSale
+			desc = "Parcela Inicial / Sinal"
+		}
+		
+		refMonth := time.Now().Format("2006-01")
+		_, err := chargeService.Create(ctx, contractID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
+		if err != nil {
+			return fmt.Errorf("failed to create charge: %v", err)
+		}
 
-		fmt.Printf("Generating invoice for contract %s: %.2f\n", contractID, amount)
+		// 2. Generate Owner Transfer
+		commissionAmount := value * (commissionPct / 100)
+		_, err = transferService.Create(ctx, contractID, ownerID, propertyID, tenantID, refMonth, value, commissionPct, 0, 0, nil, "Repasse gerado automaticamente pelo contrato")
+		if err != nil {
+			return fmt.Errorf("failed to create transfer: %v", err)
+		}
 
-		_, err := invService.Create(ctx, contractID, "unknown-payer", amount, dueDate, invoice.TypeFee, tenantID)
-		return err
+		// 3. Generate Broker Commissions
+		if bpsRaw, ok := payload["broker_participations"].([]interface{}); ok && len(bpsRaw) > 0 {
+			for _, bpRaw := range bpsRaw {
+				bp, ok := bpRaw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				brokerID, _ := bp["broker_id"].(string)
+				role, _ := bp["role"].(string)
+				percentage, _ := bp["percentage"].(float64)
+				
+				brokerShare := commissionAmount * (percentage / 100)
+				desc := fmt.Sprintf("Comissão - %s (%.1f%%)", role, percentage)
+				
+				tx := transaction.New(contractID, transaction.TypeComissao, desc, brokerShare, time.Now(), tenantID)
+				tx.Category = "Comissão"
+				if err := txService.Create(ctx, tx); err != nil {
+					return fmt.Errorf("failed to create commission tx for broker %s: %v", brokerID, err)
+				}
+			}
+		} else {
+			// Fallback total commission
+			desc := fmt.Sprintf("Comissão Total (%.1f%%)", commissionPct)
+			tx := transaction.New(contractID, transaction.TypeComissao, desc, commissionAmount, time.Now(), tenantID)
+			tx.Category = "Comissão"
+			if err := txService.Create(ctx, tx); err != nil {
+				return fmt.Errorf("failed to create fallback commission tx: %v", err)
+			}
+		}
+
+		return nil
 	}
 }
 
