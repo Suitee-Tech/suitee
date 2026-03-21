@@ -179,7 +179,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex items-center gap-4">
                 <FileText className="w-5 h-5 text-slate-400" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">{contract.propertyTitle}</p>
+                  <p className="text-sm font-bold text-slate-900 truncate">{contract.property_title}</p>
                   <p className="text-xs text-slate-500">
                     {contract.id} - {contract.type === "locacao" ? "Locacao" : "Venda"} - {contract.client}
                   </p>

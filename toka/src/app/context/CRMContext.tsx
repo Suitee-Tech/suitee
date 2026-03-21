@@ -17,7 +17,8 @@ import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO
 import { documentService, DocumentDTO, CreateDocumentDTO, UpdateDocumentDTO } from "../services/document.service";
 
 import { contractService } from "../services/contract.service";
-import { Contract as ApiContract, ContractStatus } from "../types";
+import { Contract, ContractStatus, CreateContractRequest } from "../types";
+import { transactionService, TransactionDTO, CreateTransactionDTO, UpdateTransactionDTO } from "../services/transaction.service";
 
 export interface Agent {
   id: string;
@@ -26,21 +27,7 @@ export interface Agent {
   avatar?: string;
 }
 
-export interface Contract {
-  id: string;
-  propertyId: string;
-  type: 'venda' | 'locacao';
-  client: string;
-  propertyTitle: string;
-  value: number;
-  commissionPct: number;
-  status: 'Ativo' | 'Encerrado';
-  date: string;
-  // Rental-specific fields
-  index?: string;
-  autoIndex?: boolean;
-  nextAdjustment?: string;
-}
+export type { Contract } from "../types";
 
 export type DealStage = 'Em Negociação' | 'Proposta' | 'Análise' | 'Contrato' | 'Concluído' | 'Perdido';
 
@@ -128,14 +115,14 @@ interface CRMContextType {
   setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
   agents: Agent[];
   transactions: Transaction[];
-  addTransaction: (t: Transaction) => void;
-  updateTransaction: (id: string, updates: Partial<Transaction>) => void;
-  deleteTransaction: (id: string) => void;
+  addTransaction: (t: Transaction) => Promise<void>;
+  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
+  deleteTransaction: (id: string) => Promise<void>;
   updatePropertyStatus: (id: string, status: Property['status']) => void;
   addProperty: (property: Omit<Property, 'id'>) => void;
   updateProperty: (id: string, property: Partial<Property>) => void;
-  createContract: (contract: Omit<Contract, 'id' | 'date' | 'status'>) => void;
-  createContractFromDeal: (dealId: string, data: any) => Promise<ApiContract | void>;
+  createContract: (data: CreateContractRequest) => Promise<void>;
+  createContractFromDeal: (dealId: string, data: any) => Promise<Contract | void>;
 
   // Lead Roulette
   isRouletteEnabled: boolean;
@@ -235,13 +222,13 @@ const defaultContextValue: CRMContextType = {
   setLeads: noop as any,
   agents: [],
   transactions: [],
-  addTransaction: noop,
-  updateTransaction: noop,
-  deleteTransaction: noop,
+  addTransaction: async () => { },
+  updateTransaction: async () => { },
+  deleteTransaction: async () => { },
   updatePropertyStatus: noop,
   addProperty: noop,
   updateProperty: noop,
-  createContract: noop,
+  createContract: async () => { },
   createContractFromDeal: async () => { },
   isRouletteEnabled: false,
   setIsRouletteEnabled: noop,
@@ -378,7 +365,7 @@ const statusMap: Record<string, string> = {
   'Novo': 'NEW',
   'Em Atendimento': 'CONTACTED',
   'Qualificado': 'QUALIFIED',
-  'Visita Agendada': 'PROPOSAL',
+  'Visita Agendada': 'QUALIFIED', // Visita agendada implica lead qualificado; backend não tem status VISIT_SCHEDULED
   'Em Negociação': 'NEGOTIATION',
   'Proposta Enviada': 'PROPOSAL',
   'Convertido': 'CONVERTED',
@@ -748,6 +735,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchInspections();
       fetchContracts();
       fetchDocuments();
+      fetchTransactions();
     } else {
       setLeads([]);
       setProperties([]);
@@ -760,6 +748,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       setOverdueCharges([]);
       setTransfers([]);
       setCollections([]);
+      setTransactions([]);
       setKeys([]);
       setInspections([]);
     }
@@ -927,32 +916,50 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const mapApiContractToContract = (apiContract: ApiContract): Contract => {
-    return {
-      id: apiContract.id,
-      propertyId: apiContract.property_id || '',
-      type: (apiContract.type === 'SALE' || apiContract.type === 'venda' ? 'venda' : 'locacao') as any,
-      client: apiContract.client || 'Cliente Desconhecido',
-      propertyTitle: apiContract.property_title || 'Imóvel',
-      value: apiContract.value || 0,
-      commissionPct: apiContract.commission_pct || 0,
-      status: (apiContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado') as any,
-      date: apiContract.start_date || new Date().toISOString(),
-    };
-  };
-
   const fetchContracts = async () => {
     try {
       const apiContracts = await contractService.getAll();
       if (Array.isArray(apiContracts)) {
-        const mapped = apiContracts.map(mapApiContractToContract);
-        setContracts(mapped);
+        setContracts(apiContracts);
       } else {
         setContracts([]);
       }
     } catch (error) {
       console.error("Erro ao buscar contratos:", error);
       setContracts([]);
+    }
+  };
+
+  const mapTransactionDtoToTransaction = (dto: TransactionDTO): Transaction => ({
+    id: dto.id,
+    contractId: dto.contract_id,
+    type: dto.type,
+    description: dto.description,
+    value: dto.value,
+    date: dto.date,
+    status: dto.status,
+    dueDate: dto.due_date,
+    paymentDate: dto.payment_date,
+    paymentMethod: dto.payment_method,
+    category: dto.category,
+    month: dto.month,
+    grossValue: dto.gross_value,
+    adminFee: dto.admin_fee,
+    maintenanceDeductions: dto.maintenance_deductions,
+    utilityDeductions: dto.utility_deductions,
+  });
+
+  const fetchTransactions = async () => {
+    try {
+      const response = await transactionService.getAll();
+      const data = unwrapApiData<TransactionDTO[]>(response);
+      if (Array.isArray(data)) {
+        setTransactions(data.map(mapTransactionDtoToTransaction));
+      } else {
+        setTransactions([]);
+      }
+    } catch (error) {
+      console.error("Erro ao buscar transações:", error);
     }
   };
 
@@ -993,15 +1000,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       };
 
       const newApiContract = await contractService.create(contractData as any);
-      const newContract = mapApiContractToContract(newApiContract);
-      setContracts(prev => [...prev, newContract]);
+      setContracts(prev => [...prev, newApiContract]);
 
       // 2. Generate Financial Records (Charges / Receivables)
       const dueDate = new Date();
       dueDate.setDate(dueDate.getDate() + 5); // Due in 5 days
       
       const chargeData: CreateChargeDTO = {
-        contract_id: newContract.id,
+        contract_id: newApiContract.id,
         tenant_party_id: clientId,
         owner_id: ownerId,
         property_id: propertyId,
@@ -1021,7 +1027,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const netOwnerAmount = dealValue - commissionAmount;
 
       const transferData: CreateTransferDTO = {
-        contract_id: newContract.id,
+        contract_id: newApiContract.id,
         owner_id: ownerId,
         property_id: propertyId,
         reference_month: new Date().toISOString().slice(0, 7),
@@ -1037,29 +1043,27 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
       // 4. Generate Broker Commission Splits (Internal Transactions)
       if (brokers.length > 0) {
-        brokers.forEach((broker: any) => {
+        for (const broker of brokers) {
           const brokerSharePct = broker.percentage || 0;
           const brokerShareAmount = commissionAmount * (brokerSharePct / 100);
 
           const commissionTx: Transaction = {
-            id: `TX-COM-${Date.now()}-${broker.broker_id}`,
-            contractId: newContract.id,
+            id: '', // Backend assigns ID
+            contractId: newApiContract.id,
             type: 'comissao',
             description: `Comissão - ${broker.role} (${brokerSharePct}%)`,
             value: brokerShareAmount,
             date: new Date().toISOString(),
             status: 'Pendente',
             category: 'Comissão',
-            // Store broker info in metadata if possible, but Transaction type is limited.
-            // Using description for context.
           };
-          addTransaction(commissionTx);
-        });
+          await addTransaction(commissionTx);
+        }
       } else {
         // Fallback: Assign full commission to lead broker if no split defined
         const commissionTx: Transaction = {
-          id: `TX-COM-${Date.now()}-MAIN`,
-          contractId: newContract.id,
+          id: '', // Backend assigns ID
+          contractId: newApiContract.id,
           type: 'comissao',
           description: `Comissão Total (${commissionPct}%)`,
           value: commissionAmount,
@@ -1067,7 +1071,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           status: 'Pendente',
           category: 'Comissão',
         };
-        addTransaction(commissionTx);
+        await addTransaction(commissionTx);
       }
 
       // 5. Update Deal Stage
@@ -1253,43 +1257,84 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const addTransaction = (t: Transaction) => {
-    setTransactions(prev => [...prev, t]);
-    // Log creation
-    setAuditLog(prev => [...prev, {
-      id: `AUD-${Date.now()}`,
-      entityType: 'transaction',
-      entityId: t.id,
-      action: 'criacao',
-      changes: [{ field: 'status', oldValue: '', newValue: t.status }],
-      timestamp: new Date().toISOString(),
-      user: 'Usuario Atual',
-    }]);
+  const addTransaction = async (t: Transaction) => {
+    try {
+      const dto: CreateTransactionDTO = {
+        contract_id: t.contractId,
+        type: t.type,
+        description: t.description,
+        value: t.value,
+        date: t.date,
+        status: t.status,
+        due_date: t.dueDate,
+        payment_date: t.paymentDate || undefined,
+        payment_method: t.paymentMethod || undefined,
+        category: t.category,
+        month: t.month,
+        gross_value: t.grossValue,
+        admin_fee: t.adminFee,
+        maintenance_deductions: t.maintenanceDeductions,
+        utility_deductions: t.utilityDeductions,
+      };
+      const response = await transactionService.create(dto);
+      const created = unwrapApiData<TransactionDTO>(response);
+      const mapped = mapTransactionDtoToTransaction(created);
+      setTransactions(prev => [...prev, mapped]);
+      // Log creation
+      setAuditLog(prev => [...prev, {
+        id: `AUD-${Date.now()}`,
+        entityType: 'transaction',
+        entityId: mapped.id,
+        action: 'criacao',
+        changes: [{ field: 'status', oldValue: '', newValue: mapped.status }],
+        timestamp: new Date().toISOString(),
+        user: 'Usuario Atual',
+      }]);
+    } catch (error) {
+      console.error("Erro ao criar transação:", error);
+      toast.error("Erro ao criar transação.");
+    }
   };
 
-  const updateTransaction = (id: string, updates: Partial<Transaction>) => {
-    setTransactions(prev => {
-      const oldTx = prev.find(t => t.id === id);
+  const updateTransaction = async (id: string, updates: Partial<Transaction>) => {
+    // Optimistic update
+    const oldTx = transactions.find(t => t.id === id);
+    setTransactions(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+
+    try {
+      const dto: UpdateTransactionDTO = {};
+      if (updates.type !== undefined) dto.type = updates.type;
+      if (updates.description !== undefined) dto.description = updates.description;
+      if (updates.value !== undefined) dto.value = updates.value;
+      if (updates.date !== undefined) dto.date = updates.date;
+      if (updates.status !== undefined) dto.status = updates.status;
+      if (updates.dueDate !== undefined) dto.due_date = updates.dueDate;
+      if (updates.paymentDate !== undefined) dto.payment_date = updates.paymentDate;
+      if (updates.paymentMethod !== undefined) dto.payment_method = updates.paymentMethod;
+      if (updates.category !== undefined) dto.category = updates.category;
+      if (updates.month !== undefined) dto.month = updates.month;
+      if (updates.grossValue !== undefined) dto.gross_value = updates.grossValue;
+      if (updates.adminFee !== undefined) dto.admin_fee = updates.adminFee;
+      if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = updates.maintenanceDeductions;
+      if (updates.utilityDeductions !== undefined) dto.utility_deductions = updates.utilityDeductions;
+
+      await transactionService.update(id, dto);
+
+      // Audit log
       if (oldTx) {
         const changes: { field: string; oldValue: string; newValue: string }[] = [];
         const isStatusChange = 'status' in updates && updates.status !== oldTx.status;
-
         for (const key of Object.keys(updates) as (keyof Transaction)[]) {
           const oldVal = oldTx[key];
           const newVal = updates[key];
           if (String(oldVal ?? '') !== String(newVal ?? '')) {
             const label = FIELD_LABELS[key] || key;
-            changes.push({
-              field: label,
-              oldValue: oldVal != null ? String(oldVal) : '',
-              newValue: newVal != null ? String(newVal) : '',
-            });
+            changes.push({ field: label, oldValue: oldVal != null ? String(oldVal) : '', newValue: newVal != null ? String(newVal) : '' });
           }
         }
-
         if (changes.length > 0) {
           setAuditLog(prevLog => [...prevLog, {
-            id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
             entityType: 'transaction',
             entityId: id,
             action: isStatusChange ? 'status_change' : 'edicao',
@@ -1299,21 +1344,33 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           }]);
         }
       }
-      return prev.map(t => t.id === id ? { ...t, ...updates } : t);
-    });
+    } catch (error) {
+      console.error("Erro ao atualizar transação:", error);
+      // Revert optimistic update
+      fetchTransactions();
+      toast.error("Erro ao atualizar transação.");
+    }
   };
 
-  const deleteTransaction = (id: string) => {
+  const deleteTransaction = async (id: string) => {
+    // Optimistic update
     setTransactions(prev => prev.filter(t => t.id !== id));
-    setAuditLog(prev => [...prev, {
-      id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      entityType: 'transaction',
-      entityId: id,
-      action: 'exclusao',
-      changes: [{ field: 'Transacao', oldValue: id, newValue: 'Removida (undo)' }],
-      timestamp: new Date().toISOString(),
-      user: 'Usuario Atual',
-    }]);
+    try {
+      await transactionService.delete(id);
+      setAuditLog(prev => [...prev, {
+        id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
+        entityType: 'transaction',
+        entityId: id,
+        action: 'exclusao',
+        changes: [{ field: 'Transacao', oldValue: id, newValue: 'Removida' }],
+        timestamp: new Date().toISOString(),
+        user: 'Usuario Atual',
+      }]);
+    } catch (error) {
+      console.error("Erro ao excluir transação:", error);
+      fetchTransactions(); // Revert
+      toast.error("Erro ao excluir transação.");
+    }
   };
 
   const updatePropertyStatus = async (id: string, status: Property['status']) => {
@@ -1523,36 +1580,24 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const createContract = (contractData: Omit<Contract, 'id' | 'date' | 'status'>) => {
-    const newContract: Contract = {
-      ...contractData,
-      id: `CTR-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`,
-      status: 'Ativo',
-      date: new Date().toISOString().split('T')[0],
-    };
-    setContracts(prev => [...prev, newContract]);
+  const createContract = async (contractData: CreateContractRequest) => {
+    try {
+      const newApiContract = await contractService.create(contractData);
+      setContracts(prev => [...prev, newApiContract]);
 
-    // Audit log for contract creation
-    setAuditLog(prev => [...prev, {
-      id: `AUD-${Date.now()}-c`,
-      entityType: 'contract',
-      entityId: newContract.id,
-      action: 'criacao',
-      changes: [
-        { field: 'Tipo', oldValue: '', newValue: contractData.type === 'venda' ? 'Venda' : 'Locacao' },
-        { field: 'Cliente', oldValue: '', newValue: contractData.client },
-        { field: 'Imovel', oldValue: '', newValue: contractData.propertyTitle },
-        { field: 'Valor', oldValue: '', newValue: String(contractData.value) },
-      ],
-      timestamp: new Date().toISOString(),
-      user: 'Usuario Atual',
-    }]);
+      // Update property status
+      if (contractData.property_id) {
+        updatePropertyStatus(
+          contractData.property_id,
+          contractData.type === 'venda' || contractData.type === 'SALE' ? 'Vendido' : 'Alugado'
+        );
+      }
 
-    // Automatically update property status
-    updatePropertyStatus(
-      contractData.propertyId,
-      contractData.type === 'venda' ? 'Vendido' : 'Alugado'
-    );
+      toast.success("Contrato criado com sucesso!");
+    } catch (error) {
+      console.error("Erro ao criar contrato:", error);
+      toast.error("Erro ao criar contrato.");
+    }
   };
 
   const addDeal = async (deal: Omit<EsteiraDeal, 'id' | 'date'>) => {

@@ -144,7 +144,10 @@ export const getCurrentUser = async (): Promise<User> => {
 };
 
 export const getUserCompanies = async (): Promise<Company[]> => {
-  const accounts = await tryGet<AccountResponse[] | any>(['/auth/companies', '/users/me/companies']);
+  const [accounts, currentUser] = await Promise.all([
+    tryGet<AccountResponse[] | any>(['/auth/companies', '/users/me/companies']),
+    getCurrentUser(),
+  ]);
 
   if (!Array.isArray(accounts)) return [];
 
@@ -160,7 +163,7 @@ export const getUserCompanies = async (): Promise<Company[]> => {
       address: acc.company!.address,
       type: acc.type,
       is_active: acc.company!.is_active,
-      role: 'owner' // TODO: Get role from backend
+      role: acc.company!.owner_id === currentUser.id ? 'owner' : 'member',
     }));
 };
 
@@ -204,9 +207,12 @@ export const createCompany = async (data: CreateCompanyRequest): Promise<Company
 };
 
 export const getCompany = async (id: string): Promise<Company> => {
-  const response = await api.get<any>(`/companies/${id}`);
+  const [response, currentUser] = await Promise.all([
+    api.get<any>(`/companies/${id}`),
+    getCurrentUser(),
+  ]);
   const acc = extractData<AccountResponse>(response);
-  
+
   if (acc.type === 'company' && acc.company) {
     return {
       id: acc.id,
@@ -218,7 +224,7 @@ export const getCompany = async (id: string): Promise<Company> => {
       address: acc.company.address,
       type: acc.type,
       is_active: acc.company.is_active,
-      role: 'owner' // TODO: Get role from backend
+      role: acc.company.owner_id === currentUser.id ? 'owner' : 'member',
     };
   }
   throw new Error("Invalid company response");

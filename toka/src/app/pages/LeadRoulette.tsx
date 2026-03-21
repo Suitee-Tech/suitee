@@ -342,6 +342,7 @@ export function LeadRoulette() {
                 <div className="flex flex-col h-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5 relative overflow-hidden min-h-0">
                   <h3 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2 uppercase tracking-wider flex-none">
                     <Activity className="w-4 h-4 text-emerald-500" /> Últimos Leads
+                    <span className="text-xs bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 rounded-full ml-2">Modo Demo</span>
                   </h3>
 
                   <div className="flex flex-col gap-3 relative flex-1 overflow-y-auto pr-1 pb-4">
