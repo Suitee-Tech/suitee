@@ -243,6 +243,10 @@ class DealService {
 
   // ── Portal (public, no auth) ──
 
+  async getPortalDeal(token: string) {
+    return api.get<{ data: DealDTO }>(`/portal/${token}`);
+  }
+
   async getPortalChecklist(token: string) {
     return api.get<{ data: ChecklistItemDTO[] }>(`/portal/${token}/checklist`);
   }

@@ -26,6 +26,7 @@ import { LeadStatus, Lead } from "../data";
 import { clsx } from "clsx";
 import { useState, useEffect } from "react";
 import { useCRM } from "../context/CRMContext";
+import { EsteiraDealModal } from "../components/EsteiraDealModal";
 
 const PIPELINE_STAGES: LeadStatus[] = [
   'Novo', 'Em Atendimento', 'Qualificado', 'Visita Agendada', 
@@ -40,6 +41,7 @@ export function LeadDetails() {
   const originalLead = leads.find(l => l.id === id);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [isCreatingDeal, setIsCreatingDeal] = useState(false);
   const [lead, setLead] = useState<Lead | null>(originalLead || null);
   const [noteText, setNoteText] = useState("");
   const [isSubmittingNote, setIsSubmittingNote] = useState(false);
@@ -175,6 +177,26 @@ export function LeadDetails() {
                   >
                     <Edit className="w-4 h-4" /> Editar Perfil
                   </button>
+                  {lead.status === 'Convertido' ? (
+                    <button 
+                      onClick={() => setIsCreatingDeal(true)}
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
+                    >
+                      <CheckCircle2 className="w-4 h-4" /> Criar Negócio
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={() => {
+                        const updated = {...lead, status: 'Convertido' as LeadStatus};
+                        setLead(updated);
+                        updateLead(lead.id, { status: 'Convertido' });
+                        setIsCreatingDeal(true);
+                      }}
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
+                    >
+                      <CheckCircle2 className="w-4 h-4" /> Converter Lead
+                    </button>
+                  )}
                   <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors border border-transparent">
                     <MoreVertical className="w-5 h-5" />
                   </button>
@@ -480,6 +502,16 @@ export function LeadDetails() {
 
         </div>
       </div>
+      {isCreatingDeal && (
+        <EsteiraDealModal 
+          onClose={() => {
+            setIsCreatingDeal(false);
+            navigate('/esteira');
+          }}
+          initialLeadId={lead.id}
+          initialPropertyTitle={lead.property}
+        />
+      )}
     </div>
   );
 }

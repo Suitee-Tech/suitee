@@ -22,7 +22,6 @@ import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { dealService, ChecklistItemDTO } from "../services/deal.service";
 import { unwrapApiData } from "../services/api";
-import tokaIcon from "../../../public/icon.png";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -68,20 +67,7 @@ const MOCK_DEAL = {
   broker: "Joao Corretor",
 };
 
-const MOCK_PENDENCIES = [
-  { id: 1, text: "Enviar Comprovante de Renda (3 meses)", type: "document" as const, urgent: true },
-  { id: 2, text: "Assinar Termo de Visita", type: "signature" as const, urgent: false },
-  { id: 3, text: "Completar verificacao de identidade (KYC)", type: "kyc" as const, urgent: true },
-  { id: 4, text: "Enviar Certidao de Nascimento/Casamento", type: "document" as const, urgent: false },
-];
-
-const MOCK_DOCUMENTS = [
-  { id: 1, name: "Documento de Identidade (RG/CNH)", category: "pessoal", status: "approved" as const, date: "15/03/2026" },
-  { id: 2, name: "Comprovante de Residencia", category: "pessoal", status: "approved" as const, date: "15/03/2026" },
-  { id: 3, name: "Comprovante de Renda (3 meses)", category: "financeiro", status: "pending" as const, date: null },
-  { id: 4, name: "Declaracao de IR Completa", category: "financeiro", status: "pending" as const, date: null },
-  { id: 5, name: "Certidao de Nascimento/Casamento", category: "pessoal", status: "rejected" as const, date: "14/03/2026", reason: "Documento ilegivel" },
-];
+// Mocks removed
 
 const MOCK_TERMS = [
   { id: 1, title: "Termo de Autorizacao de Consulta ao SPC/Serasa", accepted: true, date: "10/03/2026" },
@@ -113,6 +99,8 @@ export function ClientPortal() {
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const codeRefs = useRef<(HTMLInputElement | null)[]>([]);
 
+  const [dealData, setDealData] = useState<any>(null);
+
   // Decode deal ID from token
   let dealId = "";
   try {
@@ -120,6 +108,16 @@ export function ClientPortal() {
   } catch {
     dealId = token || "";
   }
+
+  useEffect(() => {
+    if (token) {
+      dealService.getPortalDeal(token)
+        .then(response => {
+          setDealData(unwrapApiData(response));
+        })
+        .catch(console.error);
+    }
+  }, [token]);
 
   const handleSendCode = () => {
     if (!contact.trim()) {
@@ -184,7 +182,7 @@ export function ClientPortal() {
           dealId={dealId}
         />
       ) : (
-        <DashboardScreen onLogout={handleLogout} dealId={dealId} />
+        <DashboardScreen onLogout={handleLogout} dealId={dealId} dealData={dealData} />
       )}
     </div>
   );
@@ -216,7 +214,7 @@ function LoginScreen({
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center">
-              <img src={tokaIcon} alt="Toka Logo" className="w-8 h-8 object-contain" />
+              <img src="/icon.png" alt="Toka Logo" className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-slate-800 tracking-tight">Toka</span>
           </div>
@@ -342,7 +340,7 @@ function LoginScreen({
 
 // ── Dashboard Screen ───────────────────────────────────────────────
 
-function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: string }) {
+function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void; dealId: string; dealData: any }) {
   const { token } = useParams<{ token: string }>();
   const [acceptedTerms, setAcceptedTerms] = useState<Set<number>>(
     new Set(MOCK_TERMS.filter(t => t.accepted).map(t => t.id))
@@ -384,12 +382,10 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
     toast.success("Termos aceitos com sucesso!");
   };
 
-  // Read real checklist data from API
-  const hasRealChecklist = checklist.length > 0;
+  const hasRealChecklist = true; // Force real data
 
-  // Documents: use real checklist if available, otherwise fallback to mock
-  const documents = hasRealChecklist
-    ? checklist.map(item => ({
+  // Documents: use real checklist
+  const documents = checklist.map(item => ({
       id: item.id,
       name: item.name,
       category: CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category,
@@ -397,12 +393,10 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
       date: item.uploaded_at ? new Date(item.uploaded_at).toLocaleDateString("pt-BR") : null,
       reason: item.rejection_reason || undefined,
       uploadedLabel: item.status === "UPLOADED" ? "Enviado — em analise" : undefined,
-    }))
-    : MOCK_DOCUMENTS.map(d => ({ ...d, uploadedLabel: undefined }));
+    }));
 
   // Pendencies: derive from real checklist (pending + rejected items)
-  const pendencies = hasRealChecklist
-    ? checklist
+  const pendencies = checklist
       .filter(item => item.status === "PENDING" || item.status === "REJECTED")
       .map(item => ({
         id: item.id,
@@ -411,8 +405,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
           : `Enviar: ${item.name}`,
         type: "document" as const,
         urgent: item.required && item.status === "REJECTED",
-      }))
-    : MOCK_PENDENCIES;
+      }));
 
   const handleUpload = useCallback(async (itemId?: string) => {
     if (hasRealChecklist && itemId && token) {
@@ -431,9 +424,15 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
     }
   }, [hasRealChecklist, token]);
 
-  const pendingCount = pendencies.length;
-  const docsApproved = documents.filter(d => d.status === "approved").length;
-  const docsTotal = documents.length;
+  const pendingCount = dealData?.checklist?.filter((d: any) => d.status === 'PENDING').length || 0;
+  const docsApproved = dealData?.checklist?.filter((d: any) => d.status === 'APPROVED').length || 0;
+  const docsTotal = dealData?.checklist?.length || 0;
+
+  const clientName = dealData ? `Cliente (${dealData.customer_id.substring(0, 8)})` : MOCK_CLIENT.name;
+  const clientRole = dealData?.type === 'SALE' ? 'buyer' : 'tenant';
+  const propertyTitle = dealData ? `Imovel Ref: ${dealData.property_id.substring(0, 8)}` : MOCK_DEAL.property;
+  const dealValue = dealData ? dealData.value : MOCK_DEAL.value;
+  const currentStageName = dealData ? dealData.status : MOCK_DEAL.stages[MOCK_DEAL.currentStage];
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -442,16 +441,16 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center">
-              <img src={tokaIcon} alt="Toka Logo" className="w-6 h-6 object-contain" />
+              <img src="/icon.png" alt="Toka Logo" className="w-6 h-6 object-contain" />
             </div>
             <div className="hidden sm:block">
-              <p className="text-sm font-bold text-slate-900">{MOCK_CLIENT.name}</p>
-              <p className="text-xs text-slate-500">{MOCK_DEAL.property}</p>
+              <p className="text-sm font-bold text-slate-900">{clientName}</p>
+              <p className="text-xs text-slate-500">{propertyTitle}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className={clsx("px-2.5 py-1 rounded-full text-xs font-bold", ROLE_COLORS[MOCK_CLIENT.role])}>
-              {ROLE_LABELS[MOCK_CLIENT.role]}
+            <span className={clsx("px-2.5 py-1 rounded-full text-xs font-bold", ROLE_COLORS[clientRole as ClientRole] || ROLE_COLORS.buyer)}>
+              {ROLE_LABELS[clientRole as ClientRole] || "Cliente"}
             </span>
             <button
               onClick={onLogout}
@@ -469,7 +468,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
         {/* Summary bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-            <p className="text-2xl font-bold text-indigo-600">{MOCK_DEAL.stages[MOCK_DEAL.currentStage]}</p>
+            <p className="text-2xl font-bold text-indigo-600">{currentStageName}</p>
             <p className="text-xs text-slate-500 mt-1">Etapa Atual</p>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
@@ -481,7 +480,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
             <p className="text-xs text-slate-500 mt-1">Documentos OK</p>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-            <p className="text-2xl font-bold text-slate-800">R$ {(MOCK_DEAL.value / 1000000).toFixed(1)}M</p>
+            <p className="text-2xl font-bold text-slate-800">R$ {(dealValue / 1000000).toFixed(1)}M</p>
             <p className="text-xs text-slate-500 mt-1">Valor do Negocio</p>
           </div>
         </div>
@@ -493,9 +492,11 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
           </h2>
           <div className="flex items-center gap-0 overflow-x-auto pb-2">
             {MOCK_DEAL.stages.map((stage, i) => {
-              const isCompleted = i < MOCK_DEAL.currentStage;
-              const isCurrent = i === MOCK_DEAL.currentStage;
-              const isFuture = i > MOCK_DEAL.currentStage;
+              // Simulating progress based on stage index. In real life, calculate based on dealData.status
+              const currentStageIdx = dealData ? (dealData.status === 'CONVERTED' ? 4 : 2) : MOCK_DEAL.currentStage;
+              const isCompleted = i < currentStageIdx;
+              const isCurrent = i === currentStageIdx;
+              const isFuture = i > currentStageIdx;
               return (
                 <div key={stage} className="flex items-center flex-shrink-0">
                   <div className="flex flex-col items-center">
@@ -517,7 +518,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
                   {i < MOCK_DEAL.stages.length - 1 && (
                     <div className={clsx(
                       "w-10 sm:w-16 h-0.5 mx-1",
-                      i < MOCK_DEAL.currentStage ? "bg-emerald-400" : "bg-slate-200"
+                      i < currentStageIdx ? "bg-emerald-400" : "bg-slate-200"
                     )} />
                   )}
                 </div>
@@ -525,7 +526,7 @@ function DashboardScreen({ onLogout, dealId }: { onLogout: () => void; dealId: s
             })}
           </div>
           <div className="mt-4 p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
-            Tipo: <strong>{MOCK_DEAL.type}</strong> · Corretor responsavel: <strong>{MOCK_DEAL.broker}</strong>
+            Tipo: <strong>{dealData?.type === 'SALE' ? 'Venda' : 'Locação'}</strong> · Corretor responsavel: <strong>{dealData?.broker_id ? `Ref: ${dealData.broker_id.substring(0, 8)}` : 'N/A'}</strong>
           </div>
         </section>
 

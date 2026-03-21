@@ -79,10 +79,13 @@ func (r *invoiceRepository) Update(ctx context.Context, inv *invoice.Invoice) er
 	return nil
 }
 
-func (r *invoiceRepository) List(ctx context.Context, tenantID string, status *invoice.Status) ([]*invoice.Invoice, error) {
+func (r *invoiceRepository) List(ctx context.Context, tenantID string, status *invoice.Status, referenceID *string) ([]*invoice.Invoice, error) {
 	filter := bson.M{"tenant_id": tenantID}
 	if status != nil {
 		filter["status"] = *status
+	}
+	if referenceID != nil {
+		filter["reference_id"] = *referenceID
 	}
 
 	cursor, err := r.collection.Find(ctx, filter)

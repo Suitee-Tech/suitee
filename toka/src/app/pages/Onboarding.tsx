@@ -16,7 +16,7 @@ import { clsx } from "clsx";
 import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
 import tokaLogo from "../../assets/logo.png";
-import tokaIcon from "../../../public/icon.png";
+// removed tokaIcon
 
 const companySchema = z.object({
   name: z.string().min(2, "Nome da empresa é obrigatório"),
@@ -148,7 +148,7 @@ export function Onboarding() {
               <div className="space-y-6">
                 <div className="text-center mb-8">
                   <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-6">
-                    <img src={tokaIcon} alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
+                    <img src="/icon.png" alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
                   </div>
                   <h1 className="text-2xl font-bold text-slate-900 mb-2">Bem-vindo(a) ao TOKA!</h1>
                   <p className="text-slate-500">Para começarmos, qual o nome da sua imobiliária?</p>
