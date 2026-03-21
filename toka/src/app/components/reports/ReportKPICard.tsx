@@ -84,11 +84,11 @@ export function ReportKPICard({
                     ? trend === "up"
                       ? "bg-emerald-400"
                       : trend === "down"
-                      ? "bg-rose-400"
-                      : "bg-indigo-400"
+                        ? "bg-rose-400"
+                        : "bg-indigo-400"
                     : isDark
-                    ? "bg-slate-600"
-                    : "bg-slate-200"
+                      ? "bg-slate-600"
+                      : "bg-slate-200"
                 )}
                 style={{ height: `${Math.max(h, 5)}%` }}
               />
