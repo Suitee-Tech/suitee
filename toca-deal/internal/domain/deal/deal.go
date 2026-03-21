@@ -383,13 +383,14 @@ func (d *Deal) UpdateChecklistItemStatus(itemID string, status ChecklistItemStat
 	for i, item := range d.Checklist {
 		if item.ID == itemID {
 			d.Checklist[i].Status = status
-			if status == ChecklistRejected {
+			switch status {
+			case ChecklistRejected:
 				d.Checklist[i].RejectionReason = rejectionReason
 				d.Checklist[i].ReviewedAt = &now
-			} else if status == ChecklistApproved {
+			case ChecklistApproved:
 				d.Checklist[i].RejectionReason = ""
 				d.Checklist[i].ReviewedAt = &now
-			} else if status == ChecklistUploaded {
+			case ChecklistUploaded:
 				d.Checklist[i].UploadedAt = &now
 			}
 			d.UpdatedAt = now
