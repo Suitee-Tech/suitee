@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, AlertTriangle, CheckCircle } from "lucide-react";
+import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, AlertTriangle, CheckCircle, Upload } from "lucide-react";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
@@ -123,6 +123,21 @@ export function ContractTemplates() {
     setTemplateFile(file);
   };
 
+  const handleImportDocx = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    // Validate it's a docx
+    if (!file.name.endsWith('.docx') && file.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+      toast.error('Por favor, selecione um arquivo .docx válido');
+      return;
+    }
+
+    setTemplateFile(file);
+    toast.success("Documento importado com sucesso!");
+    e.target.value = ''; // Reset input
+  };
+
   const handleDelete = async (id: string) => {
     if (!confirm("Tem certeza que deseja excluir este modelo?")) return;
     try {
@@ -235,6 +250,21 @@ export function ContractTemplates() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+             <div className="flex items-center">
+                <input 
+                  type="file" 
+                  accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" 
+                  className="hidden" 
+                  id="import-docx" 
+                  onChange={handleImportDocx} 
+                />
+                <label 
+                  htmlFor="import-docx" 
+                  className="px-4 py-2 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer border border-indigo-100"
+                >
+                  <Upload className="w-4 h-4" /> Importar DOCX
+                </label>
+             </div>
              <button
               onClick={() => setIsFullScreen(!isFullScreen)}
               className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
@@ -314,6 +344,7 @@ export function ContractTemplates() {
               <div className="w-full h-full max-w-[850px] bg-white shadow-lg overflow-y-auto">
                 <div className="min-h-full">
                     <SuperDocEditor 
+                        key={templateFile.name + templateFile.size}
                         ref={editorRef} 
                         document={templateFile}
                         user={EDITOR_USER}

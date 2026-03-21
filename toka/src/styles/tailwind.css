@@ -4,3 +4,11 @@
 @import 'tw-animate-css';
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Superdoc Toolbar Fix */
+.superdoc-toolbar, 
+.superdoc-toolbar > div, 
+.superdoc-toolbar .button-group {
+    flex-wrap: wrap !important;
+    gap: 4px;
+}

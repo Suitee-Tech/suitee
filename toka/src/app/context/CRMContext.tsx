@@ -843,8 +843,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const response = await calendarService.getAll();
       const appointmentsData = unwrapApiData<ApiAppointment[]>(response);
       if (Array.isArray(appointmentsData)) setAppointments(appointmentsData.map((a) => normalizeAppointment(a)));
-    } catch (error) {
-      console.error("Erro ao buscar agendamentos:", error);
+    } catch (error: any) {
+      console.error("Erro ao buscar agendamentos:", error.response?.data || error);
     }
   };
 

@@ -117,7 +117,7 @@ func (r *appointmentRepository) List(ctx context.Context, tenantID string, filte
 		offset = 0
 	}
 
-	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"date": 1, "time": 1})
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.D{{Key: "date", Value: 1}, {Key: "time", Value: 1}})
 	cursor, err := r.collection.Find(ctx, filter, opts)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list appointments: %w", err)

@@ -25,6 +25,11 @@ import {
   FileText,
   ClipboardCheck,
   ChevronDown,
+  Loader2,
+  UserPlus,
+  ChevronsUpDown,
+  Check,
+  X,
 } from "lucide-react";
 import {
   format,
@@ -49,6 +54,11 @@ import { useCRM } from "../context/CRMContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../components/ui/command";
+import { leadService, ApiLead } from "../services/lead.service";
+import { propertyService, ApiProperty } from "../services/property.service";
+import { dealService, ApiDeal } from "../services/deal.service";
 
 // ====== CONFIG ======
 type ViewMode = "mes" | "semana" | "dia" | "lista";
@@ -1123,6 +1133,186 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
 // EVENT FORM
 // ============================================================
 function EventForm({ form, updateField, agents, properties, leads }: { form: typeof EMPTY_FORM; updateField: (f: string, v: any) => void; agents: any[]; properties: any[]; leads: any[] }) {
+  const [searchLeadTerm, setSearchLeadTerm] = useState('');
+  const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
+  const [searchingLeads, setSearchingLeads] = useState(false);
+  const [manualEntryMode, setManualEntryMode] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<ApiLead | null>(null);
+  const [leadComboOpen, setLeadComboOpen] = useState(false);
+
+  const [searchPropertyTerm, setSearchPropertyTerm] = useState('');
+  const [suggestedProperties, setSuggestedProperties] = useState<ApiProperty[]>([]);
+  const [searchingProperties, setSearchingProperties] = useState(false);
+  const [propertyComboOpen, setPropertyComboOpen] = useState(false);
+  const [selectedProperty, setSelectedProperty] = useState<ApiProperty | null>(null);
+
+  const [searchDealTerm, setSearchDealTerm] = useState('');
+  const [suggestedDeals, setSuggestedDeals] = useState<ApiDeal[]>([]);
+  const [searchingDeals, setSearchingDeals] = useState(false);
+  const [dealComboOpen, setDealComboOpen] = useState(false);
+  const [selectedDeal, setSelectedDeal] = useState<ApiDeal | null>(null);
+
+  // Load initial references based on IDs
+  useEffect(() => {
+    if (form.propertyId && !selectedProperty) {
+      propertyService.getById(form.propertyId).then(p => {
+        if (p.data) setSelectedProperty(p.data);
+      }).catch(err => console.error("Error loading property:", err));
+    }
+    if (form.contractId && !selectedDeal) { // Assuming contractId refers to Deal in Esteira
+      dealService.getById(form.contractId).then(d => {
+        if (d.data) setSelectedDeal(d.data);
+      }).catch(err => console.error("Error loading deal:", err));
+    }
+  }, []);
+
+  // Initialize selected lead if form.client is present and matches a lead name, or just set manual mode if we don't have a lead selected but have text.
+  useEffect(() => {
+    if (form.client && !selectedLead && !manualEntryMode) {
+      setManualEntryMode(true);
+    }
+  }, [form.client]);
+
+  useEffect(() => {
+    if (!leadComboOpen) return;
+
+    if (!searchLeadTerm || searchLeadTerm.length < 2) {
+      if (suggestedLeads.length === 0) {
+        setSearchingLeads(true);
+        leadService.getAll({ limit: 10 })
+          .then(data => setSuggestedLeads(data.data || []))
+          .catch(err => console.error("Error loading leads:", err))
+          .finally(() => setSearchingLeads(false));
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSearchingLeads(true);
+      leadService.getAll({ search: searchLeadTerm, limit: 10 })
+        .then(data => setSuggestedLeads(data.data || []))
+        .catch(err => console.error("Error searching leads:", err))
+        .finally(() => setSearchingLeads(false));
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchLeadTerm, leadComboOpen]);
+
+  // Property search effect
+  useEffect(() => {
+    if (!propertyComboOpen) return;
+
+    if (!searchPropertyTerm || searchPropertyTerm.length < 2) {
+      if (suggestedProperties.length === 0) {
+        setSearchingProperties(true);
+        propertyService.getAll({ limit: 10 })
+          .then(data => setSuggestedProperties(data.data || []))
+          .catch(err => console.error("Error loading properties:", err))
+          .finally(() => setSearchingProperties(false));
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSearchingProperties(true);
+      propertyService.getAll({ search: searchPropertyTerm, limit: 10 })
+        .then(data => setSuggestedProperties(data.data || []))
+        .catch(err => console.error("Error searching properties:", err))
+        .finally(() => setSearchingProperties(false));
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchPropertyTerm, propertyComboOpen]);
+
+  // Deal search effect
+  useEffect(() => {
+    if (!dealComboOpen) return;
+
+    if (!searchDealTerm || searchDealTerm.length < 2) {
+      if (suggestedDeals.length === 0) {
+        setSearchingDeals(true);
+        dealService.getAll({ limit: 10 })
+          .then(data => setSuggestedDeals(data.data || []))
+          .catch(err => console.error("Error loading deals:", err))
+          .finally(() => setSearchingDeals(false));
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSearchingDeals(true);
+      dealService.getAll({ search: searchDealTerm, limit: 10 })
+        .then(data => setSuggestedDeals(data.data || []))
+        .catch(err => console.error("Error searching deals:", err))
+        .finally(() => setSearchingDeals(false));
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchDealTerm, dealComboOpen]);
+
+  const handleSelectLead = (lead: ApiLead) => {
+    setSelectedLead(lead);
+    updateField("client", lead.name);
+    updateField("leadId", lead.id);
+    setLeadComboOpen(false);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedLead(null);
+    updateField("client", "");
+    updateField("leadId", "");
+    setManualEntryMode(false);
+  };
+
+  const handleEnterManualMode = () => {
+    setManualEntryMode(true);
+    setSelectedLead(null);
+    updateField("leadId", "");
+    setLeadComboOpen(false);
+  };
+
+  const handleSelectProperty = (property: ApiProperty) => {
+    setSelectedProperty(property);
+    updateField("propertyId", property.id);
+    setPropertyComboOpen(false);
+  };
+
+  const handleClearProperty = () => {
+    setSelectedProperty(null);
+    updateField("propertyId", "");
+  };
+
+  const handleSelectDeal = (deal: ApiDeal) => {
+    setSelectedDeal(deal);
+    updateField("contractId", deal.id);
+    setDealComboOpen(false);
+  };
+
+  const handleClearDeal = () => {
+    setSelectedDeal(null);
+    updateField("contractId", "");
+  };
+
+  const leadRoleToBadgeColor = (role?: string): string => {
+    switch (role) {
+      case 'owner': return 'bg-blue-100 text-blue-700';
+      case 'buyer': return 'bg-purple-100 text-purple-700';
+      case 'tenant': return 'bg-amber-100 text-amber-700';
+      case 'guarantor': return 'bg-rose-100 text-rose-700';
+      default: return 'bg-slate-100 text-slate-600';
+    }
+  };
+
+  const translateLeadRole = (role?: string): string => {
+    switch (role) {
+      case 'owner': return 'Proprietário';
+      case 'buyer': return 'Comprador';
+      case 'tenant': return 'Inquilino';
+      case 'guarantor': return 'Fiador';
+      default: return 'Lead';
+    }
+  };
+
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
       {/* Type selector */}
@@ -1165,12 +1355,139 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
       {/* Client */}
       <div>
         <label className="block text-sm font-bold text-slate-900 mb-1.5">Cliente / Participante *</label>
-        <input
-          type="text" value={form.client}
-          onChange={e => updateField("client", e.target.value)}
-          placeholder="Nome do cliente ou participante"
-          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
-        />
+        {!manualEntryMode && !selectedLead ? (
+          <div className="flex gap-2">
+            <Popover open={leadComboOpen} onOpenChange={(open) => {
+              setLeadComboOpen(open);
+              if (open) {
+                setSearchLeadTerm('');
+                setSuggestedLeads([]);
+              }
+            }}>
+              <PopoverTrigger asChild>
+                <button
+                  role="combobox"
+                  aria-expanded={leadComboOpen}
+                  className="flex-1 flex items-center justify-between px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 min-h-[42px] transition-all"
+                >
+                  <span className="text-slate-400">Buscar lead ou cliente...</span>
+                  <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
+                <Command shouldFilter={false}>
+                  <CommandInput
+                    placeholder="Buscar por nome ou email..."
+                    onValueChange={setSearchLeadTerm}
+                  />
+                  <CommandList>
+                    {searchingLeads && (
+                      <div className="flex items-center justify-center py-4">
+                        <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+                      </div>
+                    )}
+                    {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && (
+                      <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>
+                    )}
+                    {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length <= 1 && (
+                      <CommandEmpty>Digite para buscar...</CommandEmpty>
+                    )}
+                    {suggestedLeads.length > 0 && (
+                      <CommandGroup heading="Leads / Clientes">
+                        {suggestedLeads.map(lead => (
+                          <CommandItem
+                            key={lead.id}
+                            value={lead.id}
+                            onSelect={() => handleSelectLead(lead)}
+                            className="flex items-center justify-between cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 truncate">
+                              <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                              <div className="truncate">
+                                <p className="font-medium text-slate-900 truncate text-sm">{lead.name}</p>
+                                <p className="text-xs text-slate-500 truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>
+                                {translateLeadRole(lead.role)}
+                              </span>
+                              {lead.is_client && (
+                                <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">
+                                  Cliente
+                                </span>
+                              )}
+                            </div>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                    <CommandSeparator />
+                    <CommandGroup>
+                      <CommandItem
+                        onSelect={handleEnterManualMode}
+                        className="cursor-pointer text-indigo-600"
+                      >
+                        <UserPlus className="w-4 h-4 mr-2" />
+                        <span className="font-medium">Participante não cadastrado</span>
+                      </CommandItem>
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {!selectedLead && manualEntryMode && (
+              <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                <UserPlus className="w-4 h-4 shrink-0" />
+                <span>Preenchimento manual — participante não cadastrado no sistema.</span>
+                <button
+                  onClick={() => setManualEntryMode(false)}
+                  className="ml-auto text-amber-600 hover:text-amber-800 font-bold underline whitespace-nowrap"
+                >
+                  Buscar existente
+                </button>
+              </div>
+            )}
+            
+            {selectedLead && !manualEntryMode && (
+              <div className="flex items-center justify-between px-3 py-2.5 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-slate-700">
+                <div className="flex items-center gap-3 truncate">
+                  <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4 text-indigo-600" />
+                  </div>
+                  <div className="truncate">
+                    <p className="font-medium text-slate-900 truncate">{selectedLead.name}</p>
+                    <p className="text-xs text-slate-500 truncate">{selectedLead.email}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(selectedLead.role)}`}>
+                      {translateLeadRole(selectedLead.role)}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={handleClearSelection}
+                  className="px-2 py-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg transition-colors shrink-0 ml-2"
+                  title="Limpar seleção"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {manualEntryMode && (
+              <input
+                type="text" value={form.client}
+                onChange={e => updateField("client", e.target.value)}
+                placeholder="Nome do cliente ou participante"
+                className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Date & Time */}
@@ -1344,33 +1661,128 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
       {/* Links */}
       <div>
         <label className="block text-sm font-bold text-slate-900 mb-2">Vinculos <span className="text-slate-400 font-normal">(opcional)</span></label>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Contrato</label>
-            <input
-              type="text" value={form.contractId}
-              onChange={e => updateField("contractId", e.target.value)}
-              placeholder="CTR-001"
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
-            />
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Negócio / Esteira</label>
+            {!selectedDeal ? (
+              <Popover open={dealComboOpen} onOpenChange={(open) => {
+                setDealComboOpen(open);
+                if (open) { setSearchDealTerm(''); setSuggestedDeals([]); }
+              }}>
+                <PopoverTrigger asChild>
+                  <button
+                    role="combobox"
+                    aria-expanded={dealComboOpen}
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                  >
+                    <span className="text-slate-400 truncate">Vincular negócio...</span>
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
+                  <Command shouldFilter={false}>
+                    <CommandInput placeholder="Buscar negócio..." onValueChange={setSearchDealTerm} className="text-xs" />
+                    <CommandList>
+                      {searchingDeals && (
+                        <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /></div>
+                      )}
+                      {!searchingDeals && suggestedDeals.length === 0 && searchDealTerm.length > 1 && (
+                        <CommandEmpty className="text-xs">Nenhum negócio encontrado.</CommandEmpty>
+                      )}
+                      {!searchingDeals && suggestedDeals.length === 0 && searchDealTerm.length <= 1 && (
+                        <CommandEmpty className="text-xs">Digite para buscar...</CommandEmpty>
+                      )}
+                      {suggestedDeals.length > 0 && (
+                        <CommandGroup heading="Negócios na Esteira">
+                          {suggestedDeals.map(deal => (
+                            <CommandItem
+                              key={deal.id}
+                              value={deal.id}
+                              onSelect={() => handleSelectDeal(deal)}
+                              className="flex items-center gap-2 cursor-pointer py-1.5"
+                            >
+                              <div className="flex-1 truncate">
+                                <p className="font-medium text-slate-900 truncate text-xs">{deal.display_id || 'DL-XXXX'} - {deal.title}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{deal.client_name}</p>
+                              </div>
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      )}
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <div className="flex items-center justify-between px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-slate-700">
+                <div className="truncate">
+                  <span className="font-bold text-indigo-700 mr-1">{selectedDeal.display_id || 'DL-XXXX'}</span>
+                  <span className="truncate">{selectedDeal.title}</span>
+                </div>
+                <button onClick={handleClearDeal} className="text-slate-400 hover:text-slate-600 shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Imovel</label>
-            <input
-              type="text" value={form.propertyId}
-              onChange={e => updateField("propertyId", e.target.value)}
-              placeholder="P-001"
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Lead</label>
-            <input
-              type="text" value={form.leadId}
-              onChange={e => updateField("leadId", e.target.value)}
-              placeholder="L-101"
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
-            />
+            {!selectedProperty ? (
+              <Popover open={propertyComboOpen} onOpenChange={(open) => {
+                setPropertyComboOpen(open);
+                if (open) { setSearchPropertyTerm(''); setSuggestedProperties([]); }
+              }}>
+                <PopoverTrigger asChild>
+                  <button
+                    role="combobox"
+                    aria-expanded={propertyComboOpen}
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                  >
+                    <span className="text-slate-400 truncate">Vincular imóvel...</span>
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
+                  <Command shouldFilter={false}>
+                    <CommandInput placeholder="Buscar imóvel..." onValueChange={setSearchPropertyTerm} className="text-xs" />
+                    <CommandList>
+                      {searchingProperties && (
+                        <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /></div>
+                      )}
+                      {!searchingProperties && suggestedProperties.length === 0 && searchPropertyTerm.length > 1 && (
+                        <CommandEmpty className="text-xs">Nenhum imóvel encontrado.</CommandEmpty>
+                      )}
+                      {!searchingProperties && suggestedProperties.length === 0 && searchPropertyTerm.length <= 1 && (
+                        <CommandEmpty className="text-xs">Digite para buscar...</CommandEmpty>
+                      )}
+                      {suggestedProperties.length > 0 && (
+                        <CommandGroup heading="Imóveis">
+                          {suggestedProperties.map(property => (
+                            <CommandItem
+                              key={property.id}
+                              value={property.id}
+                              onSelect={() => handleSelectProperty(property)}
+                              className="flex items-center gap-2 cursor-pointer py-1.5"
+                            >
+                              <div className="flex-1 truncate">
+                                <p className="font-medium text-slate-900 truncate text-xs">{property.display_id || 'PR-XXXX'} - {property.title}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{property.address?.street}, {property.address?.neighborhood}</p>
+                              </div>
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      )}
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <div className="flex items-center justify-between px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-slate-700">
+                <div className="truncate">
+                  <span className="font-bold text-indigo-700 mr-1">{selectedProperty.display_id || 'PR-XXXX'}</span>
+                  <span className="truncate">{selectedProperty.title}</span>
+                </div>
+                <button onClick={handleClearProperty} className="text-slate-400 hover:text-slate-600 shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
           </div>
         </div>
       </div>
