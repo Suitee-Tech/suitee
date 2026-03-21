@@ -1,78 +1,127 @@
-import { useParams, useNavigate } from "react-router";
-import { 
-  ArrowLeft, 
-  Mail, 
-  Phone, 
-  Building2, 
-  Wallet, 
-  Calendar, 
-  Clock, 
+import { useParams, useNavigate, Link } from "react-router";
+import {
+  ArrowLeft,
+  Mail,
+  Phone,
+  Building2,
+  Wallet,
+  Calendar,
+  Clock,
   MessageSquare,
   CheckCircle2,
   FileText,
   Edit,
   MoreVertical,
-  MapPin,
-  Tag,
-  ThumbsUp,
   X,
   Save,
-  Link as LinkIcon,
   User,
-  Users
+  Users,
+  Tag,
+  Home,
+  Handshake,
+  BedDouble,
+  Bath,
+  Car,
+  Maximize2,
+  MapPin,
+  DollarSign,
+  TrendingUp,
+  Briefcase,
+  ClipboardList,
+  ExternalLink,
+  AlertCircle,
+  Eye,
+  Search,
+  Key,
+  UserCheck,
+  Shield,
+  ChevronRight,
 } from "lucide-react";
-import { leadService } from "../services/lead.service";
-import { LeadStatus, Lead } from "../data";
+import { leadService, ApiLead, LeadPropertyInterest, ClientRole } from "../services/lead.service";
+import { LeadStatus, Lead, LeadType, LeadSource } from "../data";
 import { clsx } from "clsx";
-import { useState, useEffect } from "react";
-import { useCRM } from "../context/CRMContext";
+import { useState, useEffect, useMemo } from "react";
+import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
+import { toast } from "sonner";
+import { ContractStatus } from "../types";
+
+// ── Constants ──────────────────────────────────────────────────────
 
 const PIPELINE_STAGES: LeadStatus[] = [
-  'Novo', 'Em Atendimento', 'Qualificado', 'Visita Agendada', 
+  'Novo', 'Em Atendimento', 'Qualificado', 'Visita Agendada',
   'Em Negociação', 'Proposta Enviada', 'Convertido'
 ];
+
+const LEAD_TYPE_CONFIG: Record<LeadType, { label: string; color: string; bg: string; icon: typeof Home; roleLabel: string }> = {
+  captacao: { label: 'Captacao', color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200', icon: Key, roleLabel: 'Proprietario' },
+  compra_venda: { label: 'Compra e Venda', color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: Handshake, roleLabel: 'Comprador' },
+  locacao: { label: 'Locacao', color: 'text-blue-700', bg: 'bg-blue-50 border-blue-200', icon: Home, roleLabel: 'Inquilino' },
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  'Site': 'Site', 'Indicacao': 'Indicacao', 'Redes Sociais': 'Redes Sociais',
+  'Manual': 'Manual', 'Campanha': 'Campanha', 'Outros': 'Outros',
+};
+
+type Tab = 'info' | 'negocios' | 'agenda' | 'documentos';
+
+// ── Helpers ────────────────────────────────────────────────────────
+
+const fmt = (v: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v);
+
+const fmtDate = (d: string) => {
+  try { return new Date(d).toLocaleDateString('pt-BR'); } catch { return d; }
+};
+
+// ── Component ──────────────────────────────────────────────────────
 
 export function LeadDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { leads, updateLead, agents } = useCRM();
-  
+  const { leads, updateLead, updateLeadStatus, agents, deals, properties, contracts, appointments } = useCRM();
+
   const originalLead = leads.find(l => l.id === id);
 
+  const [activeTab, setActiveTab] = useState<Tab>('info');
   const [isEditing, setIsEditing] = useState(false);
   const [isCreatingDeal, setIsCreatingDeal] = useState(false);
   const [lead, setLead] = useState<Lead | null>(originalLead || null);
   const [noteText, setNoteText] = useState("");
   const [isSubmittingNote, setIsSubmittingNote] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
+  const [apiLead, setApiLead] = useState<ApiLead | null>(null);
+  const [isConverting, setIsConverting] = useState(false);
+
+  // Editable structured interest (from ApiLead)
+  const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
 
   useEffect(() => {
-    if (originalLead) {
-      setLead(originalLead);
-    }
+    if (originalLead) setLead(originalLead);
   }, [originalLead]);
 
+  // ── Fetch full API lead (with history, property_interest, etc.) ──
   const fetchLeadDetails = async () => {
     if (!id) return;
     try {
       const data = await leadService.getById(id);
-      // Update local lead state with fresh data from API
-      // We might need to map it if structure differs, but for now assuming compatibility
-      // setLead(data as any); 
-      
-      // Process history
+      setApiLead(data);
+      if (data.property_interest) setEditInterest(data.property_interest);
+
       if (data.history) {
         const mappedHistory = data.history.map(h => ({
           id: h.id,
           type: h.action === 'NOTE' ? 'note' : h.action === 'STATUS_CHANGED' ? 'status' : 'system',
-          title: h.action === 'NOTE' ? 'Nota adicionada' : h.action === 'STATUS_CHANGED' ? `Status alterado para ${h.new_status}` : h.action,
-          desc: h.details || (h.action === 'NOTE' ? h.details : ''),
+          title: h.action === 'NOTE' ? 'Nota adicionada'
+            : h.action === 'STATUS_CHANGED' ? `Status alterado para ${h.new_status}`
+              : h.details || h.action,
+          desc: h.details || '',
           date: new Date(h.timestamp).toLocaleString('pt-BR'),
           icon: h.action === 'NOTE' ? FileText : CheckCircle2,
           color: h.action === 'NOTE' ? 'text-indigo-600' : 'text-slate-600',
           bg: h.action === 'NOTE' ? 'bg-indigo-100' : 'bg-slate-100'
-        })).reverse(); // Newest first
+        })).reverse();
         setHistory(mappedHistory);
       }
     } catch (error) {
@@ -80,60 +129,138 @@ export function LeadDetails() {
     }
   };
 
-  useEffect(() => {
-    fetchLeadDetails();
-  }, [id]);
+  useEffect(() => { fetchLeadDetails(); }, [id]);
+
+  // ── Related entities (derived from context, not re-fetched) ──
+  const relatedDeals = useMemo(() =>
+    deals.filter(d => d.clientId === id), [deals, id]);
+
+  const relatedProperties = useMemo(() => {
+    const propIds = new Set<string>();
+    // Properties from deals
+    relatedDeals.forEach(d => { if (d.propertyId) propIds.add(d.propertyId); });
+    // Property from captacao
+    if (apiLead?.captacao_property_id) propIds.add(apiLead.captacao_property_id);
+    return properties.filter(p => propIds.has(p.id));
+  }, [relatedDeals, properties, apiLead]);
+
+  const relatedContracts = useMemo(() => {
+    if (apiLead?.contract_id) {
+      return contracts.filter(c => c.id === apiLead.contract_id);
+    }
+    // Also find contracts via deals
+    const dealIds = new Set(relatedDeals.map(d => d.id));
+    return contracts.filter(c => c.deal_id && dealIds.has(c.deal_id));
+  }, [contracts, apiLead, relatedDeals]);
+
+  const relatedAppointments = useMemo(() =>
+    appointments.filter(a => a.leadId === id), [appointments, id]);
+
+  // ── Handlers ─────────────────────────────────────────────────────
 
   const handleAddNote = async () => {
     if (!id || !noteText.trim()) return;
-    
     setIsSubmittingNote(true);
     try {
       await leadService.addNote(id, noteText);
       setNoteText("");
-      // Refresh history
       fetchLeadDetails();
+      toast.success("Nota adicionada!");
     } catch (error) {
       console.error("Error adding note:", error);
+      toast.error("Erro ao adicionar nota.");
     } finally {
       setIsSubmittingNote(false);
     }
   };
 
+  const handleSave = async () => {
+    if (!lead || !id) return;
+    // Build update with structured interest
+    const updates: Partial<Lead> & { _interest?: LeadPropertyInterest } = {
+      name: lead.name,
+      email: lead.email,
+      phone: lead.phone,
+      agentId: lead.agentId,
+      source: lead.source,
+      budget: editInterest.price_range?.max || lead.budget,
+      property: editInterest.preferred_location || lead.property,
+    };
+    updateLead(id, updates);
+
+    // Also update structured interest via API directly
+    try {
+      await leadService.update(id, {
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        source: lead.source ? ({
+          'Site': 'WEBSITE', 'Indicacao': 'REFERRAL', 'Redes Sociais': 'SOCIAL',
+          'Manual': 'MANUAL', 'Campanha': 'CAMPAIGN', 'Outros': 'OTHER'
+        } as any)[lead.source] || 'MANUAL' : undefined,
+        assigned_broker_id: lead.agentId,
+        property_interest: editInterest,
+      });
+      toast.success("Lead atualizado!");
+    } catch {
+      toast.error("Erro ao salvar alteracoes.");
+    }
+    setIsEditing(false);
+    fetchLeadDetails();
+  };
+
+  const handleCancel = () => {
+    setLead(originalLead!);
+    if (apiLead?.property_interest) setEditInterest(apiLead.property_interest);
+    setIsEditing(false);
+  };
+
+  const handleConvertToClient = async () => {
+    if (!id || !lead) return;
+    setIsConverting(true);
+    try {
+      const roleMap: Record<string, ClientRole> = {
+        captacao: 'owner',
+        compra_venda: 'buyer',
+        locacao: 'tenant',
+      };
+      const role = roleMap[lead.leadType || ''] || 'buyer';
+      await leadService.convertToClient(id, { role });
+      updateLeadStatus(id, 'Convertido');
+      toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
+      setIsCreatingDeal(true);
+      fetchLeadDetails();
+    } catch (error) {
+      console.error("Erro ao converter lead:", error);
+      toast.error("Erro ao converter lead.");
+    } finally {
+      setIsConverting(false);
+    }
+  };
+
+  // ── Guard ────────────────────────────────────────────────────────
   if (!lead) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-slate-50 p-8">
-        <h2 className="text-xl font-bold text-slate-800">Lead não encontrado</h2>
+        <AlertCircle className="w-12 h-12 text-slate-300 mb-4" />
+        <h2 className="text-xl font-bold text-slate-800">Lead nao encontrado</h2>
         <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg">Voltar</button>
       </div>
     );
   }
 
-  const formattedBudget = new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    maximumFractionDigits: 0,
-  }).format(lead.budget);
+  const leadTypeConf = LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda'];
+  const isClient = lead.isClient || lead.status === 'Convertido';
+  const budgetLabel = lead.leadType === 'locacao' ? 'Orcamento Mensal' : 'Orcamento';
 
-  const handleSave = () => {
-    updateLead(lead.id, lead);
-    setIsEditing(false);
-  };
-
-  const handleCancel = () => {
-    setLead(originalLead!);
-    setIsEditing(false);
-  };
-
+  // ── Render ───────────────────────────────────────────────────────
   return (
     <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-900 overflow-auto">
-      {/* Header */}
+
+      {/* ── Header ────────────────────────────────────────────── */}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-slate-200 bg-white sticky top-0 z-20">
         <div className="flex items-center gap-4 mb-4">
-          <button 
-            onClick={() => navigate(-1)}
-            className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
-          >
+          <button onClick={() => navigate(-1)} className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="flex-1 flex items-center justify-between">
@@ -141,72 +268,84 @@ export function LeadDetails() {
               <img src={lead.avatar} alt={lead.name} className="w-12 h-12 rounded-full object-cover border border-slate-200" />
               <div>
                 {isEditing ? (
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={lead.name}
-                    onChange={(e) => setLead({...lead, name: e.target.value})}
+                    onChange={(e) => setLead({ ...lead, name: e.target.value })}
                     className="text-2xl font-bold text-slate-900 leading-tight bg-slate-50 border border-slate-200 rounded px-2 py-0.5 outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 ) : (
                   <h1 className="text-2xl font-bold text-slate-900 leading-tight">{lead.name}</h1>
                 )}
-                <p className="text-sm text-slate-500 mt-0.5">ID: {lead.id} • Adicionado em {new Date(lead.date).toLocaleDateString('pt-BR')}</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-xs text-slate-500">ID: {lead.id}</span>
+                  <span className="text-slate-300">|</span>
+                  <span className="text-xs text-slate-500">{fmtDate(lead.date)}</span>
+                  {lead.leadType && (
+                    <>
+                      <span className="text-slate-300">|</span>
+                      <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full border", leadTypeConf.bg, leadTypeConf.color)}>
+                        <leadTypeConf.icon className="w-3 h-3" />
+                        {leadTypeConf.label}
+                      </span>
+                    </>
+                  )}
+                  {isClient && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full border bg-emerald-50 border-emerald-200 text-emerald-700">
+                      <UserCheck className="w-3 h-3" /> Cliente
+                    </span>
+                  )}
+                  {lead.source && (
+                    <>
+                      <span className="text-slate-300">|</span>
+                      <span className="text-xs text-slate-500 flex items-center gap-1">
+                        <Tag className="w-3 h-3" /> {SOURCE_LABELS[lead.source] || lead.source}
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
+
+            {/* Action buttons */}
             <div className="flex items-center gap-2">
               {isEditing ? (
                 <>
-                  <button 
-                    onClick={handleCancel}
-                    className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
-                  >
+                  <button onClick={handleCancel} className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
                     <X className="w-4 h-4" /> Cancelar
                   </button>
-                  <button 
-                    onClick={handleSave}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 border border-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
-                  >
+                  <button onClick={handleSave} className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
                     <Save className="w-4 h-4" /> Salvar
                   </button>
                 </>
               ) : (
                 <>
-                  <button 
-                    onClick={() => setIsEditing(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
-                  >
-                    <Edit className="w-4 h-4" /> Editar Perfil
+                  <button onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
+                    <Edit className="w-4 h-4" /> Editar
                   </button>
-                  {lead.status === 'Convertido' ? (
-                    <button 
+                  {isClient ? (
+                    <button
                       onClick={() => setIsCreatingDeal(true)}
                       className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
                     >
-                      <CheckCircle2 className="w-4 h-4" /> Criar Negócio
+                      <Briefcase className="w-4 h-4" /> Novo Negocio
                     </button>
                   ) : (
-                    <button 
-                      onClick={() => {
-                        const updated = {...lead, status: 'Convertido' as LeadStatus};
-                        setLead(updated);
-                        updateLead(lead.id, { status: 'Convertido' });
-                        setIsCreatingDeal(true);
-                      }}
-                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
+                    <button
+                      onClick={handleConvertToClient}
+                      disabled={isConverting}
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-4 h-4" /> Converter Lead
+                      <CheckCircle2 className="w-4 h-4" /> {isConverting ? 'Convertendo...' : 'Converter Lead'}
                     </button>
                   )}
-                  <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors border border-transparent">
-                    <MoreVertical className="w-5 h-5" />
-                  </button>
                 </>
               )}
             </div>
           </div>
         </div>
 
-        {/* Pipeline / Funnel Progress */}
+        {/* ── Pipeline ──────────────────────────────────────────── */}
         <div className="mt-6 mb-2 hidden sm:block">
           <div className="flex items-center justify-between relative max-w-5xl mx-auto px-4">
             <div className="absolute left-4 right-4 top-1/2 -translate-y-1/2 h-1 bg-slate-100 rounded-full z-0"></div>
@@ -214,19 +353,15 @@ export function LeadDetails() {
               const currentIdx = PIPELINE_STAGES.indexOf(lead.status);
               const isCompleted = idx <= currentIdx;
               const isCurrent = idx === currentIdx;
-              
               return (
-                <div 
-                  key={stage} 
-                  className={clsx(
-                    "relative z-10 flex flex-col items-center gap-2 cursor-pointer group",
-                    !isEditing && "hover:opacity-80"
-                  )}
+                <div
+                  key={stage}
+                  className={clsx("relative z-10 flex flex-col items-center gap-2 cursor-pointer group", !isEditing && "hover:opacity-80")}
                   onClick={() => {
                     if (!isEditing) {
-                      const updated = {...lead, status: stage};
+                      const updated = { ...lead, status: stage };
                       setLead(updated);
-                      updateLead(lead.id, { status: stage });
+                      updateLeadStatus(lead.id, stage);
                     }
                   }}
                 >
@@ -248,262 +383,822 @@ export function LeadDetails() {
             })}
           </div>
         </div>
+
+        {/* ── Tabs ──────────────────────────────────────────────── */}
+        <div className="mt-10 flex gap-1 border-b border-slate-200 -mb-[1px]">
+          {([
+            { key: 'info' as Tab, label: 'Informacoes', icon: User },
+            { key: 'negocios' as Tab, label: `Negocios (${relatedDeals.length})`, icon: Briefcase },
+            { key: 'agenda' as Tab, label: `Agenda (${relatedAppointments.length})`, icon: Calendar },
+            { key: 'documentos' as Tab, label: `Contratos (${relatedContracts.length})`, icon: FileText },
+          ]).map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={clsx(
+                "flex items-center gap-2 px-4 py-2.5 text-sm font-bold transition-colors border-b-2 -mb-[2px]",
+                activeTab === tab.key
+                  ? "text-indigo-700 border-indigo-600"
+                  : "text-slate-500 border-transparent hover:text-slate-700 hover:border-slate-300"
+              )}
+            >
+              <tab.icon className="w-4 h-4" /> {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="flex-1 p-6 lg:p-8 pt-10">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 max-w-7xl mx-auto">
-          
-          {/* Left Column: Details */}
-          <div className="lg:col-span-1 space-y-6">
-            {/* Lead Assignment Card */}
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-indigo-50 to-transparent rounded-bl-full -z-0"></div>
-              
-              <h3 className="text-base font-bold text-slate-900 mb-6 relative z-10 flex items-center gap-2">
-                <Users className="w-5 h-5 text-indigo-500" /> Corretor Responsável
-              </h3>
-              
-              <div className="space-y-5 relative z-10">
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Atribuído para</p>
-                  {isEditing ? (
-                    <select
-                      value={lead.agentId || ""}
-                      onChange={(e) => setLead({...lead, agentId: e.target.value || undefined})}
-                      className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                    >
-                      <option value="">Não atribuído</option>
-                      {agents.map(agent => (
-                        <option key={agent.id} value={agent.id}>{agent.name}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="flex items-center gap-3">
-                      {lead.agentId ? (
-                        <>
-                          <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700">
-                            {agents.find(a => a.id === lead.agentId)?.name.charAt(0)}
-                          </div>
-                          <div>
-                            <div className="text-sm font-bold text-slate-900">
-                              {agents.find(a => a.id === lead.agentId)?.name}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {agents.find(a => a.id === lead.agentId)?.role}
-                            </div>
-                          </div>
-                        </>
+      {/* ── Content ───────────────────────────────────────────── */}
+      <div className="flex-1 p-6 lg:p-8">
+        <div className="max-w-7xl mx-auto">
+
+          {activeTab === 'info' && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              {/* ── Left: Cards ── */}
+              <div className="lg:col-span-1 space-y-6">
+
+                {/* Broker Assignment */}
+                <Card title="Corretor Responsavel" icon={<Users className="w-5 h-5 text-indigo-500" />}>
+                  <div>
+                    <Label>Atribuido para</Label>
+                    {isEditing ? (
+                      <select
+                        value={lead.agentId || ""}
+                        onChange={(e) => setLead({ ...lead, agentId: e.target.value || undefined })}
+                        className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Nao atribuido</option>
+                        {agents.map(agent => (
+                          <option key={agent.id} value={agent.id}>{agent.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <AgentDisplay agentId={lead.agentId} agents={agents} />
+                    )}
+                  </div>
+                </Card>
+
+                {/* Contact Info */}
+                <Card title="Informacoes de Contato" icon={<Mail className="w-5 h-5 text-indigo-500" />}>
+                  <div className="space-y-4">
+                    <div>
+                      <Label>E-mail Principal</Label>
+                      {isEditing ? (
+                        <input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })}
+                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
                       ) : (
-                        <div className="text-sm font-medium text-slate-500 italic">Não atribuído</div>
+                        <p className="text-sm font-bold text-slate-900">{lead.email}</p>
                       )}
                     </div>
+                    <div>
+                      <Label>Telefone / WhatsApp</Label>
+                      {isEditing ? (
+                        <input type="tel" value={lead.phone}
+                          onChange={(e) => {
+                            let value = e.target.value.replace(/\D/g, "");
+                            if (value.length > 11) value = value.slice(0, 11);
+                            if (value.length > 10) value = value.replace(/^(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
+                            else if (value.length > 6) value = value.replace(/^(\d{2})(\d{4})(\d{0,4})/, "($1) $2-$3");
+                            else if (value.length > 2) value = value.replace(/^(\d{2})(\d{0,5})/, "($1) $2");
+                            setLead({ ...lead, phone: value });
+                          }}
+                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                      ) : (
+                        <p className="text-sm font-bold text-slate-900">{lead.phone}</p>
+                      )}
+                    </div>
+                    <div>
+                      <Label>Fonte / Origem</Label>
+                      {isEditing ? (
+                        <select value={lead.source || ''} onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
+                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500">
+                          <option value="">Selecione</option>
+                          {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        </select>
+                      ) : (
+                        <p className="text-sm font-bold text-slate-900">{SOURCE_LABELS[lead.source || ''] || 'Nao informado'}</p>
+                      )}
+                    </div>
+                  </div>
+                  {!isEditing && (
+                    <div className="mt-6 flex gap-2">
+                      <button className="flex-1 flex justify-center items-center gap-2 px-4 py-2.5 bg-[#25D366]/10 text-[#075E54] text-sm font-bold rounded-xl hover:bg-[#25D366]/20 transition-colors">
+                        <MessageSquare className="w-4 h-4" /> WhatsApp
+                      </button>
+                      <button className="flex-1 flex justify-center items-center gap-2 px-4 py-2.5 bg-slate-100 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-200 transition-colors">
+                        <Phone className="w-4 h-4" /> Ligar
+                      </button>
+                    </div>
                   )}
-                </div>
-              </div>
-            </div>
+                </Card>
 
-            {/* Contact Card */}
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-indigo-50 to-transparent rounded-bl-full -z-0"></div>
-              
-              <h3 className="text-base font-bold text-slate-900 mb-6 relative z-10 flex items-center gap-2">
-                <Mail className="w-5 h-5 text-indigo-500" /> Informações de Contato
-              </h3>
-              
-              <div className="space-y-5 relative z-10">
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">E-mail Principal</p>
-                  {isEditing ? (
-                    <input 
-                      type="email" 
-                      value={lead.email}
-                      onChange={(e) => setLead({...lead, email: e.target.value})}
-                      className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  ) : (
-                    <p className="text-sm font-bold text-slate-900">{lead.email}</p>
-                  )}
-                </div>
-                
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Telefone / WhatsApp</p>
-                  {isEditing ? (
-                    <input 
-                      type="tel" 
-                      value={lead.phone}
-                      onChange={(e) => {
-                        let value = e.target.value.replace(/\D/g, "");
-                        if (value.length > 11) value = value.slice(0, 11);
-                        if (value.length > 10) {
-                          value = value.replace(/^(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
-                        } else if (value.length > 6) {
-                          value = value.replace(/^(\d{2})(\d{4})(\d{0,4})/, "($1) $2-$3");
-                        } else if (value.length > 2) {
-                          value = value.replace(/^(\d{2})(\d{0,5})/, "($1) $2");
-                        }
-                        setLead({...lead, phone: value});
-                      }}
-                      className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  ) : (
-                    <p className="text-sm font-bold text-slate-900">{lead.phone}</p>
-                  )}
-                </div>
-              </div>
-              
-              {!isEditing && (
-                <div className="mt-6 flex gap-2 relative z-10">
-                  <button className="flex-1 flex justify-center items-center gap-2 px-4 py-2.5 bg-[#25D366]/10 text-[#075E54] text-sm font-bold rounded-xl hover:bg-[#25D366]/20 transition-colors">
-                    <MessageSquare className="w-4 h-4" /> WhatsApp
-                  </button>
-                  <button className="flex-1 flex justify-center items-center gap-2 px-4 py-2.5 bg-slate-100 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-200 transition-colors">
-                    <Phone className="w-4 h-4" /> Ligar
-                  </button>
-                </div>
-              )}
-            </div>
+                {/* ══════════════════════════════════════════════════════════
+                    PERFIL DE INTERESSE — contextual por tipo de negocio
+                   ══════════════════════════════════════════════════════════ */}
 
-            {/* Interest Card */}
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
-              <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-amber-500" /> Perfil e Interesse
-              </h3>
-              
-              <div className="space-y-6">
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Imóvel de Interesse Principal</p>
-                  {isEditing ? (
-                    <input 
-                      type="text" 
-                      value={lead.property}
-                      onChange={(e) => setLead({...lead, property: e.target.value})}
-                      className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  ) : (
-                    <div className="p-3 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all cursor-pointer group">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-slate-100 overflow-hidden shrink-0">
-                          <img src="https://images.unsplash.com/photo-1689574666546-75e1036e55fb?auto=format&fit=crop&q=80&w=150" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+                {/* ── CAPTACAO: Proprietario oferecendo imovel ────────── */}
+                {lead.leadType === 'captacao' && (
+                  <>
+                    <Card title="Imovel para Captacao" icon={<Key className="w-5 h-5 text-amber-500" />}>
+                      <div className="space-y-4">
+                        {/* Linked property from backend */}
+                        <div>
+                          <Label>Imovel Vinculado</Label>
+                          {apiLead?.captacao_property_id ? (() => {
+                            const p = properties.find(pp => pp.id === apiLead.captacao_property_id);
+                            return p ? (
+                              <Link to={`/imoveis/${p.id}`}
+                                className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-amber-300 hover:bg-amber-50/50 transition-all group">
+                                <div className="w-12 h-12 rounded-lg bg-slate-100 overflow-hidden shrink-0">
+                                  <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-bold text-slate-900 truncate group-hover:text-amber-700">{p.title}</p>
+                                  <p className="text-xs text-slate-500 mt-0.5">{p.type} · {p.beds} quartos · {p.area}m² · {p.status}</p>
+                                </div>
+                                <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-amber-500" />
+                              </Link>
+                            ) : (
+                              <p className="text-sm text-slate-500 bg-slate-50 rounded-lg p-3 border border-slate-100">ID: {apiLead.captacao_property_id}</p>
+                            );
+                          })() : (
+                            <p className="text-sm text-slate-400 italic">Nenhum imovel vinculado ainda</p>
+                          )}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-slate-900 truncate group-hover:text-indigo-700 transition-colors">{lead.property}</p>
-                          <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5"><LinkIcon className="w-3 h-3" /> Visualizar Imóvel</p>
+
+                        {/* Owner's property value expectation */}
+                        <div>
+                          <Label>Valor Pretendido pelo Proprietario</Label>
+                          {isEditing ? (
+                            <input type="number" value={editInterest.price_range?.max || ''}
+                              onChange={(e) => setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                              placeholder="Valor de venda ou aluguel pretendido"
+                              className="w-full text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500" />
+                          ) : (
+                            <p className="text-lg font-black text-amber-700 flex items-center gap-1">
+                              <Wallet className="w-5 h-5" /> {fmt(editInterest.price_range?.max || lead.budget)}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Available for sale/rent */}
+                        <div>
+                          <Label>Disponibilidade</Label>
+                          {isEditing ? (
+                            <div className="flex gap-3 mt-1">
+                              {['sale', 'rent'].map(opt => {
+                                const labels: Record<string, string> = { sale: 'Venda', rent: 'Locacao' };
+                                const selected = (editInterest.type || '').includes(opt);
+                                return (
+                                  <button key={opt} type="button"
+                                    onClick={() => {
+                                      const current = editInterest.type || '';
+                                      const types = current.split(',').filter(Boolean);
+                                      const next = selected ? types.filter(t => t !== opt) : [...types, opt];
+                                      setEditInterest({ ...editInterest, type: next.join(',') });
+                                    }}
+                                    className={clsx("px-4 py-2 text-sm font-bold rounded-lg border transition-colors",
+                                      selected ? "bg-amber-50 border-amber-300 text-amber-700" : "bg-white border-slate-200 text-slate-500 hover:border-slate-300"
+                                    )}>
+                                    {labels[opt]}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="flex gap-2 mt-1">
+                              {(editInterest.type || '').split(',').filter(Boolean).map(t => (
+                                <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+                                  {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
+                                </span>
+                              ))}
+                              {!editInterest.type && <p className="text-sm text-slate-400 italic">Nao definido</p>}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Property features the owner describes */}
+                        <div>
+                          <Label>Caracteristicas do Imovel</Label>
+                          <div className="grid grid-cols-2 gap-3 mt-2">
+                            <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
+                              value={editInterest.features?.bedrooms} isEditing={isEditing}
+                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
+                            <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
+                              value={editInterest.features?.bathrooms} isEditing={isEditing}
+                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
+                            <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
+                              value={editInterest.features?.parking} isEditing={isEditing}
+                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
+                            <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area (m2)"
+                              value={editInterest.features?.area_min} isEditing={isEditing}
+                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
+                          </div>
+                        </div>
+
+                        {/* Location */}
+                        <div>
+                          <Label>Localizacao do Imovel</Label>
+                          {isEditing ? (
+                            <input type="text" value={editInterest.preferred_location || ''}
+                              onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
+                              placeholder="Ex: Rua das Flores, 123 - Centro"
+                              className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                          ) : (
+                            <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
+                              <MapPin className="w-4 h-4 text-slate-400" />
+                              {editInterest.preferred_location || lead.property || 'Nao informado'}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Owner role & linked lead */}
+                        <div className="pt-3 border-t border-slate-100">
+                          <Label>Papel</Label>
+                          <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <Shield className="w-4 h-4 text-amber-500" />
+                            {apiLead?.role === 'owner' ? 'Proprietario' : apiLead?.role || 'Proprietario'}
+                          </p>
+                        </div>
+                        {apiLead?.owner_lead_id && (
+                          <div>
+                            <Label>Lead do Proprietario Vinculado</Label>
+                            <Link to={`/leads/${apiLead.owner_lead_id}`}
+                              className="flex items-center gap-2 text-sm font-bold text-indigo-600 hover:text-indigo-700">
+                              <User className="w-4 h-4" /> Ver Proprietario <ChevronRight className="w-3 h-3" />
+                            </Link>
+                          </div>
+                        )}
+
+                        {/* Notes */}
+                        <div>
+                          <Label>Observacoes da Captacao</Label>
+                          {isEditing ? (
+                            <textarea value={editInterest.notes || ''}
+                              onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
+                              rows={3} placeholder="Ex: Proprietario tem pressa, aceita negociar valor..."
+                              className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                          ) : editInterest.notes ? (
+                            <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
+                          ) : (
+                            <p className="text-sm text-slate-400 italic">Nenhuma observacao</p>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    </Card>
+                  </>
+                )}
 
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Orçamento Previsto</p>
-                  {isEditing ? (
-                    <input 
-                      type="number" 
-                      value={lead.budget}
-                      onChange={(e) => setLead({...lead, budget: Number(e.target.value)})}
-                      className="w-full text-lg font-black text-emerald-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  ) : (
-                    <div className="flex items-center gap-2 text-2xl font-black text-slate-900">
-                      <Wallet className="w-6 h-6 text-emerald-500" />
-                      {formattedBudget}
-                    </div>
-                  )}
-                </div>
+                {/* ── COMPRA E VENDA: Comprador buscando imovel ──────── */}
+                {lead.leadType === 'compra_venda' && (
+                  <Card title="Perfil do Comprador" icon={<Handshake className="w-5 h-5 text-emerald-500" />}>
+                    <div className="space-y-4">
+                      <div>
+                        <Label>Localizacao Preferida</Label>
+                        {isEditing ? (
+                          <input type="text" value={editInterest.preferred_location || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
+                            placeholder="Ex: Centro, Zona Sul, Bairro X..."
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
+                            <MapPin className="w-4 h-4 text-slate-400" />
+                            {editInterest.preferred_location || lead.property || 'Nao informado'}
+                          </p>
+                        )}
+                      </div>
 
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Características Desejadas (Tags)</p>
-                  <div className="flex flex-wrap gap-2">
-                    {['Varanda Gourmet', 'Andar Alto', 'Aceita Pet'].map(tag => (
-                      <span key={tag} className="px-2.5 py-1 bg-slate-100 text-slate-600 text-xs font-bold rounded-md border border-slate-200">
-                        {tag}
-                      </span>
-                    ))}
-                    {isEditing && (
-                      <button className="px-2.5 py-1 bg-white text-indigo-600 text-xs font-bold rounded-md border border-dashed border-indigo-300 hover:bg-indigo-50">
-                        + Adicionar
-                      </button>
+                      <div>
+                        <Label>Tipo de Imovel Desejado</Label>
+                        {isEditing ? (
+                          <select value={editInterest.type || ''} onChange={(e) => setEditInterest({ ...editInterest, type: e.target.value })}
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="">Qualquer</option>
+                            <option value="apartment">Apartamento</option>
+                            <option value="house">Casa</option>
+                            <option value="land">Terreno</option>
+                            <option value="commercial">Comercial</option>
+                          </select>
+                        ) : (
+                          <p className="text-sm font-bold text-slate-900">
+                            {({ apartment: 'Apartamento', house: 'Casa', land: 'Terreno', commercial: 'Comercial' } as any)[editInterest.type || ''] || 'Qualquer'}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Budget: purchase price range */}
+                      <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-100">
+                        <Label>Faixa de Preco de Compra</Label>
+                        <div className="grid grid-cols-2 gap-3 mt-2">
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold">Minimo</span>
+                            {isEditing ? (
+                              <input type="number" value={editInterest.price_range?.min || ''}
+                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: Number(e.target.value), max: editInterest.price_range?.max || 0 } })}
+                                placeholder="R$ 0"
+                                className="w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                            ) : (
+                              <p className="text-sm font-bold text-slate-900">{fmt(editInterest.price_range?.min || 0)}</p>
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold">Maximo</span>
+                            {isEditing ? (
+                              <input type="number" value={editInterest.price_range?.max || ''}
+                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                                placeholder="R$ 0"
+                                className="w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                            ) : (
+                              <p className="text-lg font-black text-emerald-700 flex items-center gap-1">
+                                <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Features desired */}
+                      <div>
+                        <Label>Caracteristicas Desejadas</Label>
+                        <div className="grid grid-cols-2 gap-3 mt-2">
+                          <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
+                            value={editInterest.features?.bedrooms} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
+                          <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
+                            value={editInterest.features?.bathrooms} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
+                          <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
+                            value={editInterest.features?.parking} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
+                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area Min. (m2)"
+                            value={editInterest.features?.area_min} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
+                        </div>
+                      </div>
+
+                      {/* Notes */}
+                      <div>
+                        <Label>Observacoes do Comprador</Label>
+                        {isEditing ? (
+                          <textarea value={editInterest.notes || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
+                            rows={3} placeholder="Ex: Vai financiar pela Caixa, tem FGTS, urgencia para mudar..."
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                        ) : editInterest.notes ? (
+                          <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
+                        ) : (
+                          <p className="text-sm text-slate-400 italic">Nenhuma observacao</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Related properties */}
+                    {!isEditing && relatedProperties.length > 0 && (
+                      <div className="mt-6 pt-4 border-t border-slate-100">
+                        <Label>Imoveis Vinculados / Visitados</Label>
+                        <div className="space-y-2 mt-2">
+                          {relatedProperties.map(p => (
+                            <Link key={p.id} to={`/imoveis/${p.id}`}
+                              className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50 transition-all group">
+                              <div className="w-10 h-10 rounded-lg bg-slate-100 overflow-hidden shrink-0">
+                                <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-bold text-slate-900 truncate group-hover:text-emerald-700">{p.title}</p>
+                                <p className="text-xs text-slate-500">{fmt(p.price)} · {p.type} · {p.beds}q · {p.area}m²</p>
+                              </div>
+                              <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-emerald-500" />
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
                     )}
+                  </Card>
+                )}
+
+                {/* ── LOCACAO: Inquilino buscando imovel ─────────────── */}
+                {lead.leadType === 'locacao' && (
+                  <Card title="Perfil do Inquilino" icon={<Home className="w-5 h-5 text-blue-500" />}>
+                    <div className="space-y-4">
+                      <div>
+                        <Label>Regiao / Bairro Preferido</Label>
+                        {isEditing ? (
+                          <input type="text" value={editInterest.preferred_location || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
+                            placeholder="Ex: Proximo ao metro, Zona Sul..."
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
+                            <MapPin className="w-4 h-4 text-slate-400" />
+                            {editInterest.preferred_location || lead.property || 'Nao informado'}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label>Tipo de Imovel</Label>
+                        {isEditing ? (
+                          <select value={editInterest.type || ''} onChange={(e) => setEditInterest({ ...editInterest, type: e.target.value })}
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="">Qualquer</option>
+                            <option value="apartment">Apartamento</option>
+                            <option value="house">Casa</option>
+                            <option value="commercial">Comercial / Sala</option>
+                          </select>
+                        ) : (
+                          <p className="text-sm font-bold text-slate-900">
+                            {({ apartment: 'Apartamento', house: 'Casa', commercial: 'Comercial / Sala' } as any)[editInterest.type || ''] || 'Qualquer'}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Budget: monthly rent range */}
+                      <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100">
+                        <Label>Orcamento Mensal (Aluguel)</Label>
+                        <div className="grid grid-cols-2 gap-3 mt-2">
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold">Minimo</span>
+                            {isEditing ? (
+                              <input type="number" value={editInterest.price_range?.min || ''}
+                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: Number(e.target.value), max: editInterest.price_range?.max || 0 } })}
+                                placeholder="R$ 0"
+                                className="w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
+                            ) : (
+                              <p className="text-sm font-bold text-slate-900">{fmt(editInterest.price_range?.min || 0)}</p>
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold">Maximo</span>
+                            {isEditing ? (
+                              <input type="number" value={editInterest.price_range?.max || ''}
+                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                                placeholder="R$ 0"
+                                className="w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
+                            ) : (
+                              <p className="text-lg font-black text-blue-700 flex items-center gap-1">
+                                <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}<span className="text-xs font-normal text-slate-400">/mes</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Features desired */}
+                      <div>
+                        <Label>Caracteristicas Desejadas</Label>
+                        <div className="grid grid-cols-2 gap-3 mt-2">
+                          <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
+                            value={editInterest.features?.bedrooms} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
+                          <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
+                            value={editInterest.features?.bathrooms} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
+                          <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
+                            value={editInterest.features?.parking} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
+                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area Min. (m2)"
+                            value={editInterest.features?.area_min} isEditing={isEditing}
+                            onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
+                        </div>
+                      </div>
+
+                      {/* Notes */}
+                      <div>
+                        <Label>Observacoes do Inquilino</Label>
+                        {isEditing ? (
+                          <textarea value={editInterest.notes || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
+                            rows={3} placeholder="Ex: Tem fiador, aceita seguro fianca, urgencia, aceita pet..."
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                        ) : editInterest.notes ? (
+                          <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
+                        ) : (
+                          <p className="text-sm text-slate-400 italic">Nenhuma observacao</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Related properties */}
+                    {!isEditing && relatedProperties.length > 0 && (
+                      <div className="mt-6 pt-4 border-t border-slate-100">
+                        <Label>Imoveis Vinculados / Visitados</Label>
+                        <div className="space-y-2 mt-2">
+                          {relatedProperties.map(p => (
+                            <Link key={p.id} to={`/imoveis/${p.id}`}
+                              className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/50 transition-all group">
+                              <div className="w-10 h-10 rounded-lg bg-slate-100 overflow-hidden shrink-0">
+                                <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-bold text-slate-900 truncate group-hover:text-blue-700">{p.title}</p>
+                                <p className="text-xs text-slate-500">{fmt(p.price)}/mes · {p.type} · {p.beds}q · {p.area}m²</p>
+                              </div>
+                              <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-blue-500" />
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                )}
+
+                {/* ── SEM TIPO: Formulario generico ──────────────────── */}
+                {!lead.leadType && (
+                  <Card title="Perfil e Interesse" icon={<Building2 className="w-5 h-5 text-slate-500" />}>
+                    <div className="space-y-4">
+                      {/* Lead type selection prompt */}
+                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+                        <p className="font-bold flex items-center gap-2 mb-1"><AlertCircle className="w-4 h-4" /> Tipo de negocio nao definido</p>
+                        <p className="text-xs">Defina o tipo de negocio deste lead para exibir o formulario adequado (Captacao, Compra/Venda ou Locacao).</p>
+                      </div>
+
+                      <div>
+                        <Label>Localizacao / Interesse</Label>
+                        {isEditing ? (
+                          <input type="text" value={editInterest.preferred_location || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
+                            placeholder="Ex: Centro, Zona Sul..."
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-slate-900">{editInterest.preferred_location || lead.property || 'Nao informado'}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label>Orcamento</Label>
+                        {isEditing ? (
+                          <input type="number" value={editInterest.price_range?.max || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                            className="w-full text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                        ) : (
+                          <p className="text-lg font-black text-slate-700 flex items-center gap-1">
+                            <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Notes */}
+                      <div>
+                        <Label>Observacoes</Label>
+                        {isEditing ? (
+                          <textarea value={editInterest.notes || ''}
+                            onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
+                            rows={3} placeholder="Observacoes gerais..."
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                        ) : editInterest.notes ? (
+                          <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
+                        ) : (
+                          <p className="text-sm text-slate-400 italic">Nenhuma observacao</p>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                )}
+
+                {/* Client Info (shown when converted) */}
+                {isClient && (
+                  <Card title="Dados do Cliente" icon={<UserCheck className="w-5 h-5 text-emerald-500" />}>
+                    <div className="space-y-3">
+                      <div>
+                        <Label>Papel no Negocio</Label>
+                        <p className="text-sm font-bold text-slate-900">
+                          {({ owner: 'Proprietario', buyer: 'Comprador', tenant: 'Inquilino', guarantor: 'Fiador' } as any)[lead.role || apiLead?.role || ''] || 'Cliente'}
+                        </p>
+                      </div>
+                      {apiLead?.contract_id && (
+                        <div>
+                          <Label>Contrato Vinculado</Label>
+                          <p className="text-sm font-bold text-indigo-600">{apiLead.contract_id}</p>
+                        </div>
+                      )}
+                      {apiLead?.last_interaction && (
+                        <div>
+                          <Label>Ultima Interacao</Label>
+                          <p className="text-sm font-bold text-slate-900">{fmtDate(apiLead.last_interaction)}</p>
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+                )}
+              </div>
+
+              {/* ── Right: Activity Timeline ── */}
+              <div className="lg:col-span-2 space-y-6">
+                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+                  <div className="p-6 border-b border-slate-100 bg-slate-50/50">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-lg font-bold text-slate-900">Registro de Atividades</h3>
+                    </div>
+                    <div className="relative">
+                      <textarea
+                        value={noteText}
+                        onChange={(e) => setNoteText(e.target.value)}
+                        placeholder="Registre uma anotacao, ligacao ou visita..."
+                        className="w-full h-24 text-sm text-slate-700 bg-white border border-slate-200 rounded-xl p-4 pr-32 focus:ring-2 focus:ring-indigo-500 outline-none resize-none shadow-inner"
+                      />
+                      <button
+                        disabled={!noteText.trim() || isSubmittingNote}
+                        onClick={handleAddNote}
+                        className="absolute bottom-3 right-3 px-4 py-1.5 bg-indigo-600 text-white text-sm font-bold rounded-lg disabled:opacity-50 hover:bg-indigo-700 transition-colors"
+                      >
+                        {isSubmittingNote ? 'Salvando...' : 'Salvar Nota'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 p-6 relative bg-white min-h-[300px]">
+                    <div className="absolute left-8 top-6 bottom-6 w-0.5 bg-gradient-to-b from-indigo-100 via-slate-100 to-transparent z-0"></div>
+                    <div className="space-y-8 relative z-10">
+                      {history.length > 0 ? (
+                        history.map((event) => (
+                          <div key={event.id} className="flex gap-4 items-start group">
+                            <div className={clsx("w-10 h-10 rounded-full border-4 border-white flex items-center justify-center shrink-0 shadow-sm transition-transform group-hover:scale-110", event.bg, event.color)}>
+                              <event.icon className="w-4 h-4" />
+                            </div>
+                            <div className="flex-1 pt-1.5">
+                              <div className="flex items-baseline justify-between gap-4 mb-1">
+                                <h4 className="text-sm font-bold text-slate-900">{event.title}</h4>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                                  <Clock className="w-3 h-3" /> {event.date}
+                                </span>
+                              </div>
+                              {event.desc && (
+                                <div className="mt-2 text-sm p-4 rounded-2xl shadow-sm border bg-slate-50 border-slate-100 text-slate-700">
+                                  {event.desc}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-center text-slate-400 py-8 text-sm">
+                          Nenhuma atividade registrada ainda.
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Right Column: Timeline & Activity */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm flex flex-col h-full overflow-hidden">
-              
-              <div className="p-6 border-b border-slate-100 bg-slate-50/50">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-lg font-bold text-slate-900">Registro de Atividades</h3>
-                  <button className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm flex items-center gap-2">
-                    <Calendar className="w-4 h-4" />
-                    Agendar Ação
+          {/* ── Tab: Negocios ──────────────────────────────────── */}
+          {activeTab === 'negocios' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900">Negocios do Lead</h3>
+                {isClient && (
+                  <button onClick={() => setIsCreatingDeal(true)}
+                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
+                    <Briefcase className="w-4 h-4" /> Novo Negocio
                   </button>
-                </div>
-
-                {/* Quick Add Note */}
-                <div className="relative">
-                  <textarea 
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                    placeholder="Registre uma anotação, ligação ou visita..."
-                    className="w-full h-24 text-sm text-slate-700 bg-white border border-slate-200 rounded-xl p-4 pr-32 focus:ring-2 focus:ring-indigo-500 outline-none resize-none shadow-inner"
-                  />
-                  <button 
-                    disabled={!noteText.trim() || isSubmittingNote}
-                    onClick={handleAddNote}
-                    className="absolute bottom-3 right-3 px-4 py-1.5 bg-indigo-600 text-white text-sm font-bold rounded-lg disabled:opacity-50 hover:bg-indigo-700 transition-colors"
-                  >
-                    {isSubmittingNote ? 'Salvando...' : 'Salvar Nota'}
-                  </button>
-                </div>
+                )}
               </div>
+              {relatedDeals.length === 0 ? (
+                <EmptyState icon={Briefcase} message="Nenhum negocio vinculado a este lead." />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {relatedDeals.map(deal => (
+                    <DealCard key={deal.id} deal={deal} properties={properties} />
+                  ))}
+                </div>
+              )}
 
-              <div className="flex-1 p-6 relative bg-white">
-                <div className="absolute left-8 top-6 bottom-6 w-0.5 bg-gradient-to-b from-indigo-100 via-slate-100 to-transparent z-0"></div>
-                <div className="space-y-8 relative z-10">
-                  {history.length > 0 ? (
-                    history.map((event) => (
-                      <div key={event.id} className="flex gap-4 items-start group">
-                        <div className={clsx("w-10 h-10 rounded-full border-4 border-white flex items-center justify-center shrink-0 shadow-sm transition-transform group-hover:scale-110", event.bg, event.color)}>
-                          <event.icon className="w-4 h-4" />
+              {/* Related Contracts */}
+              {relatedContracts.length > 0 && (
+                <div className="mt-8">
+                  <h4 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-indigo-500" /> Contratos
+                  </h4>
+                  <div className="space-y-3">
+                    {relatedContracts.map(c => (
+                      <div key={c.id} className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">{c.property_title || 'Contrato'} - {c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locacao'}</p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status} | {fmt(c.value || 0)} | Inicio: {fmtDate(c.start_date)}
+                          </p>
                         </div>
-                        <div className="flex-1 pt-1.5">
-                          <div className="flex items-baseline justify-between gap-4 mb-1">
-                            <h4 className="text-sm font-bold text-slate-900">{event.title}</h4>
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                              <Clock className="w-3 h-3" /> {event.date}
-                            </span>
-                          </div>
-                          {event.desc && (
-                            <div className={clsx(
-                              "mt-2 text-sm p-4 rounded-2xl shadow-sm border",
-                              event.type === 'message' 
-                                ? "bg-[#25D366]/5 border-[#25D366]/20 text-[#075E54] rounded-tl-sm" 
-                                : "bg-slate-50 border-slate-100 text-slate-700"
-                            )}>
-                              {event.desc}
-                            </div>
-                          )}
+                        <span className={clsx(
+                          "px-3 py-1 text-xs font-bold rounded-full",
+                          c.status === ContractStatus.ACTIVE ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+                        )}>
+                          {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Tab: Agenda ────────────────────────────────────── */}
+          {activeTab === 'agenda' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900">Compromissos</h3>
+              </div>
+              {relatedAppointments.length === 0 ? (
+                <EmptyState icon={Calendar} message="Nenhum compromisso agendado para este lead." />
+              ) : (
+                <div className="space-y-3">
+                  {relatedAppointments.map(apt => (
+                    <div key={apt.id} className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-4">
+                      <div className={clsx(
+                        "w-12 h-12 rounded-xl flex items-center justify-center shrink-0",
+                        apt.status === 'Concluido' ? "bg-emerald-100 text-emerald-600" :
+                          apt.status === 'Cancelado' ? "bg-rose-100 text-rose-600" :
+                            "bg-indigo-100 text-indigo-600"
+                      )}>
+                        <Calendar className="w-5 h-5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate">{apt.title}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {fmtDate(apt.date)} as {apt.time} - {apt.type} | {apt.status}
+                        </p>
+                        {apt.location && <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1"><MapPin className="w-3 h-3" /> {apt.location}</p>}
+                      </div>
+                      <span className={clsx(
+                        "px-3 py-1 text-xs font-bold rounded-full shrink-0",
+                        apt.status === 'Concluido' ? "bg-emerald-50 text-emerald-700" :
+                          apt.status === 'Cancelado' ? "bg-rose-50 text-rose-700" :
+                            "bg-indigo-50 text-indigo-700"
+                      )}>
+                        {apt.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Tab: Documentos/Contratos ──────────────────────── */}
+          {activeTab === 'documentos' && (
+            <div className="space-y-4">
+              <h3 className="text-lg font-bold text-slate-900">Contratos e Documentos</h3>
+              {relatedContracts.length === 0 ? (
+                <EmptyState icon={FileText} message="Nenhum contrato vinculado a este lead." />
+              ) : (
+                <div className="space-y-3">
+                  {relatedContracts.map(c => (
+                    <div key={c.id} className="bg-white rounded-xl border border-slate-200 p-5">
+                      <div className="flex items-center justify-between mb-3">
+                        <div>
+                          <p className="text-base font-bold text-slate-900">{c.property_title || 'Contrato'}</p>
+                          <p className="text-xs text-slate-500 mt-1">ID: {c.id} | Deal: {c.deal_id}</p>
+                        </div>
+                        <span className={clsx(
+                          "px-3 py-1 text-xs font-bold rounded-full",
+                          c.status === ContractStatus.ACTIVE ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+                        )}>
+                          {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-4 text-sm">
+                        <div>
+                          <Label>Tipo</Label>
+                          <p className="font-bold text-slate-900">{c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locacao'}</p>
+                        </div>
+                        <div>
+                          <Label>Valor</Label>
+                          <p className="font-bold text-slate-900">{fmt(c.value || 0)}</p>
+                        </div>
+                        <div>
+                          <Label>Comissao</Label>
+                          <p className="font-bold text-slate-900">{c.commission_pct || 0}%</p>
                         </div>
                       </div>
-                    ))
-                  ) : (
-                    <div className="text-center text-slate-400 py-8 text-sm">
-                      Nenhuma atividade registrada ainda.
+                      {c.signatories && c.signatories.length > 0 && (
+                        <div className="mt-4 pt-3 border-t border-slate-100">
+                          <Label>Signatarios</Label>
+                          <div className="flex flex-wrap gap-2 mt-1">
+                            {c.signatories.map(s => (
+                              <span key={s.id} className={clsx(
+                                "px-2.5 py-1 text-xs font-bold rounded-full border",
+                                s.signed_at ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-slate-50 border-slate-200 text-slate-600"
+                              )}>
+                                {s.name} ({s.role}) {s.signed_at ? '✓' : '⏳'}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
-          </div>
+          )}
 
         </div>
       </div>
+
+      {/* ── Deal Creation Modal ────────────────────────────────── */}
       {isCreatingDeal && (
-        <EsteiraDealModal 
+        <EsteiraDealModal
           onClose={() => {
             setIsCreatingDeal(false);
             navigate('/esteira');
@@ -513,5 +1208,102 @@ export function LeadDetails() {
         />
       )}
     </div>
+  );
+}
+
+// ── Sub-components ─────────────────────────────────────────────────
+
+function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 relative overflow-hidden">
+      <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-indigo-50 to-transparent rounded-bl-full -z-0"></div>
+      <h3 className="text-base font-bold text-slate-900 mb-6 relative z-10 flex items-center gap-2">
+        {icon} {title}
+      </h3>
+      <div className="relative z-10">{children}</div>
+    </div>
+  );
+}
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">{children}</p>;
+}
+
+function AgentDisplay({ agentId, agents }: { agentId?: string; agents: { id: string; name: string; role: string }[] }) {
+  const agent = agents.find(a => a.id === agentId);
+  if (!agent) return <div className="text-sm font-medium text-slate-500 italic">Nao atribuido</div>;
+  return (
+    <div className="flex items-center gap-3">
+      <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700">
+        {agent.name.charAt(0)}
+      </div>
+      <div>
+        <div className="text-sm font-bold text-slate-900">{agent.name}</div>
+        <div className="text-xs text-slate-500">{agent.role}</div>
+      </div>
+    </div>
+  );
+}
+
+function FeatureField({ icon, label, value, isEditing, onChange }: {
+  icon: React.ReactNode; label: string; value?: number; isEditing: boolean;
+  onChange: (v: number | undefined) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 p-2 rounded-lg border border-slate-100 bg-slate-50/50">
+      <span className="text-slate-400">{icon}</span>
+      {isEditing ? (
+        <input type="number" min={0} value={value ?? ''}
+          onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}
+          placeholder={label}
+          className="w-full text-sm font-medium bg-transparent outline-none" />
+      ) : (
+        <span className="text-sm font-bold text-slate-900">{value ?? '-'} <span className="text-xs text-slate-400 font-normal">{label}</span></span>
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ icon: Icon, message }: { icon: typeof Briefcase; message: string }) {
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-12 flex flex-col items-center justify-center text-center">
+      <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mb-4">
+        <Icon className="w-7 h-7 text-slate-300" />
+      </div>
+      <p className="text-sm text-slate-500">{message}</p>
+    </div>
+  );
+}
+
+function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: string; title: string; image: string }[] }) {
+  const property = properties.find(p => p.id === deal.propertyId);
+  const stageColors: Record<string, string> = {
+    'Em Negociacao': 'bg-blue-50 text-blue-700',
+    'Proposta': 'bg-amber-50 text-amber-700',
+    'Analise': 'bg-purple-50 text-purple-700',
+    'Contrato': 'bg-indigo-50 text-indigo-700',
+    'Concluido': 'bg-emerald-50 text-emerald-700',
+    'Perdido': 'bg-rose-50 text-rose-700',
+  };
+  return (
+    <Link to="/esteira" className="bg-white rounded-xl border border-slate-200 p-4 hover:border-indigo-300 hover:shadow-md transition-all group block">
+      <div className="flex items-start gap-3">
+        {property && (
+          <div className="w-14 h-14 rounded-lg bg-slate-100 overflow-hidden shrink-0">
+            <img src={property.image} className="w-full h-full object-cover" />
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-sm font-bold text-slate-900 truncate group-hover:text-indigo-700">{deal.property}</p>
+            <span className={clsx("px-2 py-0.5 text-[10px] font-bold rounded-full uppercase shrink-0", stageColors[deal.stage] || 'bg-slate-100 text-slate-600')}>
+              {deal.stage}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">{deal.type} | {fmt(deal.value)}</p>
+          <p className="text-xs text-slate-400 mt-1">{deal.date}</p>
+        </div>
+      </div>
+    </Link>
   );
 }
