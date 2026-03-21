@@ -1829,7 +1829,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
       events: newWebhookEvents,
       active: true,
       lastTriggered: null,
-      secret: `whsec_${Math.random().toString(36).slice(2, 10)}...`,
+      secret: `whsec_${Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')}...`,
     };
     setWebhooks((prev) => [...prev, wh]);
     setNewWebhookUrl("");

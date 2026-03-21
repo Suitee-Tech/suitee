@@ -31,6 +31,10 @@ export interface Contract {
   client?: string;
   value?: number;
   commission_pct?: number;
+  customer_id?: string;
+  index?: string;
+  autoIndex?: boolean;
+  nextAdjustment?: string;
   created_at: string;
   updated_at: string;
   tenant_id: string;
