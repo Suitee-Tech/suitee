@@ -1,0 +1,91 @@
+import api from './api';
+
+export type TransactionType = 'receita' | 'despesa' | 'repasse' | 'comissao';
+export type TransactionStatus = 'Pendente' | 'Pago' | 'Em Atraso';
+
+export interface TransactionDTO {
+  id: string;
+  contract_id: string;
+  type: TransactionType;
+  description: string;
+  value: number;
+  date: string;
+  status: TransactionStatus;
+  due_date?: string;
+  payment_date?: string | null;
+  payment_method?: string | null;
+  category?: string;
+  month?: string;
+  gross_value?: number;
+  admin_fee?: number;
+  maintenance_deductions?: number;
+  utility_deductions?: number;
+  tenant_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTransactionDTO {
+  contract_id: string;
+  type: TransactionType;
+  description: string;
+  value: number;
+  date: string;
+  status?: TransactionStatus;
+  due_date?: string;
+  payment_date?: string;
+  payment_method?: string;
+  category?: string;
+  month?: string;
+  gross_value?: number;
+  admin_fee?: number;
+  maintenance_deductions?: number;
+  utility_deductions?: number;
+}
+
+export interface UpdateTransactionDTO {
+  type?: TransactionType;
+  description?: string;
+  value?: number;
+  date?: string;
+  status?: TransactionStatus;
+  due_date?: string;
+  payment_date?: string | null;
+  payment_method?: string | null;
+  category?: string;
+  month?: string;
+  gross_value?: number;
+  admin_fee?: number;
+  maintenance_deductions?: number;
+  utility_deductions?: number;
+}
+
+class TransactionService {
+  private readonly baseUrl = '/transactions';
+
+  async getAll(params?: { contract_id?: string; limit?: number; offset?: number }) {
+    const response = await api.get<{ data: TransactionDTO[]; total?: number }>(this.baseUrl, { params });
+    return response.data;
+  }
+
+  async getById(id: string) {
+    const response = await api.get<{ data: TransactionDTO }>(`${this.baseUrl}/${id}`);
+    return response.data;
+  }
+
+  async create(data: CreateTransactionDTO) {
+    const response = await api.post<{ data: TransactionDTO }>(this.baseUrl, data);
+    return response.data;
+  }
+
+  async update(id: string, data: UpdateTransactionDTO) {
+    const response = await api.put<{ data: TransactionDTO }>(`${this.baseUrl}/${id}`, data);
+    return response.data;
+  }
+
+  async delete(id: string) {
+    return api.delete(`${this.baseUrl}/${id}`);
+  }
+}
+
+export const transactionService = new TransactionService();

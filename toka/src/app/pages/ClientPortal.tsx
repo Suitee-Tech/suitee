@@ -14,13 +14,12 @@ import {
   Upload,
   ScrollText,
   UserCheck,
-  Building2,
   ChevronRight,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
-import { dealService, ChecklistItemDTO } from "../services/deal.service";
+import { dealService, ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
 import { unwrapApiData } from "../services/api";
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -47,47 +46,46 @@ const ROLE_COLORS: Record<ClientRole, string> = {
   guarantor: "bg-slate-100 text-slate-800",
 };
 
-// ── Mock Data ──────────────────────────────────────────────────────
+// ── Deal Stages ─────────────────────────────────────────────────────
 
-const MOCK_CLIENT = {
-  name: "Carlos Silva",
-  email: "carlos.silva@email.com",
-  phone: "(11) 98765-4321",
-  role: "buyer" as ClientRole,
-  cpf: "***.***.789-00",
+const DEAL_STAGES: DealStatus[] = ['NEGOTIATION', 'PROPOSAL', 'ANALYSIS', 'CONTRACT', 'CONVERTED'];
+
+const STAGE_LABELS: Record<string, string> = {
+  NEGOTIATION: "Negociacao",
+  PROPOSAL: "Proposta",
+  ANALYSIS: "Analise",
+  CONTRACT: "Contrato",
+  CONVERTED: "Concluido",
 };
 
-const MOCK_DEAL = {
-  id: "DEAL-001",
-  type: "Compra e Venda" as const,
-  property: "Cobertura Duplex com Vista — Jardins, Sao Paulo",
-  value: 2500000,
-  currentStage: 2, // 0-indexed: Analise
-  stages: ["Negociacao", "Proposta", "Analise", "Contrato", "Concluido"],
-  broker: "Joao Corretor",
+const DEAL_TYPE_LABELS: Record<string, string> = {
+  SALE: "Compra e Venda",
+  RENT: "Locacao",
 };
 
-// Mocks removed
+function getStageIndex(status: DealStatus | undefined): number {
+  if (!status) return 0;
+  const idx = DEAL_STAGES.indexOf(status);
+  return idx >= 0 ? idx : 0;
+}
 
-const MOCK_TERMS = [
-  { id: 1, title: "Termo de Autorizacao de Consulta ao SPC/Serasa", accepted: true, date: "10/03/2026" },
-  { id: 2, title: "Politica de Privacidade e LGPD", accepted: true, date: "10/03/2026" },
-  { id: 3, title: "Termo de Visita ao Imovel", accepted: false, date: null },
-  { id: 4, title: "Condicoes Gerais da Proposta de Compra", accepted: false, date: null },
-];
-
-const MOCK_KYC = {
-  status: "pending" as "verified" | "pending" | "analyzing",
-  name: MOCK_CLIENT.name,
-  cpf: MOCK_CLIENT.cpf,
-  score: null as number | null,
-  checks: [
-    { label: "Validacao de CPF", done: true },
-    { label: "Consulta Serasa", done: false },
-    { label: "Verificacao de Identidade", done: false },
-    { label: "PEP / Sancoes", done: false },
-  ],
-};
+/** Derive KYC checks from deal due_diligence data */
+function deriveKycChecks(dd: DealDTO["due_diligence"]) {
+  if (!dd) {
+    return [
+      { label: "Validacao de CPF", done: false },
+      { label: "Consulta Serasa", done: false },
+      { label: "Verificacao de Identidade", done: false },
+      { label: "PEP / Sancoes", done: false },
+    ];
+  }
+  return [
+    { label: "Validacao de CPF", done: dd.status !== "PENDING" },
+    { label: "Consulta Serasa", done: dd.score_serasa != null },
+    { label: "Verificacao de Identidade", done: dd.cnd_status === "CLEAR" || dd.cnd_status === "APPROVED" },
+    { label: "PEP / Sancoes", done: dd.legal_opinion != null },
+  ];
+}
 
 // ── Main Component ─────────────────────────────────────────────────
 
@@ -99,7 +97,8 @@ export function ClientPortal() {
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const codeRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  const [dealData, setDealData] = useState<any>(null);
+  const [dealData, setDealData] = useState<DealDTO | null>(null);
+  const [loadingDeal, setLoadingDeal] = useState(true);
 
   // Decode deal ID from token
   let dealId = "";
@@ -111,11 +110,15 @@ export function ClientPortal() {
 
   useEffect(() => {
     if (token) {
+      setLoadingDeal(true);
       dealService.getPortalDeal(token)
         .then(response => {
-          setDealData(unwrapApiData(response));
+          setDealData(unwrapApiData<DealDTO>(response));
         })
-        .catch(console.error);
+        .catch(console.error)
+        .finally(() => setLoadingDeal(false));
+    } else {
+      setLoadingDeal(false);
     }
   }, [token]);
 
@@ -182,7 +185,7 @@ export function ClientPortal() {
           dealId={dealId}
         />
       ) : (
-        <DashboardScreen onLogout={handleLogout} dealId={dealId} dealData={dealData} />
+        <DashboardScreen onLogout={handleLogout} dealId={dealId} dealData={dealData} loadingDeal={loadingDeal} />
       )}
     </div>
   );
@@ -340,11 +343,11 @@ function LoginScreen({
 
 // ── Dashboard Screen ───────────────────────────────────────────────
 
-function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void; dealId: string; dealData: any }) {
+function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout: () => void; dealId: string; dealData: DealDTO | null; loadingDeal: boolean }) {
   const { token } = useParams<{ token: string }>();
-  const [acceptedTerms, setAcceptedTerms] = useState<Set<number>>(
-    new Set(MOCK_TERMS.filter(t => t.accepted).map(t => t.id))
-  );
+  // TODO: Replace with real terms from backend when endpoint is available
+  const [terms] = useState<{ id: number; title: string; accepted: boolean; date: string | null }[]>([]);
+  const [acceptedTerms, setAcceptedTerms] = useState<Set<number>>(new Set());
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [loadingChecklist, setLoadingChecklist] = useState(true);
 
@@ -373,7 +376,7 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
   };
 
   const handleAcceptTerms = () => {
-    const pending = MOCK_TERMS.filter(t => !t.accepted);
+    const pending = terms.filter(t => !t.accepted);
     const allAccepted = pending.every(t => acceptedTerms.has(t.id));
     if (!allAccepted) {
       toast.error("Aceite todos os termos pendentes para continuar.");
@@ -381,8 +384,6 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
     }
     toast.success("Termos aceitos com sucesso!");
   };
-
-  const hasRealChecklist = true; // Force real data
 
   // Documents: use real checklist
   const documents = checklist.map(item => ({
@@ -408,10 +409,9 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
       }));
 
   const handleUpload = useCallback(async (itemId?: string) => {
-    if (hasRealChecklist && itemId && token) {
+    if (itemId && token) {
       try {
         await dealService.portalUploadItem(token, itemId);
-        // Update local state
         setChecklist(prev => prev.map(item =>
           item.id === itemId ? { ...item, status: "UPLOADED" as const, uploaded_at: new Date().toISOString() } : item
         ));
@@ -419,20 +419,43 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
       } catch {
         toast.error("Erro ao enviar documento. Tente novamente.");
       }
-    } else {
-      toast.success("Upload simulado com sucesso! O documento sera analisado em breve.");
     }
-  }, [hasRealChecklist, token]);
+  }, [token]);
 
   const pendingCount = dealData?.checklist?.filter((d: any) => d.status === 'PENDING').length || 0;
   const docsApproved = dealData?.checklist?.filter((d: any) => d.status === 'APPROVED').length || 0;
   const docsTotal = dealData?.checklist?.length || 0;
 
-  const clientName = dealData ? `Cliente (${dealData.customer_id.substring(0, 8)})` : MOCK_CLIENT.name;
-  const clientRole = dealData?.type === 'SALE' ? 'buyer' : 'tenant';
-  const propertyTitle = dealData ? `Imovel Ref: ${dealData.property_id.substring(0, 8)}` : MOCK_DEAL.property;
-  const dealValue = dealData ? dealData.value : MOCK_DEAL.value;
-  const currentStageName = dealData ? dealData.status : MOCK_DEAL.stages[MOCK_DEAL.currentStage];
+  // Derive client name from signers if available, otherwise fallback
+  const clientName = dealData?.signers?.length
+    ? dealData.signers[0].name
+    : dealData
+      ? "Cliente"
+      : "...";
+  const clientRole: ClientRole = dealData?.type === 'SALE' ? 'buyer' : 'tenant';
+  const propertyTitle = dealData ? `Imovel Ref: ${dealData.property_id.substring(0, 8)}` : "...";
+  const dealValue = dealData?.value ?? 0;
+  const currentStageIdx = getStageIndex(dealData?.status);
+  const currentStageName = dealData?.status ? (STAGE_LABELS[dealData.status] || dealData.status) : "...";
+
+  // Derive KYC from due_diligence
+  const kycChecks = deriveKycChecks(dealData?.due_diligence);
+  const kycStatus: "verified" | "pending" | "analyzing" = dealData?.due_diligence?.status === "APPROVED"
+    ? "verified"
+    : dealData?.due_diligence?.status === "IN_PROGRESS"
+      ? "analyzing"
+      : "pending";
+
+  if (loadingDeal) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="text-center space-y-4">
+          <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-slate-500 font-medium">Carregando dados do negocio...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -491,9 +514,7 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
             <ChevronRight className="w-5 h-5 text-indigo-600" /> Status do Processo
           </h2>
           <div className="flex items-center gap-0 overflow-x-auto pb-2">
-            {MOCK_DEAL.stages.map((stage, i) => {
-              // Simulating progress based on stage index. In real life, calculate based on dealData.status
-              const currentStageIdx = dealData ? (dealData.status === 'CONVERTED' ? 4 : 2) : MOCK_DEAL.currentStage;
+            {DEAL_STAGES.map((stage, i) => {
               const isCompleted = i < currentStageIdx;
               const isCurrent = i === currentStageIdx;
               const isFuture = i > currentStageIdx;
@@ -512,10 +533,10 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
                       "text-xs mt-2 font-medium whitespace-nowrap",
                       isCurrent ? "text-indigo-700 font-bold" : isCompleted ? "text-emerald-700" : "text-slate-400"
                     )}>
-                      {stage}
+                      {STAGE_LABELS[stage] || stage}
                     </span>
                   </div>
-                  {i < MOCK_DEAL.stages.length - 1 && (
+                  {i < DEAL_STAGES.length - 1 && (
                     <div className={clsx(
                       "w-10 sm:w-16 h-0.5 mx-1",
                       i < currentStageIdx ? "bg-emerald-400" : "bg-slate-200"
@@ -526,7 +547,7 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
             })}
           </div>
           <div className="mt-4 p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
-            Tipo: <strong>{dealData?.type === 'SALE' ? 'Venda' : 'Locação'}</strong> · Corretor responsavel: <strong>{dealData?.broker_id ? `Ref: ${dealData.broker_id.substring(0, 8)}` : 'N/A'}</strong>
+            Tipo: <strong>{dealData?.type ? (DEAL_TYPE_LABELS[dealData.type] || dealData.type) : 'N/A'}</strong> · Corretor responsavel: <strong>{dealData?.broker_id ? `Ref: ${dealData.broker_id.substring(0, 8)}` : 'N/A'}</strong>
           </div>
         </section>
 
@@ -610,31 +631,35 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
           <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
             <ScrollText className="w-5 h-5 text-indigo-600" /> Termos e Aceites
           </h2>
-          <div className="space-y-2">
-            {MOCK_TERMS.map(term => {
-              const isOriginallyAccepted = term.accepted;
-              const isChecked = acceptedTerms.has(term.id);
-              return (
-                <div key={term.id} className="flex items-center gap-3 p-3 border border-slate-100 rounded-xl">
-                  <input
-                    type="checkbox"
-                    checked={isChecked}
-                    disabled={isOriginallyAccepted}
-                    onChange={() => toggleTerm(term.id)}
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer disabled:cursor-default"
-                  />
-                  <div className="flex-1">
-                    <p className={clsx("text-sm font-medium", isOriginallyAccepted ? "text-slate-500" : "text-slate-700")}>{term.title}</p>
-                    {term.date && <span className="text-[10px] text-slate-400">Aceito em {term.date}</span>}
+          {terms.length === 0 ? (
+            <div className="text-center py-4 text-sm text-slate-400">Nenhum termo pendente</div>
+          ) : (
+            <div className="space-y-2">
+              {terms.map(term => {
+                const isOriginallyAccepted = term.accepted;
+                const isChecked = acceptedTerms.has(term.id);
+                return (
+                  <div key={term.id} className="flex items-center gap-3 p-3 border border-slate-100 rounded-xl">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      disabled={isOriginallyAccepted}
+                      onChange={() => toggleTerm(term.id)}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer disabled:cursor-default"
+                    />
+                    <div className="flex-1">
+                      <p className={clsx("text-sm font-medium", isOriginallyAccepted ? "text-slate-500" : "text-slate-700")}>{term.title}</p>
+                      {term.date && <span className="text-[10px] text-slate-400">Aceito em {term.date}</span>}
+                    </div>
+                    {isOriginallyAccepted && (
+                      <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-bold">ACEITO</span>
+                    )}
                   </div>
-                  {isOriginallyAccepted && (
-                    <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-bold">ACEITO</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {MOCK_TERMS.some(t => !t.accepted) && (
+                );
+              })}
+            </div>
+          )}
+          {terms.some(t => !t.accepted) && (
             <button
               onClick={handleAcceptTerms}
               className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-colors"
@@ -650,27 +675,47 @@ function DashboardScreen({ onLogout, dealId, dealData }: { onLogout: () => void;
             <UserCheck className="w-5 h-5 text-indigo-600" /> Verificacao de Identidade (KYC)
           </h2>
 
-          <div className="flex items-center gap-3 mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200">
-            <Clock className="w-5 h-5 text-amber-600 flex-shrink-0" />
-            <div>
-              <p className="text-sm font-bold text-amber-900">Verificacao Pendente</p>
-              <p className="text-xs text-amber-700">Complete a verificacao para dar andamento ao processo.</p>
+          {kycStatus === "verified" ? (
+            <div className="flex items-center gap-3 mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+              <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-bold text-emerald-900">Verificacao Concluida</p>
+                <p className="text-xs text-emerald-700">Sua identidade foi verificada com sucesso.</p>
+              </div>
             </div>
-          </div>
+          ) : kycStatus === "analyzing" ? (
+            <div className="flex items-center gap-3 mb-4 p-3 rounded-xl bg-blue-50 border border-blue-200">
+              <Clock className="w-5 h-5 text-blue-600 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-bold text-blue-900">Em Analise</p>
+                <p className="text-xs text-blue-700">Sua verificacao esta sendo processada.</p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200">
+              <Clock className="w-5 h-5 text-amber-600 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-bold text-amber-900">Verificacao Pendente</p>
+                <p className="text-xs text-amber-700">Complete a verificacao para dar andamento ao processo.</p>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
             <div className="p-3 bg-slate-50 rounded-xl">
               <p className="text-xs text-slate-500 mb-0.5">Nome</p>
-              <p className="text-sm font-bold text-slate-900">{MOCK_KYC.name}</p>
+              <p className="text-sm font-bold text-slate-900">{clientName}</p>
             </div>
-            <div className="p-3 bg-slate-50 rounded-xl">
-              <p className="text-xs text-slate-500 mb-0.5">CPF</p>
-              <p className="text-sm font-bold text-slate-900">{MOCK_KYC.cpf}</p>
-            </div>
+            {dealData?.due_diligence?.score_serasa != null && (
+              <div className="p-3 bg-slate-50 rounded-xl">
+                <p className="text-xs text-slate-500 mb-0.5">Score Serasa</p>
+                <p className="text-sm font-bold text-slate-900">{dealData.due_diligence.score_serasa}</p>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
-            {MOCK_KYC.checks.map((check, i) => (
+            {kycChecks.map((check, i) => (
               <div key={i} className="flex items-center gap-3 p-2.5 border border-slate-100 rounded-lg">
                 {check.done ? (
                   <CheckCircle className="w-4 h-4 text-emerald-500" />

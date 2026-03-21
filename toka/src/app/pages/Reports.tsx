@@ -54,6 +54,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
+import { ContractStatus } from "../types";
 import { formatPropertyAddress } from "../data";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
 import { ChartCard } from "../components/reports/ChartCard";
@@ -191,7 +192,7 @@ export function Reports() {
       if (filters.propertyTypes.length > 0) {
         fp = fp.filter((p) => filters.propertyTypes.includes(p.type));
         const filteredPropIds = new Set(fp.map((p) => p.id));
-        fc = fc.filter((c) => filteredPropIds.has(c.propertyId));
+        fc = fc.filter((c) => filteredPropIds.has(c.property_id || ''));
       }
 
       // Filter by agent
@@ -208,14 +209,14 @@ export function Reports() {
         const from = new Date(filters.dateFrom);
         fl = fl.filter((l) => new Date(l.date) >= from);
         ft = ft.filter((t) => new Date(t.date) >= from);
-        fc = fc.filter((c) => new Date(c.date) >= from);
+        fc = fc.filter((c) => new Date(c.start_date) >= from);
       }
       if (filters.dateTo) {
         const to = new Date(filters.dateTo);
         to.setHours(23, 59, 59, 999);
         fl = fl.filter((l) => new Date(l.date) <= to);
         ft = ft.filter((t) => new Date(t.date) <= to);
-        fc = fc.filter((c) => new Date(c.date) <= to);
+        fc = fc.filter((c) => new Date(c.start_date) <= to);
       }
     }
 
@@ -249,12 +250,12 @@ export function Reports() {
       const portfolioValue = props.reduce((s, p) => s + p.price, 0);
       const avgPropertyPrice = totalProperties > 0 ? portfolioValue / totalProperties : 0;
 
-      const activeContracts = contr.filter((c) => c.status === "Ativo");
+      const activeContracts = contr.filter((c) => c.status === ContractStatus.ACTIVE);
       const salesContracts = contr.filter((c) => c.type === "venda");
       const rentalContracts = contr.filter((c) => c.type === "locacao");
-      const totalSalesValue = salesContracts.reduce((s, c) => s + c.value, 0);
-      const totalRentalValue = rentalContracts.reduce((s, c) => s + c.value, 0);
-      const totalCommissions = contr.reduce((s, c) => s + (c.value * c.commissionPct) / 100, 0);
+      const totalSalesValue = salesContracts.reduce((s, c) => s + (c.value || 0), 0);
+      const totalRentalValue = rentalContracts.reduce((s, c) => s + (c.value || 0), 0);
+      const totalCommissions = contr.reduce((s, c) => s + ((c.value || 0) * (c.commission_pct || 0)) / 100, 0);
 
       const totalLeads = lds.length;
       const leadsByStatus = lds.reduce<Record<string, number>>((acc, l) => {
@@ -309,8 +310,8 @@ export function Reports() {
             agentLeads.length > 0
               ? (agentLeads.filter((l) => l.status === "Convertido").length / agentLeads.length) * 100
               : 0,
-          avgResponseTime: Math.floor(Math.random() * 30) + 5,
-          satisfaction: (Math.random() * 2 + 3).toFixed(1),
+          avgResponseTime: null as number | null,
+          satisfaction: null as string | null,
         };
       });
 
@@ -364,40 +365,88 @@ export function Reports() {
     [filteredData, computeAnalytics]
   );
 
-  // ---- Previous period comparison data (mock: ~80% of current values) ----
+  // ---- Previous period comparison data (offset date range backward by same duration) ----
   const prevAnalytics = useMemo(() => {
-    // Simulate previous period by scaling down values deterministically
-    const scale = (v: number, factor: number) => Math.round(v * factor);
+    // Determine the current filter date boundaries
+    const now = new Date();
+    let fromDate: Date;
+    let toDate: Date = filters.dateTo ? new Date(filters.dateTo) : now;
+
+    if (filters.dateFrom) {
+      fromDate = new Date(filters.dateFrom);
+    } else {
+      // Fallback: use the selected period to infer a range
+      const periodDays: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365, "ytd": Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000) };
+      fromDate = new Date(toDate.getTime() - (periodDays[period] || 365) * 86400000);
+    }
+
+    const durationMs = toDate.getTime() - fromDate.getTime();
+    const prevTo = new Date(fromDate.getTime() - 1); // day before current range starts
+    const prevFrom = new Date(prevTo.getTime() - durationMs);
+
+    // Filter data for previous period
+    const prevProps = properties.filter((p) => {
+      // Properties don't have a date, keep all (portfolio doesn't change by period)
+      return true;
+    });
+    const prevContracts = contracts.filter((c) => {
+      const d = new Date(c.start_date);
+      return d >= prevFrom && d <= prevTo;
+    });
+    const prevLeads = leads.filter((l) => {
+      const d = new Date(l.date);
+      return d >= prevFrom && d <= prevTo;
+    });
+    const prevTxns = transactions.filter((t) => {
+      const d = new Date(t.date);
+      return d >= prevFrom && d <= prevTo;
+    });
+    const prevDeals = deals.filter((d) => {
+      const dt = new Date(d.date);
+      return dt >= prevFrom && dt <= prevTo;
+    });
+
+    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals);
     return {
-      portfolioValue: scale(analytics.portfolioValue, 0.89),
-      totalRevenue: scale(analytics.totalRevenue, 0.92),
-      totalExpenses: scale(analytics.totalExpenses, 0.97),
-      totalLeads: scale(analytics.totalLeads, 0.85),
-      conversionRate: analytics.conversionRate * 1.02,
-      pipelineValue: scale(analytics.pipelineValue, 0.84),
-      totalSalesValue: scale(analytics.totalSalesValue, 0.82),
-      totalRentalValue: scale(analytics.totalRentalValue, 0.95),
-      totalCommissions: scale(analytics.totalCommissions, 0.88),
-      paidRevenue: scale(analytics.paidRevenue, 0.91),
-      pendingRevenue: scale(analytics.pendingRevenue, 1.15),
-      overdueRevenue: scale(analytics.overdueRevenue, 1.14),
-      totalRepasses: scale(analytics.totalRepasses, 0.95),
-      convertedLeads: scale(analytics.convertedLeads, 0.78),
-      lostLeads: scale(analytics.lostLeads, 1.05),
-      totalDeals: scale(analytics.totalDeals, 0.88),
+      portfolioValue: prev.portfolioValue,
+      totalRevenue: prev.totalRevenue,
+      totalExpenses: prev.totalExpenses,
+      totalLeads: prev.totalLeads,
+      conversionRate: prev.conversionRate,
+      pipelineValue: prev.pipelineValue,
+      totalSalesValue: prev.totalSalesValue,
+      totalRentalValue: prev.totalRentalValue,
+      totalCommissions: prev.totalCommissions,
+      paidRevenue: prev.paidRevenue,
+      pendingRevenue: prev.pendingRevenue,
+      overdueRevenue: prev.overdueRevenue,
+      totalRepasses: prev.totalRepasses,
+      convertedLeads: prev.convertedLeads,
+      lostLeads: prev.lostLeads,
+      totalDeals: prev.totalDeals,
     };
-  }, [analytics]);
+  }, [properties, contracts, leads, transactions, deals, filters, period, computeAnalytics]);
 
   // ---- Chart data generators ----
   const monthlyRevenueData = useMemo(() => {
     const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    return months.map((m, i) => ({
+    const grouped: Record<string, { receita: number; despesa: number }> = {};
+
+    for (const t of filteredData.transactions) {
+      const d = new Date(t.date);
+      const key = months[d.getMonth()];
+      if (!grouped[key]) grouped[key] = { receita: 0, despesa: 0 };
+      if (t.type === "receita") grouped[key].receita += t.value;
+      if (t.type === "despesa") grouped[key].despesa += t.value;
+    }
+
+    return months.map((m) => ({
       month: m,
-      receita: Math.floor(Math.random() * 80000) + 40000 + (i < 3 ? analytics.totalRevenue / 6 : 0),
-      despesa: Math.floor(Math.random() * 30000) + 10000,
-      lucro: Math.floor(Math.random() * 50000) + 20000,
+      receita: grouped[m]?.receita || 0,
+      despesa: grouped[m]?.despesa || 0,
+      lucro: (grouped[m]?.receita || 0) - (grouped[m]?.despesa || 0),
     }));
-  }, [analytics.totalRevenue]);
+  }, [filteredData.transactions]);
 
   const leadFunnelData = useMemo(() => {
     const stages = [
@@ -443,41 +492,69 @@ export function Reports() {
       leads: a.leads * 15,
       conversao: a.conversionRate,
       agendamentos: a.appointments * 10,
-      satisfacao: parseFloat(a.satisfaction) * 20,
+      satisfacao: 0,
     }));
   }, [analytics.agentPerformance]);
 
-  // Monthly sales mock
+  // Monthly sales from deals data
   const monthlySalesData = useMemo(() => {
     const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+    const grouped: Record<string, { vendas: number; locacoes: number; valorVendas: number; valorLocacoes: number }> = {};
+
+    for (const deal of filteredData.deals) {
+      const d = new Date(deal.date);
+      const key = months[d.getMonth()];
+      if (!grouped[key]) grouped[key] = { vendas: 0, locacoes: 0, valorVendas: 0, valorLocacoes: 0 };
+      if (deal.type === "Venda") {
+        grouped[key].vendas++;
+        grouped[key].valorVendas += deal.value;
+      } else {
+        grouped[key].locacoes++;
+        grouped[key].valorLocacoes += deal.value;
+      }
+    }
+
     return months.map((m) => ({
       month: m,
-      vendas: Math.floor(Math.random() * 5) + 1,
-      locacoes: Math.floor(Math.random() * 8) + 2,
-      valorVendas: Math.floor(Math.random() * 3000000) + 500000,
-      valorLocacoes: Math.floor(Math.random() * 50000) + 10000,
+      vendas: grouped[m]?.vendas || 0,
+      locacoes: grouped[m]?.locacoes || 0,
+      valorVendas: grouped[m]?.valorVendas || 0,
+      valorLocacoes: grouped[m]?.valorLocacoes || 0,
     }));
-  }, []);
+  }, [filteredData.deals]);
 
-  // Lead source mock
-  const leadSourceData = useMemo(() => [
-    { name: "Site", value: 35 },
-    { name: "Indicacao", value: 25 },
-    { name: "Portais", value: 20 },
-    { name: "Redes Sociais", value: 12 },
-    { name: "Outros", value: 8 },
-  ], []);
+  // Lead source from leads data
+  const leadSourceData = useMemo(() => {
+    const grouped: Record<string, number> = {};
+    for (const lead of filteredData.leads) {
+      const source = lead.source || "Outros";
+      grouped[source] = (grouped[source] || 0) + 1;
+    }
+    return Object.entries(grouped)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [filteredData.leads]);
 
-  // Cash flow mock
+  // Cash flow from transactions data
   const cashFlowData = useMemo(() => {
-    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun"];
+    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+    const grouped: Record<string, { entradas: number; saidas: number }> = {};
+
+    for (const t of filteredData.transactions) {
+      const d = new Date(t.date);
+      const key = months[d.getMonth()];
+      if (!grouped[key]) grouped[key] = { entradas: 0, saidas: 0 };
+      if (t.type === "receita") grouped[key].entradas += t.value;
+      if (t.type === "despesa") grouped[key].saidas += t.value;
+    }
+
     return months.map((m) => ({
       month: m,
-      entradas: Math.floor(Math.random() * 100000) + 60000,
-      saidas: Math.floor(Math.random() * 40000) + 15000,
-      saldo: Math.floor(Math.random() * 60000) + 30000,
+      entradas: grouped[m]?.entradas || 0,
+      saidas: grouped[m]?.saidas || 0,
+      saldo: (grouped[m]?.entradas || 0) - (grouped[m]?.saidas || 0),
     }));
-  }, []);
+  }, [filteredData.transactions]);
 
   // ---- Drill-down handlers ----
   const handleDrillDownLeadStatus = useCallback(
@@ -1460,12 +1537,12 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
 
             <div className="mt-4 flex items-center justify-between text-xs">
               <span className="text-slate-500">Tempo medio de resposta</span>
-              <span className="font-bold text-slate-900">{agent.avgResponseTime}min</span>
+              <span className="font-bold text-slate-400">{agent.avgResponseTime != null ? `${agent.avgResponseTime}min` : "N/D"}</span>
             </div>
             <div className="mt-1 flex items-center justify-between text-xs">
               <span className="text-slate-500">Satisfacao</span>
-              <span className="font-bold text-amber-600 flex items-center gap-1">
-                <Star className="w-3 h-3 fill-amber-400 text-amber-400" /> {agent.satisfaction}/5.0
+              <span className="font-bold text-slate-400 flex items-center gap-1">
+                {agent.satisfaction != null ? (<><Star className="w-3 h-3 fill-amber-400 text-amber-400" /> <span className="text-amber-600">{agent.satisfaction}/5.0</span></>) : "N/D"}
               </span>
             </div>
 
@@ -1559,10 +1636,14 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <span className="flex items-center justify-end gap-1 font-bold text-amber-600">
-                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                        {agent.satisfaction}
-                      </span>
+                      {agent.satisfaction != null ? (
+                        <span className="flex items-center justify-end gap-1 font-bold text-amber-600">
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                          {agent.satisfaction}
+                        </span>
+                      ) : (
+                        <span className="font-bold text-slate-400">N/D</span>
+                      )}
                     </td>
                   </tr>
                 ))}
