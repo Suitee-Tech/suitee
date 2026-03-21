@@ -27,7 +27,12 @@ export interface Address {
   neighborhood: string;
   city: string;
   state: string;
+  state_code?: string;
+  stateCode?: string;
   postal_code: string;
+  country?: string;
+  country_code?: string;
+  countryCode?: string;
   formatted_address?: string;
 }
 
@@ -88,6 +93,7 @@ export interface InterestedLeadRef {
 
 export interface PropertyDTO {
   id: string;
+  display_id?: string;
   title: string;
   description: string;
   status: PropertyStatus;

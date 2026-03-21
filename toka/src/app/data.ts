@@ -14,6 +14,7 @@ export type LeadSource = 'Site' | 'Indicacao' | 'Redes Sociais' | 'Manual' | 'Ca
 
 export interface Lead {
   id: string;
+  displayId?: string;
   name: string;
   email: string;
   phone: string;
@@ -69,6 +70,7 @@ export function formatPropertyAddress(address: PropertyAddress): string {
 
 export interface Property {
   id: string;
+  displayId?: string;
   title: string;
   address: PropertyAddress;
   price: number;

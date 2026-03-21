@@ -49,6 +49,7 @@ export interface LeadHistory {
 
 export interface ApiLead {
   id: string;
+  display_id?: string;
   name: string;
   email: string;
   phone: string;
@@ -102,6 +103,8 @@ export interface UpdateLeadDTO {
   property_interest?: LeadPropertyInterest;
   assigned_broker_id?: string;
   role?: ClientRole;
+  captacao_property_id?: string;
+  owner_lead_id?: string;
 }
 
 export interface ConvertToClientDTO {

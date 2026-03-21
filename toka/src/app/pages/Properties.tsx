@@ -210,7 +210,7 @@ export function Properties() {
                           {property.type}
                         </span>
                         <span className="text-[10px] font-bold text-white bg-slate-900/80 px-2 py-1 rounded backdrop-blur-sm">
-                          REF: {property.id}
+                          REF: {property.displayId || property.id.substring(0, 8)}
                         </span>
                       </div>
                     </div>

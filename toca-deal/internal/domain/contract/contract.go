@@ -26,6 +26,7 @@ const (
 
 type Contract struct {
 	ID          string    `json:"id" bson:"_id"`
+	DisplayID   string    `json:"display_id,omitempty" bson:"display_id,omitempty"`
 	DealID      string    `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
 	Status      Status    `json:"status" bson:"status"`
 	Content     string    `json:"content,omitempty" bson:"content,omitempty"` // Could be HTML or S3 URL

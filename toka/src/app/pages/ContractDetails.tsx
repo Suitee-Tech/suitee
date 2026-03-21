@@ -243,7 +243,7 @@ export function ContractDetails() {
             <div>
               <div className="flex items-center gap-3 mb-1">
                 <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900">
-                  Contrato {contract.id.substring(0, 8)}...
+                  Contrato {contract.display_id || contract.id.substring(0, 8)}
                 </h1>
                 <StatusBadge status={contract.status} />
               </div>

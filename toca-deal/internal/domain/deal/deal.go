@@ -45,7 +45,8 @@ type BrokerParticipation struct {
 }
 
 type Deal struct {
-	ID     string `json:"id" bson:"_id"`
+	ID        string `json:"id" bson:"_id"`
+	DisplayID string `json:"display_id,omitempty" bson:"display_id,omitempty"`
 	Type   Type   `json:"type" bson:"type" validate:"required"`
 	Status Status `json:"status" bson:"status" validate:"required"`
 

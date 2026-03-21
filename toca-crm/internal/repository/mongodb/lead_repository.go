@@ -3,8 +3,10 @@ package mongodb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -12,16 +14,28 @@ import (
 )
 
 type LeadRepository struct {
+	db         *mongo.Database
 	collection *mongo.Collection
 }
 
 func NewLeadRepository(db *mongo.Database) *LeadRepository {
 	return &LeadRepository{
+		db:         db,
 		collection: db.Collection("leads"),
 	}
 }
 
 func (r *LeadRepository) Create(ctx context.Context, l *lead.Lead) error {
+	if l.DisplayID == "" {
+		seqName := "lead"
+		if l.TenantID != "" {
+			seqName = l.TenantID + "_lead"
+		}
+		seq, err := database.NextSequence(ctx, r.db, seqName)
+		if err == nil {
+			l.DisplayID = fmt.Sprintf("LD-%04d", seq)
+		}
+	}
 	_, err := r.collection.InsertOne(ctx, l)
 	return err
 }
