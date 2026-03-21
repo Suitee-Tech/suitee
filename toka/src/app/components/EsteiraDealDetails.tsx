@@ -33,9 +33,15 @@ import {
   ScrollText,
   Trash2,
   Maximize2,
-  Minimize2
+  Minimize2,
+  UserPlus,
+  ChevronsUpDown,
+  Check,
+  User
 } from "lucide-react";
 import { clsx } from "clsx";
+import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
+import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "./ui/command";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../data";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -743,7 +749,6 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
 };
 
 import { leadService, ApiLead } from "../services/lead.service";
-import { brokerService, BrokerDTO } from "../services/broker.service";
 
 // ... existing imports ...
 
@@ -755,61 +760,19 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [role, setRole] = useState(dealDetails?.type === 'SALE' ? 'comprador' : 'inquilino');
   const [isFullScreen, setIsFullScreen] = useState(false);
 
-  // Selection state
-  const [selectionType, setSelectionType] = useState<'buyer' | 'seller' | 'broker' | 'other'>('other');
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
-  const [brokers, setBrokers] = useState<BrokerDTO[]>([]);
 
   const [contract, setContract] = useState<Contract | null>(null);
-  // ... existing state ...
 
-  // Fetch potential signers data
+  // Fetch buyer lead for contract template data
   useEffect(() => {
     if (!dealDetails) return;
-
-    // Fetch Buyer (Lead/Client)
     if (dealDetails.customer_id) {
       leadService.getById(dealDetails.customer_id)
         .then(data => setBuyerLead(data))
         .catch(() => console.log("Could not fetch buyer lead details"));
     }
-
-    // Fetch Brokers
-    brokerService.getAll()
-      .then(res => {
-        const data = unwrapApiData(res);
-        setBrokers(Array.isArray(data) ? data : []);
-      })
-      .catch(() => console.log("Could not fetch brokers"));
-
   }, [dealDetails]);
-
-  // Auto-fill form when selection changes
-  useEffect(() => {
-    if (selectionType === 'buyer' && buyerLead) {
-      setName(buyerLead.name);
-      setEmail(buyerLead.email);
-      setRole(dealDetails?.type === 'SALE' ? 'comprador' : 'inquilino');
-    } else if (selectionType === 'seller' && dealDetails?.property_id) {
-      // Try to fetch owner details if available
-      // Placeholder for now
-      setName('');
-      setEmail('');
-      setRole(dealDetails?.type === 'SALE' ? 'vendedor' : 'proprietario');
-    } else if (selectionType === 'broker' && dealDetails?.broker_id) {
-      const broker = brokers.find(b => b.id === dealDetails.broker_id);
-      if (broker) {
-        setName(broker.name);
-        setEmail(broker.email || '');
-        setRole('testemunha');
-      }
-    } else if (selectionType === 'other') {
-      setName('');
-      setEmail('');
-    }
-  }, [selectionType, buyerLead, dealDetails, brokers]);
-
-  // ... existing code ...
 
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -1014,6 +977,9 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       setName('');
       setEmail('');
       setSearchLeadTerm('');
+      setManualEntryMode(false);
+      setSelectedLead(null);
+      setSuggestedLeads([]);
       onRefresh();
     } catch (error: any) {
       console.error(error);
@@ -1024,34 +990,90 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [searchLeadTerm, setSearchLeadTerm] = useState('');
   const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
   const [searchingLeads, setSearchingLeads] = useState(false);
+  const [manualEntryMode, setManualEntryMode] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<ApiLead | null>(null);
+  const [leadComboOpen, setLeadComboOpen] = useState(false);
 
+  const translateLeadRole = (role?: string): string => {
+    switch (role) {
+      case 'owner': return 'Proprietário';
+      case 'buyer': return 'Comprador';
+      case 'tenant': return 'Inquilino';
+      case 'guarantor': return 'Fiador';
+      default: return 'Lead';
+    }
+  };
+
+  const leadRoleToBadgeColor = (role?: string): string => {
+    switch (role) {
+      case 'owner': return 'bg-blue-100 text-blue-700';
+      case 'buyer': return 'bg-purple-100 text-purple-700';
+      case 'tenant': return 'bg-amber-100 text-amber-700';
+      case 'guarantor': return 'bg-rose-100 text-rose-700';
+      default: return 'bg-slate-100 text-slate-600';
+    }
+  };
+
+  const mapLeadRoleToSignerRole = (leadRole: string, dealType?: string): string | null => {
+    switch (leadRole) {
+      case 'buyer': return dealType === 'SALE' ? 'comprador' : 'inquilino';
+      case 'owner': return dealType === 'SALE' ? 'vendedor' : 'proprietario';
+      case 'tenant': return 'inquilino';
+      case 'guarantor': return dealType === 'SALE' ? 'avalista' : 'fiador';
+      default: return null;
+    }
+  };
+
+  const handleSelectLead = (lead: ApiLead) => {
+    setSelectedLead(lead);
+    setName(lead.name);
+    setEmail(lead.email);
+    if (lead.role) {
+      const signerRole = mapLeadRoleToSignerRole(lead.role, dealDetails?.type);
+      if (signerRole) setRole(signerRole);
+    }
+    setLeadComboOpen(false);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedLead(null);
+    setName('');
+    setEmail('');
+    setManualEntryMode(false);
+  };
+
+  const handleEnterManualMode = () => {
+    setManualEntryMode(true);
+    setSelectedLead(null);
+    setLeadComboOpen(false);
+  };
+
+  // Search leads for combobox
   useEffect(() => {
-    if (!isAdding || !role || !searchLeadTerm || searchLeadTerm.length < 2) {
-      setSuggestedLeads([]);
+    if (!leadComboOpen) return;
+
+    if (!searchLeadTerm || searchLeadTerm.length < 2) {
+      // Load initial leads when combobox opens
+      if (suggestedLeads.length === 0) {
+        setSearchingLeads(true);
+        leadService.getAll({ limit: 10 })
+          .then(data => setSuggestedLeads(data.data || []))
+          .catch(err => console.error("Error loading leads:", err))
+          .finally(() => setSearchingLeads(false));
+      }
       return;
     }
 
     const timer = setTimeout(() => {
       setSearchingLeads(true);
-      
-      // Map SignatoryRole to ClientRole
-      let leadRole = '';
-      const r = role.toLowerCase();
-      if (r === 'comprador') leadRole = 'buyer';
-      else if (r === 'vendedor' || r === 'proprietario') leadRole = 'owner';
-      else if (r === 'inquilino') leadRole = 'tenant';
-      else if (r === 'fiador' || r === 'avalista') leadRole = 'guarantor';
-
-      leadService.getAll({ search: searchLeadTerm, role: leadRole, limit: 5 })
-        .then(data => {
-          setSuggestedLeads(data.data || []);
-        })
+      leadService.getAll({ search: searchLeadTerm, limit: 10 })
+        .then(data => setSuggestedLeads(data.data || []))
         .catch(err => console.error("Error searching leads:", err))
         .finally(() => setSearchingLeads(false));
-    }, 500);
+    }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchLeadTerm, role, isAdding]);
+  }, [searchLeadTerm, leadComboOpen]);
 
   if (loadingContract) {
     return (
@@ -1341,83 +1363,159 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           <div className="p-4 bg-slate-100 border-b border-slate-200 animate-in fade-in slide-in-from-top-2">
             <h4 className="font-bold text-sm text-slate-900 mb-3">Novo Assinante</h4>
 
-            {/* Party Selector */}
-            <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
-              <button
-                onClick={() => setSelectionType('buyer')}
-                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'buyer' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
-              >
-                {dealDetails?.type === 'SALE' ? 'Comprador' : 'Inquilino'} ({buyerLead?.name || 'Carregando...'})
-              </button>
-              <button
-                onClick={() => setSelectionType('seller')}
-                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'seller' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
-              >
-                {dealDetails?.type === 'SALE' ? 'Vendedor' : 'Proprietário'}
-              </button>
-              <button
-                onClick={() => setSelectionType('broker')}
-                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'broker' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
-              >
-                Corretor
-              </button>
-              <button
-                onClick={() => setSelectionType('other')}
-                className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'other' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
-              >
-                Outro / Terceiro
-              </button>
+            {/* Lead/Client Combobox */}
+            <div className="mb-4">
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 block">
+                Contato
+              </label>
+              {!manualEntryMode ? (
+                <div className="flex gap-2">
+                  <Popover open={leadComboOpen} onOpenChange={(open) => {
+                    setLeadComboOpen(open);
+                    if (open) {
+                      setSearchLeadTerm('');
+                      setSuggestedLeads([]);
+                    }
+                  }}>
+                    <PopoverTrigger asChild>
+                      <button
+                        role="combobox"
+                        aria-expanded={leadComboOpen}
+                        className="flex-1 flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[38px]"
+                      >
+                        {selectedLead ? (
+                          <div className="flex items-center gap-2 truncate">
+                            <User className="w-4 h-4 text-slate-400 shrink-0" />
+                            <span className="font-medium text-slate-900 truncate">{selectedLead.name}</span>
+                            <span className="text-xs text-slate-400 truncate">{selectedLead.email}</span>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${leadRoleToBadgeColor(selectedLead.role)}`}>
+                              {translateLeadRole(selectedLead.role)}
+                            </span>
+                            {selectedLead.is_client && (
+                              <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold shrink-0">
+                                Cliente
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Buscar lead ou cliente...</span>
+                        )}
+                        <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                      <Command shouldFilter={false}>
+                        <CommandInput
+                          placeholder="Buscar por nome ou email..."
+                          onValueChange={setSearchLeadTerm}
+                        />
+                        <CommandList>
+                          {searchingLeads && (
+                            <div className="flex items-center justify-center py-4">
+                              <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+                            </div>
+                          )}
+                          {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && (
+                            <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>
+                          )}
+                          {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length <= 1 && (
+                            <CommandEmpty>Digite para buscar...</CommandEmpty>
+                          )}
+                          {suggestedLeads.length > 0 && (
+                            <CommandGroup heading="Leads / Clientes">
+                              {suggestedLeads.map(lead => (
+                                <CommandItem
+                                  key={lead.id}
+                                  value={lead.id}
+                                  onSelect={() => handleSelectLead(lead)}
+                                  className="flex items-center justify-between cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2 truncate">
+                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                    <div className="truncate">
+                                      <p className="font-medium text-slate-900 truncate text-sm">{lead.name}</p>
+                                      <p className="text-xs text-slate-500 truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>
+                                      {translateLeadRole(lead.role)}
+                                    </span>
+                                    {lead.is_client && (
+                                      <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">
+                                        Cliente
+                                      </span>
+                                    )}
+                                  </div>
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          )}
+                          <CommandSeparator />
+                          <CommandGroup>
+                            <CommandItem
+                              onSelect={handleEnterManualMode}
+                              className="cursor-pointer text-indigo-600"
+                            >
+                              <UserPlus className="w-4 h-4 mr-2" />
+                              <span className="font-medium">Destinatário não cadastrado</span>
+                            </CommandItem>
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                  {selectedLead && (
+                    <button
+                      onClick={handleClearSelection}
+                      className="px-2 py-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg transition-colors"
+                      title="Limpar seleção"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                    <UserPlus className="w-4 h-4 shrink-0" />
+                    <span>Preenchimento manual — destinatário não cadastrado no sistema.</span>
+                    <button
+                      onClick={() => setManualEntryMode(false)}
+                      className="ml-auto text-amber-600 hover:text-amber-800 font-bold underline whitespace-nowrap"
+                    >
+                      Buscar existente
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      placeholder="Nome do destinatário"
+                      value={name}
+                      onChange={e => setName(e.target.value)}
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <input
+                      type="email"
+                      placeholder="Email"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="Nome (Busca inteligente...)"
-                  value={name}
-                  onChange={e => {
-                    setName(e.target.value);
-                    setSearchLeadTerm(e.target.value);
-                  }}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                {searchingLeads && (
-                  <Loader2 className="w-4 h-4 text-indigo-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
-                )}
-                {suggestedLeads.length > 0 && searchLeadTerm.length > 1 && (
-                  <div className="absolute top-full left-0 w-full mt-1 bg-white border border-slate-200 shadow-lg rounded-xl overflow-hidden z-20 max-h-48 overflow-y-auto">
-                    {suggestedLeads.map(lead => (
-                      <button
-                        key={lead.id}
-                        onClick={() => {
-                          setName(lead.name);
-                          setEmail(lead.email);
-                          setSearchLeadTerm('');
-                          setSuggestedLeads([]);
-                        }}
-                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 flex items-center justify-between border-b border-slate-100 last:border-0"
-                      >
-                        <div className="truncate pr-2">
-                          <p className="font-medium text-slate-900 truncate">{lead.name}</p>
-                          <p className="text-xs text-slate-500 truncate">{lead.email}</p>
-                        </div>
-                        {lead.isClient && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold shrink-0">Cliente</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+            {/* Role selector */}
+            <div className="mb-4">
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 block">
+                Papel na assinatura
+              </label>
               <select
                 value={role}
                 onChange={e => setRole(e.target.value)}
-                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 {dealDetails?.type === 'SALE' ? (
                   <>
@@ -1436,9 +1534,25 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 )}
               </select>
             </div>
-            <div className="flex gap-2 pt-3 justify-end">
-              <button onClick={() => setIsAdding(false)} className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-              <button onClick={handleAddSigner} className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg">Adicionar</button>
+
+            {/* Selected lead info summary */}
+            {selectedLead && !manualEntryMode && (
+              <div className="mb-4 px-3 py-2.5 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-slate-700">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4 text-indigo-600" />
+                  </div>
+                  <div className="truncate">
+                    <p className="font-medium text-slate-900">{selectedLead.name}</p>
+                    <p className="text-xs text-slate-500">{selectedLead.email}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-1 justify-end">
+              <button onClick={() => { setIsAdding(false); setManualEntryMode(false); setSelectedLead(null); setSuggestedLeads([]); }} className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
+              <button onClick={handleAddSigner} disabled={!name || !email} className={clsx("px-3 py-1.5 text-xs font-bold text-white rounded-lg", name && email ? "bg-indigo-600 hover:bg-indigo-700" : "bg-slate-300 cursor-not-allowed")}>Adicionar</button>
             </div>
           </div>
         )}
