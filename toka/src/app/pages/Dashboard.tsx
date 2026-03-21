@@ -21,6 +21,7 @@ import { useAuth } from "../context/AuthContext";
 import { useEffect, useState } from "react";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
+import { brokerService } from "../services/broker.service";
 // removed tokaIcon
 
 export function Dashboard() {
@@ -149,7 +150,7 @@ export function Dashboard() {
   // The original mock had "R$ 18k", which is likely commission.
   // Let's try to sum commission from deals if we had it, but we don't have commission in EsteiraDeal.
   // We'll use 5% of monthly_sales from API for now.
-  const commissionValue = dealStats.monthly_sales * 0.05; 
+  const commissionValue = (dealStats?.monthly_sales || 0) * 0.05; 
 
   return (
     <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-900 overflow-auto">
@@ -265,9 +266,20 @@ export function Dashboard() {
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center h-full text-slate-500 py-10">
-                  <Calendar className="w-10 h-10 mb-2 opacity-20" />
-                  <p className="text-sm">Nenhum compromisso hoje</p>
+                <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
+                  <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
+                    <Calendar className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
+                  </div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Sua agenda está livre</h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-[220px] leading-relaxed">
+                    Você não tem compromissos para hoje. Aproveite para organizar suas próximas atividades.
+                  </p>
+                  <button 
+                    onClick={() => navigate('/agenda')}
+                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                  >
+                    Agendar Compromisso
+                  </button>
                 </div>
               )}
             </div>
@@ -332,9 +344,20 @@ export function Dashboard() {
                   </div>
                 </div>
               )) : (
-                <div className="flex flex-col items-center justify-center h-full text-slate-500 py-10">
-                  <Users className="w-10 h-10 mb-2 opacity-20" />
-                  <p className="text-sm">Nenhum lead recente</p>
+                <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
+                  <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
+                    <Users className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
+                  </div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Sem leads recentes</h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-[220px] leading-relaxed">
+                    Sua base de leads está vazia. Comece prospectando novos clientes para movimentar sua esteira.
+                  </p>
+                  <button 
+                    onClick={() => navigate('/leads')}
+                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                  >
+                    Adicionar Novo Lead
+                  </button>
                 </div>
               )}
             </div>
@@ -360,7 +383,7 @@ export function Dashboard() {
                 <div>
                   <div className="flex justify-between text-sm mb-1">
                     <span className="font-medium text-slate-700 dark:text-slate-300">VGV Vendido</span>
-                    <span className="font-bold text-slate-900 dark:text-slate-100">{formatCurrency(dealStats.monthly_sales)}</span>
+                    <span className="font-bold text-slate-900 dark:text-slate-100">{formatCurrency(dealStats?.monthly_sales || 0)}</span>
                   </div>
                   {/* <div className="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
                     <div className="h-full bg-emerald-500 rounded-full" style={{ width: '83%' }}></div>
@@ -371,7 +394,7 @@ export function Dashboard() {
                 <div>
                   <div className="flex justify-between text-sm mb-1">
                     <span className="font-medium text-slate-700 dark:text-slate-300">Taxa de Conversão</span>
-                    <span className="font-bold text-slate-900 dark:text-slate-100">{leadStats.conversion_rate}%</span>
+                    <span className="font-bold text-slate-900 dark:text-slate-100">{leadStats?.conversion_rate || 0}%</span>
                   </div>
                   {/* <div className="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
                     <div className="h-full bg-indigo-500 rounded-full" style={{ width: '90%' }}></div>
@@ -409,9 +432,20 @@ export function Dashboard() {
                     </div>
                   </div>
                 )) : (
-                  <div className="flex flex-col items-center justify-center h-full text-slate-500 py-10">
-                    <TrendingUp className="w-10 h-10 mb-2 opacity-20" />
-                    <p className="text-sm">Nenhuma negociação ativa</p>
+                  <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
+                    <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
+                      <TrendingUp className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
+                    </div>
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Nenhuma negociação ativa</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-[220px] leading-relaxed">
+                      Você ainda não possui negociações em andamento. Converta um lead para iniciar.
+                    </p>
+                    <button 
+                      onClick={() => navigate('/esteira')}
+                      className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                    >
+                      Acessar Esteira Digital
+                    </button>
                   </div>
                 )}
               </div>
