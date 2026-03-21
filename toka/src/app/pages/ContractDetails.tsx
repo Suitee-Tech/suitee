@@ -36,7 +36,7 @@ import { Invoice } from "../types";
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  
+
   const [contract, setContract] = useState<Contract | null>(null);
   const [deal, setDeal] = useState<any>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -63,11 +63,11 @@ export function ContractDetails() {
       // Load Deal info
       if (data.deal_id) {
         import("../services/deal.service").then(({ dealService }) => {
-          dealService.getById(data.deal_id).then(res => setDeal(res.data.data)).catch(console.error);
+          dealService.getById(data.deal_id as string).then(res => setDeal(res.data.data)).catch(console.error);
         });
-        
+
         // Load invoices (installments) linked to this deal
-        invoiceService.list(undefined, data.deal_id)
+        invoiceService.list(undefined, data.deal_id as string)
           .then(setInvoices)
           .catch(console.error);
       }
@@ -138,11 +138,11 @@ export function ContractDetails() {
 
   const handleSign = async () => {
     if (!contract) return;
-    
+
     // In a real app, we would identify the current user. 
     // Here we'll simulate signing as the first unsigned signatory.
     const signatory = contract.signatories.find(s => !s.signed_at);
-    
+
     if (!signatory) {
       toast.info("Todos os signatários já assinaram este contrato.");
       return;
@@ -179,7 +179,7 @@ export function ContractDetails() {
         <FileText className="w-16 h-16 mb-4 text-slate-300" />
         <h2 className="text-xl font-bold text-slate-900 mb-2">Contrato não encontrado</h2>
         <p className="mb-6">O contrato que você está procurando não existe ou foi removido.</p>
-        <button 
+        <button
           onClick={() => navigate(-1)}
           className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
         >
@@ -193,10 +193,10 @@ export function ContractDetails() {
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val);
   };
-  
+
   // Wait for deal to get value, otherwise fallback to 0
-  const contractValue = deal?.value || 0; 
-  const commissionPct = deal?.commission_pct || 0; 
+  const contractValue = deal?.value || 0;
+  const commissionPct = deal?.commission_pct || 0;
   const commissionValue = (contractValue * commissionPct) / 100;
   const clientName = contract.signatories.find(s => s.role === 'CLIENT')?.name || "Cliente";
 
@@ -204,10 +204,10 @@ export function ContractDetails() {
     const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
     const isEncerrado = status === ContractStatus.TERMINATED || status === ContractStatus.EXPIRED;
     // const isPendente = status === ContractStatus.PENDING_SIGNATURE || status === ContractStatus.DRAFT;
-    
+
     let colorClass = "bg-yellow-50 text-yellow-700 border-yellow-200";
     let dotClass = "bg-yellow-500";
-    
+
     if (isAtivo) {
       colorClass = "bg-green-50 text-green-700 border-green-200";
       dotClass = "bg-green-500";
@@ -230,11 +230,11 @@ export function ContractDetails() {
   return (
     <div className="flex-1 overflow-auto bg-slate-50 dark:bg-slate-900 font-sans">
       <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-6">
-        
+
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div className="flex items-start gap-4">
-            <button 
+            <button
               onClick={() => navigate(-1)}
               className="mt-1 p-2 bg-white border border-slate-200 rounded-lg text-slate-500 hover:text-indigo-600 hover:border-indigo-200 hover:bg-indigo-50 transition-colors"
             >
@@ -258,8 +258,25 @@ export function ContractDetails() {
               <Download className="w-4 h-4" />
               Exportar PDF
             </button>
+            {contract.status === ContractStatus.DRAFT && (
+              <button
+                onClick={async () => {
+                  try {
+                    await contractService.update(contract.id, { status: ContractStatus.PENDING_SIGNATURE } as any);
+                    toast.success("Contrato enviado para assinatura!");
+                    loadContract(contract.id);
+                  } catch (e) {
+                    toast.error("Erro ao enviar contrato.");
+                  }
+                }}
+                className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2"
+              >
+                <PenTool className="w-4 h-4" />
+                Enviar para Assinatura
+              </button>
+            )}
             {contract.status === ContractStatus.PENDING_SIGNATURE && (
-              <button 
+              <button
                 onClick={handleSign}
                 disabled={signing}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
@@ -307,7 +324,7 @@ export function ContractDetails() {
               </div>
               <h3 className="text-sm font-medium text-slate-500">Deal ID</h3>
             </div>
-            <p className="text-lg font-bold text-slate-900 truncate" title={contract.deal_id}>{contract.deal_id.substring(0, 8)}...</p>
+            <p className="text-lg font-bold text-slate-900 truncate" title={contract.deal_id}>{contract.deal_id ? contract.deal_id.substring(0, 8) + '...' : 'N/A'}</p>
           </div>
         </div>
 
@@ -323,8 +340,8 @@ export function ContractDetails() {
               onClick={() => setActiveTab(tab.id as any)}
               className={clsx(
                 "py-3 font-medium text-sm flex items-center gap-2 border-b-2 transition-colors",
-                activeTab === tab.id 
-                  ? "border-indigo-600 text-indigo-600" 
+                activeTab === tab.id
+                  ? "border-indigo-600 text-indigo-600"
                   : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
               )}
             >
@@ -337,7 +354,7 @@ export function ContractDetails() {
         {/* Content Area */}
         <div className="pt-2">
           {activeTab === "geral" && (
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className="grid grid-cols-1 lg:grid-cols-3 gap-6"
@@ -422,7 +439,7 @@ export function ContractDetails() {
           )}
 
           {activeTab === "financeiro" && (
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className="space-y-6"
@@ -463,11 +480,11 @@ export function ContractDetails() {
                             <span className={clsx(
                               "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
                               inv.status === 'PAID' ? "bg-green-50 text-green-700 border-green-200" :
-                              inv.status === 'OVERDUE' ? "bg-rose-50 text-rose-700 border-rose-200" :
-                              "bg-amber-50 text-amber-700 border-amber-200"
+                                inv.status === 'OVERDUE' ? "bg-rose-50 text-rose-700 border-rose-200" :
+                                  "bg-amber-50 text-amber-700 border-amber-200"
                             )}>
                               {inv.status === 'PAID' && <CheckCircle2 className="w-3 h-3" />}
-                              {inv.status === 'PENDING' && <Clock className="w-3 h-3" />}
+                              {inv.status === 'PENDING' as any && <Clock className="w-3 h-3" />}
                               {inv.status === 'PAID' ? 'Pago' : inv.status === 'OVERDUE' ? 'Atrasado' : 'Pendente'}
                             </span>
                           </td>

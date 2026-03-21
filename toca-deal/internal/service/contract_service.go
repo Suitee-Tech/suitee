@@ -157,6 +157,9 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 		return nil, errors.New("unauthorized")
 	}
 
+	if req.Status != "" {
+		c.Status = req.Status
+	}
 	if req.Type != "" {
 		c.Type = req.Type
 	}
