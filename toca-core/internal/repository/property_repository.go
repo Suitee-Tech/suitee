@@ -3,8 +3,10 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca-core/internal/domain/core/address"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository/models"
@@ -23,11 +25,13 @@ type PropertyRepository interface {
 }
 
 type mongoPropertyRepository struct {
+	db         *mongo.Database
 	collection *mongo.Collection
 }
 
 func NewPropertyRepository(db *mongo.Database) PropertyRepository {
 	return &mongoPropertyRepository{
+		db:         db,
 		collection: db.Collection("properties"),
 	}
 }
@@ -38,6 +42,17 @@ func (r *mongoPropertyRepository) Create(ctx context.Context, p *property.Proper
 	}
 	if p.TenantID == "" {
 		return errors.New("tenant_id is required")
+	}
+
+	if p.DisplayID == "" {
+		seqName := "property"
+		if p.TenantID != "" {
+			seqName = p.TenantID + "_property"
+		}
+		seq, err := database.NextSequence(ctx, r.db, seqName)
+		if err == nil {
+			p.DisplayID = fmt.Sprintf("PR-%04d", seq)
+		}
 	}
 
 	model := toModel(p)
@@ -264,6 +279,7 @@ func (r *mongoPropertyRepository) Delete(ctx context.Context, id, tenantID strin
 func toModel(p *property.Property) *models.PropertyModel {
 	return &models.PropertyModel{
 		ID:                p.ID,
+		DisplayID:         p.DisplayID,
 		ExternalID:        p.ExternalID,
 		Title:             p.Title,
 		Description:       p.Description,
@@ -354,6 +370,7 @@ func toModel(p *property.Property) *models.PropertyModel {
 func toDomain(m *models.PropertyModel) *property.Property {
 	return &property.Property{
 		ID:                m.ID,
+		DisplayID:         m.DisplayID,
 		ExternalID:        m.ExternalID,
 		Title:             m.Title,
 		Description:       m.Description,

@@ -33,6 +33,7 @@ export type DealStage = 'Em Negociação' | 'Proposta' | 'Análise' | 'Contrato'
 
 export interface EsteiraDeal {
   id: string;
+  displayId?: string;
   client: string;
   clientId?: string;
   property: string;
@@ -399,6 +400,7 @@ const sourceMap: Record<string, string> = {
 const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
   return {
     id: apiLead.id,
+    displayId: apiLead.display_id,
     name: apiLead.name,
     email: apiLead.email,
     phone: apiLead.phone,
@@ -455,6 +457,7 @@ const propertyStatusMap: Record<string, BackendPropertyStatus> = {
 const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   return {
     id: dto.id,
+    displayId: dto.display_id,
     title: dto.title,
     address: {
       street: dto.address.street || '',
@@ -510,6 +513,7 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
 
   return {
     id: deal.id,
+    displayId: deal.display_id,
     client: client?.name || 'Cliente Desconhecido',
     clientId: client?.id,
     property: property?.title || 'Imóvel Desconhecido',

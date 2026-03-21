@@ -50,6 +50,7 @@ const (
 
 type Lead struct {
 	ID              string     `json:"id" bson:"_id" validate:"required"`
+	DisplayID       string     `json:"display_id,omitempty" bson:"display_id,omitempty"`
 	Name            string     `json:"name" bson:"name" validate:"required"`
 	Email           string     `json:"email" bson:"email" validate:"required,email"`
 	Phone           string     `json:"phone" bson:"phone" validate:"required"`

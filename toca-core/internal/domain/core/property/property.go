@@ -9,6 +9,7 @@ var validate = validator.New()
 
 type Property struct {
 	ID                string            `json:"id" validate:"required"`
+	DisplayID         string            `json:"display_id,omitempty" bson:"display_id,omitempty"`
 	ExternalID        string            `json:"external_id,omitempty"`
 	Title             string            `json:"title" validate:"required"`
 	Description       string            `json:"description,omitempty"`

@@ -1018,7 +1018,7 @@ export function Rentals() {
                               {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
                             </div>
                           </td>
-                          <td className="px-6 py-4"><span className="text-xs font-bold text-slate-900">{contract.id}</span></td>
+                          <td className="px-6 py-4"><span className="text-xs font-bold text-slate-900">{contract.display_id || contract.id.substring(0, 8)}</span></td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-2">
                               <div className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center text-slate-400"><User className="w-3 h-3" /></div>
