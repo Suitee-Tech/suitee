@@ -135,6 +135,8 @@ const (
 	SignatoryRoleInquilino    SignatoryRole = "inquilino"
 	SignatoryRoleProprietario SignatoryRole = "proprietario"
 	SignatoryRoleFiador       SignatoryRole = "fiador"
+	SignatoryRoleLocador      SignatoryRole = "locador"
+	SignatoryRoleLocatario    SignatoryRole = "locatario"
 	SignatoryRoleComprador    SignatoryRole = "comprador"
 	SignatoryRoleVendedor     SignatoryRole = "vendedor"
 	SignatoryRoleAvalista     SignatoryRole = "avalista"
@@ -296,11 +298,11 @@ func (d *Deal) AddSigner(name, email string, role SignatoryRole) error {
 	// Validate role based on deal type
 	switch d.Type {
 	case TypeSale:
-		if role != SignatoryRoleComprador && role != SignatoryRoleVendedor && role != SignatoryRoleAvalista && role != SignatoryRoleTestemunha {
+		if role != SignatoryRoleComprador && role != SignatoryRoleVendedor && role != SignatoryRoleAvalista && role != SignatoryRoleTestemunha && role != SignatoryRoleProprietario {
 			return fmt.Errorf("invalid signatory role '%s' for sale deal", role)
 		}
 	case TypeRent:
-		if role != SignatoryRoleInquilino && role != SignatoryRoleProprietario && role != SignatoryRoleFiador && role != SignatoryRoleTestemunha {
+		if role != SignatoryRoleInquilino && role != SignatoryRoleProprietario && role != SignatoryRoleFiador && role != SignatoryRoleTestemunha && role != SignatoryRoleLocador && role != SignatoryRoleLocatario {
 			return fmt.Errorf("invalid signatory role '%s' for rental deal", role)
 		}
 	}
