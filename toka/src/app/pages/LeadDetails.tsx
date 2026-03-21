@@ -37,10 +37,10 @@ import {
   Shield,
   ChevronRight,
 } from "lucide-react";
-import { leadService, ApiLead, LeadPropertyInterest, ClientRole } from "../services/lead.service";
+import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../services/lead.service";
 import { LeadStatus, Lead, LeadType, LeadSource } from "../data";
 import { clsx } from "clsx";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { toast } from "sonner";
@@ -93,6 +93,8 @@ export function LeadDetails() {
   const [history, setHistory] = useState<any[]>([]);
   const [apiLead, setApiLead] = useState<ApiLead | null>(null);
   const [isConverting, setIsConverting] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Editable structured interest (from ApiLead)
   const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
@@ -102,7 +104,7 @@ export function LeadDetails() {
   }, [originalLead]);
 
   // ── Fetch full API lead (with history, property_interest, etc.) ──
-  const fetchLeadDetails = async () => {
+  const fetchLeadDetails = useCallback(async () => {
     if (!id) return;
     try {
       const data = await leadService.getById(id);
@@ -126,10 +128,12 @@ export function LeadDetails() {
       }
     } catch (error) {
       console.error("Error fetching lead details:", error);
+    } finally {
+      setIsLoading(false);
     }
-  };
+  }, [id]);
 
-  useEffect(() => { fetchLeadDetails(); }, [id]);
+  useEffect(() => { fetchLeadDetails(); }, [fetchLeadDetails]);
 
   // ── Related entities (derived from context, not re-fetched) ──
   const relatedDeals = useMemo(() =>
@@ -174,39 +178,58 @@ export function LeadDetails() {
     }
   };
 
+  const sourceMap: Record<string, string> = {
+    'Site': 'WEBSITE', 'Indicacao': 'REFERRAL', 'Redes Sociais': 'SOCIAL',
+    'Manual': 'MANUAL', 'Campanha': 'CAMPAIGN', 'Outros': 'OTHER'
+  };
+  const leadTypeToRole: Record<string, ClientRole> = {
+    captacao: 'owner', compra_venda: 'buyer', locacao: 'tenant',
+  };
+
   const handleSave = async () => {
     if (!lead || !id) return;
-    // Build update with structured interest
-    const updates: Partial<Lead> & { _interest?: LeadPropertyInterest } = {
-      name: lead.name,
-      email: lead.email,
-      phone: lead.phone,
-      agentId: lead.agentId,
-      source: lead.source,
-      budget: editInterest.price_range?.max || lead.budget,
-      property: editInterest.preferred_location || lead.property,
-    };
-    updateLead(id, updates);
-
-    // Also update structured interest via API directly
+    setIsSaving(true);
     try {
-      await leadService.update(id, {
+      // Build a single API DTO with ALL structured data
+      const apiDto: UpdateLeadDTO = {
         name: lead.name,
         email: lead.email,
         phone: lead.phone,
-        source: lead.source ? ({
-          'Site': 'WEBSITE', 'Indicacao': 'REFERRAL', 'Redes Sociais': 'SOCIAL',
-          'Manual': 'MANUAL', 'Campanha': 'CAMPAIGN', 'Outros': 'OTHER'
-        } as any)[lead.source] || 'MANUAL' : undefined,
+        source: lead.source ? (sourceMap[lead.source] || 'MANUAL') as any : undefined,
         assigned_broker_id: lead.agentId,
         property_interest: editInterest,
-      });
+        role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
+      };
+
+      // Captação-specific fields
+      if (lead.leadType === 'captacao' && apiLead) {
+        apiDto.captacao_property_id = apiLead.captacao_property_id;
+        apiDto.owner_lead_id = apiLead.owner_lead_id;
+      }
+
+      // Update context state + send single API call via passthrough DTO
+      const localUpdates: Partial<Lead> = {
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        agentId: lead.agentId,
+        source: lead.source,
+        leadType: lead.leadType,
+        role: lead.leadType ? leadTypeToRole[lead.leadType] : lead.role,
+        budget: editInterest.price_range?.max || lead.budget,
+        property: editInterest.preferred_location || lead.property,
+      };
+      await updateLead(id, localUpdates, apiDto);
+
+      // Refresh API data to get updated history and server-side computed fields
+      await fetchLeadDetails();
       toast.success("Lead atualizado!");
     } catch {
       toast.error("Erro ao salvar alteracoes.");
+    } finally {
+      setIsSaving(false);
+      setIsEditing(false);
     }
-    setIsEditing(false);
-    fetchLeadDetails();
   };
 
   const handleCancel = () => {
@@ -219,17 +242,15 @@ export function LeadDetails() {
     if (!id || !lead) return;
     setIsConverting(true);
     try {
-      const roleMap: Record<string, ClientRole> = {
-        captacao: 'owner',
-        compra_venda: 'buyer',
-        locacao: 'tenant',
-      };
-      const role = roleMap[lead.leadType || ''] || 'buyer';
-      await leadService.convertToClient(id, { role });
-      updateLeadStatus(id, 'Convertido');
+      const role = leadTypeToRole[lead.leadType || ''] || 'buyer';
+      const apiResponse = await leadService.convertToClient(id, { role });
+      // Update local state to reflect conversion (is_client=true, role set, status=Convertido)
+      await updateLeadStatus(id, 'Convertido');
+      setLead(prev => prev ? { ...prev, isClient: true, role, status: 'Convertido' } : prev);
       toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
+      // Refresh API data to get server-side changes (is_client, role, history)
+      await fetchLeadDetails();
       setIsCreatingDeal(true);
-      fetchLeadDetails();
     } catch (error) {
       console.error("Erro ao converter lead:", error);
       toast.error("Erro ao converter lead.");
@@ -357,11 +378,13 @@ export function LeadDetails() {
                 <div
                   key={stage}
                   className={clsx("relative z-10 flex flex-col items-center gap-2 cursor-pointer group", !isEditing && "hover:opacity-80")}
-                  onClick={() => {
+                  onClick={async () => {
                     if (!isEditing) {
                       const updated = { ...lead, status: stage };
                       setLead(updated);
-                      updateLeadStatus(lead.id, stage);
+                      await updateLeadStatus(lead.id, stage);
+                      // Refresh API data to get updated history entry
+                      fetchLeadDetails();
                     }
                   }}
                 >
