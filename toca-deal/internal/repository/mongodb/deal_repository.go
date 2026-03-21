@@ -3,8 +3,10 @@ package mongodb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -12,16 +14,35 @@ import (
 )
 
 type DealRepository struct {
+	db         *mongo.Database
 	collection *mongo.Collection
 }
 
 func NewDealRepository(db *mongo.Database) *DealRepository {
 	return &DealRepository{
+		db:         db,
 		collection: db.Collection("deals"),
 	}
 }
 
 func (r *DealRepository) Create(ctx context.Context, d *deal.Deal) error {
+	if d.ID == "" {
+		d.ID = bson.NewObjectID().Hex()
+	}
+
+	if d.DisplayID == "" {
+		seqName := "deal"
+		if d.TenantID != "" {
+			seqName = d.TenantID + "_deal"
+		}
+		seq, err := database.NextSequence(ctx, r.db, seqName)
+		if err == nil {
+			d.DisplayID = fmt.Sprintf("DL-%04d", seq)
+		}
+	}
+
+	d.CreatedAt = time.Now()
+	d.UpdatedAt = time.Now()
 	_, err := r.collection.InsertOne(ctx, d)
 	return err
 }

@@ -33,6 +33,7 @@ export type DealStage = 'Em Negociação' | 'Proposta' | 'Análise' | 'Contrato'
 
 export interface EsteiraDeal {
   id: string;
+  displayId?: string;
   client: string;
   clientId?: string;
   property: string;
@@ -130,7 +131,7 @@ interface CRMContextType {
   activeRouletteAgents: string[];
   setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
   addLead: (lead: Omit<Lead, 'agentId'>) => void;
-  updateLead: (id: string, updates: Partial<Lead>) => void;
+  updateLead: (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => void;
   updateLeadStatus: (id: string, status: LeadStatus) => void;
 
   // Esteira Digital
@@ -399,6 +400,7 @@ const sourceMap: Record<string, string> = {
 const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
   return {
     id: apiLead.id,
+    displayId: apiLead.display_id,
     name: apiLead.name,
     email: apiLead.email,
     phone: apiLead.phone,
@@ -455,6 +457,7 @@ const propertyStatusMap: Record<string, BackendPropertyStatus> = {
 const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   return {
     id: dto.id,
+    displayId: dto.display_id,
     title: dto.title,
     address: {
       street: dto.address.street || '',
@@ -463,10 +466,10 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       neighborhood: dto.address.neighborhood || '',
       city: dto.address.city || '',
       state: dto.address.state || '',
-      stateCode: dto.address.stateCode || dto.address.state_code || '',
+      stateCode: dto.address.state_code || dto.address.stateCode || '',
       postalCode: dto.address.postal_code || '',
       country: dto.address.country || 'Brasil',
-      countryCode: dto.address.countryCode || dto.address.country_code || 'BR',
+      countryCode: dto.address.country_code || dto.address.countryCode || 'BR',
     },
     price: dto.listing_type === 'sale' ? (dto.pricing.sale_price?.current_amount || 0) : (dto.pricing.rent_price?.current_amount || 0),
     type: dto.property_type.charAt(0).toUpperCase() + dto.property_type.slice(1), // Capitalize
@@ -510,6 +513,7 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
 
   return {
     id: deal.id,
+    displayId: deal.display_id,
     client: client?.name || 'Cliente Desconhecido',
     clientId: client?.id,
     property: property?.title || 'Imóvel Desconhecido',
@@ -1214,16 +1218,31 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const updateLead = async (id: string, updates: Partial<Lead>) => {
+  const updateLead = async (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => {
     setLeads(prev => prev.map(lead => lead.id === id ? { ...lead, ...updates } : lead));
 
     try {
+      // If caller provides a pre-built API DTO, use it directly (avoids double API calls)
+      if (apiDto) {
+        await leadService.update(id, apiDto);
+        return;
+      }
+
+      // Otherwise, build DTO from frontend Lead fields
       const dto: UpdateLeadDTO = {};
       if (updates.name) dto.name = updates.name;
       if (updates.email) dto.email = updates.email;
       if (updates.phone) dto.phone = updates.phone;
       if (updates.status) dto.status = (statusMap[updates.status as string] || 'NEW') as any;
       if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
+
+      // Map leadType → role for backend
+      if (updates.leadType) {
+        const leadTypeToRole: Record<string, 'owner' | 'buyer' | 'tenant'> = {
+          captacao: 'owner', compra_venda: 'buyer', locacao: 'tenant',
+        };
+        dto.role = leadTypeToRole[updates.leadType];
+      }
 
       if (updates.budget !== undefined || updates.property !== undefined) {
         const currentLead = leads.find(l => l.id === id);

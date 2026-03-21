@@ -9,6 +9,7 @@ import (
 // PropertyModel is a DTO for MongoDB persistence
 type PropertyModel struct {
 	ID                string                     `bson:"_id,omitempty" json:"id"`
+	DisplayID         string                     `bson:"display_id,omitempty" json:"display_id,omitempty"`
 	ExternalID        string                     `bson:"external_id,omitempty" json:"external_id,omitempty"`
 	Title             string                     `bson:"title" json:"title"`
 	Description       string                     `bson:"description,omitempty" json:"description,omitempty"`

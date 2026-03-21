@@ -91,6 +91,7 @@ export interface UpdateChecklistItemStatusDTO {
 
 export interface DealDTO {
   id: string;
+  display_id?: string;
   type: DealType;
   status: DealStatus;
   property_id: string;

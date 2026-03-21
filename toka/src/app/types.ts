@@ -19,7 +19,8 @@ export interface Signatory {
 
 export interface Contract {
   id: string;
-  deal_id: string;
+  display_id?: string;
+  deal_id?: string;
   status: ContractStatus;
   content: string;
   signatories: Signatory[];

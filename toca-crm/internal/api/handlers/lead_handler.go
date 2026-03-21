@@ -99,6 +99,9 @@ type UpdateLeadRequest struct {
 	AssignedBrokerID *string            `json:"assigned_broker_id"`
 	PropertyInterest *lead.LeadProperty `json:"property_interest"`
 	Role             *lead.ClientRole   `json:"role,omitempty"`
+	// Captação fields — updatable so the lead can be linked to a property after creation
+	CaptacaoPropertyID *string `json:"captacao_property_id,omitempty"`
+	OwnerLeadID        *string `json:"owner_lead_id,omitempty"`
 }
 
 type ConvertToClientRequest struct {
@@ -163,6 +166,12 @@ func (h *LeadHandler) Update(c *gin.Context) {
 	}
 	if req.Role != nil {
 		l.Role = *req.Role
+	}
+	if req.CaptacaoPropertyID != nil {
+		l.CaptacaoPropertyID = *req.CaptacaoPropertyID
+	}
+	if req.OwnerLeadID != nil {
+		l.OwnerLeadID = *req.OwnerLeadID
 	}
 
 	if err := h.service.Update(c.Request.Context(), l); err != nil {

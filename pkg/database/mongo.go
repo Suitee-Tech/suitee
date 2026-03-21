@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
@@ -45,4 +46,24 @@ func NewMongoDB(uri string, dbName string) (*MongoDB, error) {
 
 func (m *MongoDB) Close(ctx context.Context) error {
 	return m.Client.Disconnect(ctx)
+}
+
+// NextSequence generates a unique auto-incrementing numeric index for a given sequence name (e.g., tenant_id + entity_type)
+func NextSequence(ctx context.Context, db *mongo.Database, sequenceName string) (int64, error) {
+	collection := db.Collection("counters")
+	filter := bson.M{"_id": sequenceName}
+	update := bson.M{"$inc": bson.M{"seq": 1}}
+	opts := options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)
+
+	var result struct {
+		ID  string `bson:"_id"`
+		Seq int64  `bson:"seq"`
+	}
+
+	err := collection.FindOneAndUpdate(ctx, filter, update, opts).Decode(&result)
+	if err != nil {
+		return 0, fmt.Errorf("failed to generate next sequence for %s: %w", sequenceName, err)
+	}
+
+	return result.Seq, nil
 }
