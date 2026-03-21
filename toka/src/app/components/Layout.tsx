@@ -31,26 +31,61 @@ import tokaLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
-const navItems = [
-  { icon: LayoutDashboard, label: "Painel", to: "/" },
-  { icon: Users, label: "Leads (CRM)", to: "/leads" },
-  { icon: Shuffle, label: "Roleta de Leads", to: "/roleta" },
-  { icon: Building2, label: "Imóveis", to: "/imoveis" },
-  { icon: FileCheck, label: "Esteira Digital", to: "/esteira" },
-  { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato" },
-  { icon: FileText, label: "Documentos", to: "/documentos" },
-  { icon: Key, label: "Locação", to: "/locacao" },
-  { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao" },
-  { icon: Wallet, label: "Financeiro", to: "/financeiro" },
-  { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia" },
-  { icon: FileBarChart, label: "Relatórios", to: "/relatorios" },
-  { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
-  { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
-  { icon: CalendarDays, label: "Agenda", to: "/agenda" },
-  { icon: History, label: "Audit Trail", to: "/audit-trail" },
-  { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura" },
-  { icon: Building2, label: "Empresas", to: "/empresas" },
-  { icon: Settings, label: "Configurações", to: "/configuracoes" },
+const navGroups = [
+  {
+    title: "",
+    items: [
+      { icon: LayoutDashboard, label: "Painel", to: "/" },
+    ]
+  },
+  {
+    title: "CRM & Relacionamento",
+    items: [
+      { icon: Users, label: "Leads (CRM)", to: "/leads" },
+      { icon: Shuffle, label: "Roleta de Leads", to: "/roleta" },
+      { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
+      { icon: CalendarDays, label: "Agenda", to: "/agenda" },
+    ]
+  },
+  {
+    title: "Portfólio & Negócios",
+    items: [
+      { icon: Building2, label: "Imóveis", to: "/imoveis" },
+      { icon: FileCheck, label: "Esteira Digital", to: "/esteira" },
+      { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato" },
+      { icon: FileText, label: "Documentos", to: "/documentos" },
+    ]
+  },
+  {
+    title: "Gestão de Locação",
+    items: [
+      { icon: Key, label: "Locação", to: "/locacao" },
+      { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao" },
+    ]
+  },
+  {
+    title: "Financeiro",
+    items: [
+      { icon: Wallet, label: "Financeiro", to: "/financeiro" },
+      { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia" },
+    ]
+  },
+  {
+    title: "Inteligência & Expansão",
+    items: [
+      { icon: FileBarChart, label: "Relatórios", to: "/relatorios" },
+      { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
+    ]
+  },
+  {
+    title: "Administração",
+    items: [
+      { icon: Building2, label: "Empresas", to: "/empresas" },
+      { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura" },
+      { icon: History, label: "Audit Trail", to: "/audit-trail" },
+      { icon: Settings, label: "Configurações", to: "/configuracoes" },
+    ]
+  }
 ];
 
 export function Layout() {
@@ -119,34 +154,47 @@ export function Layout() {
         </div>
 
         <nav className={clsx(
-          "flex-1 py-6 space-y-1 overflow-y-auto overflow-x-hidden scrollbar-none",
+          "flex-1 py-6 space-y-6 overflow-y-auto overflow-x-hidden scrollbar-none",
           isMinimal ? "px-2" : "px-3"
         )}>
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) => clsx(
-                "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
-                isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
-                isActive
-                  ? resolvedMode === "dark"
-                    ? "bg-indigo-900/50 text-indigo-300"
-                    : "bg-indigo-50 text-indigo-700"
-                  : resolvedMode === "dark"
-                    ? "text-slate-400 hover:bg-slate-700 hover:text-slate-200"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+          {navGroups.map((group, index) => (
+            <div key={index} className="flex flex-col space-y-1">
+              {group.title && (
+                <div className={clsx(
+                  "px-3 text-xs font-semibold mb-1 transition-all duration-300",
+                  resolvedMode === "dark" ? "text-slate-500" : "text-slate-400",
+                  isExpanded ? "opacity-100" : "lg:opacity-0 lg:h-0 lg:overflow-hidden"
+                )}>
+                  {group.title}
+                </div>
               )}
-              title={!isExpanded ? item.label : undefined}
-            >
-              <item.icon className="w-5 h-5 shrink-0" />
-              <span className={clsx(
-                "transition-all duration-300 whitespace-nowrap",
-                isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto"
-              )}>
-                {item.label}
-              </span>
-            </NavLink>
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) => clsx(
+                    "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
+                    isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
+                    isActive
+                      ? resolvedMode === "dark"
+                        ? "bg-indigo-900/50 text-indigo-300"
+                        : "bg-indigo-50 text-indigo-700"
+                      : resolvedMode === "dark"
+                        ? "text-slate-400 hover:bg-slate-700 hover:text-slate-200"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  )}
+                  title={!isExpanded ? item.label : undefined}
+                >
+                  <item.icon className="w-5 h-5 shrink-0" />
+                  <span className={clsx(
+                    "transition-all duration-300 whitespace-nowrap",
+                    isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto"
+                  )}>
+                    {item.label}
+                  </span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
