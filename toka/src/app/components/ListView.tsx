@@ -60,7 +60,7 @@ export function ListView({ leads }: ListViewProps) {
                         <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
                           {lead.name}
                         </div>
-                        <div className="text-xs text-slate-500 mt-0.5">ID: {lead.id}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">Ref: {lead.displayId || lead.id.substring(0, 8)}</div>
                       </div>
                     </div>
                   </td>

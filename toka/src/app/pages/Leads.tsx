@@ -57,8 +57,8 @@ export function Leads() {
 
     for (const lead of filteredLeads) {
       const row = [
-        lead.id,
-        `"${lead.name}"`,
+        lead.displayId || lead.id.substring(0, 8),
+        `"${lead.name}"`, 
         `"${lead.email}"`,
         `"${lead.phone}"`,
         `"${lead.property}"`,

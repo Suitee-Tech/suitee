@@ -93,6 +93,7 @@ export interface InterestedLeadRef {
 
 export interface PropertyDTO {
   id: string;
+  display_id?: string;
   title: string;
   description: string;
   status: PropertyStatus;

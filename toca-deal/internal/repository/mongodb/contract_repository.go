@@ -6,28 +6,42 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type contractRepository struct {
+	db         *mongo.Database
 	collection *mongo.Collection
 }
 
 func NewContractRepository(db *mongo.Database) contract.Repository {
 	return &contractRepository{
+		db:         db,
 		collection: db.Collection("contracts"),
 	}
 }
 
 func (r *contractRepository) Create(ctx context.Context, c *contract.Contract) error {
+	if c.ID == "" {
+		c.ID = bson.NewObjectID().Hex()
+	}
+
+	if c.DisplayID == "" {
+		seqName := "contract"
+		if c.TenantID != "" {
+			seqName = c.TenantID + "_contract"
+		}
+		seq, err := database.NextSequence(ctx, r.db, seqName)
+		if err == nil {
+			c.DisplayID = fmt.Sprintf("CT-%04d", seq)
+		}
+	}
+
 	c.CreatedAt = time.Now()
 	c.UpdatedAt = time.Now()
-
-	if c.ID == "" {
-		return errors.New("contract ID is required")
-	}
 
 	_, err := r.collection.InsertOne(ctx, c)
 	if err != nil {

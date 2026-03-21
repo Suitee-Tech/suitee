@@ -353,7 +353,7 @@ function EsteiraBoard() {
                                 <div className="font-bold text-slate-900">{deal.property}</div>
                                 <div className="flex items-center gap-2 mt-0.5">
                                   <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                                    {deal.id}
+                                    {deal.displayId || deal.id.substring(0, 8)}
                                   </span>
                                   <span className={clsx(
                                     "text-[10px] font-bold px-1.5 py-0.5 rounded",
@@ -628,9 +628,9 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
       )}
     >
       <div className="flex justify-between items-start mb-3">
-        <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-          {deal.id}
-        </span>
+        <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+            {deal.displayId || deal.id.substring(0, 8)}
+          </span>
         <div className="relative" ref={menuRef}>
           <button 
             onClick={(e) => {

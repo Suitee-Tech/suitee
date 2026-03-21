@@ -49,6 +49,7 @@ export interface LeadHistory {
 
 export interface ApiLead {
   id: string;
+  display_id?: string;
   name: string;
   email: string;
   phone: string;

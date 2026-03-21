@@ -299,7 +299,7 @@ export function LeadDetails() {
                   <h1 className="text-2xl font-bold text-slate-900 leading-tight">{lead.name}</h1>
                 )}
                 <div className="flex items-center gap-2 mt-1">
-                  <span className="text-xs text-slate-500">ID: {lead.id}</span>
+                  <span className="text-xs text-slate-500">Ref: {lead.displayId || lead.id.substring(0, 8)}</span>
                   <span className="text-slate-300">|</span>
                   <span className="text-xs text-slate-500">{fmtDate(lead.date)}</span>
                   {lead.leadType && (
@@ -542,7 +542,7 @@ export function LeadDetails() {
                                 <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-amber-500" />
                               </Link>
                             ) : (
-                              <p className="text-sm text-slate-500 bg-slate-50 rounded-lg p-3 border border-slate-100">ID: {apiLead.captacao_property_id}</p>
+                              <p className="text-sm text-slate-500 bg-slate-50 rounded-lg p-3 border border-slate-100">Ref: {apiLead.captacao_property_id.substring(0, 8)}</p>
                             );
                           })() : (
                             <p className="text-sm text-slate-400 italic">Nenhum imovel vinculado ainda</p>
@@ -1171,7 +1171,7 @@ export function LeadDetails() {
                       <div className="flex items-center justify-between mb-3">
                         <div>
                           <p className="text-base font-bold text-slate-900">{c.property_title || 'Contrato'}</p>
-                          <p className="text-xs text-slate-500 mt-1">ID: {c.id} | Deal: {c.deal_id}</p>
+                          <p className="text-xs text-slate-500 mt-1">Ref: {c.display_id || c.id.substring(0, 8)}</p>
                         </div>
                         <span className={clsx(
                           "px-3 py-1 text-xs font-bold rounded-full",
