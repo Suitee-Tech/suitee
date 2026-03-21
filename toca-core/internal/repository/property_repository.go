@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca-core/internal/domain/core/address"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository/models"
+	"github.com/oginoino/toca/pkg/database"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -69,7 +69,7 @@ func (r *mongoPropertyRepository) GetByID(ctx context.Context, id, tenantID stri
 	if tenantID != "" {
 		filter["tenant_id"] = tenantID
 	}
-	
+
 	err := r.collection.FindOne(ctx, filter).Decode(&model)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
@@ -84,7 +84,7 @@ func (r *mongoPropertyRepository) GetByIDs(ctx context.Context, ids []string, te
 	if len(ids) == 0 {
 		return []*property.Property{}, nil
 	}
-	
+
 	filter := bson.M{"_id": bson.M{"$in": ids}}
 	if tenantID != "" {
 		filter["tenant_id"] = tenantID
@@ -111,7 +111,7 @@ func (r *mongoPropertyRepository) GetByIDs(ctx context.Context, ids []string, te
 
 func (r *mongoPropertyRepository) GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error) {
 	query := bson.M{}
-	
+
 	if filter.TenantID != "" {
 		query["tenant_id"] = filter.TenantID
 	}
@@ -133,7 +133,12 @@ func (r *mongoPropertyRepository) GetAll(ctx context.Context, filter property.Pr
 	}
 
 	if filter.ListingType != "" {
-		query["listing_type"] = filter.ListingType
+		switch filter.ListingType {
+		case "sale":
+			query["areas.sale_price"] = bson.M{"$gt": 0}
+		case "rent":
+			query["areas.rental_price"] = bson.M{"$gt": 0}
+		}
 	}
 
 	if filter.AvailableFor != "" {
@@ -177,11 +182,12 @@ func (r *mongoPropertyRepository) GetAll(ctx context.Context, filter property.Pr
 		// A better approach would be specific min/max for rent vs sale, but let's assume generic "price"
 		// maps to current listing type context.
 		// For now, let's filter on SalePrice.current_amount OR RentPrice.current_amount
-		if filter.ListingType == property.ListingTypeRent {
+		switch filter.ListingType {
+		case property.ListingTypeRent:
 			query["pricing.rent_price.current_amount"] = priceFilter
-		} else if filter.ListingType == property.ListingTypeSale {
+		case property.ListingTypeSale:
 			query["pricing.sale_price.current_amount"] = priceFilter
-		} else {
+		default:
 			// If no listing type, filter on either
 			query["$or"] = []bson.M{
 				{"pricing.sale_price.current_amount": priceFilter},
@@ -193,7 +199,7 @@ func (r *mongoPropertyRepository) GetAll(ctx context.Context, filter property.Pr
 	if filter.MinBedrooms != nil {
 		query["features.bedrooms"] = bson.M{"$gte": *filter.MinBedrooms}
 	}
-	
+
 	if filter.MinBathrooms != nil {
 		query["features.bathrooms"] = bson.M{"$gte": *filter.MinBathrooms}
 	}
@@ -242,7 +248,7 @@ func (r *mongoPropertyRepository) Update(ctx context.Context, p *property.Proper
 	if p.TenantID != "" {
 		filter["tenant_id"] = p.TenantID
 	}
-	
+
 	update := bson.M{"$set": model}
 
 	result, err := r.collection.UpdateOne(ctx, filter, update)
