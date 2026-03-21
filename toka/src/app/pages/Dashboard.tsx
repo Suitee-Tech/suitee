@@ -21,7 +21,7 @@ import { useAuth } from "../context/AuthContext";
 import { useEffect, useState } from "react";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
-import tokaIcon from "../../../public/icon.png";
+// removed tokaIcon
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -161,7 +161,7 @@ export function Dashboard() {
               Olá, {user?.firstname || "Corretor"}
             </h1>
             <div className="flex items-center gap-2 mt-1">
-              <img src={tokaIcon} alt="Logo" className="w-4 h-4 object-contain opacity-80" />
+              <img src="/icon.png" alt="Logo" className="w-4 h-4 object-contain opacity-80" />
               <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{companyName}</p>
               <span className="text-slate-300 dark:text-slate-600">|</span>
               <p className="text-sm text-slate-500 dark:text-slate-400 capitalize">{today}</p>

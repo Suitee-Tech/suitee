@@ -23,7 +23,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
 import tokaLogo from "../../assets/logo.png";
-import tokaIcon from "../../../public/icon.png";
+// removed tokaIcon
 
 // Schemas de Validação
 const loginSchema = z.object({
@@ -389,7 +389,7 @@ export function Login() {
 
                 <div className="mt-8 bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex gap-3">
                   <div className="mt-1 shrink-0">
-                    <img src={tokaIcon} alt="Toka Icon" className="w-5 h-5 object-contain" />
+                    <img src="/icon.png" alt="Toka Icon" className="w-5 h-5 object-contain" />
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-indigo-900">Recebeu um convite?</h4>

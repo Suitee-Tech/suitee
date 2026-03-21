@@ -45,6 +45,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	// Public portal endpoints (no auth required)
 	portal := v1.Group("/portal")
 	{
+		portal.GET("/:token", dealHandler.GetPortalDeal)
 		portal.GET("/:token/checklist", dealHandler.GetPortalChecklist)
 		portal.PATCH("/:token/checklist/:itemId/upload", dealHandler.PortalUploadChecklistItem)
 	}

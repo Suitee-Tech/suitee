@@ -47,8 +47,8 @@ func (s *InvoiceService) GetByID(ctx context.Context, tenantID, id string) (*inv
 	return inv, nil
 }
 
-func (s *InvoiceService) List(ctx context.Context, tenantID string, status *invoice.Status) ([]*invoice.Invoice, error) {
-	return s.repo.List(ctx, tenantID, status)
+func (s *InvoiceService) List(ctx context.Context, tenantID string, status *invoice.Status, referenceID *string) ([]*invoice.Invoice, error) {
+	return s.repo.List(ctx, tenantID, status, referenceID)
 }
 
 func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {

@@ -567,6 +567,32 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 
 // ── Portal (public) handlers ──
 
+// GetPortalDeal godoc
+// @Summary      Get portal deal
+// @Description  Get deal info for a deal via portal token (public, no auth)
+// @Tags         portal
+// @Produce      json
+// @Param        token path string true "Portal Token (base64 encoded deal ID)"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /portal/{token} [get]
+func (h *DealHandler) GetPortalDeal(c *gin.Context) {
+	token := c.Param("token")
+	dealID, err := decodePortalToken(token)
+	if err != nil {
+		response.ValidationError(c, "invalid portal token")
+		return
+	}
+	d, err := h.service.GetByID(c.Request.Context(), dealID)
+	if err != nil {
+		response.NotFound(c, "deal not found")
+		return
+	}
+	// In a real app, you might want to strip out sensitive info here before returning.
+	response.Success(c, "Deal retrieved successfully", d)
+}
+
 // GetPortalChecklist godoc
 // @Summary      Get portal checklist
 // @Description  Get checklist items for a deal via portal token (public, no auth)

@@ -24,6 +24,7 @@ func NewInvoiceHandler(service *service.InvoiceService) *InvoiceHandler {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        status query string false "Status"
+// @Param        reference_id query string false "Reference ID"
 // @Success      200  {object}  response.Response{data=[]invoice.Invoice}
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
@@ -40,8 +41,14 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 		st := invoice.Status(s)
 		status = &st
 	}
+	
+	refID := c.Query("reference_id")
+	var refIDPtr *string
+	if refID != "" {
+		refIDPtr = &refID
+	}
 
-	invoices, err := h.service.List(c.Request.Context(), tenantID, status)
+	invoices, err := h.service.List(c.Request.Context(), tenantID, status, refIDPtr)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

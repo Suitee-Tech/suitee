@@ -4,8 +4,10 @@ import { Invoice } from '../types';
 const INVOICE_SERVICE_URL = import.meta.env.VITE_INVOICE_API_URL || '/invoices';
 
 export const invoiceService = {
-  list: async (status?: string): Promise<Invoice[]> => {
-    const params = status ? { status } : {};
+  list: async (status?: string, reference_id?: string): Promise<Invoice[]> => {
+    const params: Record<string, string> = {};
+    if (status) params.status = status;
+    if (reference_id) params.reference_id = reference_id;
     const response = await api.get<{ data: Invoice[] }>(INVOICE_SERVICE_URL, { params });
     return response.data.data || [];
   },

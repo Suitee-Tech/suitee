@@ -26,26 +26,20 @@ import { unwrapApiData } from "../services/api";
 import { Contract, ContractStatus } from "../types";
 import { toast } from "sonner";
 
-const MOCK_INSTALLMENTS = [
-  { id: 1, description: "Sinal", dueDate: "2023-10-05", amount: 250000, status: "Pago" },
-  { id: 2, description: "Parcela Intermediária", dueDate: "2023-11-05", amount: 250000, status: "A Vencer" },
-  { id: 3, description: "Financiamento Bancário", dueDate: "2023-12-05", amount: 2000000, status: "Pendente" },
-];
+// Removed MOCK_INSTALLMENTS
 
-/*
-const MOCK_HISTORY = [
-  { id: 1, action: "Contrato Assinado Digitalmente", user: "João Silva", date: "02/10/2023 14:30", type: "success" },
-  { id: 2, action: "Minuta Enviada para Assinatura", user: "Corretor Atendente", date: "01/10/2023 10:15", type: "info" },
-  { id: 3, action: "Documentação Aprovada (Jurídico)", user: "Dep. Jurídico", date: "30/09/2023 16:45", type: "success" },
-  { id: 4, action: "Proposta Aceita pelo Vendedor", user: "Corretor Parceiro", date: "28/09/2023 09:20", type: "info" },
-];
-*/
+// Removed MOCK_HISTORY
+
+import { invoiceService } from "../services/invoice.service";
+import { Invoice } from "../types";
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   
   const [contract, setContract] = useState<Contract | null>(null);
+  const [deal, setDeal] = useState<any>(null);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"geral" | "financeiro" | "documentos">("geral");
@@ -65,6 +59,19 @@ export function ContractDetails() {
       setLoading(true);
       const data = await contractService.getById(contractId);
       setContract(data);
+
+      // Load Deal info
+      if (data.deal_id) {
+        import("../services/deal.service").then(({ dealService }) => {
+          dealService.getById(data.deal_id).then(res => setDeal(res.data.data)).catch(console.error);
+        });
+        
+        // Load invoices (installments) linked to this deal
+        invoiceService.list(undefined, data.deal_id)
+          .then(setInvoices)
+          .catch(console.error);
+      }
+
       // Load documents for this contract
       try {
         const docRes = await documentService.getByContract(contractId);
@@ -187,10 +194,10 @@ export function ContractDetails() {
     return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val);
   };
   
-  // Mock values for fields not yet in backend Contract model
-  const contractValue = 0; // Backend needs to expose this from Deal
-  const commissionPct = 0; // Backend needs to expose this from Deal
-  const commissionValue = 0;
+  // Wait for deal to get value, otherwise fallback to 0
+  const contractValue = deal?.value || 0; 
+  const commissionPct = deal?.commission_pct || 0; 
+  const commissionValue = (contractValue * commissionPct) / 100;
   const clientName = contract.signatories.find(s => s.role === 'CLIENT')?.name || "Cliente";
 
   const StatusBadge = ({ status }: { status: string }) => {
@@ -432,7 +439,6 @@ export function ContractDetails() {
                     <thead className="bg-white text-slate-500 border-b border-slate-200">
                       <tr>
                         <th className="px-6 py-4 font-medium">Parcela</th>
-                        <th className="px-6 py-4 font-medium">Descrição</th>
                         <th className="px-6 py-4 font-medium">Vencimento</th>
                         <th className="px-6 py-4 font-medium">Valor</th>
                         <th className="px-6 py-4 font-medium">Status</th>
@@ -440,28 +446,33 @@ export function ContractDetails() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 bg-white">
-                      {MOCK_INSTALLMENTS.map((inst) => (
-                        <tr key={inst.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-4 font-medium text-slate-900">{inst.id}/3</td>
-                          <td className="px-6 py-4 text-slate-600">{inst.description}</td>
-                          <td className="px-6 py-4 text-slate-600">
-                            {inst.dueDate.split('-').reverse().join('/')}
+                      {invoices.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
+                            Nenhuma parcela gerada.
                           </td>
-                          <td className="px-6 py-4 font-medium text-slate-900">{formatCurrency(inst.amount)}</td>
+                        </tr>
+                      ) : invoices.map((inv, index) => (
+                        <tr key={inv.id} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="px-6 py-4 font-medium text-slate-900">{index + 1}/{invoices.length}</td>
+                          <td className="px-6 py-4 text-slate-600">
+                            {new Date(inv.due_date).toLocaleDateString('pt-BR')}
+                          </td>
+                          <td className="px-6 py-4 font-medium text-slate-900">{formatCurrency(inv.amount)}</td>
                           <td className="px-6 py-4">
                             <span className={clsx(
                               "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
-                              inst.status === 'Pago' ? "bg-green-50 text-green-700 border-green-200" :
-                              inst.status === 'A Vencer' ? "bg-blue-50 text-blue-700 border-blue-200" :
-                              "bg-slate-100 text-slate-700 border-slate-200"
+                              inv.status === 'PAID' ? "bg-green-50 text-green-700 border-green-200" :
+                              inv.status === 'OVERDUE' ? "bg-rose-50 text-rose-700 border-rose-200" :
+                              "bg-amber-50 text-amber-700 border-amber-200"
                             )}>
-                              {inst.status === 'Pago' && <CheckCircle2 className="w-3 h-3" />}
-                              {inst.status === 'A Vencer' && <Clock className="w-3 h-3" />}
-                              {inst.status}
+                              {inv.status === 'PAID' && <CheckCircle2 className="w-3 h-3" />}
+                              {inv.status === 'PENDING' && <Clock className="w-3 h-3" />}
+                              {inv.status === 'PAID' ? 'Pago' : inv.status === 'OVERDUE' ? 'Atrasado' : 'Pendente'}
                             </span>
                           </td>
                           <td className="px-6 py-4 text-right">
-                            {inst.status === 'Pago' ? (
+                            {inv.status === 'PAID' ? (
                               <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Ver Recibo</button>
                             ) : (
                               <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Gerar Boleto</button>

@@ -62,7 +62,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useEffect } from "react";
-import tokaIcon from "../../../public/icon.png";
+// Remove tokaIcon import
 
 // ============================================================
 // TYPES
@@ -786,7 +786,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                 </div>
               ) : (
                 <div className="w-full h-full bg-slate-50 flex items-center justify-center opacity-50 p-4">
-                  <img src={tokaIcon} alt="Logo Padrao" className="w-full h-full object-contain opacity-50 grayscale" />
+                  <img src="/icon.png" alt="Logo Padrao" className="w-full h-full object-contain opacity-50 grayscale" />
                 </div>
               )}
             </div>

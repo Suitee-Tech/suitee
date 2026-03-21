@@ -6,6 +6,8 @@ import { EsteiraDeal, DealStage } from "../context/CRMContext";
 interface EsteiraDealModalProps {
   onClose: () => void;
   dealToEdit?: EsteiraDeal | null;
+  initialLeadId?: string;
+  initialPropertyTitle?: string;
 }
 
 interface FormData {
@@ -17,8 +19,13 @@ interface FormData {
   avatarUrl: string;
 }
 
-export function EsteiraDealModal({ onClose, dealToEdit }: EsteiraDealModalProps) {
+export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
   const { addDeal, updateDeal, leads, properties } = useCRM();
+
+  // Try to find the property ID if initialPropertyTitle is provided
+  const initialPropertyId = initialPropertyTitle 
+    ? properties.find(p => p.title.toLowerCase() === initialPropertyTitle.toLowerCase())?.id || ''
+    : '';
 
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormData>({
     defaultValues: dealToEdit ? {
@@ -29,8 +36,8 @@ export function EsteiraDealModal({ onClose, dealToEdit }: EsteiraDealModalProps)
       stage: dealToEdit.stage,
       avatarUrl: dealToEdit.avatarUrl,
     } : {
-      client: '',
-      property: '',
+      client: initialLeadId || '',
+      property: initialPropertyId,
       type: 'Venda',
       value: 0,
       stage: 'Em Negociação',

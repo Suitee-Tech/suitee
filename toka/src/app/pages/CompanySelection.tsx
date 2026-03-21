@@ -3,7 +3,7 @@ import { Building2, Plus, ArrowRight, LogOut, ChevronRight } from "lucide-react"
 import { motion } from "motion/react";
 import { useAuth } from "../context/AuthContext";
 import tokaLogo from "../../assets/logo.png";
-import tokaIcon from "../../../public/icon.png";
+// removed tokaIcon
 
 export function CompanySelection() {
   const navigate = useNavigate();
@@ -44,7 +44,7 @@ export function CompanySelection() {
         >
           <div className="text-center mb-10">
             <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-              <img src={tokaIcon} alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
+              <img src="/icon.png" alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
             </div>
             <h1 className="text-3xl font-bold text-slate-900 mb-2">Selecione seu Workspace</h1>
             <p className="text-slate-500">Sua conta está vinculada a múltiplos ambientes. Escolha qual imobiliária deseja acessar agora.</p>
@@ -61,7 +61,7 @@ export function CompanySelection() {
                 className="w-full bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all flex items-center gap-5 group text-left relative overflow-hidden"
               >
                 <div className="w-16 h-16 rounded-xl bg-slate-50 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center p-3">
-                  <img src={tokaIcon} alt="Company Logo Placeholder" className="w-full h-full object-contain opacity-40 grayscale" />
+                  <img src="/icon.png" alt="Company Logo Placeholder" className="w-full h-full object-contain opacity-40 grayscale" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">{company.name}</h3>

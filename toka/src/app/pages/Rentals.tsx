@@ -89,14 +89,7 @@ type ModalState = 'none' | 'cobrancas' | 'reajuste' | 'novaCobranca' | 'novoRepa
 type DetailTab = 'geral' | 'financeiro' | 'contas' | 'cobrancas' | 'repasses' | 'documentos';
 
 // --- Rental Detail Mock Data ---
-const MOCK_UTILITY_ACCOUNTS = [
-  { id: 'UTIL-001', type: 'Condominio', icon: 'building', provider: 'Condominio Ed. Ville de France', account: '12345', value: 850, responsibleParty: 'Inquilino', paymentMethod: 'Boleto Bancario', status: 'Em Dia', lastPayment: '05/03/2026', nextDue: '05/04/2026' },
-  { id: 'UTIL-002', type: 'IPTU', icon: 'receipt', provider: 'Prefeitura Municipal', account: '2026-001-456', value: 420, responsibleParty: 'Proprietario', paymentMethod: 'Debito Automatico', status: 'Em Dia', lastPayment: '10/03/2026', nextDue: '10/04/2026' },
-  { id: 'UTIL-003', type: 'Agua', icon: 'droplet', provider: 'SABESP', account: '789456123', value: 180, responsibleParty: 'Inquilino', paymentMethod: 'Boleto Bancario', status: 'Em Dia', lastPayment: '15/02/2026', nextDue: '15/03/2026' },
-  { id: 'UTIL-004', type: 'Energia', icon: 'zap', provider: 'ENEL', account: '456789012', value: 320, responsibleParty: 'Inquilino', paymentMethod: 'Boleto Bancario', status: 'Pendente', lastPayment: '20/01/2026', nextDue: '20/02/2026' },
-  { id: 'UTIL-005', type: 'Gas', icon: 'flame', provider: 'Comgas', account: '321654987', value: 95, responsibleParty: 'Inquilino', paymentMethod: 'Debito Automatico', status: 'Em Dia', lastPayment: '25/02/2026', nextDue: '25/03/2026' },
-  { id: 'UTIL-006', type: 'Seguro Incendio', icon: 'shield', provider: 'Porto Seguro', account: 'AP-2026-789', value: 65, responsibleParty: 'Inquilino', paymentMethod: 'Debito em Fatura', status: 'Em Dia', lastPayment: '01/01/2026', nextDue: '01/01/2027' },
-];
+const MOCK_UTILITY_ACCOUNTS: any[] = [];
 
 // Charges and repasses are now derived from CRMContext transactions
 
