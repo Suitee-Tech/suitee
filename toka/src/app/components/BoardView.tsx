@@ -11,7 +11,10 @@ import {
   Clock,
   Edit2,
   Mail,
-  User
+  User,
+  ShoppingBag,
+  Key,
+  Home
 } from "lucide-react";
 import { Lead, LeadStatus } from "../data";
 import { useCRM } from "../context/CRMContext";
@@ -20,6 +23,15 @@ interface BoardViewProps {
   leads: Lead[];
   onMoveLead: (id: string, newStatus: LeadStatus) => void;
 }
+
+const getLeadTypeDetails = (type?: string) => {
+  switch (type) {
+    case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-purple-50 text-purple-700 border-purple-200' };
+    default: return { label: 'Geral', icon: Home, color: 'bg-slate-50 text-slate-700 border-slate-200' };
+  }
+};
 
 const ItemTypes = {
   CARD: "card",
@@ -120,6 +132,8 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
   }).format(lead.budget);
 
   const assignedAgent = agents.find(a => a.id === lead.agentId);
+  const leadTypeDetails = getLeadTypeDetails(lead.leadType);
+  const TypeIcon = leadTypeDetails.icon;
 
   return (
     <motion.div
@@ -144,10 +158,14 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
             className="w-10 h-10 rounded-full object-cover border border-slate-200"
           />
           <div>
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">{lead.name}</h4>
-            <div className="flex items-center text-xs text-slate-500 mt-0.5">
-              <Clock className="w-3 h-3 mr-1" />
-              <span>Hoje, 10:30</span>
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+              {lead.name}
+            </h4>
+            <div className="flex items-center text-xs text-slate-500 mt-0.5 gap-2">
+              <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${leadTypeDetails.color}`}>
+                <TypeIcon className="w-2.5 h-2.5 mr-1" />
+                {leadTypeDetails.label}
+              </span>
             </div>
           </div>
         </div>
