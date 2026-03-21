@@ -146,3 +146,7 @@ coverage/
 .DS_Store
 Thumbs.db
 toka/pnpm-lock.yaml
+
+/terraform/*
+AWS_ARCHITECTURE.md
+Makefile.aws
