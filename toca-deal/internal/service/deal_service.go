@@ -187,7 +187,9 @@ func (s *DealService) AddSigner(ctx context.Context, dealID, name, email, role, 
 	if err != nil {
 		return nil, err
 	}
-	d.AddSigner(name, email, role)
+	if err := d.AddSigner(name, email, role); err != nil {
+		return nil, err
+	}
 	d.AddHistory(d.Status, userID, "Signer added: "+name)
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err

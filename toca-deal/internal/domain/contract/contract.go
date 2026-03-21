@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,15 +25,29 @@ const (
 	TypeLocacao ContractType = "locacao"
 )
 
+type SignatoryRole string
+
+const (
+	RoleInquilino    SignatoryRole = "inquilino"
+	RoleProprietario SignatoryRole = "proprietario"
+	RoleFiador       SignatoryRole = "fiador"
+
+	RoleComprador SignatoryRole = "comprador"
+	RoleVendedor  SignatoryRole = "vendedor"
+	RoleAvalista  SignatoryRole = "avalista"
+
+	RoleTestemunha SignatoryRole = "testemunha"
+)
+
 type Contract struct {
-	ID          string    `json:"id" bson:"_id"`
-	DisplayID   string    `json:"display_id,omitempty" bson:"display_id,omitempty"`
-	DealID      string    `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
-	Status      Status    `json:"status" bson:"status"`
-	Content     string    `json:"content,omitempty" bson:"content,omitempty"` // Could be HTML or S3 URL
+	ID          string      `json:"id" bson:"_id"`
+	DisplayID   string      `json:"display_id,omitempty" bson:"display_id,omitempty"`
+	DealID      string      `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
+	Status      Status      `json:"status" bson:"status"`
+	Content     string      `json:"content,omitempty" bson:"content,omitempty"` // Could be HTML or S3 URL
 	Signatories []Signatory `json:"signatories" bson:"signatories"`
-	StartDate   time.Time  `json:"start_date" bson:"start_date"`
-	EndDate     *time.Time `json:"end_date,omitempty" bson:"end_date,omitempty"`
+	StartDate   time.Time   `json:"start_date" bson:"start_date"`
+	EndDate     *time.Time  `json:"end_date,omitempty" bson:"end_date,omitempty"`
 
 	// CRM contract fields
 	Type           ContractType `json:"type,omitempty" bson:"type,omitempty"`
@@ -71,12 +86,35 @@ type CreateContractRequest struct {
 }
 
 type Signatory struct {
-	ID        string     `json:"id" bson:"_id"`
-	Name      string     `json:"name" bson:"name"`
-	Email     string     `json:"email" bson:"email"`
-	Role      string     `json:"role" bson:"role"` // Buyer, Seller, Witness
-	SignedAt  *time.Time `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
-	Signature string     `json:"signature,omitempty" bson:"signature,omitempty"` // Digital signature hash
+	ID        string        `json:"id" bson:"_id"`
+	Name      string        `json:"name" bson:"name"`
+	Email     string        `json:"email" bson:"email"`
+	Role      SignatoryRole `json:"role" bson:"role"` // Buyer, Seller, Witness
+	SignedAt  *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
+	Signature string        `json:"signature,omitempty" bson:"signature,omitempty"` // Digital signature hash
+}
+
+// ValidateSignatories checks if the provided signatories have valid roles for the given contract type.
+func ValidateSignatories(contractType ContractType, signatories []Signatory) error {
+	for _, sig := range signatories {
+		switch contractType {
+		case TypeVenda:
+			switch sig.Role {
+			case RoleComprador, RoleVendedor, RoleAvalista, RoleTestemunha:
+				// Valid
+			default:
+				return fmt.Errorf("invalid signatory role '%s' for sale contract", sig.Role)
+			}
+		case TypeLocacao:
+			switch sig.Role {
+			case RoleInquilino, RoleProprietario, RoleFiador, RoleTestemunha:
+				// Valid
+			default:
+				return fmt.Errorf("invalid signatory role '%s' for rental contract", sig.Role)
+			}
+		}
+	}
+	return nil
 }
 
 func New(dealID string, content string, signatories []Signatory, startDate time.Time, endDate *time.Time, tenantID string) *Contract {

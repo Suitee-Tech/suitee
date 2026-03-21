@@ -989,12 +989,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         property_id: propertyId,
         client: clientId,
         value: dealValue,
-        type: deal.type,
+        type: deal.type === 'SALE' ? 'venda' : 'locacao',
         signatories: signers.map((s: any) => ({
           id: s.id,
           name: s.name,
           email: s.email,
-          role: s.role,
+          role: s.role.toLowerCase(),
           status: 'PENDING'
         })),
         content: `Contrato de ${deal.type === 'SALE' ? 'Venda e Compra' : 'Locação'} referente ao imóvel...`,
@@ -1015,7 +1015,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         tenant_party_id: clientId,
         owner_id: ownerId,
         property_id: propertyId,
-        type: deal.type === 'SALE' ? 'SALE_INSTALLMENT' : 'RENT',
+        type: deal.type === 'SALE' ? 'SALE' : 'RENT',
         description: deal.type === 'SALE' ? 'Parcela Inicial / Sinal' : 'Aluguel + Encargos',
         reference_month: new Date().toISOString().slice(0, 7), // YYYY-MM
         amount: dealValue, // Assuming full value for now, or use proposal.down_payment if available

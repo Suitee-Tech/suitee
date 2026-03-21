@@ -1,6 +1,7 @@
 package deal
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -278,7 +279,20 @@ func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status st
 	}
 }
 
-func (d *Deal) AddSigner(name, email, role string) {
+func (d *Deal) AddSigner(name, email, role string) error {
+	// Validate role based on deal type
+	r := role
+	switch d.Type {
+	case TypeSale:
+		if r != "comprador" && r != "vendedor" && r != "avalista" && r != "testemunha" {
+			return fmt.Errorf("invalid signatory role '%s' for sale deal", r)
+		}
+	case TypeRent:
+		if r != "inquilino" && r != "proprietario" && r != "fiador" && r != "testemunha" {
+			return fmt.Errorf("invalid signatory role '%s' for rental deal", r)
+		}
+	}
+
 	s := Signer{
 		ID:     uuid.New().String(),
 		Name:   name,
@@ -287,6 +301,7 @@ func (d *Deal) AddSigner(name, email, role string) {
 		Status: SignerStatusPending,
 	}
 	d.Signers = append(d.Signers, s)
+	return nil
 }
 
 func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatureURL string) {

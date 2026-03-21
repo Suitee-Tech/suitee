@@ -20,6 +20,7 @@ type ChargeType string
 
 const (
 	TypeRent        ChargeType = "RENT"
+	TypeSale        ChargeType = "SALE"
 	TypeCondominio  ChargeType = "CONDOMINIO"
 	TypeIPTU        ChargeType = "IPTU"
 	TypeUtility     ChargeType = "UTILITY"
