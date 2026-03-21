@@ -54,8 +54,9 @@ type CreateContractRequest struct {
 	DealID      string      `json:"deal_id"`
 	Content     string      `json:"content"`
 	Signatories []Signatory `json:"signatories"`
-	StartDate   time.Time   `json:"start_date" binding:"required"`
+	StartDate   time.Time   `json:"start_date"`
 	EndDate     *time.Time  `json:"end_date"`
+	Status      Status      `json:"status"`
 
 	// CRM fields
 	Type           ContractType `json:"type"`
