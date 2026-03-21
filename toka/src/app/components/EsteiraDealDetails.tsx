@@ -752,7 +752,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState('Comprador');
+  const [role, setRole] = useState(dealDetails?.type === 'SALE' ? 'comprador' : 'inquilino');
   const [isFullScreen, setIsFullScreen] = useState(false);
 
   // Selection state
@@ -789,19 +789,19 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     if (selectionType === 'buyer' && buyerLead) {
       setName(buyerLead.name);
       setEmail(buyerLead.email);
-      setRole('Comprador');
+      setRole(dealDetails?.type === 'SALE' ? 'comprador' : 'inquilino');
     } else if (selectionType === 'seller' && dealDetails?.property_id) {
       // Try to fetch owner details if available
       // Placeholder for now
       setName('');
       setEmail('');
-      setRole('Vendedor');
+      setRole(dealDetails?.type === 'SALE' ? 'vendedor' : 'proprietario');
     } else if (selectionType === 'broker' && dealDetails?.broker_id) {
       const broker = brokers.find(b => b.id === dealDetails.broker_id);
       if (broker) {
         setName(broker.name);
         setEmail(broker.email || '');
-        setRole('Testemunha');
+        setRole('testemunha');
       }
     } else if (selectionType === 'other') {
       setName('');
@@ -869,8 +869,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     }
 
     // Get buyer/seller specific data
-    const buyerSigner = signers.find(s => s.role === 'Comprador');
-    const sellerSigner = signers.find(s => s.role === 'Vendedor');
+    const buyerSigner = signers.find(s => s.role.toLowerCase() === 'comprador' || s.role.toLowerCase() === 'inquilino');
+    const sellerSigner = signers.find(s => s.role.toLowerCase() === 'vendedor' || s.role.toLowerCase() === 'proprietario');
 
     // Variables mapping
     const data = {
@@ -984,7 +984,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         content: finalContent, // Now passing Base64 DOCX
         signatories,
         start_date: new Date().toISOString(),
-        type: dealDetails.type === 'SALE' ? 'SALE' : 'RENT',
+        type: dealDetails.type === 'SALE' ? 'venda' : 'locacao',
         property_id: dealDetails.property_id,
         client: dealDetails.customer_id,
         value: dealDetails.value,
@@ -997,9 +997,9 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         setShowPreview(false);
         toast.success("Contrato gerado com sucesso!");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Erro ao gerar contrato:", error);
-      toast.error("Erro ao gerar contrato. Tente novamente.");
+      toast.error(error?.response?.data?.error || "Erro ao gerar contrato. Verifique os assinantes.");
     } finally {
       setGenerating(false);
     }
@@ -1008,15 +1008,15 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const handleAddSigner = async () => {
     if (!dealDetails) return;
     try {
-      await dealService.addSigner(dealDetails.id, { name, email, role });
+      await dealService.addSigner(dealDetails.id, { name, email, role: role.toLowerCase() });
       toast.success("Assinante adicionado com sucesso!");
       setIsAdding(false);
       setName('');
       setEmail('');
       onRefresh();
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      toast.error("Erro ao adicionar assinante.");
+      toast.error(error?.response?.data?.error || "Erro ao adicionar assinante. Verifique o tipo de negócio.");
     }
   };
 
@@ -1314,13 +1314,13 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 onClick={() => setSelectionType('buyer')}
                 className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'buyer' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
               >
-                Comprador ({buyerLead?.name || 'Carregando...'})
+                {dealDetails?.type === 'SALE' ? 'Comprador' : 'Inquilino'} ({buyerLead?.name || 'Carregando...'})
               </button>
               <button
                 onClick={() => setSelectionType('seller')}
                 className={clsx("px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors", selectionType === 'seller' ? "bg-indigo-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50")}
               >
-                Vendedor
+                {dealDetails?.type === 'SALE' ? 'Vendedor' : 'Proprietário'}
               </button>
               <button
                 onClick={() => setSelectionType('broker')}
@@ -1356,12 +1356,21 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 onChange={e => setRole(e.target.value)}
                 className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                <option value="Comprador">Comprador</option>
-                <option value="Vendedor">Vendedor</option>
-                <option value="Testemunha">Testemunha</option>
-                <option value="Fiador">Fiador</option>
-                <option value="Advogado">Advogado</option>
-                <option value="Outro">Outro</option>
+                {dealDetails?.type === 'SALE' ? (
+                  <>
+                    <option value="comprador">Comprador</option>
+                    <option value="vendedor">Vendedor</option>
+                    <option value="avalista">Avalista</option>
+                    <option value="testemunha">Testemunha</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="inquilino">Inquilino</option>
+                    <option value="proprietario">Proprietário</option>
+                    <option value="fiador">Fiador</option>
+                    <option value="testemunha">Testemunha</option>
+                  </>
+                )}
               </select>
             </div>
             <div className="flex gap-2 pt-3 justify-end">

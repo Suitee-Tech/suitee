@@ -37,6 +37,11 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 		return nil, errors.New("unauthorized")
 	}
 
+	// 1.5 Validate signatories
+	if err := contract.ValidateSignatories(req.Type, req.Signatories); err != nil {
+		return nil, err
+	}
+
 	// 2. Create Contract
 	c := contract.New(
 		req.DealID,
@@ -189,6 +194,13 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 		c.Content = req.Content
 	}
 	if req.Signatories != nil {
+		contractType := c.Type
+		if req.Type != "" {
+			contractType = req.Type
+		}
+		if err := contract.ValidateSignatories(contractType, req.Signatories); err != nil {
+			return nil, err
+		}
 		c.Signatories = req.Signatories
 	}
 	if !req.StartDate.IsZero() {
