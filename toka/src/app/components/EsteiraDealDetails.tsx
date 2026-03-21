@@ -1403,7 +1403,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                         <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
                       </button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                    <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
                       <Command shouldFilter={false}>
                         <CommandInput
                           placeholder="Buscar por nome ou email..."
