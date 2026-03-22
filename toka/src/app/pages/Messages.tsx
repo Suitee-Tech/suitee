@@ -394,7 +394,13 @@ export function Messages() {
                         ? "bg-indigo-600 text-white rounded-tr-sm" 
                         : "bg-white border border-slate-200 text-slate-800 rounded-tl-sm"
                     )}>
-                      {!isMe && <div className="text-xs font-semibold text-indigo-600 mb-1">{msg.sender_name || 'Desconhecido'}</div>}
+                      {!isMe && (
+                        <div className="text-xs font-semibold text-indigo-600 mb-1">
+                          {msg.sender_name && msg.sender_name !== msg.sender_id 
+                            ? msg.sender_name 
+                            : 'Usuário do Sistema'}
+                        </div>
+                      )}
                       {msg.content}
                     </div>
                     <span className="text-[10px] text-slate-400 mt-1 px-1">
