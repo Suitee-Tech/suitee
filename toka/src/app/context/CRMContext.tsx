@@ -459,6 +459,7 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     id: dto.id,
     displayId: dto.display_id,
     title: dto.title,
+    description: dto.description,
     address: {
       street: dto.address.street || '',
       number: dto.address.number || '',
@@ -472,11 +473,16 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       countryCode: dto.address.country_code || dto.address.countryCode || 'BR',
     },
     price: dto.listing_type === 'sale' ? (dto.pricing.sale_price?.current_amount || 0) : (dto.pricing.rent_price?.current_amount || 0),
+    condominiumFee: dto.pricing.condominium_fee?.current_amount || 0,
+    propertyTax: dto.pricing.property_tax?.current_amount || 0,
     type: dto.property_type.charAt(0).toUpperCase() + dto.property_type.slice(1), // Capitalize
     status: propertyStatusMapReverse[dto.status] || 'Disponível',
     beds: dto.features.bedrooms,
     baths: dto.features.bathrooms,
+    suites: dto.features.suites,
+    parkingSpaces: dto.features.parking_spaces,
     area: dto.areas.total_area_m2,
+    amenities: dto.amenities || [],
     image: dto.media?.images?.[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800&h=500', // Fallback
     ownerId: dto.owner?.id,
     owners: dto.owners?.map(o => ({ id: o.id, percentage: o.percentage })),
@@ -1386,7 +1392,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
       const dto: CreatePropertyDTO = {
         title: property.title,
-        description: property.title, // Use title as description fallback
+        description: property.description || property.title,
         status: propertyStatusMap[property.status] || 'prospecting',
         property_type: backendType as any,
         listing_type: 'sale', // Default or add to frontend interface
@@ -1410,7 +1416,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             current_amount: property.price,
             original_amount: property.price, // Required by backend
             currency: 'BRL' // Required by backend
-          }
+          },
+          condominium_fee: property.condominiumFee ? {
+            current_amount: property.condominiumFee,
+            original_amount: property.condominiumFee,
+            currency: 'BRL'
+          } : undefined,
+          property_tax: property.propertyTax ? {
+            current_amount: property.propertyTax,
+            original_amount: property.propertyTax,
+            currency: 'BRL'
+          } : undefined
         },
         areas: {
           total_area_m2: property.area,
@@ -1419,9 +1435,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         features: {
           bedrooms: property.beds,
           bathrooms: property.baths,
-          suites: 0,
-          parking_spaces: 0
+          suites: property.suites || 0,
+          parking_spaces: property.parkingSpaces || 0
         },
+        amenities: property.amenities || [],
         media: {
           images: [{ url: property.image, order: 0 }]
         },
@@ -1498,8 +1515,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
     try {
       const dto: UpdatePropertyDTO = {};
-      if (updates.title) dto.title = updates.title;
-      if (updates.status) dto.status = propertyStatusMap[updates.status];
+      if (updates.title !== undefined) dto.title = updates.title;
+      if (updates.description !== undefined) dto.description = updates.description;
+      if (updates.status !== undefined) dto.status = propertyStatusMap[updates.status];
       if (updates.address) {
         dto.address = {
           street: updates.address.street,
@@ -1515,17 +1533,32 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           formatted_address: formatPropertyAddress(updates.address)
         } as any;
       }
-      if (updates.price) {
-        dto.pricing = { sale_price: { current_amount: updates.price } };
+      
+      // Update pricing logic to not overwrite other fields if they exist
+      if (updates.price !== undefined || updates.condominiumFee !== undefined || updates.propertyTax !== undefined) {
+        dto.pricing = { 
+          sale_price: updates.price !== undefined ? { current_amount: updates.price } : undefined,
+          condominium_fee: updates.condominiumFee !== undefined ? { current_amount: updates.condominiumFee } : undefined,
+          property_tax: updates.propertyTax !== undefined ? { current_amount: updates.propertyTax } : undefined,
+        };
       }
-      if (updates.area) {
+
+      if (updates.area !== undefined) {
         dto.areas = { total_area_m2: updates.area, usable_area_m2: updates.area };
       }
-      if (updates.beds) {
-        dto.features = { ...dto.features, bedrooms: updates.beds } as any;
+      
+      if (updates.beds !== undefined || updates.baths !== undefined || updates.suites !== undefined || updates.parkingSpaces !== undefined) {
+        dto.features = { 
+          ...dto.features, 
+          bedrooms: updates.beds ?? 0,
+          bathrooms: updates.baths ?? 0,
+          suites: updates.suites ?? 0,
+          parking_spaces: updates.parkingSpaces ?? 0
+        } as any;
       }
-      if (updates.baths) {
-        dto.features = { ...dto.features, bathrooms: updates.baths } as any;
+
+      if (updates.amenities !== undefined) {
+        dto.amenities = updates.amenities;
       }
 
       await propertyService.update(id, dto);

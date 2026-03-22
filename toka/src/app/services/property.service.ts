@@ -95,7 +95,7 @@ export interface PropertyDTO {
   id: string;
   display_id?: string;
   title: string;
-  description: string;
+  description?: string;
   status: PropertyStatus;
   publication_status?: 'draft' | 'published';
   condition?: 'new' | 'used' | 'under_construction';
@@ -105,6 +105,7 @@ export interface PropertyDTO {
   pricing: Pricing;
   areas: Areas;
   features: Features;
+  amenities?: string[];
   media?: Media;
   /** Legacy single owner (backward compat) */
   owner?: OwnerRef;

@@ -72,14 +72,20 @@ export interface Property {
   id: string;
   displayId?: string;
   title: string;
+  description?: string;
   address: PropertyAddress;
   price: number;
+  condominiumFee?: number;
+  propertyTax?: number;
   type: string;
   status: PropertyStatus;
   beds: number;
   baths: number;
+  suites?: number;
+  parkingSpaces?: number;
   area: number;
   image: string;
+  amenities?: string[];
   ownerId?: string;
   owners?: { id: string; percentage?: number }[];
   capturingBrokers?: { id: string; role: string; creci?: string }[];
@@ -88,6 +94,7 @@ export interface Property {
   interestedLeads?: { id: string; date: string; source?: string }[];
   activeDealId?: string;
   partnershipPortfolio?: boolean;
+  documents?: { name: string; createdAt: string; status: string; type: string }[];
 }
 
 export interface ChatMessage {
