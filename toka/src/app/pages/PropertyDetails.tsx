@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router";
-import { 
-  ArrowLeft, 
-  MapPin, 
-  Bed, 
-  Bath, 
-  Square, 
-  Share, 
+import {
+  ArrowLeft,
+  MapPin,
+  Bed,
+  Bath,
+  Square,
+  Share,
   Heart,
   Image as ImageIcon,
   ChevronRight,
@@ -28,6 +28,7 @@ import { PropertyStatus, Property, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
+import { EmptyState } from "../components/ui/EmptyState";
 
 const getStatusColor = (status: PropertyStatus) => {
   switch (status) {
@@ -50,9 +51,9 @@ const getStatusColor = (status: PropertyStatus) => {
 };
 
 const statuses: PropertyStatus[] = [
-  'Em Captação', 'Em Portfólio', 'Anunciado', 'Em Atendimento', 
-  'Em Negociação', 'Em Proposta', 'Em Análise', 'Em Contrato', 
-  'Alugado', 'Vendido', 'Em Administração', 'Em Rescisão', 
+  'Em Captação', 'Em Portfólio', 'Anunciado', 'Em Atendimento',
+  'Em Negociação', 'Em Proposta', 'Em Análise', 'Em Contrato',
+  'Alugado', 'Vendido', 'Em Administração', 'Em Rescisão',
   'Disponível', 'Inativo'
 ];
 
@@ -69,7 +70,7 @@ export function PropertyDetails() {
   const [property, setProperty] = useState<Property | null>(originalProperty || null);
   const [activeTab, setActiveTab] = useState<'details' | 'documents' | 'timeline' | 'financial'>('details');
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
-  
+
   const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
   const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
 
@@ -111,7 +112,7 @@ export function PropertyDetails() {
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-slate-200 bg-white sticky top-0 z-20">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <button 
+            <button
               onClick={() => navigate(-1)}
               className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
             >
@@ -123,17 +124,17 @@ export function PropertyDetails() {
               <span className="text-slate-900 font-bold">REF: {property.id}</span>
             </div>
           </div>
-          
+
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {isEditing ? (
               <>
-                <button 
+                <button
                   onClick={handleCancel}
                   className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
                 >
                   <X className="w-4 h-4" /> Cancelar
                 </button>
-                <button 
+                <button
                   onClick={handleSave}
                   className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
                 >
@@ -148,7 +149,7 @@ export function PropertyDetails() {
                 <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors border border-transparent">
                   <Share className="w-5 h-5" />
                 </button>
-                <button 
+                <button
                   onClick={() => setIsEditing(true)}
                   className="ml-2 flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
                 >
@@ -162,34 +163,34 @@ export function PropertyDetails() {
 
       <div className="flex-1 p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          
+
           {/* Main Card with Images and Core Info */}
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:flex-row">
             {/* Gallery */}
             <div className="lg:w-[55%] h-[300px] lg:h-[450px] relative bg-slate-100 group">
-              <img 
-                src={property.image} 
-                alt={property.title} 
+              <img
+                src={property.image}
+                alt={property.title}
                 className="w-full h-full object-cover"
               />
-              
+
               {isEditing && (
                 <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center p-6 backdrop-blur-sm z-10">
                   <div className="w-full max-w-sm bg-white p-4 rounded-xl shadow-xl">
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-2">URL da Imagem de Capa</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={property.image}
-                      onChange={(e) => setProperty({...property, image: e.target.value})}
+                      onChange={(e) => setProperty({ ...property, image: e.target.value })}
                       className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                     />
                   </div>
                 </div>
               )}
-              
+
               <div className="absolute top-4 left-4 z-20">
                 <div className="relative">
-                  <button 
+                  <button
                     onClick={() => !isEditing && setShowStatusDropdown(!showStatusDropdown)}
                     disabled={isEditing}
                     className={clsx(
@@ -211,7 +212,7 @@ export function PropertyDetails() {
                             if (property.id) {
                               updatePropertyStatus(property.id, s);
                             }
-                            setProperty({...property, status: s});
+                            setProperty({ ...property, status: s });
                             setShowStatusDropdown(false);
                           }}
                           className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors ${s === property.status ? 'font-bold text-indigo-600 bg-indigo-50/50' : 'text-slate-700'}`}
@@ -235,38 +236,38 @@ export function PropertyDetails() {
                 </button>
               </div>
             </div>
-            
+
             {/* Core Info Details/Edit */}
             <div className="lg:w-[45%] p-6 lg:p-8 flex flex-col justify-center bg-white relative">
               {isEditing ? (
                 <div className="space-y-4 w-full">
                   <div>
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Título do Anúncio</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={property.title}
-                      onChange={(e) => setProperty({...property, title: e.target.value})}
+                      onChange={(e) => setProperty({ ...property, title: e.target.value })}
                       className="w-full text-xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Endereço</label>
                     <div className="grid grid-cols-6 gap-2">
-                      <input type="text" value={property.address.street} onChange={(e) => setProperty({...property, address: {...property.address, street: e.target.value}})} className="col-span-4 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Rua" />
-                      <input type="text" value={property.address.number} onChange={(e) => setProperty({...property, address: {...property.address, number: e.target.value}})} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Nº" />
-                      <input type="text" value={property.address.complement || ''} onChange={(e) => setProperty({...property, address: {...property.address, complement: e.target.value}})} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Complemento" />
-                      <input type="text" value={property.address.neighborhood} onChange={(e) => setProperty({...property, address: {...property.address, neighborhood: e.target.value}})} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Bairro" />
-                      <input type="text" value={property.address.city} onChange={(e) => setProperty({...property, address: {...property.address, city: e.target.value}})} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Cidade" />
-                      <input type="text" value={property.address.stateCode} onChange={(e) => setProperty({...property, address: {...property.address, stateCode: e.target.value}})} className="col-span-1 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none uppercase" placeholder="UF" maxLength={2} />
-                      <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({...property, address: {...property.address, postalCode: e.target.value}})} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="CEP" />
+                      <input type="text" value={property.address.street} onChange={(e) => setProperty({ ...property, address: { ...property.address, street: e.target.value } })} className="col-span-4 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Rua" />
+                      <input type="text" value={property.address.number} onChange={(e) => setProperty({ ...property, address: { ...property.address, number: e.target.value } })} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Nº" />
+                      <input type="text" value={property.address.complement || ''} onChange={(e) => setProperty({ ...property, address: { ...property.address, complement: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Complemento" />
+                      <input type="text" value={property.address.neighborhood} onChange={(e) => setProperty({ ...property, address: { ...property.address, neighborhood: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Bairro" />
+                      <input type="text" value={property.address.city} onChange={(e) => setProperty({ ...property, address: { ...property.address, city: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Cidade" />
+                      <input type="text" value={property.address.stateCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, stateCode: e.target.value } })} className="col-span-1 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none uppercase" placeholder="UF" maxLength={2} />
+                      <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, postalCode: e.target.value } })} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="CEP" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Tipo de Imóvel</label>
-                      <select 
+                      <select
                         value={property.type}
-                        onChange={(e) => setProperty({...property, type: e.target.value})}
+                        onChange={(e) => setProperty({ ...property, type: e.target.value })}
                         className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       >
                         <option value="Apartamento">Apartamento</option>
@@ -279,10 +280,10 @@ export function PropertyDetails() {
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Valor de Venda (R$)</label>
-                      <input 
-                        type="number" 
+                      <input
+                        type="number"
                         value={property.price}
-                        onChange={(e) => setProperty({...property, price: Number(e.target.value)})}
+                        onChange={(e) => setProperty({ ...property, price: Number(e.target.value) })}
                         className="w-full text-sm font-bold text-indigo-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       />
                     </div>
@@ -290,23 +291,23 @@ export function PropertyDetails() {
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Quartos</label>
-                      <input type="number" value={property.beds} onChange={(e) => setProperty({...property, beds: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                      <input type="number" value={property.beds} onChange={(e) => setProperty({ ...property, beds: Number(e.target.value) })} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Suítes</label>
-                      <input type="number" value={property.suites || 0} onChange={(e) => setProperty({...property, suites: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                      <input type="number" value={property.suites || 0} onChange={(e) => setProperty({ ...property, suites: Number(e.target.value) })} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Banheiros</label>
-                      <input type="number" value={property.baths} onChange={(e) => setProperty({...property, baths: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                      <input type="number" value={property.baths} onChange={(e) => setProperty({ ...property, baths: Number(e.target.value) })} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Vagas</label>
-                      <input type="number" value={property.parkingSpaces || 0} onChange={(e) => setProperty({...property, parkingSpaces: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                      <input type="number" value={property.parkingSpaces || 0} onChange={(e) => setProperty({ ...property, parkingSpaces: Number(e.target.value) })} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Área (m²)</label>
-                      <input type="number" value={property.area} onChange={(e) => setProperty({...property, area: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                      <input type="number" value={property.area} onChange={(e) => setProperty({ ...property, area: Number(e.target.value) })} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                   </div>
                 </div>
@@ -315,16 +316,16 @@ export function PropertyDetails() {
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-sm font-bold text-indigo-600 uppercase tracking-wider bg-indigo-50 px-2.5 py-1 rounded-md">{property.type}</span>
                   </div>
-                  
+
                   <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 leading-tight mb-4 tracking-tight">
                     {property.title}
                   </h1>
-                  
+
                   <div className="flex items-start text-slate-500 mb-8 bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <MapPin className="w-5 h-5 mr-3 text-indigo-500 shrink-0 mt-0.5" />
                     <span className="text-[15px] font-medium leading-snug">{formatPropertyAddress(property.address)}</span>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-8">
                     <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white shadow-sm rounded-2xl border border-slate-200">
                       <Bed className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 mb-1.5" />
@@ -379,8 +380,8 @@ export function PropertyDetails() {
                 onClick={() => setActiveTab(tab.id as any)}
                 className={clsx(
                   "px-4 py-3 text-sm font-bold whitespace-nowrap border-b-2 transition-colors",
-                  activeTab === tab.id 
-                    ? "border-indigo-600 text-indigo-700" 
+                  activeTab === tab.id
+                    ? "border-indigo-600 text-indigo-700"
                     : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
                 )}
               >
@@ -391,19 +392,19 @@ export function PropertyDetails() {
 
           {/* Tab Content */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            
+
             {/* Left/Main Content based on Active Tab */}
             <div className="lg:col-span-2 space-y-6">
-              
+
               {activeTab === 'details' && (
                 <>
                   <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
                     <h3 className="text-lg font-bold text-slate-900 mb-4">Descrição do Imóvel</h3>
                     {isEditing ? (
-                      <textarea 
+                      <textarea
                         className="w-full h-32 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4 focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
                         value={property.description || ''}
-                        onChange={(e) => setProperty({...property, description: e.target.value})}
+                        onChange={(e) => setProperty({ ...property, description: e.target.value })}
                         placeholder="Digite a descrição detalhada do imóvel..."
                       />
                     ) : (
@@ -411,18 +412,18 @@ export function PropertyDetails() {
                         {property.description || 'Nenhuma descrição cadastrada para este imóvel.'}
                       </p>
                     )}
-                    
+
                     <h4 className="text-base font-bold text-slate-900 mt-8 mb-4">Infraestrutura e Comodidades</h4>
                     {isEditing ? (
                       <div className="mb-4">
                         <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Comodidades (separadas por vírgula)</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           value={(property.amenities || []).join(', ')}
                           onChange={(e) => {
                             const val = e.target.value;
                             setProperty({
-                              ...property, 
+                              ...property,
                               amenities: val.split(',').map(s => s.trim()).filter(Boolean)
                             });
                           }}
@@ -457,10 +458,10 @@ export function PropertyDetails() {
                           {isEditing ? (
                             <div className="mt-1 flex items-center gap-2">
                               <span className="text-slate-500 font-bold">R$</span>
-                              <input 
-                                type="number" 
+                              <input
+                                type="number"
                                 value={property.condominiumFee || 0}
-                                onChange={(e) => setProperty({...property, condominiumFee: Number(e.target.value)})}
+                                onChange={(e) => setProperty({ ...property, condominiumFee: Number(e.target.value) })}
                                 className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-500 outline-none"
                               />
                             </div>
@@ -475,10 +476,10 @@ export function PropertyDetails() {
                           {isEditing ? (
                             <div className="mt-1 flex items-center gap-2">
                               <span className="text-slate-500 font-bold">R$</span>
-                              <input 
-                                type="number" 
+                              <input
+                                type="number"
                                 value={property.propertyTax || 0}
-                                onChange={(e) => setProperty({...property, propertyTax: Number(e.target.value)})}
+                                onChange={(e) => setProperty({ ...property, propertyTax: Number(e.target.value) })}
                                 className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-500 outline-none"
                               />
                             </div>
@@ -492,18 +493,18 @@ export function PropertyDetails() {
 
                   <div className="pt-6 border-t border-slate-100">
                     <h3 className="text-lg font-bold text-slate-900 mb-6">Comissão (Venda)</h3>
-                    
+
                     <div className="bg-slate-50 rounded-xl border border-slate-200 p-5 space-y-4">
                       <div className="flex items-center justify-between pb-4 border-b border-slate-200">
                         <span className="text-sm font-bold text-slate-700">Comissão Total (6%)</span>
                         <span className="text-lg font-bold text-indigo-600">{formatCurrency(property.price * 0.06)}</span>
                       </div>
-                      
+
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-slate-600">Repasse Imobiliária (40%)</span>
                         <span className="text-xs font-bold text-slate-900">{formatCurrency((property.price * 0.06) * 0.4)}</span>
                       </div>
-                      
+
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-slate-600">Repasse Corretor (60%)</span>
                         <span className="text-xs font-bold text-emerald-600">{formatCurrency((property.price * 0.06) * 0.6)}</span>
@@ -521,7 +522,7 @@ export function PropertyDetails() {
                       + Novo Documento
                     </button>
                   </div>
-                  
+
                   {property.documents && property.documents.length > 0 ? (
                     <div className="divide-y divide-slate-100">
                       {property.documents.map((doc, i) => (
@@ -535,20 +536,21 @@ export function PropertyDetails() {
                               <p className="text-xs text-slate-500 mt-0.5">Adicionado em {new Date(doc.createdAt).toLocaleDateString('pt-BR')} • {doc.type}</p>
                             </div>
                           </div>
-                          <span className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-md ${
-                            doc.status === 'Válido' || doc.status === 'Assinado' ? 'bg-emerald-50 text-emerald-700' :
+                          <span className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-md ${doc.status === 'Válido' || doc.status === 'Assinado' ? 'bg-emerald-50 text-emerald-700' :
                             doc.status === 'Pendente' ? 'bg-amber-50 text-amber-700' :
-                            'bg-slate-100 text-slate-700'
-                          }`}>
+                              'bg-slate-100 text-slate-700'
+                            }`}>
                             {doc.status}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="text-center py-10 bg-slate-50 border-t border-slate-100">
-                      <p className="text-sm text-slate-500 font-medium">Nenhum documento cadastrado.</p>
-                    </div>
+                    <EmptyState
+                      icon={FileText}
+                      message="Nenhum documento cadastrado."
+                      className="border-none bg-slate-50 mt-4"
+                    />
                   )}
                 </div>
               )}
@@ -556,7 +558,7 @@ export function PropertyDetails() {
               {activeTab === 'timeline' && (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
                   <h3 className="text-lg font-bold text-slate-900 mb-6">Histórico de Movimentações</h3>
-                  
+
                   {auditLog.filter(log => log.entityId === property.id).length > 0 ? (
                     <div className="relative pl-6 space-y-6 before:absolute before:inset-y-2 before:left-[5px] before:w-0.5 before:bg-slate-200">
                       {auditLog
@@ -567,24 +569,26 @@ export function PropertyDetails() {
                             <div className={clsx(
                               "absolute -left-[27px] top-1.5 w-3 h-3 rounded-full border-2 border-white ring-1 ring-slate-200 z-10",
                               log.action === 'criacao' ? 'bg-indigo-500' :
-                              log.action === 'status_change' ? 'bg-emerald-500' :
-                              'bg-slate-400'
+                                log.action === 'status_change' ? 'bg-emerald-500' :
+                                  'bg-slate-400'
                             )}></div>
                             <div>
                               <p className="text-sm font-bold text-slate-900">
-                                {log.action === 'criacao' ? 'Imóvel cadastrado' : 
-                                 log.action === 'status_change' ? `Status alterado para ${log.changes?.[0]?.newValue || 'novo status'}` :
-                                 'Informações atualizadas'}
+                                {log.action === 'criacao' ? 'Imóvel cadastrado' :
+                                  log.action === 'status_change' ? `Status alterado para ${log.changes?.[0]?.newValue || 'novo status'}` :
+                                    'Informações atualizadas'}
                               </p>
                               <p className="text-xs text-slate-500 mt-0.5">Por {log.user || 'Sistema'} • {new Date(log.timestamp).toLocaleDateString('pt-BR')} às {new Date(log.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
                             </div>
                           </div>
-                      ))}
+                        ))}
                     </div>
                   ) : (
-                    <div className="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                      <p className="text-sm text-slate-500 font-medium">Nenhum histórico registrado para este imóvel.</p>
-                    </div>
+                    <EmptyState
+                      icon={Clock}
+                      message="Nenhum histórico registrado para este imóvel."
+                      className="border-dashed mt-4"
+                    />
                   )}
                 </div>
               )}
@@ -593,7 +597,7 @@ export function PropertyDetails() {
 
             {/* Right Sidebar */}
             <div className="space-y-6">
-              
+
               {/* Interested Leads CRM Box */}
               <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
                 <div className="flex items-center justify-between mb-4">
@@ -602,12 +606,12 @@ export function PropertyDetails() {
                     {interestedLeads.length} matches
                   </span>
                 </div>
-                
+
                 {interestedLeads.length > 0 ? (
                   <div className="space-y-3">
                     {interestedLeads.map(lead => (
-                      <div 
-                        key={lead.id} 
+                      <div
+                        key={lead.id}
                         onClick={() => navigate(`/leads/${lead.id}`)}
                         className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 hover:border-indigo-100 hover:shadow-sm cursor-pointer transition-all group"
                       >
@@ -617,12 +621,12 @@ export function PropertyDetails() {
                           <span className={`inline-flex px-1.5 py-0.5 mt-1 rounded text-[10px] font-bold uppercase tracking-wider
                             ${lead.status === 'Novo' ? 'bg-indigo-50 text-indigo-700' :
                               lead.status === 'Em Atendimento' ? 'bg-indigo-50 text-indigo-700' :
-                              lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700' :
-                              lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700' :
-                              lead.status === 'Em Negociação' ? 'bg-amber-50 text-amber-700' :
-                              lead.status === 'Proposta Enviada' ? 'bg-orange-50 text-orange-700' :
-                              lead.status === 'Convertido' ? 'bg-emerald-50 text-emerald-700' :
-                              'bg-rose-50 text-rose-700'
+                                lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700' :
+                                  lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700' :
+                                    lead.status === 'Em Negociação' ? 'bg-amber-50 text-amber-700' :
+                                      lead.status === 'Proposta Enviada' ? 'bg-orange-50 text-orange-700' :
+                                        lead.status === 'Convertido' ? 'bg-emerald-50 text-emerald-700' :
+                                          'bg-rose-50 text-rose-700'
                             }
                           `}>
                             {lead.status}
@@ -633,11 +637,13 @@ export function PropertyDetails() {
                     ))}
                   </div>
                 ) : (
-                  <div className="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                    <p className="text-sm text-slate-500 font-medium">Nenhum lead em atendimento.</p>
-                  </div>
+                  <EmptyState
+                    icon={Heart}
+                    message="Nenhum lead em atendimento."
+                    className="border-dashed bg-slate-50 mt-4"
+                  />
                 )}
-                
+
                 <button className="w-full mt-4 px-4 py-2 bg-slate-50 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-100 transition-colors border border-slate-200">
                   Cruzamento Inteligente
                 </button>
@@ -652,7 +658,7 @@ export function PropertyDetails() {
                 <p className="text-slate-400 text-sm mb-6 flex items-center gap-1.5">
                   Status em Portais: <span className={clsx("font-bold", property.publicationStatus === 'published' ? "text-emerald-400" : "text-amber-400")}>{property.publicationStatus === 'published' ? 'Ativo' : 'Rascunho'}</span>
                 </p>
-                
+
                 <div className="grid grid-cols-2 gap-4 mb-4">
                   <div>
                     <span className="text-3xl font-black text-white">{property.views || 0}</span>
@@ -663,7 +669,7 @@ export function PropertyDetails() {
                     <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider block mt-1">Leads Gerados</span>
                   </div>
                 </div>
-                
+
                 <button className="w-full py-2 bg-white/10 hover:bg-white/20 text-white text-sm font-medium rounded-lg transition-colors backdrop-blur-sm border border-white/10">
                   Ver Relatório de Mídia
                 </button>
@@ -685,19 +691,19 @@ export function PropertyDetails() {
                     </button>
                   )}
                 </div>
-                
+
                 {property.owners && property.owners.length > 0 ? (
                   <div className="space-y-4">
                     {property.owners.map((ownerData, idx) => {
                       const ownerLead = leads.find(l => l.id === ownerData.id);
-                      
+
                       return (
                         <div key={idx} className="space-y-2 relative">
                           {isEditing ? (
                             <div className="flex gap-2 items-start">
                               <div className="flex-1">
-                                <Popover 
-                                  open={openOwnerCombobox[idx]} 
+                                <Popover
+                                  open={openOwnerCombobox[idx]}
                                   onOpenChange={(open) => setOpenOwnerCombobox(prev => ({ ...prev, [idx]: open }))}
                                 >
                                   <PopoverTrigger asChild>
@@ -805,19 +811,19 @@ export function PropertyDetails() {
                     </button>
                   )}
                 </div>
-                
+
                 {property.capturingBrokers && property.capturingBrokers.length > 0 ? (
                   <div className="space-y-4">
                     {property.capturingBrokers.map((brokerData, idx) => {
                       const broker = agents.find(a => a.id === brokerData.id);
-                      
+
                       return (
                         <div key={idx} className="space-y-2 relative">
                           {isEditing ? (
                             <div className="flex gap-2 items-start">
                               <div className="flex-1">
-                                <Popover 
-                                  open={openBrokerCombobox[idx]} 
+                                <Popover
+                                  open={openBrokerCombobox[idx]}
                                   onOpenChange={(open) => setOpenBrokerCombobox(prev => ({ ...prev, [idx]: open }))}
                                 >
                                   <PopoverTrigger asChild>

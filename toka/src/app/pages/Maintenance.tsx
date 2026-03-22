@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
+import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM } from "../context/CRMContext";
 import type { MaintenanceTicket } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
@@ -327,13 +328,15 @@ export function Maintenance() {
                     </td>
                   </tr>
                 ))}
-                {filteredTickets.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-8 text-center text-slate-500 text-sm">Nenhuma solicitação encontrada.</td>
-                  </tr>
-                )}
               </tbody>
             </table>
+            {filteredTickets.length === 0 && (
+              <EmptyState
+                icon={Search}
+                message="Nenhuma solicitação encontrada."
+                className="border-none bg-transparent my-6"
+              />
+            )}
           </div>
         </div>
       </div>

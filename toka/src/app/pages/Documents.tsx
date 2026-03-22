@@ -28,6 +28,7 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
+import { EmptyState } from "../components/ui/EmptyState";
 import {
   useCRM,
   ContractDocument,
@@ -382,10 +383,11 @@ export function Documents() {
           })}
 
           {filteredDocs.length === 0 && (
-            <div className="text-center py-12 bg-white rounded-xl border border-slate-200 border-dashed">
-              <FolderOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-              <p className="text-slate-500 font-medium">Nenhum documento encontrado</p>
-            </div>
+            <EmptyState
+              icon={FolderOpen}
+              message="Nenhum documento encontrado"
+              className="border-dashed"
+            />
           )}
         </div>
       </div>

@@ -37,6 +37,8 @@ import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { useCRM } from "../context/CRMContext";
 import { DealStage, EsteiraDeal } from "../context/CRMContext";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Badge } from "../components/ui/badge";
 
 const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[] = [
   { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-slate-500', bgClass: 'bg-slate-100' },
@@ -326,15 +328,18 @@ function EsteiraBoard() {
                     <th className="px-6 py-4 text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredDeals.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
-                        Nenhum negócio encontrado.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredDeals.map((deal) => {
+              </table>
+              {filteredDeals.length === 0 ? (
+                <EmptyState
+                  icon={Search}
+                  title="Nenhum negócio encontrado"
+                  message="Tente ajustar os filtros ou os termos de busca."
+                  className="border-none bg-transparent my-12"
+                />
+              ) : (
+                <table className="w-full text-left text-sm whitespace-nowrap">
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredDeals.map((deal) => {
                       const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
                       const StageIcon = stageInfo?.icon || ArrowRightLeft;
 
@@ -758,11 +763,12 @@ function StageDashboard({
         </div>
         
         {deals.length === 0 ? (
-          <div className="py-16 flex flex-col items-center justify-center text-slate-500 border-2 border-dashed border-slate-200 rounded-3xl bg-white/50">
-            {stage?.icon && <stage.icon className="w-12 h-12 text-slate-300 mb-4" />}
-            <h3 className="text-lg font-bold text-slate-700">Nenhum negócio</h3>
-            <p className="text-sm mt-1">Não há negócios na etapa {stage?.label} no momento.</p>
-          </div>
+          <EmptyState
+            icon={stage?.icon || FileText}
+            title="Nenhum negócio"
+            message={`Não há negócios na etapa ${stage?.label} no momento.`}
+            className="border-2 border-dashed border-slate-200 bg-white/50 mt-8"
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {deals.map(deal => (

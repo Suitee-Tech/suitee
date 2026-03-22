@@ -44,6 +44,7 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
+import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM } from "../context/CRMContext";
 import { ContractStatus } from "../types";
 import { NovaCobrancaModal, NovoRepasseModal } from "../components/RentalCreateModals";
@@ -725,7 +726,11 @@ export function Rentals() {
           </table>
         </div>
         {filteredCharges.length === 0 && (
-          <div className="p-8 text-center text-slate-500"><Receipt className="w-10 h-10 mx-auto mb-2 text-slate-300" /><p className="text-sm">Nenhuma cobranca encontrada com o filtro selecionado.</p></div>
+          <EmptyState
+            icon={Receipt}
+            message="Nenhuma cobrança encontrada com o filtro selecionado."
+            className="border-none bg-transparent my-6"
+          />
         )}
       </div>
     </motion.div>

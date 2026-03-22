@@ -47,6 +47,7 @@ import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
+import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { ContractStatus } from "../types";
 
@@ -661,7 +662,7 @@ export function LeadDetails() {
                                     </span>
                                   ));
                                 }
-                                
+
                                 const types = (editInterest.type || '').split(',').filter(Boolean);
                                 if (types.length > 0) {
                                   return types.map(t => (
@@ -681,24 +682,24 @@ export function LeadDetails() {
                           <Label>Caracteristicas do Imovel</Label>
                           <div className="grid grid-cols-2 gap-3 mt-2">
                             {(() => {
-                                const propId = apiLead?.captacao_property_id || lead.property;
-                                const p = properties.find(pp => pp.id === propId);
-                                return (
-                                  <>
-                                    <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
-                                      value={isEditing ? editInterest.features?.bedrooms : (p ? p.beds : editInterest.features?.bedrooms)} isEditing={isEditing}
-                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
-                                    <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
-                                      value={isEditing ? editInterest.features?.bathrooms : (p ? p.baths : editInterest.features?.bathrooms)} isEditing={isEditing}
-                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
-                                    <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
-                                      value={isEditing ? editInterest.features?.parking : (p ? p.parkingSpaces : editInterest.features?.parking)} isEditing={isEditing}
-                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                                    <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area (m2)"
-                                      value={isEditing ? editInterest.features?.area_min : (p ? p.area : editInterest.features?.area_min)} isEditing={isEditing}
-                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
-                                  </>
-                                );
+                              const propId = apiLead?.captacao_property_id || lead.property;
+                              const p = properties.find(pp => pp.id === propId);
+                              return (
+                                <>
+                                  <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
+                                    value={isEditing ? editInterest.features?.bedrooms : (p ? p.beds : editInterest.features?.bedrooms)} isEditing={isEditing}
+                                    onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
+                                  <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
+                                    value={isEditing ? editInterest.features?.bathrooms : (p ? p.baths : editInterest.features?.bathrooms)} isEditing={isEditing}
+                                    onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
+                                  <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
+                                    value={isEditing ? editInterest.features?.parking : (p ? p.parkingSpaces : editInterest.features?.parking)} isEditing={isEditing}
+                                    onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
+                                  <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area (m2)"
+                                    value={isEditing ? editInterest.features?.area_min : (p ? p.area : editInterest.features?.area_min)} isEditing={isEditing}
+                                    onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
+                                </>
+                              );
                             })()}
                           </div>
                         </div>
@@ -1371,17 +1372,6 @@ function FeatureField({ icon, label, value, isEditing, onChange }: {
       ) : (
         <span className="text-sm font-bold text-slate-900">{value ?? '-'} <span className="text-xs text-slate-400 font-normal">{label}</span></span>
       )}
-    </div>
-  );
-}
-
-function EmptyState({ icon: Icon, message }: { icon: typeof Briefcase; message: string }) {
-  return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-12 flex flex-col items-center justify-center text-center">
-      <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mb-4">
-        <Icon className="w-7 h-7 text-slate-300" />
-      </div>
-      <p className="text-sm text-slate-500">{message}</p>
     </div>
   );
 }

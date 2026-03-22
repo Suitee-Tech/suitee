@@ -15,6 +15,8 @@ import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { ChevronsUpDown } from "lucide-react";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Badge } from "../components/ui/badge";
 
 type ViewMode = "board" | "list";
 
@@ -61,7 +63,7 @@ export function Leads() {
     for (const lead of filteredLeads) {
       const row = [
         lead.displayId || lead.id.substring(0, 8),
-        `"${lead.name}"`, 
+        `"${lead.name}"`,
         `"${lead.email}"`,
         `"${lead.phone}"`,
         `"${lead.property}"`,
@@ -202,42 +204,42 @@ export function Leads() {
         {/* Content Area */}
         <div className="flex-1 overflow-hidden p-6 lg:p-8 relative">
           {leads.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
-              <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
-                <Users className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
-              </div>
-              <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">Sua base de leads está vazia</h4>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
-                Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas.
-              </p>
-              <button 
-                onClick={() => setIsNewLeadModalOpen(true)}
-                className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                Adicionar Novo Lead
-              </button>
+            <div className="h-full flex items-center justify-center">
+              <EmptyState
+                icon={Users}
+                title="Sua base de leads está vazia"
+                message="Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas."
+                action={
+                  <button
+                    onClick={() => setIsNewLeadModalOpen(true)}
+                    className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Adicionar Novo Lead
+                  </button>
+                }
+              />
             </div>
           ) : filteredLeads.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
-              <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4">
-                <Search className="w-8 h-8 text-slate-400 dark:text-slate-500" />
-              </div>
-              <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">Nenhum lead encontrado</h4>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
-                Não encontramos nenhum lead com os filtros aplicados. Tente ajustar seus termos de busca.
-              </p>
-              <button
-                onClick={() => { 
-                  setSearchTerm(""); 
-                  setStatusFilter("Todos"); 
-                  setIsClientFilter("Todos");
-                  setLeadTypeFilter("Todos");
-                }}
-                className="text-sm font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-6 py-2.5 rounded-lg transition-colors"
-              >
-                Limpar Filtros
-              </button>
+            <div className="h-full flex items-center justify-center">
+              <EmptyState
+                icon={Search}
+                title="Nenhum lead encontrado"
+                message="Não encontramos nenhum lead com os filtros aplicados. Tente ajustar seus termos de busca."
+                action={
+                  <button
+                    onClick={() => {
+                      setSearchTerm("");
+                      setStatusFilter("Todos");
+                      setIsClientFilter("Todos");
+                      setLeadTypeFilter("Todos");
+                    }}
+                    className="text-sm font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-6 py-2.5 rounded-lg transition-colors"
+                  >
+                    Limpar Filtros
+                  </button>
+                }
+              />
             </div>
           ) : viewMode === "board" ? (
             <BoardView leads={filteredLeads} onMoveLead={moveLead} />
@@ -529,226 +531,226 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {/* Lead type badge */}
             <div className="flex items-center gap-2 mb-2">
-            <button
-              type="button"
-              onClick={() => setSelectedLeadType(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors"
-            >
-              {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5" />; })()}
-              {leadTypeOptions.find(o => o.value === selectedLeadType)?.label}
-              <X className="w-3 h-3 ml-1" />
-            </button>
-          </div>
-
-          {selectedLeadType === "captacao" && (
-            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
-              Este lead e um proprietario que deseja cadastrar um imovel. Preencha os dados do proprietario abaixo.
+              <button
+                type="button"
+                onClick={() => setSelectedLeadType(null)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors"
+              >
+                {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5" />; })()}
+                {leadTypeOptions.find(o => o.value === selectedLeadType)?.label}
+                <X className="w-3 h-3 ml-1" />
+              </button>
             </div>
-          )}
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              {selectedLeadType === "captacao" ? "Nome do Proprietario *" : "Nome Completo *"}
-            </label>
-            <input
-              {...register("name")}
-              type="text"
-              className={clsx(
-                "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-              )}
-              placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietaria)" : "Ex: Joao Silva"}
-            />
-            {errors.name && <span className="text-xs text-rose-500 mt-1 block">{errors.name.message}</span>}
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">E-mail *</label>
-            <input
-              {...register("email")}
-              type="email"
-              className={clsx(
-                "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                errors.email ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-              )}
-              placeholder="Ex: joao@email.com"
-            />
-            {errors.email && <span className="text-xs text-rose-500 mt-1 block">{errors.email.message}</span>}
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Telefone / WhatsApp *</label>
-            <input
-              {...register("phone")}
-              type="tel"
-              onChange={handlePhoneChange}
-              className={clsx(
-                "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                errors.phone ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-              )}
-              placeholder="Ex: (11) 99999-9999"
-            />
-            {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Corretor Responsável</label>
-            <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
-                >
-                  {selectedBroker ? (
-                    <div className="flex items-center gap-2">
-                      <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
-                        {selectedBroker.name.charAt(0)}
+            {selectedLeadType === "captacao" && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                Este lead e um proprietario que deseja cadastrar um imovel. Preencha os dados do proprietario abaixo.
+              </div>
+            )}
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                {selectedLeadType === "captacao" ? "Nome do Proprietario *" : "Nome Completo *"}
+              </label>
+              <input
+                {...register("name")}
+                type="text"
+                className={clsx(
+                  "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
+                  errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                )}
+                placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietaria)" : "Ex: Joao Silva"}
+              />
+              {errors.name && <span className="text-xs text-rose-500 mt-1 block">{errors.name.message}</span>}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">E-mail *</label>
+              <input
+                {...register("email")}
+                type="email"
+                className={clsx(
+                  "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
+                  errors.email ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                )}
+                placeholder="Ex: joao@email.com"
+              />
+              {errors.email && <span className="text-xs text-rose-500 mt-1 block">{errors.email.message}</span>}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Telefone / WhatsApp *</label>
+              <input
+                {...register("phone")}
+                type="tel"
+                onChange={handlePhoneChange}
+                className={clsx(
+                  "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
+                  errors.phone ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                )}
+                placeholder="Ex: (11) 99999-9999"
+              />
+              {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Corretor Responsável</label>
+              <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                  >
+                    {selectedBroker ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                          {selectedBroker.name.charAt(0)}
+                        </div>
+                        <span className="truncate">{selectedBroker.name}</span>
                       </div>
-                      <span className="truncate">{selectedBroker.name}</span>
-                    </div>
-                  ) : (
-                    <span className="text-slate-400">Distribuir automaticamente (Roleta)</span>
-                  )}
-                  <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
-                <Command>
-                  <CommandInput placeholder="Buscar corretor..." />
-                  <CommandList>
-                    <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
-                    <CommandGroup>
-                      <CommandItem
-                        value="auto"
-                        onSelect={() => {
-                          setValue("agentId", "");
-                          setBrokerComboOpen(false);
-                        }}
-                        className="cursor-pointer"
-                      >
-                        <Check className={clsx("w-4 h-4 mr-2", !selectedBrokerId ? "opacity-100" : "opacity-0")} />
-                        <span className="italic text-slate-500">Distribuir automaticamente (Roleta)</span>
-                      </CommandItem>
-                      {agents.map((agent) => (
+                    ) : (
+                      <span className="text-slate-400">Distribuir automaticamente (Roleta)</span>
+                    )}
+                    <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                  <Command>
+                    <CommandInput placeholder="Buscar corretor..." />
+                    <CommandList>
+                      <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
+                      <CommandGroup>
                         <CommandItem
-                          key={agent.id}
-                          value={agent.name}
+                          value="auto"
                           onSelect={() => {
-                            setValue("agentId", agent.id);
+                            setValue("agentId", "");
                             setBrokerComboOpen(false);
                           }}
                           className="cursor-pointer"
                         >
-                          <Check className={clsx("w-4 h-4 mr-2", selectedBrokerId === agent.id ? "opacity-100" : "opacity-0")} />
-                          <div className="flex items-center gap-2">
-                            <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
-                              {agent.name.charAt(0)}
-                            </div>
-                            <span>{agent.name}</span>
-                          </div>
+                          <Check className={clsx("w-4 h-4 mr-2", !selectedBrokerId ? "opacity-100" : "opacity-0")} />
+                          <span className="italic text-slate-500">Distribuir automaticamente (Roleta)</span>
                         </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
+                        {agents.map((agent) => (
+                          <CommandItem
+                            key={agent.id}
+                            value={agent.name}
+                            onSelect={() => {
+                              setValue("agentId", agent.id);
+                              setBrokerComboOpen(false);
+                            }}
+                            className="cursor-pointer"
+                          >
+                            <Check className={clsx("w-4 h-4 mr-2", selectedBrokerId === agent.id ? "opacity-100" : "opacity-0")} />
+                            <div className="flex items-center gap-2">
+                              <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                                {agent.name.charAt(0)}
+                              </div>
+                              <span>{agent.name}</span>
+                            </div>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+            </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Origem do Lead *</label>
-            <select
-              {...register("source")}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
-            >
-              <option value="Manual">Manual</option>
-              <option value="Site">Site</option>
-              <option value="Indicacao">Indicacao</option>
-              <option value="Redes Sociais">Redes Sociais</option>
-              <option value="Campanha">Campanha</option>
-              <option value="Outros">Outros</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">{propertyLabel}</label>
-            <Popover open={propertyComboOpen} onOpenChange={setPropertyComboOpen}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
-                >
-                  {selectedProperty ? (
-                    <span className="truncate">{selectedProperty.title} (ID: {selectedProperty.displayId || selectedProperty.id})</span>
-                  ) : (
-                    <span className="text-slate-400">Selecione um imóvel (Opcional)</span>
-                  )}
-                  <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
-                <Command>
-                  <CommandInput placeholder="Buscar imóvel..." />
-                  <CommandList>
-                    <CommandEmpty>Nenhum imóvel encontrado.</CommandEmpty>
-                    <CommandGroup>
-                      <CommandItem
-                        value="nenhum"
-                        onSelect={() => {
-                          setValue("property", "");
-                          setPropertyComboOpen(false);
-                        }}
-                        className="cursor-pointer"
-                      >
-                        <Check className={clsx("w-4 h-4 mr-2", !selectedPropertyId ? "opacity-100" : "opacity-0")} />
-                        <span className="italic text-slate-500">Nenhum imóvel vinculado</span>
-                      </CommandItem>
-                      {properties.map((p) => (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Origem do Lead *</label>
+              <select
+                {...register("source")}
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
+              >
+                <option value="Manual">Manual</option>
+                <option value="Site">Site</option>
+                <option value="Indicacao">Indicacao</option>
+                <option value="Redes Sociais">Redes Sociais</option>
+                <option value="Campanha">Campanha</option>
+                <option value="Outros">Outros</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">{propertyLabel}</label>
+              <Popover open={propertyComboOpen} onOpenChange={setPropertyComboOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                  >
+                    {selectedProperty ? (
+                      <span className="truncate">{selectedProperty.title} (ID: {selectedProperty.displayId || selectedProperty.id})</span>
+                    ) : (
+                      <span className="text-slate-400">Selecione um imóvel (Opcional)</span>
+                    )}
+                    <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                  <Command>
+                    <CommandInput placeholder="Buscar imóvel..." />
+                    <CommandList>
+                      <CommandEmpty>Nenhum imóvel encontrado.</CommandEmpty>
+                      <CommandGroup>
                         <CommandItem
-                          key={p.id}
-                          value={`${p.title} ${p.displayId || p.id}`}
+                          value="nenhum"
                           onSelect={() => {
-                            setValue("property", p.id);
+                            setValue("property", "");
                             setPropertyComboOpen(false);
                           }}
                           className="cursor-pointer"
                         >
-                          <Check className={clsx("w-4 h-4 mr-2", selectedPropertyId === p.id ? "opacity-100" : "opacity-0")} />
-                          <div className="flex flex-col">
-                            <span className="font-medium">{p.title}</span>
-                            <span className="text-xs text-slate-500">ID: {p.displayId || p.id}</span>
-                          </div>
+                          <Check className={clsx("w-4 h-4 mr-2", !selectedPropertyId ? "opacity-100" : "opacity-0")} />
+                          <span className="italic text-slate-500">Nenhum imóvel vinculado</span>
                         </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">{budgetLabel}</label>
-              <input
-                {...register("budget")}
-                type="number"
-                className={clsx(
-                  "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                  errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                )}
-                placeholder={selectedLeadType === "locacao" ? "Ex: 3000" : "Ex: 500000"}
-              />
-              {errors.budget && <span className="text-xs text-rose-500 mt-1 block">{errors.budget.message}</span>}
+                        {properties.map((p) => (
+                          <CommandItem
+                            key={p.id}
+                            value={`${p.title} ${p.displayId || p.id}`}
+                            onSelect={() => {
+                              setValue("property", p.id);
+                              setPropertyComboOpen(false);
+                            }}
+                            className="cursor-pointer"
+                          >
+                            <Check className={clsx("w-4 h-4 mr-2", selectedPropertyId === p.id ? "opacity-100" : "opacity-0")} />
+                            <div className="flex flex-col">
+                              <span className="font-medium">{p.title}</span>
+                              <span className="text-xs text-slate-500">ID: {p.displayId || p.id}</span>
+                            </div>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Status Inicial</label>
-              <select
-                {...register("status")}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
-              >
-                <option value="Novo">Novo</option>
-                <option value="Em Atendimento">Em Atendimento</option>
-                <option value="Qualificado">Qualificado</option>
-              </select>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">{budgetLabel}</label>
+                <input
+                  {...register("budget")}
+                  type="number"
+                  className={clsx(
+                    "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
+                    errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  )}
+                  placeholder={selectedLeadType === "locacao" ? "Ex: 3000" : "Ex: 500000"}
+                />
+                {errors.budget && <span className="text-xs text-rose-500 mt-1 block">{errors.budget.message}</span>}
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Status Inicial</label>
+                <select
+                  {...register("status")}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
+                >
+                  <option value="Novo">Novo</option>
+                  <option value="Em Atendimento">Em Atendimento</option>
+                  <option value="Qualificado">Qualificado</option>
+                </select>
+              </div>
             </div>
-          </div>
           </div>
 
           <div className="p-4 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-end gap-3 flex-none shrink-0 border-t border-slate-200 dark:border-slate-700 relative z-10">

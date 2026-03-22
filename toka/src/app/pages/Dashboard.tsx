@@ -1,7 +1,7 @@
-import { 
-  Users, 
-  Calendar, 
-  FileText, 
+import {
+  Users,
+  Calendar,
+  FileText,
   Wallet,
   Clock,
   AlertTriangle,
@@ -14,7 +14,8 @@ import {
   Home,
   Target
 } from "lucide-react";
-import { useNavigate } from "react-router";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Link, useNavigate } from "react-router";
 import { clsx } from "clsx";
 import { useCRM } from "../context/CRMContext";
 import { useAuth } from "../context/AuthContext";
@@ -28,7 +29,7 @@ export function Dashboard() {
   const navigate = useNavigate();
   const { leads, deals, appointments, properties } = useCRM();
   const { user, companies, isLoading } = useAuth();
-  
+
   const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
 
@@ -52,25 +53,25 @@ export function Dashboard() {
       // Se for corretor, busca performance individual
       if (user?.role === 'corretor' || user?.role === 'broker') {
         brokerService.getPerformance(user.id).then(response => {
-           if (response.data) {
-             setDealStats({ monthly_sales: response.data.sales_volume });
-             setLeadStats(prev => ({ ...prev, conversion_rate: response.data.conversion_rate }));
-           }
+          if (response.data) {
+            setDealStats({ monthly_sales: response.data.sales_volume || 0 });
+            setLeadStats(prev => ({ ...prev, conversion_rate: response.data.conversion_rate || 0 }));
+          }
         }).catch(console.error);
       } else {
         dealService.getStats().then(response => {
           if (response.data) {
-             setDealStats(response.data);
+            setDealStats({ monthly_sales: response.data.monthly_sales || 0 });
           }
         }).catch(console.error);
       }
     }
   }, [user?.current_company_id]);
 
-  const today = new Intl.DateTimeFormat('pt-BR', { 
-    weekday: 'long', 
-    day: 'numeric', 
-    month: 'long' 
+  const today = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long'
   }).format(new Date());
 
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
@@ -150,7 +151,7 @@ export function Dashboard() {
   // The original mock had "R$ 18k", which is likely commission.
   // Let's try to sum commission from deals if we had it, but we don't have commission in EsteiraDeal.
   // We'll use 5% of monthly_sales from API for now.
-  const commissionValue = (dealStats?.monthly_sales || 0) * 0.05; 
+  const commissionValue = (dealStats?.monthly_sales || 0) * 0.05;
 
   return (
     <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-900 overflow-auto">
@@ -169,11 +170,11 @@ export function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button 
+            <button
               onClick={() => navigate('/leads')}
               className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
             >
-              <Users className="w-4 h-4" /> 
+              <Users className="w-4 h-4" />
               <span>Atender Novo Lead</span>
             </button>
           </div>
@@ -181,7 +182,7 @@ export function Dashboard() {
       </div>
 
       <div className="flex-1 p-6 lg:p-8 space-y-6">
-        
+
         {/* Top KPIs (Resumo do Dia) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition-all">
@@ -193,7 +194,7 @@ export function Dashboard() {
               <Users className="w-6 h-6" />
             </div>
           </div>
-          
+
           <div onClick={() => navigate('/agenda')} className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-purple-300 dark:hover:border-purple-600 transition-all">
             <div>
               <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Visitas Hoje</p>
@@ -232,7 +233,7 @@ export function Dashboard() {
               <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-indigo-500 dark:text-indigo-400" /> Agenda do Dia
               </h3>
-              <button 
+              <button
                 onClick={() => navigate('/agenda')}
                 className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
               >
@@ -266,25 +267,26 @@ export function Dashboard() {
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
-                  <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
-                    <Calendar className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
-                  </div>
-                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Sua agenda está livre</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-[220px] leading-relaxed">
-                    Você não tem compromissos para hoje. Aproveite para organizar suas próximas atividades.
-                  </p>
-                  <button 
-                    onClick={() => navigate('/agenda')}
-                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
-                  >
-                    Agendar Compromisso
-                  </button>
+                <div className="h-full flex items-center justify-center">
+                  <EmptyState
+                    icon={Calendar}
+                    title="Sua agenda está livre"
+                    message="Você não tem compromissos para hoje. Aproveite para organizar suas próximas atividades."
+                    action={
+                      <button
+                        onClick={() => navigate('/agenda')}
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                      >
+                        Agendar Compromisso
+                      </button>
+                    }
+                    className="border-none shadow-none bg-transparent"
+                  />
                 </div>
               )}
             </div>
             <div className="p-4 border-t border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 rounded-b-2xl">
-              <button 
+              <button
                 onClick={() => navigate('/agenda')}
                 className="w-full py-2 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-300 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors shadow-sm"
               >
@@ -335,7 +337,7 @@ export function Dashboard() {
                     <button className="flex-1 py-1.5 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-xs font-medium rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors flex items-center justify-center gap-1">
                       <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                     </button>
-                    <button 
+                    <button
                       onClick={() => navigate('/leads')}
                       className="flex-1 py-1.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-300 text-xs font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-600 transition-colors flex items-center justify-center gap-1"
                     >
@@ -344,25 +346,26 @@ export function Dashboard() {
                   </div>
                 </div>
               )) : (
-                <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
-                  <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
-                    <Users className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
-                  </div>
-                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Sem leads recentes</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-[220px] leading-relaxed">
-                    Sua base de leads está vazia. Comece prospectando novos clientes para movimentar sua esteira.
-                  </p>
-                  <button 
-                    onClick={() => navigate('/leads')}
-                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
-                  >
-                    Adicionar Novo Lead
-                  </button>
+                <div className="h-full flex items-center justify-center">
+                  <EmptyState
+                    icon={Users}
+                    title="Sem leads recentes"
+                    message="Sua base de leads está vazia. Comece prospectando novos clientes para movimentar sua esteira."
+                    action={
+                      <button
+                        onClick={() => navigate('/leads')}
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                      >
+                        Adicionar Novo Lead
+                      </button>
+                    }
+                    className="border-none shadow-none bg-transparent"
+                  />
                 </div>
               )}
             </div>
             <div className="p-4 border-t border-slate-100 dark:border-slate-700">
-              <button 
+              <button
                 onClick={() => navigate('/leads')}
                 className="w-full text-center text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
               >
@@ -378,7 +381,7 @@ export function Dashboard() {
               <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 mb-4">
                 <Target className="w-5 h-5 text-emerald-500" /> Metas do Mês
               </h3>
-              
+
               <div className="space-y-4">
                 <div>
                   <div className="flex justify-between text-sm mb-1">
@@ -432,25 +435,26 @@ export function Dashboard() {
                     </div>
                   </div>
                 )) : (
-                  <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
-                    <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
-                      <TrendingUp className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
-                    </div>
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Nenhuma negociação ativa</h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-[220px] leading-relaxed">
-                      Você ainda não possui negociações em andamento. Converta um lead para iniciar.
-                    </p>
-                    <button 
-                      onClick={() => navigate('/esteira')}
-                      className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
-                    >
-                      Acessar Esteira Digital
-                    </button>
+                  <div className="h-full flex items-center justify-center">
+                    <EmptyState
+                      icon={TrendingUp}
+                      title="Nenhuma negociação ativa"
+                      message="Você ainda não possui negociações em andamento. Converta um lead para iniciar."
+                      action={
+                        <button
+                          onClick={() => navigate('/esteira')}
+                          className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                        >
+                          Acessar Esteira Digital
+                        </button>
+                      }
+                      className="border-none shadow-none bg-transparent"
+                    />
                   </div>
                 )}
               </div>
               <div className="p-4 border-t border-slate-100 dark:border-slate-700 mt-auto">
-                <button 
+                <button
                   onClick={() => navigate('/esteira')}
                   className="w-full text-center text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
                 >

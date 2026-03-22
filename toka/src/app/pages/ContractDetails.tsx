@@ -32,6 +32,7 @@ import { toast } from "sonner";
 
 import { invoiceService } from "../services/invoice.service";
 import { Invoice } from "../types";
+import { EmptyState } from "../components/ui/EmptyState";
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
@@ -451,55 +452,58 @@ export function ContractDetails() {
                     Condições de Pagamento
                   </h3>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm whitespace-nowrap">
-                    <thead className="bg-white text-slate-500 border-b border-slate-200">
-                      <tr>
-                        <th className="px-6 py-4 font-medium">Parcela</th>
-                        <th className="px-6 py-4 font-medium">Vencimento</th>
-                        <th className="px-6 py-4 font-medium">Valor</th>
-                        <th className="px-6 py-4 font-medium">Status</th>
-                        <th className="px-6 py-4 font-medium text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {invoices.length === 0 ? (
+                {invoices.length === 0 ? (
+                  <EmptyState
+                    icon={DollarSign}
+                    title="Nenhuma parcela gerada"
+                    message="Ainda não foram geradas parcelas para este contrato."
+                    className="border-none bg-transparent my-6"
+                  />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm whitespace-nowrap">
+                      <thead className="bg-white text-slate-500 border-b border-slate-200">
                         <tr>
-                          <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
-                            Nenhuma parcela gerada.
-                          </td>
+                          <th className="px-6 py-4 font-medium">Parcela</th>
+                          <th className="px-6 py-4 font-medium">Vencimento</th>
+                          <th className="px-6 py-4 font-medium">Valor</th>
+                          <th className="px-6 py-4 font-medium">Status</th>
+                          <th className="px-6 py-4 font-medium text-right">Ação</th>
                         </tr>
-                      ) : invoices.map((inv, index) => (
-                        <tr key={inv.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-4 font-medium text-slate-900">{index + 1}/{invoices.length}</td>
-                          <td className="px-6 py-4 text-slate-600">
-                            {new Date(inv.due_date).toLocaleDateString('pt-BR')}
-                          </td>
-                          <td className="px-6 py-4 font-medium text-slate-900">{formatCurrency(inv.amount)}</td>
-                          <td className="px-6 py-4">
-                            <span className={clsx(
-                              "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
-                              inv.status === 'PAID' ? "bg-green-50 text-green-700 border-green-200" :
-                                inv.status === 'OVERDUE' ? "bg-rose-50 text-rose-700 border-rose-200" :
-                                  "bg-amber-50 text-amber-700 border-amber-200"
-                            )}>
-                              {inv.status === 'PAID' && <CheckCircle2 className="w-3 h-3" />}
-                              {inv.status === 'PENDING' as any && <Clock className="w-3 h-3" />}
-                              {inv.status === 'PAID' ? 'Pago' : inv.status === 'OVERDUE' ? 'Atrasado' : 'Pendente'}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            {inv.status === 'PAID' ? (
-                              <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Ver Recibo</button>
-                            ) : (
-                              <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Gerar Boleto</button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {invoices.map((inv, index) => (
+                          <tr key={inv.id} className="hover:bg-slate-50/50 transition-colors">
+                            <td className="px-6 py-4 font-medium text-slate-900">{index + 1}/{invoices.length}</td>
+                            <td className="px-6 py-4 text-slate-600">
+                              {new Date(inv.due_date).toLocaleDateString('pt-BR')}
+                            </td>
+                            <td className="px-6 py-4 font-medium text-slate-900">{formatCurrency(inv.amount)}</td>
+                            <td className="px-6 py-4">
+                              <span className={clsx(
+                                "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
+                                inv.status === 'PAID' ? "bg-green-50 text-green-700 border-green-200" :
+                                  inv.status === 'OVERDUE' ? "bg-rose-50 text-rose-700 border-rose-200" :
+                                    "bg-amber-50 text-amber-700 border-amber-200"
+                              )}>
+                                {inv.status === 'PAID' && <CheckCircle2 className="w-3 h-3" />}
+                                {inv.status === 'PENDING' as any && <Clock className="w-3 h-3" />}
+                                {inv.status === 'PAID' ? 'Pago' : inv.status === 'OVERDUE' ? 'Atrasado' : 'Pendente'}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              {inv.status === 'PAID' ? (
+                                <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Ver Recibo</button>
+                              ) : (
+                                <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Gerar Boleto</button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </motion.div>
           )}
@@ -527,11 +531,12 @@ export function ContractDetails() {
                 </div>
 
                 {documents.length === 0 ? (
-                  <div className="p-12 text-center">
-                    <Upload className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-                    <p className="text-slate-500 font-medium">Nenhum documento anexado</p>
-                    <p className="text-xs text-slate-400 mt-1">Clique em "Adicionar Documento" para enviar arquivos.</p>
-                  </div>
+                  <EmptyState
+                    icon={Upload}
+                    title="Nenhum documento anexado"
+                    message="Clique em 'Adicionar Documento' para enviar arquivos."
+                    className="border-none bg-transparent my-6"
+                  />
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-6">
                     {documents.map((doc) => {
