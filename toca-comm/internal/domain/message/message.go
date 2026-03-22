@@ -83,6 +83,8 @@ type Message struct {
 	ContentType string       `json:"content_type" bson:"contenttype"` // "text", "image", "file"
 	Attachments []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`
 	Reactions   []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`
+	Mentions    []string     `json:"mentions,omitempty" bson:"mentions,omitempty"` // Account IDs
+	Hashtags    []string     `json:"hashtags,omitempty" bson:"hashtags,omitempty"` // Strings
 	ReplyToID   string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
 	SentAt      time.Time `json:"sent_at" bson:"sentat"`
 	ReadBy      []string     `json:"read_by" bson:"readby"` // Account IDs who read the message

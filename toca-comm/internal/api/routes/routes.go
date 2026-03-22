@@ -35,6 +35,9 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// WebSocket endpoint
 	v1.GET("/ws", authMiddleware, wsHandler.ServeWS)
 
+	// Autocomplete endpoint
+	v1.GET("/autocomplete", authMiddleware, msgHandler.Autocomplete)
+
 	// Authenticated messaging endpoints
 	channels := v1.Group("/channels", authMiddleware)
 	{

@@ -178,6 +178,9 @@ export function Messages() {
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ msg: Message; x: number; y: number } | null>(null);
 
+  // Autocomplete state
+  const [autocomplete, setAutocomplete] = useState<{ type: 'mention' | 'hashtag' | 'command' | null, query: string, position: number, results: any[] }>({ type: null, query: '', position: 0, results: [] });
+
   // New channel form
   const [newChannelName, setNewChannelName] = useState("");
   const [newChannelType, setNewChannelType] = useState<ChannelType>("group");
@@ -394,6 +397,107 @@ export function Messages() {
     messageService.markRead(activeChannelId).catch(() => {});
     // Polling removed in favor of WebSockets
   }, [activeChannelId, fetchMessages]);
+
+  // Autocomplete Logic
+  useEffect(() => {
+    if (!messageText) {
+      setAutocomplete({ type: null, query: '', position: 0, results: [] });
+      return;
+    }
+
+    const cursorPosition = textareaRef.current?.selectionStart || messageText.length;
+    const textBeforeCursor = messageText.slice(0, cursorPosition);
+    
+    // Check for triggers at the end of the text or after a space
+    const mentionMatch = textBeforeCursor.match(/(?:^|\s)@(\w*)$/);
+    const hashtagMatch = textBeforeCursor.match(/(?:^|\s)#(\w*)$/);
+    const commandMatch = textBeforeCursor.match(/^(\/\w*)$/); // Commands only at the beginning
+
+    let type: 'mention' | 'hashtag' | 'command' | null = null;
+    let query = '';
+
+    if (commandMatch) {
+      type = 'command';
+      query = commandMatch[1];
+    } else if (mentionMatch) {
+      type = 'mention';
+      query = mentionMatch[1];
+    } else if (hashtagMatch) {
+      type = 'hashtag';
+      query = hashtagMatch[1];
+    }
+
+    if (type) {
+      // Mock fetch results based on type and query
+      const fetchAutocomplete = async () => {
+        try {
+          // In a real app we'd call api.get(`/api/v1/autocomplete?type=${type}&query=${query}`)
+          let results: any[] = [];
+          if (type === 'command') {
+            results = [
+              { id: '/encerrar', name: '/encerrar', desc: 'Encerra o canal' },
+              { id: '/arquivar', name: '/arquivar', desc: 'Arquiva o canal' },
+              { id: '/ping', name: '/ping', desc: 'Testa conexão' },
+            ].filter(c => c.name.startsWith(query));
+          } else if (type === 'mention') {
+            results = [
+              { id: '1', name: 'João Corretor' },
+              { id: '2', name: 'Maria Silva' },
+              { id: '3', name: 'Carlos Admin' },
+            ].filter(u => u.name.toLowerCase().includes(query.toLowerCase()));
+          } else if (type === 'hashtag') {
+            results = [
+              { id: '1', name: 'urgente' },
+              { id: '2', name: 'contrato' },
+              { id: '3', name: 'proposta' },
+            ].filter(h => h.name.toLowerCase().includes(query.toLowerCase()));
+          }
+          setAutocomplete({ type, query, position: cursorPosition, results });
+        } catch (e) {}
+      };
+      fetchAutocomplete();
+    } else {
+      setAutocomplete({ type: null, query: '', position: 0, results: [] });
+    }
+  }, [messageText]);
+
+  const handleAutocompleteSelect = (selectedId: string, selectedName: string) => {
+    const { type, query } = autocomplete;
+    if (!type) return;
+
+    const cursorPosition = textareaRef.current?.selectionStart || messageText.length;
+    const textBeforeCursor = messageText.slice(0, cursorPosition);
+    const textAfterCursor = messageText.slice(cursorPosition);
+
+    let replacement = '';
+    let matchLength = 0;
+
+    if (type === 'command') {
+      replacement = selectedName + ' ';
+      matchLength = query.length; // Commands start with /
+    } else if (type === 'mention') {
+      replacement = `@${selectedName.replace(/\s+/g, '_')} `;
+      matchLength = query.length + 1; // +1 for the @
+    } else if (type === 'hashtag') {
+      replacement = `#${selectedName} `;
+      matchLength = query.length + 1; // +1 for the #
+    }
+
+    const newTextBeforeCursor = textBeforeCursor.slice(0, -matchLength) + replacement;
+    const newText = newTextBeforeCursor + textAfterCursor;
+    
+    setMessageText(newText);
+    setAutocomplete({ type: null, query: '', position: 0, results: [] });
+    
+    // Set focus back and adjust cursor position
+    setTimeout(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        const newCursorPos = newTextBeforeCursor.length;
+        textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
+      }
+    }, 0);
+  };
 
   // Auto-resize textarea
   useEffect(() => {
@@ -1604,6 +1708,40 @@ export function Messages() {
                   </button>
 
                   {/* Textarea */}
+                  {/* Autocomplete Popover */}
+                  <AnimatePresence>
+                    {autocomplete.type && autocomplete.results.length > 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 10 }}
+                        className="absolute bottom-full left-4 mb-2 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 w-64 max-h-60 overflow-y-auto z-50"
+                      >
+                        <div className="p-2 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
+                          <span className="text-xs font-semibold text-slate-500 uppercase">
+                            {autocomplete.type === 'mention' ? 'Mencionar Usuário' : autocomplete.type === 'hashtag' ? 'Tags Populares' : 'Comandos'}
+                          </span>
+                        </div>
+                        <ul className="p-1">
+                          {autocomplete.results.map((result) => (
+                            <li key={result.id}>
+                              <button
+                                onClick={() => handleAutocompleteSelect(result.id, result.name)}
+                                className="w-full text-left px-3 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-700 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg flex items-center justify-between transition-colors"
+                              >
+                                <span className="font-medium">
+                                  {autocomplete.type === 'mention' ? '@' : autocomplete.type === 'hashtag' ? '#' : ''}
+                                  {result.name}
+                                </span>
+                                {result.desc && <span className="text-xs text-slate-400">{result.desc}</span>}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
                   <textarea
                     ref={textareaRef}
                     rows={1}

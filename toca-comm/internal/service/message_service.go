@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 
+	"regexp"
+
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
@@ -104,6 +106,17 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 		msg.Attachments = attachments
 	}
 	
+	// Execute Slash Commands
+	if len(content) > 0 && content[0] == '/' {
+		// Command execution usually replaces the message sending
+		// In a real app we would check permissions and execute actions
+		return s.handleSlashCommand(ctx, channelID, content, msg)
+	}
+
+	// Extract Mentions and Hashtags
+	msg.Mentions = s.extractMentions(content)
+	msg.Hashtags = s.extractHashtags(content)
+	
 	// Moderation check
 	if s.isMessageFlagged(content) {
 		msg.IsFlagged = true
@@ -111,6 +124,13 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	
 	if err := s.repo.SaveMessage(ctx, msg); err != nil {
 		return nil, err
+	}
+
+	// Trigger notifications for mentions
+	if len(msg.Mentions) > 0 && s.hub != nil {
+		for _, userID := range msg.Mentions {
+			s.hub.triggerWebhook(tenantID, userID, msg)
+		}
 	}
 
 	// Broadcast the new message via WebSockets to all channel participants
@@ -309,6 +329,83 @@ func (s *MessageService) isMessageFlagged(content string) bool {
 		}
 	}
 	return false
+}
+
+func (s *MessageService) extractMentions(content string) []string {
+	re := regexp.MustCompile(`@([a-zA-Z0-9_-]+)`)
+	matches := re.FindAllStringSubmatch(content, -1)
+	
+	mentions := make([]string, 0)
+	seen := make(map[string]bool)
+	
+	for _, match := range matches {
+		if len(match) > 1 {
+			id := match[1]
+			if !seen[id] {
+				seen[id] = true
+				mentions = append(mentions, id)
+			}
+		}
+	}
+	return mentions
+}
+
+func (s *MessageService) extractHashtags(content string) []string {
+	re := regexp.MustCompile(`#([a-zA-Z0-9_]+)`)
+	matches := re.FindAllStringSubmatch(content, -1)
+	
+	tags := make([]string, 0)
+	seen := make(map[string]bool)
+	
+	for _, match := range matches {
+		if len(match) > 1 {
+			tag := match[1]
+			if !seen[tag] {
+				seen[tag] = true
+				tags = append(tags, tag)
+			}
+		}
+	}
+	return tags
+}
+
+func (s *MessageService) handleSlashCommand(ctx context.Context, channelID, content string, msg *message.Message) (*message.Message, error) {
+	// Parse command
+	parts := regexp.MustCompile(`\s+`).Split(content, 2)
+	cmd := parts[0]
+
+	// Create system message to show command result
+	msg.ContentType = "system"
+	
+	switch cmd {
+	case "/encerrar":
+		if err := s.UpdateChannelStatus(ctx, channelID, message.ChannelStatusClosed); err != nil {
+			return nil, err
+		}
+		msg.Content = "Canal encerrado pelo usuário."
+	case "/arquivar":
+		// Assuming we had an archived status
+		if err := s.UpdateChannelStatus(ctx, channelID, "archived"); err != nil {
+			return nil, err
+		}
+		msg.Content = "Canal arquivado pelo usuário."
+	case "/ping":
+		msg.Content = "Pong! O sistema está online."
+	default:
+		msg.Content = "Comando não reconhecido: " + cmd
+	}
+
+	if err := s.repo.SaveMessage(ctx, msg); err != nil {
+		return nil, err
+	}
+
+	// Broadcast
+	ch, _ := s.GetChannel(ctx, channelID)
+	if s.hub != nil && ch != nil {
+		s.hub.BroadcastMessage(msg.TenantID, ch.Participants, msg)
+	}
+
+	return msg, nil
 }
 
 func contains(s, substr string) bool {

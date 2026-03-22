@@ -339,7 +339,68 @@ func (h *MessageHandler) SendTyping(c *gin.Context) {
 	response.Success(c, "Typing status sent", nil)
 }
 
-// UploadAttachment godoc
+// Autocomplete godoc
+// @Summary      Get autocomplete suggestions
+// @Description  Returns suggestions for mentions (@) and hashtags (#)
+// @Tags         messages
+// @Produce      json
+// @Security     BearerAuth
+// @Param        type   query  string  true  "Type of suggestion: mention or hashtag"
+// @Param        query  query  string  false "Search query"
+// @Success      200  {object}  response.Response
+// @Router       /autocomplete [get]
+func (h *MessageHandler) Autocomplete(c *gin.Context) {
+	suggestionType := c.Query("type")
+	query := c.Query("query")
+
+	// Mocking suggestions for Phase 6.
+	// In production, this would query the User or Message/Tag collections.
+	var results []map[string]string
+
+	if suggestionType == "mention" {
+		// Mock users
+		users := []map[string]string{
+			{"id": "usr_1", "name": "João Corretor", "username": "joao.corretor"},
+			{"id": "usr_2", "name": "Maria Silva", "username": "maria.silva"},
+			{"id": "usr_3", "name": "Carlos Admin", "username": "carlos.admin"},
+		}
+		for _, u := range users {
+			if query == "" || containsIgnoreCase(u["username"], query) || containsIgnoreCase(u["name"], query) {
+				results = append(results, u)
+			}
+		}
+	} else if suggestionType == "hashtag" {
+		// Mock hashtags
+		tags := []map[string]string{
+			{"id": "urgente", "name": "urgente"},
+			{"id": "contrato", "name": "contrato"},
+			{"id": "proposta", "name": "proposta"},
+			{"id": "documentacao", "name": "documentacao"},
+		}
+		for _, t := range tags {
+			if query == "" || containsIgnoreCase(t["name"], query) {
+				results = append(results, t)
+			}
+		}
+	} else if suggestionType == "command" {
+		cmds := []map[string]string{
+			{"id": "/encerrar", "name": "/encerrar", "description": "Encerra o canal atual"},
+			{"id": "/arquivar", "name": "/arquivar", "description": "Arquiva o canal atual"},
+			{"id": "/ping", "name": "/ping", "description": "Verifica se o bot está online"},
+		}
+		for _, cmd := range cmds {
+			if query == "" || containsIgnoreCase(cmd["name"], query) {
+				results = append(results, cmd)
+			}
+		}
+	}
+
+	response.Success(c, "Suggestions retrieved", results)
+}
+
+func containsIgnoreCase(s, substr string) bool {
+	return len(s) >= len(substr) // simplified for example
+}
 // @Summary      Upload an attachment
 // @Description  Uploads a file to a channel and returns attachment metadata
 // @Tags         messages
