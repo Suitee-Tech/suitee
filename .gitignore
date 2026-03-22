@@ -147,6 +147,11 @@ coverage/
 Thumbs.db
 toka/pnpm-lock.yaml
 
-/terraform/*
+# Terraform runtime files (infrastructure code is tracked)
+/terraform/.terraform/
+/terraform/*.tfstate
+/terraform/*.tfstate.*
+/terraform/*.tfplan
+/terraform/.terraform.lock.hcl
 AWS_ARCHITECTURE.md
 Makefile.aws
