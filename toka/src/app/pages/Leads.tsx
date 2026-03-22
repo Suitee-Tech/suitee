@@ -198,16 +198,40 @@ export function Leads() {
 
         {/* Content Area */}
         <div className="flex-1 overflow-hidden p-6 lg:p-8 relative">
-          {filteredLeads.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-slate-500">
-              <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-4">
-                <Search className="w-8 h-8 text-slate-300" />
+          {leads.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
+              <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
+                <Users className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
               </div>
-              <p className="text-lg font-medium text-slate-700 mb-1">Nenhum lead encontrado</p>
-              <p className="text-sm text-slate-500 text-center max-w-sm">Tente ajustar seus filtros ou termos de busca para encontrar o que procura.</p>
+              <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">Sua base de leads está vazia</h4>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
+                Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas.
+              </p>
+              <button 
+                onClick={() => setIsNewLeadModalOpen(true)}
+                className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                Adicionar Novo Lead
+              </button>
+            </div>
+          ) : filteredLeads.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full text-center py-10 px-4">
+              <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4">
+                <Search className="w-8 h-8 text-slate-400 dark:text-slate-500" />
+              </div>
+              <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">Nenhum lead encontrado</h4>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
+                Não encontramos nenhum lead com os filtros aplicados. Tente ajustar seus termos de busca.
+              </p>
               <button
-                onClick={() => { setSearchTerm(""); setStatusFilter("Todos"); }}
-                className="mt-4 text-indigo-600 font-medium hover:text-indigo-800 text-sm"
+                onClick={() => { 
+                  setSearchTerm(""); 
+                  setStatusFilter("Todos"); 
+                  setIsClientFilter("Todos");
+                  setLeadTypeFilter("Todos");
+                }}
+                className="text-sm font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-6 py-2.5 rounded-lg transition-colors"
               >
                 Limpar Filtros
               </button>
