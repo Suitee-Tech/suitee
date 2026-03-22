@@ -1188,11 +1188,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
       if (updates.budget !== undefined || updates.property !== undefined) {
         const currentLead = leads.find(l => l.id === id);
-        dto.property_interest = {
-          type: 'OTHER',
-          preferred_location: updates.property || currentLead?.property,
-          price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 }
-        };
+        const isCaptacao = updates.leadType === 'captacao' || currentLead?.leadType === 'captacao';
+
+        if (isCaptacao) {
+          dto.captacao_property_id = updates.property || currentLead?.property;
+          // Also set the role to owner if not set
+          dto.role = 'owner';
+        } else {
+          dto.property_interest = {
+            type: 'OTHER',
+            preferred_location: updates.property || currentLead?.property,
+            price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 }
+          };
+        }
       }
 
       await leadService.update(id, dto);
@@ -1456,6 +1464,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       // Replace temp with real
       setProperties(prev => prev.map(p => p.id === tempId ? createdProp : p));
 
+      // Sincronizar o lead (proprietário) com o imóvel recém criado
+      if (dto.owners && dto.owners.length > 0) {
+        for (const owner of dto.owners) {
+          const ownerLead = leads.find(l => l.id === owner.id);
+          // Atualiza o lead com o ID do imóvel recém-criado
+          if (ownerLead && ownerLead.property !== createdProp.id) {
+            await updateLead(owner.id, { property: createdProp.id, leadType: 'captacao' });
+          }
+        }
+      }
+
       setAuditLog(prev => [...prev, {
         id: `AUD-${Date.now()}-pa`,
         entityType: 'property',
@@ -1520,13 +1539,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       // The backend uses the same struct for Create and Update (UpdatePropertyRequest = CreatePropertyRequest)
       // This means all `binding:"required"` fields from creation must be provided in the PUT request.
       // So we build a full DTO instead of a partial one.
-      
+
       const dto: UpdatePropertyDTO = {
         title: updates.title !== undefined ? updates.title : oldProp.title,
         description: updates.description !== undefined ? updates.description : (oldProp.description || oldProp.title),
         status: propertyStatusMap[updates.status !== undefined ? updates.status : oldProp.status] || 'prospecting',
         publication_status: 'draft', // Required by backend
-        property_type: propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment', // Required
+        property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment') as any, // Required
         listing_type: 'sale', // Required
         condition: 'used', // Required
         address: updates.address ? {
@@ -1553,16 +1572,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           country: oldProp.address.country || 'Brasil',
           countryCode: oldProp.address.countryCode || 'BR',
         } as any,
-        pricing: { 
-          sale_price: { current_amount: updates.price !== undefined ? updates.price : oldProp.price },
-          condominium_fee: (updates.condominiumFee !== undefined ? updates.condominiumFee : oldProp.condominiumFee) ? { current_amount: updates.condominiumFee !== undefined ? updates.condominiumFee : oldProp.condominiumFee } : undefined,
-          property_tax: (updates.propertyTax !== undefined ? updates.propertyTax : oldProp.propertyTax) ? { current_amount: updates.propertyTax !== undefined ? updates.propertyTax : oldProp.propertyTax } : undefined,
+        pricing: {
+          sale_price: { current_amount: updates.price ?? oldProp.price, original_amount: updates.price ?? oldProp.price, currency: 'BRL' },
+          condominium_fee: (updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined) ? { current_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0, original_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0, currency: 'BRL' } : undefined,
+          property_tax: (updates.propertyTax !== undefined || oldProp.propertyTax !== undefined) ? { current_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0, original_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0, currency: 'BRL' } : undefined,
         },
-        areas: { 
-          total_area_m2: updates.area !== undefined ? updates.area : oldProp.area, 
-          usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area 
+        areas: {
+          total_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
+          usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area
         },
-        features: { 
+        features: {
           bedrooms: updates.beds !== undefined ? updates.beds : oldProp.beds,
           bathrooms: updates.baths !== undefined ? updates.baths : oldProp.baths,
           suites: updates.suites !== undefined ? updates.suites : (oldProp.suites || 0),
@@ -1602,8 +1621,25 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       }
 
       await propertyService.update(id, dto);
+
+      // Sincronizar o lead (proprietário) com o imóvel recém adicionado
+      if (dto.owners && dto.owners.length > 0) {
+        for (const owner of dto.owners) {
+          const ownerLead = leads.find(l => l.id === owner.id);
+          // Atualiza apenas se o lead ainda não estiver vinculado a este imóvel
+          if (ownerLead && ownerLead.property !== id) {
+            await updateLead(owner.id, { property: id, leadType: 'captacao' });
+          }
+        }
+      }
+
+      // Re-fetch to guarantee latest sync
+      await fetchProperties();
+
+      toast.success("Imóvel atualizado com sucesso!");
     } catch (error) {
       console.error("Erro ao atualizar imóvel:", error);
+      toast.error("Erro ao atualizar imóvel.");
       fetchProperties();
     }
   };
