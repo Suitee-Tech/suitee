@@ -318,7 +318,51 @@ func (s *MessageService) GetMetrics(ctx context.Context) (*message.Metrics, erro
 	return s.repo.GetMetrics(ctx, tenantID)
 }
 
-// isMessageFlagged checks for offensive words (simple moderation)
+// SearchMessages performs a global search across channels
+func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, 0, errors.New("tenant ID is required")
+	}
+
+	if limit <= 0 {
+		limit = 50
+	}
+
+	return s.repo.SearchMessages(ctx, tenantID, query, channelID, hashtag, mention, limit, offset)
+}
+
+// TogglePinMessage pins or unpins a message
+func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messageID string, pin bool) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.repo.UpdateMessagePinStatus(ctx, messageID, channelID, tenantID, pin); err != nil {
+		return err
+	}
+
+	// Broadcast the update
+	if s.hub != nil {
+		eventType := "message_pinned"
+		if !pin {
+			eventType = "message_unpinned"
+		}
+		s.hub.BroadcastEvent(tenantID, ch.Participants, eventType, map[string]interface{}{
+			"channel_id": channelID,
+			"message_id": messageID,
+			"is_pinned":  pin,
+		})
+	}
+
+	return nil
+}
 func (s *MessageService) isMessageFlagged(content string) bool {
 	// Simple mock implementation
 	// In production, this would use a more sophisticated algorithm or external service

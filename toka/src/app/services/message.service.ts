@@ -41,6 +41,7 @@ export interface Message {
   content: string;
   content_type: ContentType;
   attachments?: Attachment[];
+  reply_to_id?: string;
   reply_to?: {
     id: string;
     sender_name: string;
@@ -199,9 +200,18 @@ class MessageService {
     await api.delete(`${this.baseUrl}/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`);
   }
 
-  async searchMessages(channelId: string, query: string): Promise<Message[]> {
-    const response = await api.get<{ data: Message[] }>(`${this.baseUrl}/${channelId}/messages/search?q=${encodeURIComponent(query)}`);
-    return response.data?.data || [];
+  async searchMessages(query: string, channelId?: string, hashtag?: string, mention?: string) {
+    let url = `/api/v1/messages/search?q=${encodeURIComponent(query)}`;
+    if (channelId) url += `&channelId=${channelId}`;
+    if (hashtag) url += `&hashtag=${encodeURIComponent(hashtag)}`;
+    if (mention) url += `&mention=${encodeURIComponent(mention)}`;
+    const response = await api.get(url);
+    return response.data?.data?.messages || [];
+  }
+
+  async togglePinMessage(channelId: string, messageId: string, isPinned: boolean) {
+    const response = await api.patch(`/api/v1/channels/${channelId}/messages/${messageId}/pin`, { is_pinned: isPinned });
+    return response.data;
   }
 
   // ── Read status ──

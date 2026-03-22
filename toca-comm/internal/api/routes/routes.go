@@ -39,6 +39,8 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	v1.GET("/autocomplete", authMiddleware, msgHandler.Autocomplete)
 
 	// Authenticated messaging endpoints
+	v1.GET("/messages/search", authMiddleware, msgHandler.SearchMessages)
+	
 	channels := v1.Group("/channels", authMiddleware)
 	{
 		channels.POST("", msgHandler.CreateChannel)
@@ -49,6 +51,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		channels.GET("/:id/messages", msgHandler.GetMessages)
 		channels.POST("/:id/messages/:messageId/reactions", msgHandler.AddReaction)
 		channels.DELETE("/:id/messages/:messageId/reactions/:emoji", msgHandler.RemoveReaction)
+		channels.PATCH("/:id/messages/:messageId/pin", msgHandler.TogglePinMessage)
 		channels.POST("/:id/typing", msgHandler.SendTyping)
 		channels.POST("/:id/read", msgHandler.MarkRead)
 		channels.POST("/:id/participants", msgHandler.AddParticipant)
