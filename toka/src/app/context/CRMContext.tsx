@@ -1514,12 +1514,22 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     });
 
     try {
-      const dto: UpdatePropertyDTO = {};
-      if (updates.title !== undefined) dto.title = updates.title;
-      if (updates.description !== undefined) dto.description = updates.description;
-      if (updates.status !== undefined) dto.status = propertyStatusMap[updates.status];
-      if (updates.address) {
-        dto.address = {
+      const oldProp = properties.find(p => p.id === id);
+      if (!oldProp) throw new Error("Property not found");
+
+      // The backend uses the same struct for Create and Update (UpdatePropertyRequest = CreatePropertyRequest)
+      // This means all `binding:"required"` fields from creation must be provided in the PUT request.
+      // So we build a full DTO instead of a partial one.
+      
+      const dto: UpdatePropertyDTO = {
+        title: updates.title !== undefined ? updates.title : oldProp.title,
+        description: updates.description !== undefined ? updates.description : (oldProp.description || oldProp.title),
+        status: propertyStatusMap[updates.status !== undefined ? updates.status : oldProp.status] || 'prospecting',
+        publication_status: 'draft', // Required by backend
+        property_type: propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment', // Required
+        listing_type: 'sale', // Required
+        condition: 'used', // Required
+        address: updates.address ? {
           street: updates.address.street,
           number: updates.address.number,
           complement: updates.address.complement || '',
@@ -1531,34 +1541,64 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           country: updates.address.country || 'Brasil',
           countryCode: updates.address.countryCode || 'BR',
           formatted_address: formatPropertyAddress(updates.address)
-        } as any;
-      }
-      
-      // Update pricing logic to not overwrite other fields if they exist
-      if (updates.price !== undefined || updates.condominiumFee !== undefined || updates.propertyTax !== undefined) {
-        dto.pricing = { 
-          sale_price: updates.price !== undefined ? { current_amount: updates.price } : undefined,
-          condominium_fee: updates.condominiumFee !== undefined ? { current_amount: updates.condominiumFee } : undefined,
-          property_tax: updates.propertyTax !== undefined ? { current_amount: updates.propertyTax } : undefined,
+        } as any : {
+          street: oldProp.address.street,
+          number: oldProp.address.number,
+          complement: oldProp.address.complement || '',
+          neighborhood: oldProp.address.neighborhood,
+          city: oldProp.address.city,
+          state: oldProp.address.state,
+          stateCode: oldProp.address.stateCode,
+          postal_code: oldProp.address.postalCode,
+          country: oldProp.address.country || 'Brasil',
+          countryCode: oldProp.address.countryCode || 'BR',
+        } as any,
+        pricing: { 
+          sale_price: { current_amount: updates.price !== undefined ? updates.price : oldProp.price },
+          condominium_fee: (updates.condominiumFee !== undefined ? updates.condominiumFee : oldProp.condominiumFee) ? { current_amount: updates.condominiumFee !== undefined ? updates.condominiumFee : oldProp.condominiumFee } : undefined,
+          property_tax: (updates.propertyTax !== undefined ? updates.propertyTax : oldProp.propertyTax) ? { current_amount: updates.propertyTax !== undefined ? updates.propertyTax : oldProp.propertyTax } : undefined,
+        },
+        areas: { 
+          total_area_m2: updates.area !== undefined ? updates.area : oldProp.area, 
+          usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area 
+        },
+        features: { 
+          bedrooms: updates.beds !== undefined ? updates.beds : oldProp.beds,
+          bathrooms: updates.baths !== undefined ? updates.baths : oldProp.baths,
+          suites: updates.suites !== undefined ? updates.suites : (oldProp.suites || 0),
+          parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : (oldProp.parkingSpaces || 0)
+        } as any,
+        amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
+      };
+
+      const finalOwners = updates.owners !== undefined ? updates.owners : oldProp.owners;
+      if (finalOwners && finalOwners.length > 0) {
+        dto.owners = finalOwners.map(o => ({
+          id: o.id,
+          type: "person",
+          percentage: o.percentage || 0
+        }));
+        dto.owner = {
+          id: finalOwners[0].id,
+          type: "person",
+          percentage: finalOwners[0].percentage || 0
         };
+      } else {
+        dto.owners = [];
+        dto.owner = { id: "", type: "person" };
       }
 
-      if (updates.area !== undefined) {
-        dto.areas = { total_area_m2: updates.area, usable_area_m2: updates.area };
-      }
-      
-      if (updates.beds !== undefined || updates.baths !== undefined || updates.suites !== undefined || updates.parkingSpaces !== undefined) {
-        dto.features = { 
-          ...dto.features, 
-          bedrooms: updates.beds ?? 0,
-          bathrooms: updates.baths ?? 0,
-          suites: updates.suites ?? 0,
-          parking_spaces: updates.parkingSpaces ?? 0
-        } as any;
-      }
-
-      if (updates.amenities !== undefined) {
-        dto.amenities = updates.amenities;
+      const finalBrokers = updates.capturingBrokers !== undefined ? updates.capturingBrokers : oldProp.capturingBrokers;
+      if (finalBrokers && finalBrokers.length > 0) {
+        dto.capturing_brokers = finalBrokers.map(b => ({
+          id: b.id,
+          role: b.role as any,
+          captured_at: new Date().toISOString()
+        }));
+        dto.broker = { id: finalBrokers[0].id };
+      } else {
+        dto.capturing_brokers = [];
+        dto.broker = { id: "" };
       }
 
       await propertyService.update(id, dto);

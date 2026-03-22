@@ -76,6 +76,11 @@ export interface OwnerRef {
   since?: string;
 }
 
+export interface BrokerRef {
+  id: string;
+  creci?: string;
+}
+
 /** Capturing broker reference with role and capture date */
 export interface CapturingBrokerRef {
   id: string;
@@ -109,6 +114,8 @@ export interface PropertyDTO {
   media?: Media;
   /** Legacy single owner (backward compat) */
   owner?: OwnerRef;
+  /** Legacy single broker (backward compat) */
+  broker?: BrokerRef;
   /** Multiple owners with percentage — single source of truth */
   owners?: OwnerRef[];
   /** Capturing brokers with roles — registered at captação */

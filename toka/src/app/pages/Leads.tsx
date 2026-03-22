@@ -442,6 +442,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
   const { properties, agents } = useCRM();
   const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
   const [brokerComboOpen, setBrokerComboOpen] = useState(false);
+  const [propertyComboOpen, setPropertyComboOpen] = useState(false);
 
   const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm<LeadFormData>({
     resolver: zodResolver(leadSchema as any) as any,
@@ -459,6 +460,8 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
 
   const selectedBrokerId = watch("agentId");
   const selectedBroker = agents.find(a => a.id === selectedBrokerId);
+  const selectedPropertyId = watch("property");
+  const selectedProperty = properties.find(p => p.id === selectedPropertyId);
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value.replace(/\D/g, "");
@@ -666,15 +669,59 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">{propertyLabel}</label>
-            <select
-              {...register("property")}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
-            >
-              <option value="">Selecione um imovel (Opcional)</option>
-              {properties.map(p => (
-                <option key={p.id} value={p.id}>{p.title} (ID: {p.id})</option>
-              ))}
-            </select>
+            <Popover open={propertyComboOpen} onOpenChange={setPropertyComboOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                >
+                  {selectedProperty ? (
+                    <span className="truncate">{selectedProperty.title} (ID: {selectedProperty.displayId || selectedProperty.id})</span>
+                  ) : (
+                    <span className="text-slate-400">Selecione um imóvel (Opcional)</span>
+                  )}
+                  <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                <Command>
+                  <CommandInput placeholder="Buscar imóvel..." />
+                  <CommandList>
+                    <CommandEmpty>Nenhum imóvel encontrado.</CommandEmpty>
+                    <CommandGroup>
+                      <CommandItem
+                        value="nenhum"
+                        onSelect={() => {
+                          setValue("property", "");
+                          setPropertyComboOpen(false);
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <Check className={clsx("w-4 h-4 mr-2", !selectedPropertyId ? "opacity-100" : "opacity-0")} />
+                        <span className="italic text-slate-500">Nenhum imóvel vinculado</span>
+                      </CommandItem>
+                      {properties.map((p) => (
+                        <CommandItem
+                          key={p.id}
+                          value={`${p.title} ${p.displayId || p.id}`}
+                          onSelect={() => {
+                            setValue("property", p.id);
+                            setPropertyComboOpen(false);
+                          }}
+                          className="cursor-pointer"
+                        >
+                          <Check className={clsx("w-4 h-4 mr-2", selectedPropertyId === p.id ? "opacity-100" : "opacity-0")} />
+                          <div className="flex flex-col">
+                            <span className="font-medium">{p.title}</span>
+                            <span className="text-xs text-slate-500">ID: {p.displayId || p.id}</span>
+                          </div>
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

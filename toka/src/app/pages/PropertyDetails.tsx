@@ -18,10 +18,16 @@ import {
   Shield,
   Save,
   X,
-  Briefcase
+  Briefcase,
+  ChevronsUpDown,
+  Check,
+  Plus,
+  Trash2
 } from "lucide-react";
 import { PropertyStatus, Property, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 
 const getStatusColor = (status: PropertyStatus) => {
   switch (status) {
@@ -63,6 +69,9 @@ export function PropertyDetails() {
   const [property, setProperty] = useState<Property | null>(originalProperty || null);
   const [activeTab, setActiveTab] = useState<'details' | 'documents' | 'timeline' | 'financial'>('details');
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
+  
+  const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
+  const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
 
   // Sync if context updates
   useEffect(() => {
@@ -664,22 +673,110 @@ export function PropertyDetails() {
                     <Shield className="w-4 h-4" />
                     <h3 className="text-sm font-bold uppercase tracking-wider">Dados do Proprietário</h3>
                   </div>
+                  {isEditing && (
+                    <button
+                      onClick={() => setProperty(prev => prev ? { ...prev, owners: [...(prev.owners || []), { id: "", percentage: 100 }] } : prev)}
+                      className="text-xs flex items-center gap-1 text-amber-600 hover:text-amber-800 font-medium"
+                    >
+                      <Plus className="w-3 h-3" /> Adicionar
+                    </button>
+                  )}
                 </div>
                 
                 {property.owners && property.owners.length > 0 ? (
                   <div className="space-y-4">
                     {property.owners.map((ownerData, idx) => {
                       const ownerLead = leads.find(l => l.id === ownerData.id);
-                      if (!ownerLead) return null;
                       
                       return (
-                        <div key={idx} className="space-y-1">
-                          <p className="text-sm font-bold text-amber-900 flex items-center justify-between">
-                            {ownerLead.name}
-                            {ownerData.percentage && <span className="text-xs bg-amber-100 px-1.5 rounded text-amber-800">{ownerData.percentage}%</span>}
-                          </p>
-                          {ownerLead.phone && <p className="text-xs text-amber-700">{ownerLead.phone}</p>}
-                          {ownerLead.email && <p className="text-xs text-amber-700 truncate">{ownerLead.email}</p>}
+                        <div key={idx} className="space-y-2 relative">
+                          {isEditing ? (
+                            <div className="flex gap-2 items-start">
+                              <div className="flex-1">
+                                <Popover 
+                                  open={openOwnerCombobox[idx]} 
+                                  onOpenChange={(open) => setOpenOwnerCombobox(prev => ({ ...prev, [idx]: open }))}
+                                >
+                                  <PopoverTrigger asChild>
+                                    <button
+                                      type="button"
+                                      className="w-full flex items-center justify-between px-3 py-2 bg-white border border-amber-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none transition-all"
+                                    >
+                                      {ownerLead ? (
+                                        <span className="truncate">{ownerLead.name} {ownerLead.isClient ? '(Cliente)' : '(Lead)'}</span>
+                                      ) : (
+                                        <span className="text-slate-400">Selecione um proprietário...</span>
+                                      )}
+                                      <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                                    <Command>
+                                      <CommandInput placeholder="Buscar cliente..." />
+                                      <CommandList>
+                                        <CommandEmpty>Nenhum cliente encontrado.</CommandEmpty>
+                                        <CommandGroup>
+                                          {leads.map(lead => (
+                                            <CommandItem
+                                              key={lead.id}
+                                              value={lead.name}
+                                              onSelect={() => {
+                                                const newOwners = [...(property.owners || [])];
+                                                newOwners[idx] = { ...newOwners[idx], id: lead.id };
+                                                setProperty(prev => prev ? { ...prev, owners: newOwners } : prev);
+                                                setOpenOwnerCombobox(prev => ({ ...prev, [idx]: false }));
+                                              }}
+                                              className="cursor-pointer"
+                                            >
+                                              <Check className={clsx("w-4 h-4 mr-2", ownerData.id === lead.id ? "opacity-100" : "opacity-0")} />
+                                              <span>{lead.name} <span className="text-xs text-slate-400 ml-1">{lead.isClient ? '(Cliente)' : '(Lead)'}</span></span>
+                                            </CommandItem>
+                                          ))}
+                                        </CommandGroup>
+                                      </CommandList>
+                                    </Command>
+                                  </PopoverContent>
+                                </Popover>
+                              </div>
+                              <div className="w-20">
+                                <input
+                                  type="number"
+                                  placeholder="%"
+                                  value={ownerData.percentage || ''}
+                                  onChange={(e) => {
+                                    const newOwners = [...(property.owners || [])];
+                                    newOwners[idx] = { ...newOwners[idx], percentage: Number(e.target.value) };
+                                    setProperty(prev => prev ? { ...prev, owners: newOwners } : prev);
+                                  }}
+                                  className="w-full bg-white border border-amber-200 text-slate-900 text-sm rounded-md px-3 py-2 outline-none focus:ring-1 focus:ring-amber-500"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const newOwners = [...(property.owners || [])];
+                                  newOwners.splice(idx, 1);
+                                  setProperty(prev => prev ? { ...prev, owners: newOwners } : prev);
+                                }}
+                                className="p-2 text-slate-400 hover:text-rose-500 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              {ownerLead && (
+                                <>
+                                  <p className="text-sm font-bold text-amber-900 flex items-center justify-between">
+                                    {ownerLead.name}
+                                    {ownerData.percentage && <span className="text-xs bg-amber-100 px-1.5 rounded text-amber-800">{ownerData.percentage}%</span>}
+                                  </p>
+                                  {ownerLead.phone && <p className="text-xs text-amber-700">{ownerLead.phone}</p>}
+                                  {ownerLead.email && <p className="text-xs text-amber-700 truncate">{ownerLead.email}</p>}
+                                </>
+                              )}
+                            </>
+                          )}
                         </div>
                       );
                     })}
@@ -691,26 +788,127 @@ export function PropertyDetails() {
 
               {/* Capturing Brokers */}
               <div className="bg-indigo-50 rounded-2xl border border-indigo-100 p-5">
-                <div className="flex items-center gap-2 mb-3 text-indigo-800">
-                  <Briefcase className="w-4 h-4" />
-                  <h3 className="text-sm font-bold uppercase tracking-wider">Corretores (Captação)</h3>
+                <div className="flex items-center justify-between mb-3 text-indigo-800">
+                  <div className="flex items-center gap-2">
+                    <Briefcase className="w-4 h-4" />
+                    <h3 className="text-sm font-bold uppercase tracking-wider">Corretores (Captação)</h3>
+                  </div>
+                  {isEditing && (
+                    <button
+                      onClick={() => setProperty(prev => prev ? { ...prev, capturingBrokers: [...(prev.capturingBrokers || []), { id: "", role: "captador" }] } : prev)}
+                      className="text-xs flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-medium"
+                    >
+                      <Plus className="w-3 h-3" /> Adicionar
+                    </button>
+                  )}
                 </div>
                 
                 {property.capturingBrokers && property.capturingBrokers.length > 0 ? (
                   <div className="space-y-4">
                     {property.capturingBrokers.map((brokerData, idx) => {
                       const broker = agents.find(a => a.id === brokerData.id);
-                      if (!broker) return null;
                       
                       return (
-                        <div key={idx} className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-xs font-bold text-indigo-700">
-                            {broker.name.charAt(0)}
-                          </div>
-                          <div>
-                            <p className="text-sm font-bold text-indigo-900">{broker.name}</p>
-                            <p className="text-xs text-indigo-700 capitalize">{brokerData.role.replace('_', ' ')}</p>
-                          </div>
+                        <div key={idx} className="space-y-2 relative">
+                          {isEditing ? (
+                            <div className="flex gap-2 items-start">
+                              <div className="flex-1">
+                                <Popover 
+                                  open={openBrokerCombobox[idx]} 
+                                  onOpenChange={(open) => setOpenBrokerCombobox(prev => ({ ...prev, [idx]: open }))}
+                                >
+                                  <PopoverTrigger asChild>
+                                    <button
+                                      type="button"
+                                      className="w-full flex items-center justify-between px-3 py-2 bg-white border border-indigo-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                                    >
+                                      {broker ? (
+                                        <div className="flex items-center gap-2 truncate">
+                                          <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                                            {broker.name.charAt(0)}
+                                          </div>
+                                          <span className="truncate">{broker.name}</span>
+                                        </div>
+                                      ) : (
+                                        <span className="text-slate-400">Selecione um corretor...</span>
+                                      )}
+                                      <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                                    <Command>
+                                      <CommandInput placeholder="Buscar corretor..." />
+                                      <CommandList>
+                                        <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
+                                        <CommandGroup>
+                                          {agents.map(agent => (
+                                            <CommandItem
+                                              key={agent.id}
+                                              value={agent.name}
+                                              onSelect={() => {
+                                                const newBrokers = [...(property.capturingBrokers || [])];
+                                                newBrokers[idx] = { ...newBrokers[idx], id: agent.id };
+                                                setProperty(prev => prev ? { ...prev, capturingBrokers: newBrokers } : prev);
+                                                setOpenBrokerCombobox(prev => ({ ...prev, [idx]: false }));
+                                              }}
+                                              className="cursor-pointer"
+                                            >
+                                              <Check className={clsx("w-4 h-4 mr-2", brokerData.id === agent.id ? "opacity-100" : "opacity-0")} />
+                                              <div className="flex items-center gap-2">
+                                                <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                                                  {agent.name.charAt(0)}
+                                                </div>
+                                                <span>{agent.name}</span>
+                                              </div>
+                                            </CommandItem>
+                                          ))}
+                                        </CommandGroup>
+                                      </CommandList>
+                                    </Command>
+                                  </PopoverContent>
+                                </Popover>
+                              </div>
+                              <div className="w-28">
+                                <select
+                                  value={brokerData.role}
+                                  onChange={(e) => {
+                                    const newBrokers = [...(property.capturingBrokers || [])];
+                                    newBrokers[idx] = { ...newBrokers[idx], role: e.target.value };
+                                    setProperty(prev => prev ? { ...prev, capturingBrokers: newBrokers } : prev);
+                                  }}
+                                  className="w-full bg-white border border-indigo-200 text-slate-900 text-sm rounded-md px-2 py-2 outline-none focus:ring-1 focus:ring-indigo-500"
+                                >
+                                  <option value="captador">Captador</option>
+                                  <option value="co_captador">Co-Captador</option>
+                                </select>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const newBrokers = [...(property.capturingBrokers || [])];
+                                  newBrokers.splice(idx, 1);
+                                  setProperty(prev => prev ? { ...prev, capturingBrokers: newBrokers } : prev);
+                                }}
+                                className="p-2 text-slate-400 hover:text-rose-500 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              {broker && (
+                                <div className="flex items-center gap-3">
+                                  <div className="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-xs font-bold text-indigo-700">
+                                    {broker.name.charAt(0)}
+                                  </div>
+                                  <div>
+                                    <p className="text-sm font-bold text-indigo-900">{broker.name}</p>
+                                    <p className="text-xs text-indigo-700 capitalize">{brokerData.role.replace('_', ' ')}</p>
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
                         </div>
                       );
                     })}
