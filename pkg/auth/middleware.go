@@ -37,30 +37,28 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		}
 
 		authHeader := c.GetHeader("Authorization")
-		if authHeader == "" {
-			logger.Warn("Unauthorized access attempt: missing authorization header", map[string]interface{}{
+		tokenString := ""
+
+		if authHeader != "" {
+			parts := strings.Split(authHeader, " ")
+			if len(parts) == 2 && parts[0] == "Bearer" {
+				tokenString = parts[1]
+			}
+		} else {
+			// Fallback to query parameter for WebSockets
+			tokenString = c.Query("token")
+		}
+
+		if tokenString == "" {
+			logger.Warn("Unauthorized access attempt: missing token", map[string]interface{}{
 				"ip":     c.ClientIP(),
 				"path":   path,
 				"method": c.Request.Method,
 			})
-			response.Unauthorized(c, "authorization header is required")
+			response.Unauthorized(c, "authorization token is required")
 			c.Abort()
 			return
 		}
-
-		parts := strings.Split(authHeader, " ")
-		if len(parts) != 2 || parts[0] != "Bearer" {
-			logger.Warn("Unauthorized access attempt: invalid authorization format", map[string]interface{}{
-				"ip":     c.ClientIP(),
-				"path":   path,
-				"method": c.Request.Method,
-			})
-			response.Unauthorized(c, "authorization header format must be Bearer {token}")
-			c.Abort()
-			return
-		}
-
-		tokenString := parts[1]
 
 		token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
 			return []byte(cfg.JWTSecret), nil

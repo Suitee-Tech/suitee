@@ -10,7 +10,11 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
 	"github.com/oginoino/toca/toca-comm/internal/api/routes"
+	"github.com/oginoino/toca/toca-comm/internal/repository"
+	"github.com/oginoino/toca/toca-comm/internal/service"
 )
 
 // @title           Toca Comm API
@@ -36,8 +40,32 @@ func main() {
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
+	// Connect to MongoDB
+	mongoDB, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name)
+	if err != nil {
+		log.Fatalf("Failed to connect to MongoDB: %v", err)
+	}
+	defer func() {
+		if err := mongoDB.Close(context.Background()); err != nil {
+			log.Printf("Error closing MongoDB connection: %v", err)
+		}
+	}()
+
+	// Dependencies
+	notifService := service.NewNotificationService()
+	notifHandler := handlers.NewNotificationHandler(notifService)
+
+	hub := service.NewHub()
+	go hub.Run()
+
+	wsHandler := handlers.NewWebSocketHandler(hub)
+
+	msgRepo := repository.NewMongoMessageRepository(mongoDB.DB)
+	msgService := service.NewMessageService(msgRepo, hub)
+	msgHandler := handlers.NewMessageHandler(msgService)
+
 	// Setup Router
-	r := routes.SetupRouter(cfg)
+	r := routes.SetupRouter(cfg, msgHandler, notifHandler, wsHandler)
 
 	// Start Server
 	srv := &http.Server{

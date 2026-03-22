@@ -15,12 +15,9 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 		return errors.New("tenant ID is required")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	ch, ok := s.channels[channelID]
-	if !ok || ch.TenantID != tenantID {
-		return errors.New("channel not found")
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
 	}
 
 	// Check if already in channel
@@ -31,7 +28,7 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 	}
 
 	ch.Participants = append(ch.Participants, participantID)
-	return nil
+	return s.repo.UpdateChannelParticipants(ctx, channelID, ch.Participants)
 }
 
 // RemoveParticipant removes a participant from a channel
@@ -41,12 +38,9 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 		return errors.New("tenant ID is required")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	ch, ok := s.channels[channelID]
-	if !ok || ch.TenantID != tenantID {
-		return errors.New("channel not found")
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
 	}
 
 	var newParticipants []string
@@ -55,7 +49,10 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 			newParticipants = append(newParticipants, p)
 		}
 	}
-	ch.Participants = newParticipants
+	
+	if len(newParticipants) != len(ch.Participants) {
+		return s.repo.UpdateChannelParticipants(ctx, channelID, newParticipants)
+	}
 	return nil
 }
 
@@ -66,14 +63,10 @@ func (s *MessageService) UpdateChannelStatus(ctx context.Context, channelID stri
 		return errors.New("tenant ID is required")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	ch, ok := s.channels[channelID]
-	if !ok || ch.TenantID != tenantID {
-		return errors.New("channel not found")
+	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
 	}
 
-	ch.Status = status
-	return nil
+	return s.repo.UpdateChannelStatus(ctx, channelID, status)
 }
