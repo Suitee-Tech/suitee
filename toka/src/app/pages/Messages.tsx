@@ -56,6 +56,7 @@ import {
   type ChannelType,
   type Participant,
   type Reaction,
+  type Attachment,
 } from "../services/message.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
@@ -366,7 +367,9 @@ export function Messages() {
   const fetchMessages = useCallback(async (channelId: string) => {
     try {
       const data = await messageService.getMessages(channelId, 100, 0);
-      setMessages(data?.messages?.reverse() || []);
+      // The backend returns oldest first now. We don't need to reverse them here anymore.
+      // If the backend was returning newest first, we would reverse them so oldest is at the top and newest at the bottom.
+      setMessages(data?.messages || []);
     } catch {
       // silent
     }
@@ -627,7 +630,7 @@ export function Messages() {
     scrollToBottom();
 
     try {
-      let finalAttachments = [];
+      let finalAttachments: Attachment[] = [];
       if (currentAttachments.length > 0) {
         setIsUploading(true);
         // Upload all attachments first
