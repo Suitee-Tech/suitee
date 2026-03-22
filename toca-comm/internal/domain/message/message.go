@@ -85,7 +85,8 @@ type Message struct {
 	Reactions   []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`
 	ReplyToID   string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
 	SentAt      time.Time `json:"sent_at" bson:"sentat"`
-	ReadBy      []string  `json:"read_by" bson:"readby"` // Account IDs who read the message
+	ReadBy      []string     `json:"read_by" bson:"readby"` // Account IDs who read the message
+	IsFlagged   bool         `json:"is_flagged,omitempty" bson:"isflagged,omitempty"` // For moderation
 }
 
 // NewMessage creates a new Message with generated ID and timestamp
@@ -127,4 +128,13 @@ func NewTemplate(tenantID, name, category, content string, variables []string, c
 		CreatedBy: createdBy,
 		CreatedAt: time.Now(),
 	}
+}
+
+// Metrics represents chat system metrics for the dashboard
+type Metrics struct {
+	TotalMessages      int64   `json:"total_messages"`
+	TotalChannels      int64   `json:"total_channels"`
+	ActiveUsers        int64   `json:"active_users"`
+	FlaggedMessages    int64   `json:"flagged_messages"`
+	AvgResponseTimeMin float64 `json:"avg_response_time_minutes"`
 }

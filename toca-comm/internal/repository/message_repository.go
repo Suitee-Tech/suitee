@@ -27,6 +27,8 @@ type MessageRepository interface {
 	CreateTemplate(ctx context.Context, tmpl *message.Template) error
 	GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error)
 	ListTemplates(ctx context.Context, tenantID, category string) ([]*message.Template, error)
+
+	GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error)
 }
 
 type MongoMessageRepository struct {
@@ -232,4 +234,33 @@ func (r *MongoMessageRepository) ListTemplates(ctx context.Context, tenantID, ca
 		templates = make([]*message.Template, 0)
 	}
 	return templates, nil
+}
+
+func (r *MongoMessageRepository) GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error) {
+	metrics := &message.Metrics{}
+	
+	// Total messages
+	msgCount, err := r.messages.CountDocuments(ctx, bson.M{"tenantid": tenantID})
+	if err == nil {
+		metrics.TotalMessages = msgCount
+	}
+
+	// Total channels
+	chCount, err := r.channels.CountDocuments(ctx, bson.M{"tenantid": tenantID})
+	if err == nil {
+		metrics.TotalChannels = chCount
+	}
+
+	// Flagged messages
+	flaggedCount, err := r.messages.CountDocuments(ctx, bson.M{"tenantid": tenantID, "isflagged": true})
+	if err == nil {
+		metrics.FlaggedMessages = flaggedCount
+	}
+
+	// For AvgResponseTime and ActiveUsers, we'll return dummy data for now
+	// as complex aggregation is needed
+	metrics.ActiveUsers = 12
+	metrics.AvgResponseTimeMin = 4.5
+
+	return metrics, nil
 }

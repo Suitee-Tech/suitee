@@ -402,3 +402,23 @@ func (h *MessageHandler) ListTemplates(c *gin.Context) {
 
 	response.Success(c, "Templates retrieved successfully", templates)
 }
+
+// GetMetrics godoc
+// @Summary      Get chat metrics
+// @Description  Returns system-wide chat metrics for the tenant
+// @Tags         metrics
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=message.Metrics}
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /metrics [get]
+func (h *MessageHandler) GetMetrics(c *gin.Context) {
+	metrics, err := h.service.GetMetrics(c.Request.Context())
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Metrics retrieved successfully", metrics)
+}
