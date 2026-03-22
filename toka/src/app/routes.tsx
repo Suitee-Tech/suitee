@@ -1,5 +1,6 @@
 import { createBrowserRouter } from "react-router";
 import { Layout } from "./components/Layout";
+import { RouteErrorFallback } from "./components/RouteErrorFallback";
 import { Dashboard } from "./pages/Dashboard";
 import { Leads } from "./pages/Leads";
 import { Properties } from "./pages/Properties";
@@ -28,6 +29,8 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ClientPortal } from "./pages/ClientPortal";
 import { ContractTemplates } from "./pages/ContractTemplates";
 
+const routeError = <RouteErrorFallback />;
+
 export const router = createBrowserRouter([
   { path: "/login", Component: Login },
   { path: "/company-selection", Component: CompanySelection },
@@ -35,33 +38,34 @@ export const router = createBrowserRouter([
   { path: "/portal/:token", Component: ClientPortal },
   {
     element: <ProtectedRoute />,
+    errorElement: routeError,
     children: [
       {
         path: "/",
         Component: Layout,
         children: [
-          { index: true, Component: Dashboard },
-          { path: "leads", Component: Leads },
-          { path: "leads/:id", Component: LeadDetails },
-          { path: "roleta", Component: LeadRoulette },
-          { path: "imoveis", Component: Properties },
-          { path: "imoveis/:id", Component: PropertyDetails },
-          { path: "contratos/:id", Component: ContractDetails },
-          { path: "modelos-contrato", Component: ContractTemplates },
-          { path: "documentos", Component: Documents },
-          { path: "esteira", Component: Esteira },
-          { path: "financeiro", Component: Finance },
-          { path: "inadimplencia", Component: Inadimplencia },
-          { path: "relatorios", Component: Reports },
-          { path: "locacao", Component: Rentals },
-          { path: "manutencao", Component: Maintenance },
-          { path: "parceiros", Component: Partners },
-          { path: "mensagens", Component: Messages },
-          { path: "agenda", Component: Calendar },
-          { path: "assinatura", Component: Subscription },
-          { path: "audit-trail", Component: AuditTrail },
-          { path: "empresas", Component: Empresas },
-          { path: "configuracoes", Component: Settings },
+          { index: true, Component: Dashboard, errorElement: routeError },
+          { path: "leads", Component: Leads, errorElement: routeError },
+          { path: "leads/:id", Component: LeadDetails, errorElement: routeError },
+          { path: "roleta", Component: LeadRoulette, errorElement: routeError },
+          { path: "imoveis", Component: Properties, errorElement: routeError },
+          { path: "imoveis/:id", Component: PropertyDetails, errorElement: routeError },
+          { path: "contratos/:id", Component: ContractDetails, errorElement: routeError },
+          { path: "modelos-contrato", Component: ContractTemplates, errorElement: routeError },
+          { path: "documentos", Component: Documents, errorElement: routeError },
+          { path: "esteira", Component: Esteira, errorElement: routeError },
+          { path: "financeiro", Component: Finance, errorElement: routeError },
+          { path: "inadimplencia", Component: Inadimplencia, errorElement: routeError },
+          { path: "relatorios", Component: Reports, errorElement: routeError },
+          { path: "locacao", Component: Rentals, errorElement: routeError },
+          { path: "manutencao", Component: Maintenance, errorElement: routeError },
+          { path: "parceiros", Component: Partners, errorElement: routeError },
+          { path: "mensagens", Component: Messages, errorElement: routeError },
+          { path: "agenda", Component: Calendar, errorElement: routeError },
+          { path: "assinatura", Component: Subscription, errorElement: routeError },
+          { path: "audit-trail", Component: AuditTrail, errorElement: routeError },
+          { path: "empresas", Component: Empresas, errorElement: routeError },
+          { path: "configuracoes", Component: Settings, errorElement: routeError },
           { path: "*", Component: () => <div className="p-8 text-center text-slate-500 dark:text-slate-400">Pagina em construcao...</div> },
         ],
       },
