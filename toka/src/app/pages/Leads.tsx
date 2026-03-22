@@ -497,9 +497,9 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
   const budgetLabel = selectedLeadType === "locacao" ? "Orcamento Mensal (R$)" : "Orcamento (R$)";
 
   return (
-    <div className="flex flex-col h-full font-sans">
+    <div className="flex flex-col h-full font-sans overflow-hidden">
       {!selectedLeadType ? (
-        <div className="flex-1 p-6 space-y-3">
+        <div className="flex-1 p-6 space-y-3 overflow-y-auto">
           <p className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-4">Qual o tipo deste lead?</p>
           {leadTypeOptions.map((option) => {
             const Icon = option.icon;
@@ -704,7 +704,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
           </div>
           </div>
 
-          <div className="p-4 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-end gap-3 flex-none border-t border-slate-200 dark:border-slate-700">
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-end gap-3 flex-none shrink-0 border-t border-slate-200 dark:border-slate-700 relative z-10">
             <button
               type="button"
               onClick={onClose}
