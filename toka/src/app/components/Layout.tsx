@@ -22,7 +22,8 @@ import {
   PanelLeftClose,
   PanelLeft,
   Crown,
-  History
+  History,
+  Receipt
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -67,6 +68,7 @@ const navGroups = [
     title: "Financeiro",
     items: [
       { icon: Wallet, label: "Financeiro", to: "/financeiro" },
+      { icon: Receipt, label: "Fiscal", to: "/fiscal" },
       { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia" },
     ]
   },
