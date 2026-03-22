@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
 	"github.com/oginoino/toca/toca-comm/internal/api/routes"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
@@ -61,8 +62,19 @@ func main() {
 
 	wsHandler := handlers.NewWebSocketHandler(hub)
 
+	// Setup Storage
+	storageDir := os.Getenv("STORAGE_DIR")
+	if storageDir == "" {
+		storageDir = "./uploads"
+	}
+	baseURL := "http://localhost:" + cfg.Port + "/uploads" // Simplified for local dev
+	storageService, err := storage.NewLocalStorage(storageDir, baseURL)
+	if err != nil {
+		log.Fatalf("Failed to initialize storage: %v", err)
+	}
+
 	msgRepo := repository.NewMongoMessageRepository(mongoDB.DB)
-	msgService := service.NewMessageService(msgRepo, hub)
+	msgService := service.NewMessageService(msgRepo, hub, storageService)
 	msgHandler := handlers.NewMessageHandler(msgService)
 
 	// Event Bus Setup
@@ -80,6 +92,7 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, wsHandler)
+	r.Static("/uploads", storageDir)
 
 	// Start Server
 	srv := &http.Server{

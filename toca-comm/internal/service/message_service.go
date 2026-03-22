@@ -3,22 +3,26 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
 
 // MessageService handles channel and message operations.
 type MessageService struct {
-	repo repository.MessageRepository
-	hub  *Hub
+	repo    repository.MessageRepository
+	hub     *Hub
+	storage storage.Service
 }
 
-func NewMessageService(repo repository.MessageRepository, hub *Hub) *MessageService {
+func NewMessageService(repo repository.MessageRepository, hub *Hub, storageService storage.Service) *MessageService {
 	return &MessageService{
-		repo: repo,
-		hub:  hub,
+		repo:    repo,
+		hub:     hub,
+		storage: storageService,
 	}
 }
 
@@ -245,7 +249,36 @@ func (s *MessageService) CreateTemplate(ctx context.Context, name, category, con
 	return tmpl, nil
 }
 
-// ListTemplates lists available templates
+// UploadAttachment handles file upload and returns an attachment object
+func (s *MessageService) UploadAttachment(ctx context.Context, channelID string, filename string, contentType string, size int64, content io.Reader) (*message.Attachment, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, errors.New("tenant ID is required")
+	}
+
+	// Verify channel exists
+	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Upload to storage
+	bucket := "toca-comm-attachments"
+	url, err := s.storage.Upload(ctx, bucket, filename, contentType, content)
+	if err != nil {
+		return nil, err
+	}
+
+	attachment := &message.Attachment{
+		ID:   filename, // Could use a UUID here
+		Name: filename,
+		URL:  url,
+		Type: contentType,
+		Size: size,
+	}
+
+	return attachment, nil
+}
 func (s *MessageService) ListTemplates(ctx context.Context, category string) ([]*message.Template, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {

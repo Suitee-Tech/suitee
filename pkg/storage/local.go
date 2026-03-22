@@ -1,0 +1,54 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// LocalStorage implements Service using the local file system
+type LocalStorage struct {
+	baseDir string
+	baseURL string
+}
+
+func NewLocalStorage(baseDir, baseURL string) (*LocalStorage, error) {
+	if err := os.MkdirAll(baseDir, 0755); err != nil {
+		return nil, err
+	}
+	return &LocalStorage{
+		baseDir: baseDir,
+		baseURL: baseURL,
+	}, nil
+}
+
+func (s *LocalStorage) Upload(ctx context.Context, bucket, filename string, contentType string, content io.Reader) (string, error) {
+	dir := filepath.Join(s.baseDir, bucket)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+
+	path := filepath.Join(dir, filename)
+	file, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	if _, err := io.Copy(file, content); err != nil {
+		return "", err
+	}
+
+	return s.GetURL(bucket, filename), nil
+}
+
+func (s *LocalStorage) Delete(ctx context.Context, bucket, filename string) error {
+	path := filepath.Join(s.baseDir, bucket, filename)
+	return os.Remove(path)
+}
+
+func (s *LocalStorage) GetURL(bucket, filename string) string {
+	return fmt.Sprintf("%s/%s/%s", s.baseURL, bucket, filename)
+}
