@@ -12,6 +12,9 @@ import { BoardView } from "../components/BoardView";
 import { ListView } from "../components/ListView";
 import { motion, AnimatePresence } from "motion/react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "../components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
+import { ChevronsUpDown } from "lucide-react";
 
 type ViewMode = "board" | "list";
 
@@ -276,6 +279,7 @@ type LeadFormData = {
   budget?: number;
   status: "Novo" | "Em Atendimento" | "Qualificado";
   source: LeadSource;
+  agentId?: string;
 };
 
 const leadSchema: z.ZodType<LeadFormData> = z.object({
@@ -285,7 +289,8 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
   property: z.string().optional(),
   budget: z.coerce.number().min(0, "O orçamento não pode ser negativo").optional(),
   status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
-  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"])
+  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"]),
+  agentId: z.string().optional(),
 });
 
 // Subcomponent: Roulette Configuration Modal
@@ -415,10 +420,11 @@ const leadTypeOptions: { value: LeadType; label: string; description: string; ic
 
 // Subcomponent: New Lead Side Panel
 function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead: Lead) => void }) {
-  const { properties } = useCRM();
+  const { properties, agents } = useCRM();
   const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
+  const [brokerComboOpen, setBrokerComboOpen] = useState(false);
 
-  const { register, handleSubmit, formState: { errors }, setValue } = useForm<LeadFormData>({
+  const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm<LeadFormData>({
     resolver: zodResolver(leadSchema as any) as any,
     defaultValues: {
       name: "",
@@ -427,9 +433,13 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
       property: "",
       budget: 0,
       status: "Novo",
-      source: "Manual"
+      source: "Manual",
+      agentId: ""
     }
   });
+
+  const selectedBrokerId = watch("agentId");
+  const selectedBroker = agents.find(a => a.id === selectedBrokerId);
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value.replace(/\D/g, "");
@@ -459,6 +469,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
       date: new Date().toISOString(),
       leadType: selectedLeadType || undefined,
       source: data.source,
+      agentId: data.agentId,
     };
     onSave(newLead);
   };
@@ -561,6 +572,71 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
             />
             {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
           </div>
+          
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Corretor Responsável</label>
+            <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                >
+                  {selectedBroker ? (
+                    <div className="flex items-center gap-2">
+                      <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                        {selectedBroker.name.charAt(0)}
+                      </div>
+                      <span className="truncate">{selectedBroker.name}</span>
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">Distribuir automaticamente (Roleta)</span>
+                  )}
+                  <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                <Command>
+                  <CommandInput placeholder="Buscar corretor..." />
+                  <CommandList>
+                    <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
+                    <CommandGroup>
+                      <CommandItem
+                        value="auto"
+                        onSelect={() => {
+                          setValue("agentId", "");
+                          setBrokerComboOpen(false);
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <Check className={clsx("w-4 h-4 mr-2", !selectedBrokerId ? "opacity-100" : "opacity-0")} />
+                        <span className="italic text-slate-500">Distribuir automaticamente (Roleta)</span>
+                      </CommandItem>
+                      {agents.map((agent) => (
+                        <CommandItem
+                          key={agent.id}
+                          value={agent.name}
+                          onSelect={() => {
+                            setValue("agentId", agent.id);
+                            setBrokerComboOpen(false);
+                          }}
+                          className="cursor-pointer"
+                        >
+                          <Check className={clsx("w-4 h-4 mr-2", selectedBrokerId === agent.id ? "opacity-100" : "opacity-0")} />
+                          <div className="flex items-center gap-2">
+                            <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                              {agent.name.charAt(0)}
+                            </div>
+                            <span>{agent.name}</span>
+                          </div>
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Origem do Lead *</label>
             <select
