@@ -49,6 +49,7 @@ func SetupRouter(cfg config.BaseConfig) *gin.Engine {
 		channels.POST("/:id/messages", msgHandler.SendMessage)
 		channels.GET("/:id/messages", msgHandler.GetMessages)
 		channels.POST("/:id/read", msgHandler.MarkRead)
+		channels.POST("/:id/participants", msgHandler.AddParticipant)
 	}
 
 	return r

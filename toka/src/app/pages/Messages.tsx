@@ -8,10 +8,13 @@ import {
   Phone,
   Video,
   Info,
-  Plus
+  Plus,
+  UserPlus
 } from "lucide-react";
 import { clsx } from "clsx";
 import { messageService, Channel, Message } from "../services/message.service";
+import { leadService, ApiLead } from "../services/lead.service";
+import { brokerService, BrokerDTO } from "../services/broker.service";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 
@@ -25,6 +28,13 @@ export function Messages() {
   const [isCreating, setIsCreating] = useState(false);
   const [newChannelName, setNewChannelName] = useState("");
   const [channelType, setChannelType] = useState<'direct' | 'group' | 'lead' | 'deal'>('direct');
+  
+  // Participant search state
+  const [isAddingParticipant, setIsAddingParticipant] = useState(false);
+  const [participantSearch, setParticipantSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<Array<{id: string, name: string, type: string}>>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const activeChannel = channels.find(c => c.id === activeChannelId);
@@ -70,6 +80,59 @@ export function Messages() {
     scrollToBottom();
   }, [messages]);
 
+  // Handle participant search
+  useEffect(() => {
+    if (!participantSearch.trim()) {
+      setSearchResults([]);
+      return;
+    }
+
+    const searchTimer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const results: Array<{id: string, name: string, type: string}> = [];
+        
+        // Search leads
+        try {
+          const leadsData = await leadService.getAll({ 
+            search: participantSearch, 
+            limit: 5 
+          });
+          if (leadsData && leadsData.data) {
+            results.push(...leadsData.data.map(l => ({
+              id: l.id,
+              name: l.name,
+              type: l.is_client ? 'Cliente' : 'Lead'
+            })));
+          }
+        } catch (e) { console.error("Error searching leads", e); }
+        
+        // Search brokers
+        try {
+          const brokersResponse = await brokerService.getAll();
+          const brokers = brokersResponse.data?.data || [];
+          const filteredBrokers = brokers
+            .filter(b => b.name.toLowerCase().includes(participantSearch.toLowerCase()))
+            .slice(0, 5);
+            
+          results.push(...filteredBrokers.map(b => ({
+            id: b.id,
+            name: b.name,
+            type: 'Corretor'
+          })));
+        } catch (e) { console.error("Error searching brokers", e); }
+        
+        setSearchResults(results);
+      } catch (error) {
+        console.error("Erro na busca:", error);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 500);
+
+    return () => clearTimeout(searchTimer);
+  }, [participantSearch]);
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
@@ -110,6 +173,21 @@ export function Messages() {
       toast.error("Erro ao criar canal");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleAddParticipant = async (participantId: string) => {
+    if (!participantId || !activeChannelId) return;
+    try {
+      await messageService.addParticipant(activeChannelId, { participant_id: participantId });
+      setParticipantSearch("");
+      setSearchResults([]);
+      setIsAddingParticipant(false);
+      await fetchChannels(); // Refresh to get updated participants list
+      toast.success("Participante adicionado com sucesso!");
+    } catch (error) {
+      console.error("Erro ao adicionar participante:", error);
+      toast.error("Erro ao adicionar participante");
     }
   };
 
@@ -224,11 +302,70 @@ export function Messages() {
                 <h2 className="text-base font-semibold text-slate-900">{activeChannel.name}</h2>
                 <p className="text-xs text-slate-500 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
-                  Sincronizado em tempo real
+                  {activeChannel.participants?.length || 1} participante(s)
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 relative">
+              {isAddingParticipant ? (
+                <div className="flex items-center gap-2 mr-2">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="Buscar por nome..."
+                      value={participantSearch}
+                      onChange={(e) => setParticipantSearch(e.target.value)}
+                      className="px-3 py-1.5 text-sm border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none w-48"
+                      autoFocus
+                    />
+                    
+                    {/* Search Results Dropdown */}
+                    {(participantSearch.trim().length > 0) && (
+                      <div className="absolute top-full right-0 mt-1 w-64 bg-white rounded-md shadow-lg border border-slate-200 z-50 overflow-hidden">
+                        {isSearching ? (
+                          <div className="p-3 text-center text-sm text-slate-500">Buscando...</div>
+                        ) : searchResults.length > 0 ? (
+                          <ul className="max-h-60 overflow-y-auto">
+                            {searchResults.map(result => (
+                              <li key={result.id}>
+                                <button
+                                  onClick={() => handleAddParticipant(result.id)}
+                                  className="w-full text-left px-4 py-2 hover:bg-slate-50 flex flex-col transition-colors border-b border-slate-100 last:border-0"
+                                >
+                                  <span className="text-sm font-medium text-slate-900">{result.name}</span>
+                                  <span className="text-xs text-slate-500">{result.type}</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="p-3 text-center text-sm text-slate-500">Nenhum resultado encontrado.</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  
+                  <button 
+                    onClick={() => {
+                      setIsAddingParticipant(false);
+                      setParticipantSearch("");
+                      setSearchResults([]);
+                    }}
+                    className="px-2 py-1.5 bg-slate-100 text-slate-700 text-sm rounded-md hover:bg-slate-200 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button 
+                  onClick={() => setIsAddingParticipant(true)}
+                  className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                  title="Adicionar Participante"
+                >
+                  <UserPlus className="w-5 h-5" />
+                </button>
+              )}
+              <div className="w-px h-6 bg-slate-200 mx-1"></div>
               <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
                 <Phone className="w-5 h-5" />
               </button>

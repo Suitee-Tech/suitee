@@ -38,6 +38,10 @@ export interface SendMessageDTO {
   content: string;
 }
 
+export interface AddParticipantDTO {
+  participant_id: string;
+}
+
 class MessageService {
   private readonly baseUrl = '/channels';
 
@@ -69,6 +73,10 @@ class MessageService {
 
   async markRead(channelId: string): Promise<void> {
     await api.post(`${this.baseUrl}/${channelId}/read`);
+  }
+
+  async addParticipant(channelId: string, data: AddParticipantDTO): Promise<void> {
+    await api.post(`${this.baseUrl}/${channelId}/participants`, data);
   }
 }
 
