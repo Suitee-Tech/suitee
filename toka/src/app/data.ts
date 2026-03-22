@@ -95,6 +95,9 @@ export interface Property {
   activeDealId?: string;
   partnershipPortfolio?: boolean;
   documents?: { name: string; createdAt: string; status: string; type: string }[];
+  publicationStatus?: 'draft' | 'published';
+  views?: number;
+  leadsGenerated?: number;
 }
 
 export interface ChatMessage {
