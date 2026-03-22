@@ -1,18 +1,34 @@
 import api from './api';
 
-export interface Channel {
+// ── Channel Types ──
+
+export type ChannelType = 'direct' | 'group' | 'support' | 'lead' | 'deal' | 'property' | 'contract' | 'team' | 'partner';
+export type ChannelStatus = 'open' | 'archived' | 'closed';
+export type ContentType = 'text' | 'image' | 'file' | 'audio' | 'video' | 'system' | 'location';
+export type ParticipantRole = 'admin' | 'member' | 'observer';
+
+export interface Participant {
   id: string;
-  tenant_id: string;
   name: string;
-  type: 'direct' | 'group' | 'support' | 'lead' | 'deal';
-  status?: 'open' | 'closed';
-  participants: string[];
-  entity_id?: string;
-  entity_type?: string;
-  created_by: string;
-  created_at: string;
-  updated_at: string;
-  last_message?: Message;
+  role: ParticipantRole;
+  avatar_url?: string;
+  entity_type?: string; // lead, broker, owner, tenant, partner, team
+  joined_at: string;
+  last_seen?: string;
+  is_online?: boolean;
+}
+
+export interface Reaction {
+  emoji: string;
+  user_ids: string[];
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  url: string;
+  type: string; // mime type
+  size: number;
 }
 
 export interface Message {
@@ -21,15 +37,47 @@ export interface Message {
   tenant_id: string;
   sender_id: string;
   sender_name: string;
+  sender_avatar?: string;
   content: string;
-  content_type: string;
+  content_type: ContentType;
+  attachments?: Attachment[];
+  reply_to?: {
+    id: string;
+    sender_name: string;
+    content: string;
+  };
+  reactions?: Reaction[];
+  is_pinned?: boolean;
+  is_edited?: boolean;
   sent_at: string;
+  edited_at?: string;
   read_by: string[];
+}
+
+export interface Channel {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description?: string;
+  avatar_url?: string;
+  type: ChannelType;
+  status: ChannelStatus;
+  participants: Participant[];
+  entity_id?: string;
+  entity_type?: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  last_message?: Message;
+  unread_count?: number;
+  is_pinned?: boolean;
+  is_muted?: boolean;
 }
 
 export interface CreateChannelDTO {
   name: string;
-  type: string;
+  type: ChannelType;
+  description?: string;
   participants?: string[];
   entity_id?: string;
   entity_type?: string;
@@ -37,22 +85,33 @@ export interface CreateChannelDTO {
 
 export interface SendMessageDTO {
   content: string;
+  content_type?: ContentType;
+  reply_to_id?: string;
+  attachments?: { name: string; url: string; type: string; size: number }[];
 }
 
 export interface AddParticipantDTO {
   participant_id: string;
+  role?: ParticipantRole;
 }
 
-export interface UpdateChannelStatusDTO {
-  status: 'open' | 'closed';
+export interface UpdateChannelDTO {
+  name?: string;
+  description?: string;
+  status?: ChannelStatus;
+  is_pinned?: boolean;
+  is_muted?: boolean;
 }
 
 class MessageService {
   private readonly baseUrl = '/channels';
 
+  // ── Channels ──
+
   async listChannels(entityId?: string): Promise<Channel[]> {
-    const url = entityId ? `${this.baseUrl}?entity_id=${entityId}` : this.baseUrl;
-    const response = await api.get<{ data: Channel[] }>(url);
+    const params: Record<string, string> = {};
+    if (entityId) params.entity_id = entityId;
+    const response = await api.get<{ data: Channel[] }>(this.baseUrl, { params });
     return response.data?.data || [];
   }
 
@@ -66,8 +125,17 @@ class MessageService {
     return response.data?.data;
   }
 
-  async getMessages(channelId: string, limit = 50, offset = 0): Promise<{ messages: Message[], total: number }> {
-    const response = await api.get<{ data: { messages: Message[], total: number } }>(`${this.baseUrl}/${channelId}/messages?limit=${limit}&offset=${offset}`);
+  async updateChannel(id: string, data: UpdateChannelDTO): Promise<Channel> {
+    const response = await api.patch<{ data: Channel }>(`${this.baseUrl}/${id}`, data);
+    return response.data?.data;
+  }
+
+  // ── Messages ──
+
+  async getMessages(channelId: string, limit = 50, offset = 0): Promise<{ messages: Message[]; total: number }> {
+    const response = await api.get<{ data: { messages: Message[]; total: number } }>(
+      `${this.baseUrl}/${channelId}/messages?limit=${limit}&offset=${offset}`
+    );
     return response.data?.data;
   }
 
@@ -76,9 +144,43 @@ class MessageService {
     return response.data?.data;
   }
 
+  async editMessage(channelId: string, messageId: string, content: string): Promise<Message> {
+    const response = await api.patch<{ data: Message }>(`${this.baseUrl}/${channelId}/messages/${messageId}`, { content });
+    return response.data?.data;
+  }
+
+  async deleteMessage(channelId: string, messageId: string): Promise<void> {
+    await api.delete(`${this.baseUrl}/${channelId}/messages/${messageId}`);
+  }
+
+  async pinMessage(channelId: string, messageId: string): Promise<void> {
+    await api.post(`${this.baseUrl}/${channelId}/messages/${messageId}/pin`);
+  }
+
+  async unpinMessage(channelId: string, messageId: string): Promise<void> {
+    await api.delete(`${this.baseUrl}/${channelId}/messages/${messageId}/pin`);
+  }
+
+  async addReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+    await api.post(`${this.baseUrl}/${channelId}/messages/${messageId}/reactions`, { emoji });
+  }
+
+  async removeReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
+    await api.delete(`${this.baseUrl}/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`);
+  }
+
+  async searchMessages(channelId: string, query: string): Promise<Message[]> {
+    const response = await api.get<{ data: Message[] }>(`${this.baseUrl}/${channelId}/messages/search?q=${encodeURIComponent(query)}`);
+    return response.data?.data || [];
+  }
+
+  // ── Read status ──
+
   async markRead(channelId: string): Promise<void> {
     await api.post(`${this.baseUrl}/${channelId}/read`);
   }
+
+  // ── Participants ──
 
   async addParticipant(channelId: string, data: AddParticipantDTO): Promise<void> {
     await api.post(`${this.baseUrl}/${channelId}/participants`, data);
@@ -88,8 +190,21 @@ class MessageService {
     await api.delete(`${this.baseUrl}/${channelId}/participants/${participantId}`);
   }
 
-  async updateStatus(channelId: string, data: UpdateChannelStatusDTO): Promise<void> {
-    await api.patch(`${this.baseUrl}/${channelId}/status`, data);
+  // ── Typing ──
+
+  async sendTyping(channelId: string): Promise<void> {
+    await api.post(`${this.baseUrl}/${channelId}/typing`).catch(() => {});
+  }
+
+  // ── File Upload ──
+
+  async uploadFile(channelId: string, file: File): Promise<Attachment> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post<{ data: Attachment }>(`${this.baseUrl}/${channelId}/upload`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data?.data;
   }
 }
 

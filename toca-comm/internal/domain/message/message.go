@@ -27,18 +27,18 @@ const (
 
 // Channel represents a messaging channel (group/room)
 type Channel struct {
-	ID           string        `json:"id"`
-	TenantID     string        `json:"tenant_id"`
-	Name         string        `json:"name"`
-	Type         ChannelType   `json:"type"`
-	Status       ChannelStatus `json:"status"`
-	Participants []string      `json:"participants"` // Account IDs
-	EntityID     string        `json:"entity_id,omitempty"`   // Optional: linked lead/deal ID
-	EntityType   string        `json:"entity_type,omitempty"` // "lead", "deal", "contract"
-	CreatedBy    string        `json:"created_by"`
-	CreatedAt    time.Time     `json:"created_at"`
-	UpdatedAt    time.Time     `json:"updated_at"`
-	LastMessage  *Message      `json:"last_message,omitempty"`
+	ID           string        `json:"id" bson:"id"`
+	TenantID     string        `json:"tenant_id" bson:"tenantid"`
+	Name         string        `json:"name" bson:"name"`
+	Type         ChannelType   `json:"type" bson:"type"`
+	Status       ChannelStatus `json:"status" bson:"status"`
+	Participants []string      `json:"participants" bson:"participants"` // Account IDs
+	EntityID     string        `json:"entity_id,omitempty" bson:"entityid,omitempty"`   // Optional: linked lead/deal ID
+	EntityType   string        `json:"entity_type,omitempty" bson:"entitytype,omitempty"` // "lead", "deal", "contract"
+	CreatedBy    string        `json:"created_by" bson:"createdby"`
+	CreatedAt    time.Time     `json:"created_at" bson:"createdat"`
+	UpdatedAt    time.Time     `json:"updated_at" bson:"updatedat"`
+	LastMessage  *Message      `json:"last_message,omitempty" bson:"lastmessage,omitempty"`
 }
 
 // NewChannel creates a new Channel with generated ID and timestamps
@@ -57,17 +57,35 @@ func NewChannel(tenantID, name string, channelType ChannelType, createdBy string
 	}
 }
 
+// Reaction represents a user's reaction to a message
+type Reaction struct {
+	Emoji   string   `json:"emoji" bson:"emoji"`
+	UserIDs []string `json:"user_ids" bson:"userids"`
+}
+
+// Attachment represents a file or media attached to a message
+type Attachment struct {
+	ID   string `json:"id" bson:"id"`
+	Name string `json:"name" bson:"name"`
+	URL  string `json:"url" bson:"url"`
+	Type string `json:"type" bson:"type"` // mime type
+	Size int64  `json:"size" bson:"size"`
+}
+
 // Message represents a message sent in a channel
 type Message struct {
-	ID          string    `json:"id"`
-	ChannelID   string    `json:"channel_id"`
-	TenantID    string    `json:"tenant_id"`
-	SenderID    string    `json:"sender_id"`
-	SenderName  string    `json:"sender_name"`
-	Content     string    `json:"content"`
-	ContentType string    `json:"content_type"` // "text", "image", "file"
-	SentAt      time.Time `json:"sent_at"`
-	ReadBy      []string  `json:"read_by"` // Account IDs who read the message
+	ID          string       `json:"id" bson:"id"`
+	ChannelID   string       `json:"channel_id" bson:"channelid"`
+	TenantID    string       `json:"tenant_id" bson:"tenantid"`
+	SenderID    string       `json:"sender_id" bson:"senderid"`
+	SenderName  string       `json:"sender_name" bson:"sendername"`
+	Content     string       `json:"content" bson:"content"`
+	ContentType string       `json:"content_type" bson:"contenttype"` // "text", "image", "file"
+	Attachments []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`
+	Reactions   []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`
+	ReplyToID   string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
+	SentAt      time.Time    `json:"sent_at" bson:"sentat"`
+	ReadBy      []string     `json:"read_by" bson:"readby"` // Account IDs who read the message
 }
 
 // NewMessage creates a new Message with generated ID and timestamp

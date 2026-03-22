@@ -32,7 +32,10 @@ type CreateChannelRequest struct {
 
 // SendMessageRequest holds the payload for sending a message
 type SendMessageRequest struct {
-	Content string `json:"content" binding:"required"`
+	Content     string               `json:"content" binding:"required"`
+	ContentType string               `json:"content_type"`
+	ReplyToID   string               `json:"reply_to_id"`
+	Attachments []message.Attachment `json:"attachments"`
 }
 
 // CreateChannel godoc
@@ -150,6 +153,16 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 		ctx = context.WithValue(ctx, "sender_name", name)
 	}
 
+	if req.ReplyToID != "" {
+		ctx = context.WithValue(ctx, "reply_to_id", req.ReplyToID)
+	}
+	if req.ContentType != "" {
+		ctx = context.WithValue(ctx, "content_type", req.ContentType)
+	}
+	if len(req.Attachments) > 0 {
+		ctx = context.WithValue(ctx, "attachments", req.Attachments)
+	}
+
 	msg, err := h.service.SendMessage(ctx, channelID, req.Content)
 	if err != nil {
 		if err.Error() == "channel not found" {
@@ -226,4 +239,102 @@ func (h *MessageHandler) MarkRead(c *gin.Context) {
 	}
 
 	response.Success(c, "Messages marked as read", nil)
+}
+
+// AddReactionRequest holds the payload for adding a reaction
+type AddReactionRequest struct {
+	Emoji string `json:"emoji" binding:"required"`
+}
+
+// AddReaction godoc
+// @Summary      Add a reaction to a message
+// @Description  Adds an emoji reaction to a specific message
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Param        request    body  handlers.AddReactionRequest true "Add Reaction Request"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId}/reactions [post]
+func (h *MessageHandler) AddReaction(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+
+	var req AddReactionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.AddReaction(c.Request.Context(), channelID, messageID, req.Emoji); err != nil {
+		if err.Error() == "channel not found" || err.Error() == "message not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Reaction added", nil)
+}
+
+// RemoveReaction godoc
+// @Summary      Remove a reaction from a message
+// @Description  Removes an emoji reaction from a specific message
+// @Tags         messages
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Param        emoji      path  string true "Emoji"
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId}/reactions/{emoji} [delete]
+func (h *MessageHandler) RemoveReaction(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+	emoji := c.Param("emoji")
+
+	if err := h.service.RemoveReaction(c.Request.Context(), channelID, messageID, emoji); err != nil {
+		if err.Error() == "channel not found" || err.Error() == "message not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Reaction removed", nil)
+}
+
+// SendTyping godoc
+// @Summary      Broadcast typing status
+// @Description  Broadcasts to other channel participants that the user is typing
+// @Tags         messages
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Channel ID"
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/typing [post]
+func (h *MessageHandler) SendTyping(c *gin.Context) {
+	channelID := c.Param("id")
+
+	if err := h.service.SendTyping(c.Request.Context(), channelID); err != nil {
+		if err.Error() == "channel not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Typing status sent", nil)
 }

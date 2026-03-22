@@ -1,0 +1,188 @@
+package repository
+
+import (
+	"context"
+	"errors"
+
+	"github.com/oginoino/toca/toca-comm/internal/domain/message"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type MessageRepository interface {
+	CreateChannel(ctx context.Context, ch *message.Channel) error
+	GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error)
+	ListChannels(ctx context.Context, tenantID, entityID string) ([]*message.Channel, error)
+	UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error
+	UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error
+	UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error
+
+	SaveMessage(ctx context.Context, msg *message.Message) error
+	GetMessage(ctx context.Context, messageID, channelID, tenantID string) (*message.Message, error)
+	GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error)
+	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, userID string) error
+	UpdateMessageReactions(ctx context.Context, messageID, channelID, tenantID string, reactions []message.Reaction) error
+}
+
+type MongoMessageRepository struct {
+	channels *mongo.Collection
+	messages *mongo.Collection
+}
+
+func NewMongoMessageRepository(db *mongo.Database) *MongoMessageRepository {
+	return &MongoMessageRepository{
+		channels: db.Collection("channels"),
+		messages: db.Collection("messages"),
+	}
+}
+
+func (r *MongoMessageRepository) CreateChannel(ctx context.Context, ch *message.Channel) error {
+	_, err := r.channels.InsertOne(ctx, ch)
+	return err
+}
+
+func (r *MongoMessageRepository) GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error) {
+	var ch message.Channel
+	filter := bson.M{"id": id, "tenantid": tenantID}
+	err := r.channels.FindOne(ctx, filter).Decode(&ch)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("channel not found")
+		}
+		return nil, err
+	}
+	return &ch, nil
+}
+
+func (r *MongoMessageRepository) ListChannels(ctx context.Context, tenantID, entityID string) ([]*message.Channel, error) {
+	filter := bson.M{"tenantid": tenantID}
+	if entityID != "" {
+		filter["entityid"] = entityID
+	}
+
+	opts := options.Find().SetSort(bson.M{"updatedat": -1}) // Sort by most recently updated
+	cursor, err := r.channels.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var channels []*message.Channel
+	if err := cursor.All(ctx, &channels); err != nil {
+		return nil, err
+	}
+
+	if channels == nil {
+		channels = make([]*message.Channel, 0)
+	}
+	return channels, nil
+}
+
+func (r *MongoMessageRepository) UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error {
+	filter := bson.M{"id": channelID}
+	update := bson.M{
+		"$set": bson.M{
+			"lastmessage": msg,
+			"updatedat":   msg.SentAt,
+		},
+	}
+	_, err := r.channels.UpdateOne(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error {
+	filter := bson.M{"id": channelID}
+	update := bson.M{
+		"$set": bson.M{
+			"participants": participants,
+		},
+	}
+	_, err := r.channels.UpdateOne(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error {
+	filter := bson.M{"id": channelID}
+	update := bson.M{
+		"$set": bson.M{
+			"status": status,
+		},
+	}
+	_, err := r.channels.UpdateOne(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) SaveMessage(ctx context.Context, msg *message.Message) error {
+	_, err := r.messages.InsertOne(ctx, msg)
+	return err
+}
+
+func (r *MongoMessageRepository) GetMessage(ctx context.Context, messageID, channelID, tenantID string) (*message.Message, error) {
+	var msg message.Message
+	filter := bson.M{"id": messageID, "channelid": channelID, "tenantid": tenantID}
+	err := r.messages.FindOne(ctx, filter).Decode(&msg)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("message not found")
+		}
+		return nil, err
+	}
+	return &msg, nil
+}
+
+func (r *MongoMessageRepository) GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error) {
+	filter := bson.M{"channelid": channelID, "tenantid": tenantID}
+
+	// Get total count
+	total, err := r.messages.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// Get paginated messages
+	opts := options.Find().
+		SetSort(bson.M{"sentat": -1}). // Newest first
+		SetSkip(int64(offset)).
+		SetLimit(int64(limit))
+
+	cursor, err := r.messages.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var messages []*message.Message
+	if err := cursor.All(ctx, &messages); err != nil {
+		return nil, 0, err
+	}
+
+	if messages == nil {
+		messages = make([]*message.Message, 0)
+	}
+	return messages, int(total), nil
+}
+
+func (r *MongoMessageRepository) MarkMessagesAsRead(ctx context.Context, channelID, tenantID, userID string) error {
+	filter := bson.M{
+		"channelid": channelID,
+		"tenantid":  tenantID,
+		"readby":    bson.M{"$ne": userID},
+	}
+	update := bson.M{
+		"$addToSet": bson.M{"readby": userID},
+	}
+	_, err := r.messages.UpdateMany(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) UpdateMessageReactions(ctx context.Context, messageID, channelID, tenantID string, reactions []message.Reaction) error {
+	filter := bson.M{"id": messageID, "channelid": channelID, "tenantid": tenantID}
+	update := bson.M{
+		"$set": bson.M{
+			"reactions": reactions,
+		},
+	}
+	_, err := r.messages.UpdateOne(ctx, filter, update)
+	return err
+}

@@ -3,25 +3,22 @@ package service
 import (
 	"context"
 	"errors"
-	"sync"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
+	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
 
 // MessageService handles channel and message operations.
-// Currently uses in-memory storage. Replace maps with a repository
-// backed by MongoDB when persistence is required.
 type MessageService struct {
-	mu       sync.RWMutex
-	channels map[string]*message.Channel   // channelID -> Channel
-	messages map[string][]*message.Message // channelID -> []Message
+	repo repository.MessageRepository
+	hub  *Hub
 }
 
-func NewMessageService() *MessageService {
+func NewMessageService(repo repository.MessageRepository, hub *Hub) *MessageService {
 	return &MessageService{
-		channels: make(map[string]*message.Channel),
-		messages: make(map[string][]*message.Message),
+		repo: repo,
+		hub:  hub,
 	}
 }
 
@@ -37,10 +34,9 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 	ch.EntityID = entityID
 	ch.EntityType = entityType
 
-	s.mu.Lock()
-	s.channels[ch.ID] = ch
-	s.messages[ch.ID] = []*message.Message{}
-	s.mu.Unlock()
+	if err := s.repo.CreateChannel(ctx, ch); err != nil {
+		return nil, err
+	}
 
 	return ch, nil
 }
@@ -52,14 +48,7 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 		return nil, errors.New("tenant ID is required")
 	}
 
-	s.mu.RLock()
-	ch, ok := s.channels[channelID]
-	s.mu.RUnlock()
-
-	if !ok || ch.TenantID != tenantID {
-		return nil, errors.New("channel not found")
-	}
-	return ch, nil
+	return s.repo.GetChannel(ctx, channelID, tenantID)
 }
 
 // ListChannels returns all channels for the current tenant, optionally filtered by entity
@@ -69,20 +58,7 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 		return nil, errors.New("tenant ID is required")
 	}
 
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	var result []*message.Channel
-	for _, ch := range s.channels {
-		if ch.TenantID != tenantID {
-			continue
-		}
-		if entityID != "" && ch.EntityID != entityID {
-			continue
-		}
-		result = append(result, ch)
-	}
-	return result, nil
+	return s.repo.ListChannels(ctx, tenantID, entityID)
 }
 
 // SendMessage adds a message to a channel
@@ -93,12 +69,9 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	ch, ok := s.channels[channelID]
-	if !ok || ch.TenantID != tenantID {
-		return nil, errors.New("channel not found")
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return nil, err
 	}
 	if ch.Status == message.ChannelStatusClosed {
 		return nil, errors.New("channel is closed")
@@ -111,10 +84,35 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 
 	msg := message.NewMessage(channelID, tenantID, senderID, senderName, content)
-	s.messages[channelID] = append(s.messages[channelID], msg)
+	
+	// Add support for replying
+	if replyToID, ok := ctx.Value("reply_to_id").(string); ok && replyToID != "" {
+		msg.ReplyToID = replyToID
+	}
+
+	// Add support for content_type (e.g., file/image)
+	if contentType, ok := ctx.Value("content_type").(string); ok && contentType != "" {
+		msg.ContentType = contentType
+	}
+
+	// Add support for attachments
+	if attachments, ok := ctx.Value("attachments").([]message.Attachment); ok && len(attachments) > 0 {
+		msg.Attachments = attachments
+	}
+	
+	if err := s.repo.SaveMessage(ctx, msg); err != nil {
+		return nil, err
+	}
+
+	// Broadcast the new message via WebSockets to all channel participants
+	if s.hub != nil && len(ch.Participants) > 0 {
+		s.hub.BroadcastMessage(tenantID, ch.Participants, msg)
+	}
 
 	// Update last message on channel
-	ch.LastMessage = msg
+	if err := s.repo.UpdateChannelLastMessage(ctx, channelID, msg); err != nil {
+		// Log error but don't fail message send
+	}
 
 	return msg, nil
 }
@@ -126,34 +124,31 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		return nil, 0, errors.New("tenant ID is required")
 	}
 
-	s.mu.RLock()
-	ch, ok := s.channels[channelID]
-	msgs := s.messages[channelID]
-	s.mu.RUnlock()
-
-	if !ok || ch.TenantID != tenantID {
-		return nil, 0, errors.New("channel not found")
-	}
-
-	total := len(msgs)
 	if limit <= 0 {
 		limit = 50
 	}
 	if offset < 0 {
 		offset = 0
 	}
-	if offset >= total {
-		return []*message.Message{}, total, nil
+
+	// Ensure channel exists and belongs to tenant
+	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return nil, 0, err
 	}
 
-	end := offset + limit
-	if end > total {
-		end = total
+	// The repository now returns newest first. Let's reverse them to chronological for the UI.
+	msgs, total, err := s.repo.GetMessages(ctx, channelID, tenantID, limit, offset)
+	if err != nil {
+		return nil, 0, err
 	}
 
-	// Return in reverse chronological order (newest last for chat UIs)
-	slice := msgs[offset:end]
-	return slice, total, nil
+	// Reverse to return oldest first (chronological)
+	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
+		msgs[i], msgs[j] = msgs[j], msgs[i]
+	}
+
+	return msgs, total, nil
 }
 
 // MarkRead marks messages in a channel as read by the calling user
@@ -164,25 +159,147 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	ch, ok := s.channels[channelID]
-	if !ok || ch.TenantID != tenantID {
-		return errors.New("channel not found")
+	// Ensure channel exists
+	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
 	}
 
-	for _, msg := range s.messages[channelID] {
-		alreadyRead := false
-		for _, id := range msg.ReadBy {
-			if id == userID {
-				alreadyRead = true
-				break
+	return s.repo.MarkMessagesAsRead(ctx, channelID, tenantID, userID)
+}
+
+// AddReaction adds an emoji reaction to a message
+func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, emoji string) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	var found bool
+	for i, r := range msg.Reactions {
+		if r.Emoji == emoji {
+			found = true
+			// Check if user already reacted
+			for _, uid := range r.UserIDs {
+				if uid == userID {
+					return nil // Already reacted
+				}
 			}
-		}
-		if !alreadyRead {
-			msg.ReadBy = append(msg.ReadBy, userID)
+			msg.Reactions[i].UserIDs = append(msg.Reactions[i].UserIDs, userID)
+			break
 		}
 	}
+
+	if !found {
+		msg.Reactions = append(msg.Reactions, message.Reaction{
+			Emoji:   emoji,
+			UserIDs: []string{userID},
+		})
+	}
+
+	if err := s.repo.UpdateMessageReactions(ctx, messageID, channelID, tenantID, msg.Reactions); err != nil {
+		return err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "reaction_added", map[string]interface{}{
+			"channel_id": channelID,
+			"message_id": messageID,
+			"emoji":      emoji,
+			"user_id":    userID,
+		})
+	}
+
+	return nil
+}
+
+// RemoveReaction removes an emoji reaction from a message
+func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageID, emoji string) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	for i, r := range msg.Reactions {
+		if r.Emoji == emoji {
+			var newUsers []string
+			for _, uid := range r.UserIDs {
+				if uid != userID {
+					newUsers = append(newUsers, uid)
+				}
+			}
+			msg.Reactions[i].UserIDs = newUsers
+
+			// Remove reaction entirely if no users left
+			if len(newUsers) == 0 {
+				msg.Reactions = append(msg.Reactions[:i], msg.Reactions[i+1:]...)
+			}
+			break
+		}
+	}
+
+	if err := s.repo.UpdateMessageReactions(ctx, messageID, channelID, tenantID, msg.Reactions); err != nil {
+		return err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "reaction_removed", map[string]interface{}{
+			"channel_id": channelID,
+			"message_id": messageID,
+			"emoji":      emoji,
+			"user_id":    userID,
+		})
+	}
+
+	return nil
+}
+
+// SendTyping broadcasts a typing event to channel participants
+func (s *MessageService) SendTyping(ctx context.Context, channelID string) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+	senderName := userID
+	if name, ok := ctx.Value("sender_name").(string); ok && name != "" {
+		senderName = name
+	}
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "typing", map[string]interface{}{
+			"channel_id":  channelID,
+			"user_id":     userID,
+			"sender_name": senderName,
+		})
+	}
+
 	return nil
 }

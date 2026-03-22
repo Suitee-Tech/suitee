@@ -1,0 +1,66 @@
+package handlers
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/toca-comm/internal/service"
+)
+
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 1024,
+	CheckOrigin: func(r *http.Request) bool {
+		// In production, you should check the origin
+		return true
+	},
+}
+
+type WebSocketHandler struct {
+	hub *service.Hub
+}
+
+func NewWebSocketHandler(hub *service.Hub) *WebSocketHandler {
+	return &WebSocketHandler{
+		hub: hub,
+	}
+}
+
+// ServeWS handles websocket requests from the peer.
+func (h *WebSocketHandler) ServeWS(c *gin.Context) {
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Tenant ID is required"})
+		return
+	}
+
+	userID, err := pkgcontext.GetAccountID(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Account ID is required"})
+		return
+	}
+
+	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		log.Println("upgrade error:", err)
+		return
+	}
+
+	client := &service.Client{
+		Hub:      h.hub,
+		Conn:     conn,
+		Send:     make(chan []byte, 256),
+		TenantID: tenantID,
+		UserID:   userID,
+	}
+
+	client.Hub.Register <- client
+
+	// Allow collection of memory referenced by the caller by doing all work in
+	// new goroutines.
+	go client.WritePump()
+	go client.ReadPump()
+}
