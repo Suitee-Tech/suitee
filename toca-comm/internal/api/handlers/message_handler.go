@@ -338,3 +338,67 @@ func (h *MessageHandler) SendTyping(c *gin.Context) {
 
 	response.Success(c, "Typing status sent", nil)
 }
+
+// CreateTemplateRequest holds the payload for creating a template
+type CreateTemplateRequest struct {
+	Name      string   `json:"name" binding:"required"`
+	Category  string   `json:"category" binding:"required"`
+	Content   string   `json:"content" binding:"required"`
+	Variables []string `json:"variables"`
+}
+
+// CreateTemplate godoc
+// @Summary      Create a message template
+// @Description  Creates a new pre-approved message template
+// @Tags         templates
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.CreateTemplateRequest true "Create Template Request"
+// @Success      201  {object}  response.Response{data=message.Template}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /templates [post]
+func (h *MessageHandler) CreateTemplate(c *gin.Context) {
+	var req CreateTemplateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tmpl, err := h.service.CreateTemplate(c.Request.Context(), req.Name, req.Category, req.Content, req.Variables)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Template created successfully", tmpl)
+}
+
+// ListTemplates godoc
+// @Summary      List message templates
+// @Description  Returns all message templates for the tenant
+// @Tags         templates
+// @Produce      json
+// @Security     BearerAuth
+// @Param        category query string false "Filter by category"
+// @Success      200  {object}  response.Response{data=[]message.Template}
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /templates [get]
+func (h *MessageHandler) ListTemplates(c *gin.Context) {
+	category := c.Query("category")
+
+	templates, err := h.service.ListTemplates(c.Request.Context(), category)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	if templates == nil {
+		templates = []*message.Template{}
+	}
+
+	response.Success(c, "Templates retrieved successfully", templates)
+}

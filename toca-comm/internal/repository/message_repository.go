@@ -23,17 +23,23 @@ type MessageRepository interface {
 	GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error)
 	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, userID string) error
 	UpdateMessageReactions(ctx context.Context, messageID, channelID, tenantID string, reactions []message.Reaction) error
+
+	CreateTemplate(ctx context.Context, tmpl *message.Template) error
+	GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error)
+	ListTemplates(ctx context.Context, tenantID, category string) ([]*message.Template, error)
 }
 
 type MongoMessageRepository struct {
-	channels *mongo.Collection
-	messages *mongo.Collection
+	channels  *mongo.Collection
+	messages  *mongo.Collection
+	templates *mongo.Collection
 }
 
 func NewMongoMessageRepository(db *mongo.Database) *MongoMessageRepository {
 	return &MongoMessageRepository{
-		channels: db.Collection("channels"),
-		messages: db.Collection("messages"),
+		channels:  db.Collection("channels"),
+		messages:  db.Collection("messages"),
+		templates: db.Collection("templates"),
 	}
 }
 
@@ -185,4 +191,45 @@ func (r *MongoMessageRepository) UpdateMessageReactions(ctx context.Context, mes
 	}
 	_, err := r.messages.UpdateOne(ctx, filter, update)
 	return err
+}
+
+func (r *MongoMessageRepository) CreateTemplate(ctx context.Context, tmpl *message.Template) error {
+	_, err := r.templates.InsertOne(ctx, tmpl)
+	return err
+}
+
+func (r *MongoMessageRepository) GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error) {
+	var tmpl message.Template
+	filter := bson.M{"id": id, "tenantid": tenantID}
+	err := r.templates.FindOne(ctx, filter).Decode(&tmpl)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("template not found")
+		}
+		return nil, err
+	}
+	return &tmpl, nil
+}
+
+func (r *MongoMessageRepository) ListTemplates(ctx context.Context, tenantID, category string) ([]*message.Template, error) {
+	filter := bson.M{"tenantid": tenantID}
+	if category != "" {
+		filter["category"] = category
+	}
+
+	cursor, err := r.templates.Find(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var templates []*message.Template
+	if err := cursor.All(ctx, &templates); err != nil {
+		return nil, err
+	}
+
+	if templates == nil {
+		templates = make([]*message.Template, 0)
+	}
+	return templates, nil
 }
