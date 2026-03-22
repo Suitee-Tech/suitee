@@ -28,6 +28,7 @@ import { Documents } from "./pages/Documents";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ClientPortal } from "./pages/ClientPortal";
 import { ContractTemplates } from "./pages/ContractTemplates";
+import { FiscalReports } from "./pages/FiscalReports";
 
 const routeError = <RouteErrorFallback />;
 
@@ -56,6 +57,7 @@ export const router = createBrowserRouter([
           { path: "esteira", Component: Esteira, errorElement: routeError },
           { path: "financeiro", Component: Finance, errorElement: routeError },
           { path: "inadimplencia", Component: Inadimplencia, errorElement: routeError },
+          { path: "fiscal", Component: FiscalReports, errorElement: routeError },
           { path: "relatorios", Component: Reports, errorElement: routeError },
           { path: "locacao", Component: Rentals, errorElement: routeError },
           { path: "manutencao", Component: Maintenance, errorElement: routeError },
