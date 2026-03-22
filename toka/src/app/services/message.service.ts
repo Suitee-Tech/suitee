@@ -153,6 +153,22 @@ class MessageService {
     return response.data?.data;
   }
 
+  async uploadAttachment(channelId: string, file: File): Promise<Attachment> {
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    const response = await api.post<{ data: Attachment }>(
+      `${this.baseUrl}/${channelId}/messages/upload`,
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }
+    );
+    return response.data?.data;
+  }
+
   async sendMessage(channelId: string, data: SendMessageDTO): Promise<Message> {
     const response = await api.post<{ data: Message }>(`${this.baseUrl}/${channelId}/messages`, data);
     return response.data?.data;

@@ -168,6 +168,9 @@ export function Messages() {
   const [showMetrics, setShowMetrics] = useState(false);
   const [metrics, setMetrics] = useState<any>(null);
   const [templates, setTemplates] = useState<any[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [emojiCategory, setEmojiCategory] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -189,7 +192,6 @@ export function Messages() {
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -492,11 +494,15 @@ export function Messages() {
 
   const handleSendMessage = async () => {
     const text = messageText.trim();
-    if (!text || !activeChannelId) return;
+    if (!text && attachments.length === 0) return;
+    if (!activeChannelId) return;
 
     setIsSending(true);
     const tempText = messageText;
+    const currentAttachments = [...attachments];
+    
     setMessageText("");
+    setAttachments([]);
 
     // Optimistic: add a temporary message
     const optimistic: Message = {
@@ -505,8 +511,8 @@ export function Messages() {
       tenant_id: "",
       sender_id: userId,
       sender_name: user?.email?.split("@")[0] || "Eu",
-      content: text,
-      content_type: "text",
+      content: text || "Enviando arquivo...",
+      content_type: currentAttachments.length > 0 ? "file" : "text",
       reply_to: replyTo ? { id: replyTo.id, sender_name: replyTo.sender_name, content: replyTo.content } : undefined,
       sent_at: new Date().toISOString(),
       read_by: [userId],
@@ -517,17 +523,45 @@ export function Messages() {
     scrollToBottom();
 
     try {
+      let finalAttachments = [];
+      if (currentAttachments.length > 0) {
+        setIsUploading(true);
+        // Upload all attachments first
+        const uploadPromises = currentAttachments.map(file => 
+          messageService.uploadAttachment(activeChannelId, file)
+        );
+        finalAttachments = await Promise.all(uploadPromises);
+        setIsUploading(false);
+      }
+
       await messageService.sendMessage(activeChannelId, {
-        content: text,
+        content: text || (finalAttachments.length > 0 ? "Arquivo enviado" : ""),
         reply_to_id: replyTo?.id,
+        content_type: finalAttachments.length > 0 ? "file" : "text",
+        attachments: finalAttachments.length > 0 ? finalAttachments : undefined
       });
       fetchMessages(activeChannelId);
     } catch {
       toast.error("Erro ao enviar mensagem");
       setMessageText(tempText);
+      setAttachments(currentAttachments);
+      setIsUploading(false);
+      // Remove optimistic
+      setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
     } finally {
       setIsSending(false);
     }
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      setAttachments(prev => [...prev, ...Array.from(e.target.files!)]);
+    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const removeAttachment = (index: number) => {
+    setAttachments(prev => prev.filter((_, i) => i !== index));
   };
 
   const handleEditMessage = async () => {
@@ -582,25 +616,8 @@ export function Messages() {
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !activeChannelId) return;
-    try {
-      const attachment = await messageService.uploadFile(activeChannelId, file);
-      await messageService.sendMessage(activeChannelId, {
-        content: file.name,
-        content_type: file.type.startsWith("image/") ? "image" : "file",
-        attachments: [{ name: attachment.name, url: attachment.url, type: attachment.type, size: attachment.size }],
-      });
-      fetchMessages(activeChannelId);
-      toast.success("Arquivo enviado!");
-    } catch {
-      // Fallback: send as text
-      await messageService.sendMessage(activeChannelId, {
-        content: `📎 ${file.name} (${formatFileSize(file.size)})`,
-      });
-      fetchMessages(activeChannelId);
-    }
-    if (fileInputRef.current) fileInputRef.current.value = "";
+    // Redirecionando a lógica antiga para a nova função que suporta múltiplos arquivos antes do envio
+    handleFileSelect(e);
   };
 
   const handleCreateChannel = async () => {
@@ -1538,10 +1555,46 @@ export function Messages() {
                   )}
                 </AnimatePresence>
 
+                {/* Attachments preview */}
+                <AnimatePresence>
+                  {attachments.length > 0 && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      className="overflow-hidden mb-2"
+                    >
+                      <div className="flex flex-wrap gap-2 px-1">
+                        {attachments.map((file, idx) => (
+                          <div key={idx} className="relative group flex items-center gap-2 px-3 py-2 bg-slate-100 dark:bg-slate-700 rounded-lg border border-slate-200 dark:border-slate-600 max-w-xs">
+                            {file.type.startsWith("image/") ? (
+                              <div className="w-8 h-8 rounded bg-slate-200 overflow-hidden flex-shrink-0">
+                                <img src={URL.createObjectURL(file)} alt="preview" className="w-full h-full object-cover" />
+                              </div>
+                            ) : (
+                              <FileIcon className="w-5 h-5 text-indigo-500 flex-shrink-0" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate">{file.name}</p>
+                              <p className="text-[10px] text-slate-500">{formatFileSize(file.size)}</p>
+                            </div>
+                            <button
+                              onClick={() => removeAttachment(idx)}
+                              className="p-1 rounded-full bg-slate-200 dark:bg-slate-600 text-slate-500 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 shadow-sm"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 {/* Compose */}
                 <div className="flex items-end gap-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent transition-all">
                   {/* File upload */}
-                  <input type="file" ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
+                  <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
                   <button
                     onClick={() => fileInputRef.current?.click()}
                     className="p-2 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex-shrink-0 transition-colors"

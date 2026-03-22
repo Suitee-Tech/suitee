@@ -107,6 +107,7 @@ func main() {
 	r.Any("/api/v1/channels", reverseProxy(commServiceURL))
 	r.Any("/api/v1/channels/*path", reverseProxy(commServiceURL))
 	r.Any("/api/v1/ws", reverseProxy(commServiceURL))
+	r.Any("/uploads/*path", reverseProxy(commServiceURL))
 
 	r.Any("/api/v1/maintenance", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/maintenance/*path", reverseProxy(opsServiceURL))

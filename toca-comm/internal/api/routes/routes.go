@@ -42,6 +42,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		channels.GET("", msgHandler.ListChannels)
 		channels.GET("/:id", msgHandler.GetChannel)
 		channels.POST("/:id/messages", msgHandler.SendMessage)
+		channels.POST("/:id/messages/upload", msgHandler.UploadAttachment)
 		channels.GET("/:id/messages", msgHandler.GetMessages)
 		channels.POST("/:id/messages/:messageId/reactions", msgHandler.AddReaction)
 		channels.DELETE("/:id/messages/:messageId/reactions/:emoji", msgHandler.RemoveReaction)

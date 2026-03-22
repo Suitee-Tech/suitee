@@ -339,7 +339,50 @@ func (h *MessageHandler) SendTyping(c *gin.Context) {
 	response.Success(c, "Typing status sent", nil)
 }
 
-// CreateTemplateRequest holds the payload for creating a template
+// UploadAttachment godoc
+// @Summary      Upload an attachment
+// @Description  Uploads a file to a channel and returns attachment metadata
+// @Tags         messages
+// @Accept       multipart/form-data
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id        path      string  true  "Channel ID"
+// @Param        file      formData  file    true  "File to upload"
+// @Success      200  {object}  response.Response{data=message.Attachment}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /channels/{id}/messages/upload [post]
+func (h *MessageHandler) UploadAttachment(c *gin.Context) {
+	channelID := c.Param("id")
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.ValidationError(c, "Failed to get file: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	attachment, err := h.service.UploadAttachment(
+		c.Request.Context(),
+		channelID,
+		header.Filename,
+		contentType,
+		header.Size,
+		file,
+	)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "File uploaded successfully", attachment)
+}
 type CreateTemplateRequest struct {
 	Name      string   `json:"name" binding:"required"`
 	Category  string   `json:"category" binding:"required"`
