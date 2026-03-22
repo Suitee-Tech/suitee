@@ -36,6 +36,10 @@ type CreatePropertyRequest struct {
 	Broker  property.BrokerRef  `json:"broker,omitempty"`
 	Company property.CompanyRef `json:"company,omitempty"`
 
+	Owners           []property.OwnerRef           `json:"owners,omitempty"`
+	CapturingBrokers []property.CapturingBrokerRef `json:"capturing_brokers,omitempty"`
+	AvailableFor     []property.ListingType        `json:"available_for,omitempty"`
+
 	Tags []string `json:"tags,omitempty"`
 }
 
@@ -62,6 +66,9 @@ func (r *CreatePropertyRequest) ToDomain() *property.Property {
 		Owner:             r.Owner,
 		Broker:            r.Broker,
 		Company:           r.Company,
+		Owners:            r.Owners,
+		CapturingBrokers:  r.CapturingBrokers,
+		AvailableFor:      r.AvailableFor,
 		Tags:              r.Tags,
 	}
 }
