@@ -413,6 +413,38 @@ func (s *MessageService) extractHashtags(content string) []string {
 	return tags
 }
 
+// TogglePinChannel pins or unpins a channel for the current user
+func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string, pin bool) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+
+	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	return s.repo.UpdateChannelPinned(ctx, channelID, userID, pin)
+}
+
+// ToggleMuteChannel mutes or unmutes a channel for the current user
+func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string, mute bool) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+
+	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	return s.repo.UpdateChannelMuted(ctx, channelID, userID, mute)
+}
+
 func (s *MessageService) handleSlashCommand(ctx context.Context, channelID, content string, msg *message.Message) (*message.Message, error) {
 	// Parse command
 	parts := regexp.MustCompile(`\s+`).Split(content, 2)

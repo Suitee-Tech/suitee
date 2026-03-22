@@ -63,10 +63,20 @@ func (s *MessageService) UpdateChannelStatus(ctx context.Context, channelID stri
 		return errors.New("tenant ID is required")
 	}
 
-	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
 
-	return s.repo.UpdateChannelStatus(ctx, channelID, status)
+	if err := s.repo.UpdateChannelStatus(ctx, channelID, status); err != nil {
+		return err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_updated", map[string]interface{}{
+			"channel_id": channelID,
+			"status":     status,
+		})
+	}
+	return nil
 }

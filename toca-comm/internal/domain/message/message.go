@@ -21,8 +21,9 @@ const (
 type ChannelStatus string
 
 const (
-	ChannelStatusOpen   ChannelStatus = "open"
-	ChannelStatusClosed ChannelStatus = "closed"
+	ChannelStatusOpen     ChannelStatus = "open"
+	ChannelStatusClosed   ChannelStatus = "closed"
+	ChannelStatusArchived ChannelStatus = "archived"
 )
 
 // Channel represents a messaging channel (group/room)
@@ -36,6 +37,8 @@ type Channel struct {
 	EntityID     string        `json:"entity_id,omitempty" bson:"entityid,omitempty"`   // Optional: linked lead/deal ID
 	EntityType   string        `json:"entity_type,omitempty" bson:"entitytype,omitempty"` // "lead", "deal", "contract"
 	CreatedBy    string        `json:"created_by" bson:"createdby"`
+	PinnedBy     []string      `json:"pinned_by,omitempty" bson:"pinnedby,omitempty"` // User IDs who pinned this channel
+	MutedBy      []string      `json:"muted_by,omitempty" bson:"mutedby,omitempty"`   // User IDs who muted this channel
 	CreatedAt    time.Time     `json:"created_at" bson:"createdat"`
 	UpdatedAt    time.Time     `json:"updated_at" bson:"updatedat"`
 	LastMessage  *Message      `json:"last_message,omitempty" bson:"lastmessage,omitempty"`

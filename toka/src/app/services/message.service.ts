@@ -82,6 +82,8 @@ export interface Channel {
   unread_count?: number;
   is_pinned?: boolean;
   is_muted?: boolean;
+  pinned_by?: string[];
+  muted_by?: string[];
 }
 
 export interface CreateChannelDTO {
@@ -184,14 +186,6 @@ class MessageService {
     await api.delete(`${this.baseUrl}/${channelId}/messages/${messageId}`);
   }
 
-  async pinMessage(channelId: string, messageId: string): Promise<void> {
-    await api.post(`${this.baseUrl}/${channelId}/messages/${messageId}/pin`);
-  }
-
-  async unpinMessage(channelId: string, messageId: string): Promise<void> {
-    await api.delete(`${this.baseUrl}/${channelId}/messages/${messageId}/pin`);
-  }
-
   async addReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
     await api.post(`${this.baseUrl}/${channelId}/messages/${messageId}/reactions`, { emoji });
   }
@@ -228,6 +222,20 @@ class MessageService {
 
   async removeParticipant(channelId: string, participantId: string): Promise<void> {
     await api.delete(`${this.baseUrl}/${channelId}/participants/${participantId}`);
+  }
+
+  // ── Channel actions ──
+
+  async updateChannelStatus(channelId: string, status: string): Promise<void> {
+    await api.patch(`${this.baseUrl}/${channelId}/status`, { status });
+  }
+
+  async togglePinChannel(channelId: string, isPinned: boolean): Promise<void> {
+    await api.patch(`${this.baseUrl}/${channelId}/pin`, { is_pinned: isPinned });
+  }
+
+  async toggleMuteChannel(channelId: string, isMuted: boolean): Promise<void> {
+    await api.patch(`${this.baseUrl}/${channelId}/mute`, { is_muted: isMuted });
   }
 
   // ── Typing ──

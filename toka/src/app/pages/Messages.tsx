@@ -358,11 +358,16 @@ export function Messages() {
   const fetchChannels = useCallback(async () => {
     try {
       const data = await messageService.listChannels();
-      setChannels(data || []);
+      const mapped = (data || []).map(c => ({
+        ...c,
+        is_pinned: c.pinned_by?.includes(userId) || false,
+        is_muted: c.muted_by?.includes(userId) || false,
+      }));
+      setChannels(mapped);
     } catch {
       // silent
     }
-  }, []);
+  }, [userId]);
 
   const fetchMessages = useCallback(async (channelId: string) => {
     try {
@@ -699,9 +704,9 @@ export function Messages() {
     if (!activeChannelId) return;
     try {
       if (msg.is_pinned) {
-        await messageService.unpinMessage(activeChannelId, msg.id);
+        await messageService.togglePinMessage(activeChannelId, msg.id, false);
       } else {
-        await messageService.pinMessage(activeChannelId, msg.id);
+        await messageService.togglePinMessage(activeChannelId, msg.id, true);
       }
       fetchMessages(activeChannelId);
     } catch {
@@ -777,7 +782,7 @@ export function Messages() {
   const handleTogglePinChannel = async () => {
     if (!activeChannel) return;
     try {
-      await messageService.updateChannel(activeChannel.id, { is_pinned: !activeChannel.is_pinned });
+      await messageService.togglePinChannel(activeChannel.id, !activeChannel.is_pinned);
       await fetchChannels();
     } catch {}
   };
@@ -785,7 +790,7 @@ export function Messages() {
   const handleToggleMuteChannel = async () => {
     if (!activeChannel) return;
     try {
-      await messageService.updateChannel(activeChannel.id, { is_muted: !activeChannel.is_muted });
+      await messageService.toggleMuteChannel(activeChannel.id, !activeChannel.is_muted);
       await fetchChannels();
     } catch {}
   };
@@ -793,7 +798,7 @@ export function Messages() {
   const handleArchiveChannel = async () => {
     if (!activeChannel) return;
     try {
-      await messageService.updateChannel(activeChannel.id, { status: "archived" });
+      await messageService.updateChannelStatus(activeChannel.id, "archived");
       setShowDetails(false);
       await fetchChannels();
       toast.success("Canal arquivado");
@@ -805,7 +810,7 @@ export function Messages() {
   const handleCloseChannel = async () => {
     if (!activeChannel) return;
     try {
-      await messageService.updateChannel(activeChannel.id, { status: "closed" });
+      await messageService.updateChannelStatus(activeChannel.id, "closed");
       setShowDetails(false);
       await fetchChannels();
       toast.success("Canal encerrado");
@@ -1268,7 +1273,7 @@ export function Messages() {
             </div>
           </div>
         </div>
-      ) : searchResults.length > 0 && isSearchingMessages ? (
+      ) : messageSearch.trim() && (searchResults.length > 0 || isSearchingMessages) ? (
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
           <div className="flex-none h-[68px] flex items-center px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1277,22 +1282,30 @@ export function Messages() {
             </h2>
           </div>
           <div className="p-6 max-w-3xl mx-auto w-full space-y-4">
-            {searchResults.map((msg) => (
-              <div key={msg.id} className="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 transition-colors" onClick={() => {
-                handleSelectChannel(msg.channel_id);
-                setMessageSearch("");
-                setSearchResults([]);
-              }}>
-                <div className="flex justify-between items-center mb-2">
-                  <span className="font-bold text-sm text-slate-900 dark:text-white capitalize flex items-center gap-1">
-                    {msg.sender_name || msg.sender_id}
-                    {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
-                  </span>
-                  <span className="text-xs text-slate-500">{new Date(msg.sent_at).toLocaleString()}</span>
-                </div>
-                <p className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50 dark:bg-yellow-900/20 p-1 rounded inline-block">{msg.content}</p>
+            {isSearchingMessages ? (
+              <div className="flex justify-center py-10">
+                <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
               </div>
-            ))}
+            ) : searchResults.length === 0 ? (
+              <div className="text-center py-10 text-slate-500">Nenhum resultado encontrado.</div>
+            ) : (
+              searchResults.map((msg) => (
+                <div key={msg.id} className="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 transition-colors" onClick={() => {
+                  handleSelectChannel(msg.channel_id);
+                  setMessageSearch("");
+                  setSearchResults([]);
+                }}>
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="font-bold text-sm text-slate-900 dark:text-white capitalize flex items-center gap-1">
+                      {msg.sender_name || msg.sender_id}
+                      {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
+                    </span>
+                    <span className="text-xs text-slate-500">{new Date(msg.sent_at).toLocaleString()}</span>
+                  </div>
+                  <p className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50 dark:bg-yellow-900/20 p-1 rounded inline-block">{msg.content}</p>
+                </div>
+              ))
+            )}
           </div>
         </div>
       ) : activeChannel ? (

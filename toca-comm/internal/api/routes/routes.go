@@ -57,6 +57,8 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		channels.POST("/:id/participants", msgHandler.AddParticipant)
 		channels.DELETE("/:id/participants/:participantId", msgHandler.RemoveParticipant)
 		channels.PATCH("/:id/status", msgHandler.UpdateStatus)
+		channels.PATCH("/:id/pin", msgHandler.TogglePinChannel)
+		channels.PATCH("/:id/mute", msgHandler.ToggleMuteChannel)
 	}
 
 	// Templates endpoints
