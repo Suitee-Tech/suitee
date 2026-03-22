@@ -814,18 +814,22 @@ export function Messages() {
     }
   };
 
-  const handleSearchMessages = async () => {
-    if (!activeChannelId || !messageSearch.trim()) return;
+  const handleSearchMessages = useCallback(async (query: string) => {
+    setMessageSearch(query);
+    if (!query.trim()) {
+      setSearchResults([]);
+      return;
+    }
     setIsSearchingMessages(true);
     try {
-      const results = await messageService.searchMessages(activeChannelId, messageSearch);
+      const results = await messageService.searchMessages(query, activeChannelId || undefined);
       setSearchResults(results);
     } catch {
       setSearchResults([]);
     } finally {
       setIsSearchingMessages(false);
     }
-  };
+  }, [activeChannelId]);
 
   const handleTyping = () => {
     if (!activeChannelId) return;
@@ -905,6 +909,19 @@ export function Messages() {
               )}
             </div>
             <div className="flex gap-1">
+              <div className="relative mr-2">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Buscar mensagens..."
+                  value={messageSearch}
+                  onChange={(e) => handleSearchMessages(e.target.value)}
+                  className="w-48 pl-9 pr-3 py-1.5 text-sm bg-slate-100 dark:bg-slate-700/50 border-none rounded-xl focus:ring-2 focus:ring-indigo-500/20 text-slate-900 dark:text-white"
+                />
+                {isSearchingMessages && (
+                  <Loader2 className="w-3 h-3 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 animate-spin" />
+                )}
+              </div>
               <button
                 onClick={() => setShowMetrics(!showMetrics)}
                 className={clsx(
@@ -1249,6 +1266,33 @@ export function Messages() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      ) : searchResults.length > 0 && isSearchingMessages ? (
+        <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
+          <div className="flex-none h-[68px] flex items-center px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Search className="w-5 h-5 text-indigo-500" />
+              Resultados da Busca
+            </h2>
+          </div>
+          <div className="p-6 max-w-3xl mx-auto w-full space-y-4">
+            {searchResults.map((msg) => (
+              <div key={msg.id} className="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 transition-colors" onClick={() => {
+                handleSelectChannel(msg.channel_id);
+                setMessageSearch("");
+                setSearchResults([]);
+              }}>
+                <div className="flex justify-between items-center mb-2">
+                  <span className="font-bold text-sm text-slate-900 dark:text-white capitalize flex items-center gap-1">
+                    {msg.sender_name || msg.sender_id}
+                    {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
+                  </span>
+                  <span className="text-xs text-slate-500">{new Date(msg.sent_at).toLocaleString()}</span>
+                </div>
+                <p className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50 dark:bg-yellow-900/20 p-1 rounded inline-block">{msg.content}</p>
+              </div>
+            ))}
           </div>
         </div>
       ) : activeChannel ? (

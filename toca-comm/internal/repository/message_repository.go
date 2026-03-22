@@ -23,6 +23,8 @@ type MessageRepository interface {
 	GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error)
 	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, userID string) error
 	UpdateMessageReactions(ctx context.Context, messageID, channelID, tenantID string, reactions []message.Reaction) error
+	UpdateMessagePinStatus(ctx context.Context, messageID, channelID, tenantID string, isPinned bool) error
+	SearchMessages(ctx context.Context, tenantID, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error)
 
 	CreateTemplate(ctx context.Context, tmpl *message.Template) error
 	GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error)
@@ -193,6 +195,63 @@ func (r *MongoMessageRepository) UpdateMessageReactions(ctx context.Context, mes
 	}
 	_, err := r.messages.UpdateOne(ctx, filter, update)
 	return err
+}
+
+func (r *MongoMessageRepository) UpdateMessagePinStatus(ctx context.Context, messageID, channelID, tenantID string, isPinned bool) error {
+	filter := bson.M{"id": messageID, "channelid": channelID, "tenantid": tenantID}
+	update := bson.M{
+		"$set": bson.M{
+			"ispinned": isPinned,
+		},
+	}
+	_, err := r.messages.UpdateOne(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) SearchMessages(ctx context.Context, tenantID, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error) {
+	filter := bson.M{"tenantid": tenantID}
+
+	if channelID != "" {
+		filter["channelid"] = channelID
+	}
+	if query != "" {
+		// Simple regex search (in production, use MongoDB Text Search index or ElasticSearch)
+		filter["content"] = bson.M{"$regex": query, "$options": "i"}
+	}
+	if hashtag != "" {
+		filter["hashtags"] = hashtag
+	}
+	if mention != "" {
+		filter["mentions"] = mention
+	}
+
+	// Get total count
+	total, err := r.messages.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// Get paginated messages
+	opts := options.Find().
+		SetSort(bson.M{"sentat": -1}). // Newest first
+		SetSkip(int64(offset)).
+		SetLimit(int64(limit))
+
+	cursor, err := r.messages.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var messages []*message.Message
+	if err := cursor.All(ctx, &messages); err != nil {
+		return nil, 0, err
+	}
+
+	if messages == nil {
+		messages = make([]*message.Message, 0)
+	}
+	return messages, int(total), nil
 }
 
 func (r *MongoMessageRepository) CreateTemplate(ctx context.Context, tmpl *message.Template) error {

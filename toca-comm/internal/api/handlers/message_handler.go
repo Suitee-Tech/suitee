@@ -511,6 +511,75 @@ func (h *MessageHandler) ListTemplates(c *gin.Context) {
 	response.Success(c, "Templates retrieved successfully", templates)
 }
 
+// SearchMessages godoc
+// @Summary      Search messages
+// @Description  Full-text search across messages
+// @Tags         messages
+// @Produce      json
+// @Security     BearerAuth
+// @Param        q          query  string  false  "Search query"
+// @Param        channelId  query  string  false  "Filter by channel"
+// @Param        hashtag    query  string  false  "Filter by hashtag"
+// @Param        mention    query  string  false  "Filter by mention"
+// @Param        limit      query  int     false  "Limit"
+// @Param        offset     query  int     false  "Offset"
+// @Success      200  {object}  response.Response
+// @Router       /messages/search [get]
+func (h *MessageHandler) SearchMessages(c *gin.Context) {
+	query := c.Query("q")
+	channelID := c.Query("channelId")
+	hashtag := c.Query("hashtag")
+	mention := c.Query("mention")
+
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+
+	msgs, total, err := h.service.SearchMessages(c.Request.Context(), query, channelID, hashtag, mention, limit, offset)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Messages retrieved", gin.H{
+		"messages": msgs,
+		"total":    total,
+	})
+}
+
+// TogglePinMessageRequest holds the payload
+type TogglePinMessageRequest struct {
+	IsPinned bool `json:"is_pinned"`
+}
+
+// TogglePinMessage godoc
+// @Summary      Pin or unpin a message
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Param        request    body  handlers.TogglePinMessageRequest true "Request"
+// @Success      200  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId}/pin [patch]
+func (h *MessageHandler) TogglePinMessage(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+
+	var req TogglePinMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.TogglePinMessage(c.Request.Context(), channelID, messageID, req.IsPinned); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Message pin status updated", nil)
+}
+
 // GetMetrics godoc
 // @Summary      Get chat metrics
 // @Description  Returns system-wide chat metrics for the tenant
