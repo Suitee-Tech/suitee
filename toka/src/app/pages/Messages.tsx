@@ -151,7 +151,7 @@ export function Messages() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
   const [channelSearch, setChannelSearch] = useState("");
-  const [channelFilter, setChannelFilter] = useState<ChannelType | "all">("all");
+  const [channelFilter, setChannelFilter] = useState<ChannelType | "all" | "archived">("all");
 
   // Message state
   const [messages, setMessages] = useState<Message[]>([]);
@@ -318,9 +318,15 @@ export function Messages() {
 
   const filteredChannels = useMemo(() => {
     let list = channels;
-    if (channelFilter !== "all") {
-      list = list.filter((c) => c.type === channelFilter);
+    if (channelFilter === "archived") {
+      list = list.filter((c) => c.status === "archived");
+    } else {
+      list = list.filter((c) => c.status !== "archived" && c.status !== "closed");
+      if (channelFilter !== "all") {
+        list = list.filter((c) => c.type === channelFilter);
+      }
     }
+    
     if (channelSearch.trim()) {
       const q = channelSearch.toLowerCase();
       list = list.filter(
@@ -882,10 +888,16 @@ export function Messages() {
   // ── Channel type filter chips ──
 
   const channelTypeCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: channels.length };
+    const counts: Record<string, number> = { all: channels.filter(c => c.status !== "archived" && c.status !== "closed").length };
+    let archivedCount = 0;
     for (const c of channels) {
-      counts[c.type] = (counts[c.type] || 0) + 1;
+      if (c.status === "archived") {
+        archivedCount++;
+      } else if (c.status !== "closed") {
+        counts[c.type] = (counts[c.type] || 0) + 1;
+      }
     }
+    counts["archived"] = archivedCount;
     return counts;
   }, [channels]);
 
@@ -913,20 +925,7 @@ export function Messages() {
                 </span>
               )}
             </div>
-            <div className="flex gap-1">
-              <div className="relative mr-2">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar mensagens..."
-                  value={messageSearch}
-                  onChange={(e) => handleSearchMessages(e.target.value)}
-                  className="w-48 pl-9 pr-3 py-1.5 text-sm bg-slate-100 dark:bg-slate-700/50 border-none rounded-xl focus:ring-2 focus:ring-indigo-500/20 text-slate-900 dark:text-white"
-                />
-                {isSearchingMessages && (
-                  <Loader2 className="w-3 h-3 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 animate-spin" />
-                )}
-              </div>
+            <div className="flex items-center gap-1">
               <button
                 onClick={() => setShowMetrics(!showMetrics)}
                 className={clsx(
@@ -954,16 +953,42 @@ export function Messages() {
             </div>
           </div>
 
-          {/* Search */}
-          <div className="relative mb-3">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Buscar conversas..."
-              value={channelSearch}
-              onChange={(e) => setChannelSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2.5 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-            />
+          {/* Search Inputs */}
+          <div className="flex flex-col gap-2 mb-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Buscar conversas..."
+                value={channelSearch}
+                onChange={(e) => setChannelSearch(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+              />
+            </div>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Buscar em todas mensagens..."
+                value={messageSearch}
+                onChange={(e) => handleSearchMessages(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+              />
+              {isSearchingMessages && (
+                <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500 animate-spin" />
+              )}
+              {messageSearch && !isSearchingMessages && (
+                <button
+                  onClick={() => {
+                    setMessageSearch("");
+                    setSearchResults([]);
+                  }}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Filter chips */}
@@ -971,21 +996,22 @@ export function Messages() {
             {[
               { key: "all" as const, label: "Todos" },
               ...Object.entries(CHANNEL_TYPE_META)
-                .filter(([key]) => channelTypeCounts[key])
+                .filter(([key]) => channelTypeCounts[key as string] > 0)
                 .map(([key, meta]) => ({ key: key as ChannelType, label: meta.label })),
+              ...(channelTypeCounts["archived"] > 0 ? [{ key: "archived" as const, label: "Arquivados" }] : []),
             ].map(({ key, label }) => (
               <button
                 key={key}
-                onClick={() => setChannelFilter(key)}
+                onClick={() => setChannelFilter(key as ChannelType | "all" | "archived")}
                 className={clsx(
-                  "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors",
+                  "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border",
                   channelFilter === key
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600"
+                    ? "bg-indigo-600 text-white border-indigo-600"
+                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
                 )}
               >
                 {label}
-                {channelTypeCounts[key] ? ` (${channelTypeCounts[key]})` : ""}
+                {channelTypeCounts[key as string] !== undefined && channelTypeCounts[key as string] > 0 ? ` (${channelTypeCounts[key as string]})` : ""}
               </button>
             ))}
           </div>
@@ -1173,11 +1199,17 @@ export function Messages() {
       {/* ═══════════════════════════════════════════════════ */}
       {showMetrics ? (
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
-          <div className="flex-none h-[68px] flex items-center px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+          <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <ActivitySquare className="w-5 h-5 text-indigo-500" />
               Painel Administrativo do Chat
             </h2>
+            <button
+              onClick={() => setShowMetrics(false)}
+              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
           <div className="p-6 max-w-5xl mx-auto w-full space-y-6">
             {/* KPI Cards */}
@@ -1275,11 +1307,20 @@ export function Messages() {
         </div>
       ) : messageSearch.trim() && (searchResults.length > 0 || isSearchingMessages) ? (
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
-          <div className="flex-none h-[68px] flex items-center px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+          <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Search className="w-5 h-5 text-indigo-500" />
               Resultados da Busca
             </h2>
+            <button
+              onClick={() => {
+                setMessageSearch("");
+                setSearchResults([]);
+              }}
+              className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
           <div className="p-6 max-w-3xl mx-auto w-full space-y-4">
             {isSearchingMessages ? (
@@ -1290,19 +1331,21 @@ export function Messages() {
               <div className="text-center py-10 text-slate-500">Nenhum resultado encontrado.</div>
             ) : (
               searchResults.map((msg) => (
-                <div key={msg.id} className="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 transition-colors" onClick={() => {
+                <div key={msg.id} className="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 hover:shadow-md transition-all" onClick={() => {
                   handleSelectChannel(msg.channel_id);
                   setMessageSearch("");
                   setSearchResults([]);
                 }}>
-                  <div className="flex justify-between items-center mb-2">
+                  <div className="flex justify-between items-center mb-4">
                     <span className="font-bold text-sm text-slate-900 dark:text-white capitalize flex items-center gap-1">
                       {msg.sender_name || msg.sender_id}
                       {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
                     </span>
-                    <span className="text-xs text-slate-500">{new Date(msg.sent_at).toLocaleString()}</span>
+                    <span className="text-xs text-slate-500 font-medium">{new Date(msg.sent_at).toLocaleString()}</span>
                   </div>
-                  <p className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50 dark:bg-yellow-900/20 p-1 rounded inline-block">{msg.content}</p>
+                  <div className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50/50 dark:bg-yellow-900/10 p-3 rounded-lg border border-yellow-100 dark:border-yellow-900/30">
+                    {msg.content}
+                  </div>
                 </div>
               ))
             )}
