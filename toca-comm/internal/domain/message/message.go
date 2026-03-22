@@ -17,19 +17,28 @@ const (
 	ChannelTypeDeal    ChannelType = "deal"    // Linked to a deal
 )
 
+// ChannelStatus represents the status of a message channel
+type ChannelStatus string
+
+const (
+	ChannelStatusOpen   ChannelStatus = "open"
+	ChannelStatusClosed ChannelStatus = "closed"
+)
+
 // Channel represents a messaging channel (group/room)
 type Channel struct {
-	ID           string      `json:"id"`
-	TenantID     string      `json:"tenant_id"`
-	Name         string      `json:"name"`
-	Type         ChannelType `json:"type"`
-	Participants []string    `json:"participants"` // Account IDs
-	EntityID     string      `json:"entity_id,omitempty"`   // Optional: linked lead/deal ID
-	EntityType   string      `json:"entity_type,omitempty"` // "lead", "deal", "contract"
-	CreatedBy    string      `json:"created_by"`
-	CreatedAt    time.Time   `json:"created_at"`
-	UpdatedAt    time.Time   `json:"updated_at"`
-	LastMessage  *Message    `json:"last_message,omitempty"`
+	ID           string        `json:"id"`
+	TenantID     string        `json:"tenant_id"`
+	Name         string        `json:"name"`
+	Type         ChannelType   `json:"type"`
+	Status       ChannelStatus `json:"status"`
+	Participants []string      `json:"participants"` // Account IDs
+	EntityID     string        `json:"entity_id,omitempty"`   // Optional: linked lead/deal ID
+	EntityType   string        `json:"entity_type,omitempty"` // "lead", "deal", "contract"
+	CreatedBy    string        `json:"created_by"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+	LastMessage  *Message      `json:"last_message,omitempty"`
 }
 
 // NewChannel creates a new Channel with generated ID and timestamps
@@ -40,6 +49,7 @@ func NewChannel(tenantID, name string, channelType ChannelType, createdBy string
 		TenantID:     tenantID,
 		Name:         name,
 		Type:         channelType,
+		Status:       ChannelStatusOpen,
 		Participants: participants,
 		CreatedBy:    createdBy,
 		CreatedAt:    now,

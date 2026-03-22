@@ -100,6 +100,9 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	if !ok || ch.TenantID != tenantID {
 		return nil, errors.New("channel not found")
 	}
+	if ch.Status == message.ChannelStatusClosed {
+		return nil, errors.New("channel is closed")
+	}
 
 	// Get sender name if provided in context, else fallback to ID
 	senderName := senderID
