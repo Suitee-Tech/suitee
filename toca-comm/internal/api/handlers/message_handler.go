@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -136,7 +137,13 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 		return
 	}
 
-	msg, err := h.service.SendMessage(c.Request.Context(), channelID, req.Content)
+	// Pass the actual sender name if available from context/token
+	ctx := c.Request.Context()
+	if name := c.GetString("user_name"); name != "" {
+		ctx = context.WithValue(ctx, "sender_name", name)
+	}
+
+	msg, err := h.service.SendMessage(ctx, channelID, req.Content)
 	if err != nil {
 		if err.Error() == "channel not found" {
 			response.NotFound(c, err.Error())

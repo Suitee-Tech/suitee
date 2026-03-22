@@ -101,7 +101,13 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 		return nil, errors.New("channel not found")
 	}
 
-	msg := message.NewMessage(channelID, tenantID, senderID, senderID, content)
+	// Get sender name if provided in context, else fallback to ID
+	senderName := senderID
+	if name, ok := ctx.Value("sender_name").(string); ok && name != "" {
+		senderName = name
+	}
+
+	msg := message.NewMessage(channelID, tenantID, senderID, senderName, content)
 	s.messages[channelID] = append(s.messages[channelID], msg)
 
 	// Update last message on channel
