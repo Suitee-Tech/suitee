@@ -1,8 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
@@ -29,6 +32,9 @@ type Hub struct {
 	// Unregister requests from clients
 	Unregister chan *Client
 
+	// Webhook endpoint to call on new message (simplified for Phase 4)
+	WebhookURL string
+
 	mu sync.RWMutex
 }
 
@@ -37,6 +43,7 @@ func NewHub() *Hub {
 		clients:    make(map[string]map[string]map[*Client]bool),
 		Register:   make(chan *Client),
 		Unregister: make(chan *Client),
+		WebhookURL: "https://mock-push-service.toca.com/webhook", // Mock URL for mobile push
 	}
 }
 
@@ -77,6 +84,35 @@ type WSEvent struct {
 	Payload interface{} `json:"payload"`
 }
 
+// triggerWebhook asynchronously calls a webhook to notify offline clients
+func (h *Hub) triggerWebhook(tenantID string, userID string, msg *message.Message) {
+	if h.WebhookURL == "" {
+		return
+	}
+
+	go func() {
+		payload := map[string]interface{}{
+			"tenant_id": tenantID,
+			"user_id":   userID,
+			"message":   msg,
+		}
+		data, _ := json.Marshal(payload)
+		
+		client := &http.Client{Timeout: 5 * time.Second}
+		req, err := http.NewRequest("POST", h.WebhookURL, bytes.NewBuffer(data))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		
+		// Ignore response in fire-and-forget
+		resp, err := client.Do(req)
+		if err == nil {
+			resp.Body.Close()
+		}
+	}()
+}
+
 // BroadcastMessage sends a message to specific users within a tenant
 func (h *Hub) BroadcastMessage(tenantID string, userIDs []string, msg *message.Message) {
 	event := WSEvent{
@@ -98,7 +134,7 @@ func (h *Hub) BroadcastMessage(tenantID string, userIDs []string, msg *message.M
 	}
 
 	for _, userID := range userIDs {
-		if userClients, ok := tenantClients[userID]; ok {
+		if userClients, ok := tenantClients[userID]; ok && len(userClients) > 0 {
 			for client := range userClients {
 				select {
 				case client.Send <- data:
@@ -107,6 +143,9 @@ func (h *Hub) BroadcastMessage(tenantID string, userIDs []string, msg *message.M
 					delete(userClients, client)
 				}
 			}
+		} else {
+			// User is offline, trigger push notification
+			h.triggerWebhook(tenantID, userID, msg)
 		}
 	}
 }

@@ -100,6 +100,11 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 		msg.Attachments = attachments
 	}
 	
+	// Moderation check
+	if s.isMessageFlagged(content) {
+		msg.IsFlagged = true
+	}
+	
 	if err := s.repo.SaveMessage(ctx, msg); err != nil {
 		return nil, err
 	}
@@ -248,6 +253,39 @@ func (s *MessageService) ListTemplates(ctx context.Context, category string) ([]
 	}
 
 	return s.repo.ListTemplates(ctx, tenantID, category)
+}
+
+// GetMetrics returns chat metrics for the dashboard
+func (s *MessageService) GetMetrics(ctx context.Context) (*message.Metrics, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, errors.New("tenant ID is required")
+	}
+
+	return s.repo.GetMetrics(ctx, tenantID)
+}
+
+// isMessageFlagged checks for offensive words (simple moderation)
+func (s *MessageService) isMessageFlagged(content string) bool {
+	// Simple mock implementation
+	// In production, this would use a more sophisticated algorithm or external service
+	blockedWords := []string{"idiota", "merda", "burro", "golpe", "fraude"}
+	for _, word := range blockedWords {
+		if contains(content, word) {
+			return true
+		}
+	}
+	return false
+}
+
+func contains(s, substr string) bool {
+	// Simple contains check (case-insensitive in a real app)
+	for i := 0; i < len(s)-len(substr)+1; i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
 }
 
 // RemoveReaction removes an emoji reaction from a message

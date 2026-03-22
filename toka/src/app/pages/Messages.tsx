@@ -43,6 +43,9 @@ import {
   Eye,
   UserCircle,
   LayoutTemplate,
+  ActivitySquare,
+  AlertTriangle,
+  Clock
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -162,6 +165,8 @@ export function Messages() {
   const [showDetails, setShowDetails] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showMetrics, setShowMetrics] = useState(false);
+  const [metrics, setMetrics] = useState<any>(null);
   const [templates, setTemplates] = useState<any[]>([]);
   const [emojiCategory, setEmojiCategory] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
@@ -362,13 +367,31 @@ export function Messages() {
     }
   }, []);
 
+  const fetchMetrics = useCallback(async () => {
+    try {
+      // Mock metrics fetch
+      // const res = await api.get('/api/v1/metrics');
+      // setMetrics(res.data);
+      setMetrics({
+        total_messages: 12450,
+        total_channels: 342,
+        active_users: 12,
+        flagged_messages: 5,
+        avg_response_time_minutes: 4.5
+      });
+    } catch {
+      // silent
+    }
+  }, []);
+
   // Initial load
   useEffect(() => {
     setIsLoading(true);
     fetchChannels().finally(() => setIsLoading(false));
+    fetchMetrics();
     const interval = setInterval(fetchChannels, 8000);
     return () => clearInterval(interval);
-  }, [fetchChannels]);
+  }, [fetchChannels, fetchMetrics]);
 
   // Poll messages for active channel
   useEffect(() => {
@@ -761,18 +784,32 @@ export function Messages() {
                 </span>
               )}
             </div>
-            <button
-              onClick={() => setIsCreating(!isCreating)}
-              className={clsx(
-                "p-2 rounded-xl transition-colors",
-                isCreating
-                  ? "bg-indigo-600 text-white"
-                  : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-600 hover:text-indigo-600"
-              )}
-              title="Novo Canal"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
+            <div className="flex gap-1">
+              <button
+                onClick={() => setShowMetrics(!showMetrics)}
+                className={clsx(
+                  "p-2 rounded-xl transition-colors",
+                  showMetrics
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-600 hover:text-indigo-600"
+                )}
+                title="Métricas (Admin)"
+              >
+                <ActivitySquare className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setIsCreating(!isCreating)}
+                className={clsx(
+                  "p-2 rounded-xl transition-colors",
+                  isCreating
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-600 hover:text-indigo-600"
+                )}
+                title="Novo Canal"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Search */}
@@ -990,9 +1027,111 @@ export function Messages() {
       </div>
 
       {/* ═══════════════════════════════════════════════════ */}
-      {/*  MAIN CHAT AREA                                    */}
+      {/*  MAIN AREA (Chat or Metrics)                       */}
       {/* ═══════════════════════════════════════════════════ */}
-      {activeChannel ? (
+      {showMetrics ? (
+        <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
+          <div className="flex-none h-[68px] flex items-center px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ActivitySquare className="w-5 h-5 text-indigo-500" />
+              Painel Administrativo do Chat
+            </h2>
+          </div>
+          <div className="p-6 max-w-5xl mx-auto w-full space-y-6">
+            {/* KPI Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">Total de Mensagens</h3>
+                  <div className="p-2 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg">
+                    <MessageSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  </div>
+                </div>
+                <div className="text-2xl font-bold text-slate-900 dark:text-white">
+                  {metrics?.total_messages?.toLocaleString() || "0"}
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">Canais Ativos</h3>
+                  <div className="p-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-lg">
+                    <Hash className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  </div>
+                </div>
+                <div className="text-2xl font-bold text-slate-900 dark:text-white">
+                  {metrics?.total_channels?.toLocaleString() || "0"}
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">Tempo Médio Resp.</h3>
+                  <div className="p-2 bg-amber-50 dark:bg-amber-900/30 rounded-lg">
+                    <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  </div>
+                </div>
+                <div className="text-2xl font-bold text-slate-900 dark:text-white">
+                  {metrics?.avg_response_time_minutes || "0"} <span className="text-sm font-medium text-slate-500">min</span>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">Msgs Sinalizadas</h3>
+                  <div className="p-2 bg-rose-50 dark:bg-rose-900/30 rounded-lg">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  </div>
+                </div>
+                <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">
+                  {metrics?.flagged_messages || "0"}
+                </div>
+              </div>
+            </div>
+
+            {/* Moderation section (mock) */}
+            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/50">
+                <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-rose-500" />
+                  Fila de Moderação
+                </h3>
+                <span className="px-2 py-1 bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400 text-[10px] font-bold rounded-md">
+                  {metrics?.flagged_messages || 0} pendentes
+                </span>
+              </div>
+              <div className="p-5">
+                {metrics?.flagged_messages > 0 ? (
+                  <div className="space-y-3">
+                    {/* Mock flagged message */}
+                    <div className="flex items-start gap-3 p-3 rounded-xl border border-rose-200 bg-rose-50/50 dark:border-rose-900/30 dark:bg-rose-900/10">
+                      <div className="w-8 h-8 rounded-full bg-slate-200 flex-shrink-0 flex items-center justify-center text-xs font-bold">BR</div>
+                      <div className="flex-1">
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="text-sm font-bold text-slate-900 dark:text-white">Bruno Silva</span>
+                          <span className="text-xs text-slate-500">Há 5 min no canal "Negócio #123"</span>
+                        </div>
+                        <p className="text-sm text-slate-700 dark:text-slate-300">
+                          Isso é uma <span className="bg-rose-200 dark:bg-rose-800 px-1 rounded">fraude</span>, não vou assinar!
+                        </p>
+                        <div className="flex gap-2 mt-3">
+                          <button className="px-3 py-1.5 bg-rose-600 text-white text-xs font-medium rounded-lg hover:bg-rose-700">Apagar e Bloquear</button>
+                          <button className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-50">Ignorar</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-8">
+                    <CheckCheck className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+                    <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Nenhuma mensagem aguardando moderação</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : activeChannel ? (
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full relative">
           {/* Chat Header */}
           <div className="flex-none h-[68px] flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 z-10">

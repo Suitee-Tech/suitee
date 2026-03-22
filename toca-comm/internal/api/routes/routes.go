@@ -59,5 +59,8 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		templates.GET("", msgHandler.ListTemplates)
 	}
 
+	// Metrics endpoint
+	v1.GET("/metrics", authMiddleware, msgHandler.GetMetrics)
+
 	return r
 }
