@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
+import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 
 const ACTION_CONFIG: Record<
@@ -391,22 +392,19 @@ export function AuditTrail() {
 
         <div className="p-6">
           {filteredEntries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <History className="w-12 h-12 text-slate-300 mb-4" />
-              <p className="text-sm font-medium text-slate-500">
-                Nenhum registro de alteracao encontrado
-              </p>
-              <p className="text-xs text-slate-400 mt-1">
-                {hasActiveFilters
-                  ? "Tente ajustar os filtros ou busca"
-                  : "O historico sera preenchido automaticamente"}
-              </p>
-              {hasActiveFilters && (
-                <button onClick={clearFilters} className="mt-4 text-sm font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1.5">
+            <EmptyState
+              icon={History}
+              title="Nenhum registro de alteração encontrado"
+              message={hasActiveFilters
+                ? "Tente ajustar os filtros ou busca"
+                : "O histórico será preenchido automaticamente"}
+              action={hasActiveFilters && (
+                <button onClick={clearFilters} className="text-sm font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1.5 mx-auto">
                   <RotateCcw className="w-4 h-4" /> Limpar todos os filtros
                 </button>
               )}
-            </div>
+              className="border-none bg-transparent my-12"
+            />
           ) : (
             <div className="relative">
               <div className="absolute left-[19px] top-3 bottom-3 w-px bg-slate-200" />

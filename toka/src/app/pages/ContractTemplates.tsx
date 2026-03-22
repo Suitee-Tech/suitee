@@ -3,6 +3,7 @@ import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, Ale
 import { templateService, ContractTemplate } from "../services/template.service";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
+import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import { CONTRACT_VARIABLES } from "../data/contractVariables";
@@ -378,17 +379,20 @@ export function ContractTemplates() {
       {loading ? (
         <div className="flex justify-center py-12 text-slate-500">Carregando modelos...</div>
       ) : templates.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 bg-white rounded-2xl border border-slate-200 shadow-sm">
-            <FileText className="w-12 h-12 text-slate-300 mb-4" />
-            <h3 className="text-lg font-medium text-slate-900 mb-1">Nenhum modelo encontrado</h3>
-            <p className="text-slate-500 text-sm mb-6">Crie seu primeiro modelo de contrato para usar na esteira digital.</p>
+        <EmptyState
+          icon={FileText}
+          title="Nenhum modelo encontrado"
+          message="Crie seu primeiro modelo de contrato para usar na esteira digital."
+          action={
             <button 
                 onClick={handleCreateNew}
                 className="px-4 py-2 bg-indigo-50 text-indigo-700 font-medium text-sm rounded-lg hover:bg-indigo-100 transition-colors"
             >
                 Criar Modelo
             </button>
-        </div>
+          }
+          className="bg-white shadow-sm mt-8"
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {(templates || []).map(tpl => (

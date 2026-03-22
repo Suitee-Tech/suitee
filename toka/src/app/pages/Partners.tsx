@@ -11,6 +11,7 @@ import {
   Users
 } from "lucide-react";
 import { clsx } from "clsx";
+import { EmptyState } from "../components/ui/EmptyState";
 import { partnershipService, Partnership } from "../services/partnership.service";
 import { getCompany } from "../services/auth.service";
 
@@ -172,7 +173,12 @@ export function Partners() {
         {loading ? (
             <div className="text-center py-10 text-slate-500">Carregando parceiros...</div>
         ) : filteredPartners.length === 0 ? (
-            <div className="text-center py-10 text-slate-500">Nenhum parceiro encontrado.</div>
+            <EmptyState
+              icon={Users}
+              title="Nenhum parceiro encontrado"
+              message="Tente ajustar os filtros de busca ou adicione um novo parceiro."
+              className="border-none bg-transparent"
+            />
         ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {filteredPartners.map(partner => (

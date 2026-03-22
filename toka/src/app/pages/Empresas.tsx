@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { EmptyState } from "../components/ui/EmptyState";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
 import { useTheme } from "../context/ThemeContext";
@@ -340,25 +341,24 @@ export function Empresas() {
 
         {/* Empty state */}
         {companies.length === 0 && (
-          <div className={clsx(
-            "text-center py-16 rounded-2xl border-2 border-dashed",
-            dark ? "border-slate-700" : "border-slate-200"
-          )}>
-            <img src="/icon.png" alt="Logo" className={clsx("w-12 h-12 mx-auto mb-4 object-contain opacity-40 grayscale", dark ? "" : "opacity-30")} />
-            <h3 className={clsx("text-lg font-bold mb-1", dark ? "text-slate-300" : "text-slate-700")}>
-              Nenhuma empresa cadastrada
-            </h3>
-            <p className={clsx("text-sm mb-6", dark ? "text-slate-500" : "text-slate-500")}>
-              Crie sua primeira imobiliária para começar a usar o sistema.
-            </p>
-            <button
-              onClick={openModal}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Cadastrar Empresa
-            </button>
-          </div>
+          <EmptyState
+            icon={Building2}
+            title="Nenhuma empresa cadastrada"
+            message="Crie sua primeira imobiliária para começar a usar o sistema."
+            action={
+              <button
+                onClick={openModal}
+                className="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                Cadastrar Empresa
+              </button>
+            }
+            className={clsx(
+              "border-2 border-dashed",
+              dark ? "border-slate-700 bg-slate-800" : "border-slate-200"
+            )}
+          />
         )}
 
         {/* Add new card */}

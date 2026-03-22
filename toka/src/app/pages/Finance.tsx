@@ -39,6 +39,7 @@ import { invoiceService } from "../services/invoice.service";
 import { Invoice, InvoiceStatus } from "../types";
 import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
+import { EmptyState } from "../components/ui/EmptyState";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
   let bg = "bg-slate-50";
@@ -1164,15 +1165,15 @@ export function Finance() {
                     </td>
                   </tr>
                 ))}
-                {recentLaunches.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-8 text-center text-sm text-slate-500">
-                      {hasDateFilter ? 'Nenhum lancamento encontrado no periodo selecionado.' : 'Nenhum lancamento registrado ainda.'}
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
+            {recentLaunches.length === 0 && (
+              <EmptyState
+                icon={Search}
+                message={hasDateFilter ? 'Nenhum lançamento encontrado no período selecionado.' : 'Nenhum lançamento registrado ainda.'}
+                className="border-none bg-transparent my-6"
+              />
+            )}
           </div>
         </div>
       </div>
@@ -1515,15 +1516,15 @@ export function Finance() {
                       </td>
                     </tr>
                   ))}
-                  {filteredList.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500">
-                        {cobrancaSearch || cobrancaStatusFilter !== 'Todos' ? 'Nenhuma transacao encontrada com os filtros aplicados.' : 'Nenhuma transacao encontrada.'}
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
+              {filteredList.length === 0 && (
+                <EmptyState
+                  icon={Search}
+                  message={cobrancaSearch || cobrancaStatusFilter !== 'Todos' ? 'Nenhuma transação encontrada com os filtros aplicados.' : 'Nenhuma transação encontrada.'}
+                  className="border-none bg-transparent my-6"
+                />
+              )}
             </div>
           </div>
         </div>
@@ -1861,15 +1862,15 @@ export function Finance() {
                     </td>
                   </tr>
                 ))}
-                {filteredRepasses.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="px-6 py-8 text-center text-sm text-slate-500">
-                      {repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado com os filtros aplicados.' : 'Nenhum repasse encontrado no sistema. Gere repasses via Lancamentos.'}
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
+            {filteredRepasses.length === 0 && (
+              <EmptyState
+                icon={Search}
+                message={repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado com os filtros aplicados.' : 'Nenhum repasse encontrado no sistema. Gere repasses via Lançamentos.'}
+                className="border-none bg-transparent my-6"
+              />
+            )}
           </div>
         </div>
       </div>
@@ -2045,15 +2046,15 @@ export function Finance() {
                     </td>
                   </tr>
                 ))}
-                {dynamicContas.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-6 py-8 text-center text-sm text-slate-500">
-                      Nenhuma conta configurada. Você não possui contratos de locação ativos.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
+            {dynamicContas.length === 0 && (
+              <EmptyState
+                icon={Search}
+                message="Nenhuma conta configurada. Você não possui contratos de locação ativos."
+                className="border-none bg-transparent my-6"
+              />
+            )}
           </div>
         </div>
       </div>
@@ -2315,15 +2316,15 @@ export function Finance() {
                     </td>
                   </tr>
                 ))}
-                {conciliacaoItems.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-6 py-8 text-center text-sm text-slate-500">
-                      Nenhuma movimentação para conciliar.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
+            {conciliacaoItems.length === 0 && (
+              <EmptyState
+                icon={Search}
+                message="Nenhuma movimentação para conciliar."
+                className="border-none bg-transparent my-6"
+              />
+            )}
           </div>
 
           <div className="p-6 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between">

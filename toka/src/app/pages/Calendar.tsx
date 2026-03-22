@@ -50,6 +50,7 @@ import { ptBR } from "date-fns/locale";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
+import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM } from "../context/CRMContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
@@ -57,8 +58,9 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../components/ui/command";
 import { leadService, ApiLead } from "../services/lead.service";
-import { propertyService, ApiProperty } from "../services/property.service";
-import { dealService, ApiDeal } from "../services/deal.service";
+import { propertyService } from "../services/property.service";
+import { dealService, DealDTO } from "../services/deal.service";
+import { PropertyDTO } from "../services/property.service";
 
 // ====== CONFIG ======
 type ViewMode = "mes" | "semana" | "dia" | "lista";
@@ -900,10 +902,13 @@ function ListView({ appointments, onClickEvent }: { appointments: Appointment[];
 
   if (grouped.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20">
-        <CalendarIcon className="w-12 h-12 text-slate-300 mb-4" />
-        <h3 className="text-base font-bold text-slate-900 mb-1">Nenhum evento encontrado</h3>
-        <p className="text-sm text-slate-500">Ajuste os filtros ou crie um novo evento.</p>
+      <div className="h-full flex items-center justify-center py-20">
+        <EmptyState
+          icon={CalendarIcon}
+          title="Nenhum evento encontrado"
+          message="Ajuste os filtros ou crie um novo evento."
+          className="border-none shadow-none bg-transparent"
+        />
       </div>
     );
   }
@@ -1137,31 +1142,31 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
   const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
   const [searchingLeads, setSearchingLeads] = useState(false);
   const [manualEntryMode, setManualEntryMode] = useState(false);
-  const [selectedLead, setSelectedLead] = useState<ApiLead | null>(null);
+  const [selectedLead, setSelectedLead] = useState<ApiLead | any | null>(null);
   const [leadComboOpen, setLeadComboOpen] = useState(false);
 
   const [searchPropertyTerm, setSearchPropertyTerm] = useState('');
-  const [suggestedProperties, setSuggestedProperties] = useState<ApiProperty[]>([]);
+  const [suggestedProperties, setSuggestedProperties] = useState<PropertyDTO[]>([]);
   const [searchingProperties, setSearchingProperties] = useState(false);
   const [propertyComboOpen, setPropertyComboOpen] = useState(false);
-  const [selectedProperty, setSelectedProperty] = useState<ApiProperty | null>(null);
+  const [selectedProperty, setSelectedProperty] = useState<PropertyDTO | null>(null);
 
   const [searchDealTerm, setSearchDealTerm] = useState('');
-  const [suggestedDeals, setSuggestedDeals] = useState<ApiDeal[]>([]);
+  const [suggestedDeals, setSuggestedDeals] = useState<DealDTO[]>([]);
   const [searchingDeals, setSearchingDeals] = useState(false);
   const [dealComboOpen, setDealComboOpen] = useState(false);
-  const [selectedDeal, setSelectedDeal] = useState<ApiDeal | null>(null);
+  const [selectedDeal, setSelectedDeal] = useState<DealDTO | null>(null);
 
   // Load initial references based on IDs
   useEffect(() => {
     if (form.propertyId && !selectedProperty) {
       propertyService.getById(form.propertyId).then(p => {
-        if (p.data) setSelectedProperty(p.data);
+        if (p.data) setSelectedProperty(p.data as any);
       }).catch(err => console.error("Error loading property:", err));
     }
     if (form.contractId && !selectedDeal) { // Assuming contractId refers to Deal in Esteira
       dealService.getById(form.contractId).then(d => {
-        if (d.data) setSelectedDeal(d.data);
+        if (d.data) setSelectedDeal(d.data as any);
       }).catch(err => console.error("Error loading deal:", err));
     }
   }, []);
@@ -1205,8 +1210,8 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
     if (!searchPropertyTerm || searchPropertyTerm.length < 2) {
       if (suggestedProperties.length === 0) {
         setSearchingProperties(true);
-        propertyService.getAll({ limit: 10 })
-          .then(data => setSuggestedProperties(data.data || []))
+        propertyService.getAll()
+          .then(data => setSuggestedProperties(data.data.data || []))
           .catch(err => console.error("Error loading properties:", err))
           .finally(() => setSearchingProperties(false));
       }
@@ -1215,8 +1220,13 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
 
     const timer = setTimeout(() => {
       setSearchingProperties(true);
-      propertyService.getAll({ search: searchPropertyTerm, limit: 10 })
-        .then(data => setSuggestedProperties(data.data || []))
+      propertyService.getAll() // Note: No search filter in property service yet
+        .then(data => {
+          const props = data.data.data || [];
+          const term = searchPropertyTerm.toLowerCase();
+          const filtered = props.filter(p => p.title.toLowerCase().includes(term) || p.display_id?.toLowerCase().includes(term));
+          setSuggestedProperties(filtered);
+        })
         .catch(err => console.error("Error searching properties:", err))
         .finally(() => setSearchingProperties(false));
     }, 300);
@@ -1231,8 +1241,8 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
     if (!searchDealTerm || searchDealTerm.length < 2) {
       if (suggestedDeals.length === 0) {
         setSearchingDeals(true);
-        dealService.getAll({ limit: 10 })
-          .then(data => setSuggestedDeals(data.data || []))
+        dealService.getAll()
+          .then(data => setSuggestedDeals(data.data.data || []))
           .catch(err => console.error("Error loading deals:", err))
           .finally(() => setSearchingDeals(false));
       }
@@ -1241,8 +1251,13 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
 
     const timer = setTimeout(() => {
       setSearchingDeals(true);
-      dealService.getAll({ search: searchDealTerm, limit: 10 })
-        .then(data => setSuggestedDeals(data.data || []))
+      dealService.getAll()
+        .then(data => {
+          const deals = data.data.data || [];
+          const term = searchDealTerm.toLowerCase();
+          const filtered = deals.filter(d => d.display_id?.toLowerCase().includes(term) || d.type.toLowerCase().includes(term));
+          setSuggestedDeals(filtered);
+        })
         .catch(err => console.error("Error searching deals:", err))
         .finally(() => setSearchingDeals(false));
     }, 300);
@@ -1271,9 +1286,10 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
     setLeadComboOpen(false);
   };
 
-  const handleSelectProperty = (property: ApiProperty) => {
+  const handleSelectProperty = (property: PropertyDTO) => {
     setSelectedProperty(property);
     updateField("propertyId", property.id);
+    updateField("propertyTitle", property.title || property.display_id);
     setPropertyComboOpen(false);
   };
 
@@ -1282,9 +1298,10 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
     updateField("propertyId", "");
   };
 
-  const handleSelectDeal = (deal: ApiDeal) => {
+  const handleSelectDeal = (deal: DealDTO) => {
     setSelectedDeal(deal);
     updateField("contractId", deal.id);
+    updateField("propertyTitle", deal.property_id || deal.display_id);
     setDealComboOpen(false);
   };
 
@@ -1394,15 +1411,15 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                     )}
                     {suggestedLeads.length > 0 && (
                       <CommandGroup heading="Leads / Clientes">
-                        {suggestedLeads.map(lead => (
+                        {suggestedLeads.map((lead: any) => (
                           <CommandItem
                             key={lead.id}
                             value={lead.id}
-                            onSelect={() => handleSelectLead(lead)}
+                            onSelect={() => handleSelectLead(lead as any)}
                             className="flex items-center justify-between cursor-pointer"
                           >
                             <div className="flex items-center gap-2 truncate">
-                              <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                              <Check className={clsx("w-4 h-4 shrink-0", selectedLead && (selectedLead as any).id === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
                               <div className="truncate">
                                 <p className="font-medium text-slate-900 truncate text-sm">{lead.name}</p>
                                 <p className="text-xs text-slate-500 truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
@@ -1451,7 +1468,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                 </button>
               </div>
             )}
-            
+
             {selectedLead && !manualEntryMode && (
               <div className="flex items-center justify-between px-3 py-2.5 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-slate-700">
                 <div className="flex items-center gap-3 truncate">
@@ -1702,8 +1719,8 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                               className="flex items-center gap-2 cursor-pointer py-1.5"
                             >
                               <div className="flex-1 truncate">
-                                <p className="font-medium text-slate-900 truncate text-xs">{deal.display_id || 'DL-XXXX'} - {deal.title}</p>
-                                <p className="text-[10px] text-slate-500 truncate">{deal.client_name}</p>
+                                <p className="font-medium text-slate-900 truncate text-xs">{deal.display_id || 'DL-XXXX'} - {deal.type}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{deal.customer_id}</p>
                               </div>
                             </CommandItem>
                           ))}
@@ -1717,7 +1734,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
               <div className="flex items-center justify-between px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-slate-700">
                 <div className="truncate">
                   <span className="font-bold text-indigo-700 mr-1">{selectedDeal.display_id || 'DL-XXXX'}</span>
-                  <span className="truncate">{selectedDeal.title}</span>
+                  <span className="truncate">{selectedDeal.type}</span>
                 </div>
                 <button onClick={handleClearDeal} className="text-slate-400 hover:text-slate-600 shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>
               </div>
