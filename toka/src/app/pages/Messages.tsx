@@ -617,7 +617,7 @@ export function Messages() {
       channel_id: activeChannelId,
       tenant_id: "",
       sender_id: userId,
-      sender_name: user?.email?.split("@")[0] || "Eu",
+      sender_name: user?.firstname || user?.email?.split("@")[0] || "Você",
       content: text || "Enviando arquivo...",
       content_type: currentAttachments.length > 0 ? "file" : "text",
       reply_to: replyTo ? { id: replyTo.id, sender_name: replyTo.sender_name, content: replyTo.content } : undefined,
@@ -1472,8 +1472,8 @@ export function Messages() {
                         >
                           {/* Sender name */}
                           {!isMe && (
-                            <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 mb-0.5">
-                              {msg.sender_name || "Usuário"}
+                            <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 mb-0.5 capitalize">
+                              {msg.sender_name || msg.sender_id || "Usuário"}
                             </div>
                           )}
 

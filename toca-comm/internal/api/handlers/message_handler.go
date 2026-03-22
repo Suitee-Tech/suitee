@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/response"
@@ -143,14 +144,17 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 	// Pass the actual sender name if available from context/token
 	ctx := c.Request.Context()
 	
-	// Middleware sets "email" and "role", we can use email as a fallback if name isn't there
-	// But let's check if there's any user_name or email we can use
-	name := c.GetString("user_name")
-	if name == "" {
-		name = c.GetString("email")
+	// The token only has email and role, let's use the email prefix
+	senderName := ""
+	if email, ok := c.Get("email"); ok && email != "" {
+		parts := strings.Split(email.(string), "@")
+		if len(parts) > 0 {
+			senderName = parts[0]
+		}
 	}
-	if name != "" {
-		ctx = context.WithValue(ctx, "sender_name", name)
+
+	if senderName != "" {
+		ctx = context.WithValue(ctx, "sender_name", senderName)
 	}
 
 	if req.ReplyToID != "" {
