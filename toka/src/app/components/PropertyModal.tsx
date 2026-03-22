@@ -87,9 +87,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   };
 
   return (
-    <div className="flex flex-col h-full font-sans bg-white dark:bg-slate-900">
+    <div className="flex flex-col h-full font-sans bg-white dark:bg-slate-900 overflow-hidden">
       <div className="flex-1 overflow-y-auto p-6">
-        <form id="property-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8">
+        <form id="property-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8 flex flex-col">
           
           {/* Basic Info Section */}
           <div className="space-y-4">
@@ -489,7 +489,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           </form>
         </div>
 
-        <div className="flex-none px-6 py-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex justify-end gap-3">
+        <div className="flex-none px-6 py-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-end gap-3 shrink-0">
           <button 
             type="button"
             onClick={onClose}

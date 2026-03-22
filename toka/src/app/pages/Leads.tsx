@@ -522,9 +522,10 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
           })}
         </div>
       ) : (
-        <form onSubmit={handleSubmit(onSubmit as any)} className="flex-1 overflow-auto p-6 space-y-4">
-          {/* Lead type badge */}
-          <div className="flex items-center gap-2 mb-2">
+        <form onSubmit={handleSubmit(onSubmit as any)} className="flex flex-col flex-1 overflow-hidden">
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            {/* Lead type badge */}
+            <div className="flex items-center gap-2 mb-2">
             <button
               type="button"
               onClick={() => setSelectedLeadType(null)}
@@ -701,12 +702,13 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
               </select>
             </div>
           </div>
+          </div>
 
-          <div className="pt-4 flex items-center justify-end gap-3 mt-4">
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-end gap-3 flex-none border-t border-slate-200 dark:border-slate-700">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+              className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
             >
               Cancelar
             </button>
