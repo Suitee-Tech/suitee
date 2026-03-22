@@ -580,6 +580,70 @@ func (h *MessageHandler) TogglePinMessage(c *gin.Context) {
 	response.Success(c, "Message pin status updated", nil)
 }
 
+// TogglePinChannelRequest holds the payload
+type TogglePinChannelRequest struct {
+	IsPinned bool `json:"is_pinned"`
+}
+
+// TogglePinChannel godoc
+// @Summary      Pin or unpin a channel
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        request    body  handlers.TogglePinChannelRequest true "Request"
+// @Success      200  {object}  response.Response
+// @Router       /channels/{id}/pin [patch]
+func (h *MessageHandler) TogglePinChannel(c *gin.Context) {
+	channelID := c.Param("id")
+
+	var req TogglePinChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.TogglePinChannel(c.Request.Context(), channelID, req.IsPinned); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channel pin status updated", nil)
+}
+
+// ToggleMuteChannelRequest holds the payload
+type ToggleMuteChannelRequest struct {
+	IsMuted bool `json:"is_muted"`
+}
+
+// ToggleMuteChannel godoc
+// @Summary      Mute or unmute a channel
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        request    body  handlers.ToggleMuteChannelRequest true "Request"
+// @Success      200  {object}  response.Response
+// @Router       /channels/{id}/mute [patch]
+func (h *MessageHandler) ToggleMuteChannel(c *gin.Context) {
+	channelID := c.Param("id")
+
+	var req ToggleMuteChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.ToggleMuteChannel(c.Request.Context(), channelID, req.IsMuted); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channel mute status updated", nil)
+}
+
 // GetMetrics godoc
 // @Summary      Get chat metrics
 // @Description  Returns system-wide chat metrics for the tenant

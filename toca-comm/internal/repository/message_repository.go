@@ -17,6 +17,8 @@ type MessageRepository interface {
 	UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error
 	UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error
 	UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error
+	UpdateChannelPinned(ctx context.Context, channelID, userID string, isPinned bool) error
+	UpdateChannelMuted(ctx context.Context, channelID, userID string, isMuted bool) error
 
 	SaveMessage(ctx context.Context, msg *message.Message) error
 	GetMessage(ctx context.Context, messageID, channelID, tenantID string) (*message.Message, error)
@@ -118,6 +120,30 @@ func (r *MongoMessageRepository) UpdateChannelStatus(ctx context.Context, channe
 		"$set": bson.M{
 			"status": status,
 		},
+	}
+	_, err := r.channels.UpdateOne(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) UpdateChannelPinned(ctx context.Context, channelID, userID string, isPinned bool) error {
+	filter := bson.M{"id": channelID}
+	var update bson.M
+	if isPinned {
+		update = bson.M{"$addToSet": bson.M{"pinnedby": userID}}
+	} else {
+		update = bson.M{"$pull": bson.M{"pinnedby": userID}}
+	}
+	_, err := r.channels.UpdateOne(ctx, filter, update)
+	return err
+}
+
+func (r *MongoMessageRepository) UpdateChannelMuted(ctx context.Context, channelID, userID string, isMuted bool) error {
+	filter := bson.M{"id": channelID}
+	var update bson.M
+	if isMuted {
+		update = bson.M{"$addToSet": bson.M{"mutedby": userID}}
+	} else {
+		update = bson.M{"$pull": bson.M{"mutedby": userID}}
 	}
 	_, err := r.channels.UpdateOne(ctx, filter, update)
 	return err
