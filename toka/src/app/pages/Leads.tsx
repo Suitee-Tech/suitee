@@ -11,7 +11,7 @@ import { useCRM } from "../context/CRMContext";
 import { BoardView } from "../components/BoardView";
 import { ListView } from "../components/ListView";
 import { motion, AnimatePresence } from "motion/react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "../components/ui/sheet";
+import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { ChevronsUpDown } from "lucide-react";
@@ -247,17 +247,36 @@ export function Leads() {
         </div>
       </div>
 
-      <Sheet open={isNewLeadModalOpen} onOpenChange={setIsNewLeadModalOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto p-0 bg-white">
-          <NewLeadPanel
-            onClose={() => setIsNewLeadModalOpen(false)}
-            onSave={(newLead) => {
-              addLead(newLead);
-              setIsNewLeadModalOpen(false);
-            }}
-          />
-        </SheetContent>
-      </Sheet>
+      {/* New Lead Panel */}
+      <ExpandableSidePanel
+        open={isNewLeadModalOpen}
+        onClose={() => setIsNewLeadModalOpen(false)}
+        defaultSize="lg"
+        expandedSize="full"
+        bgClass="bg-white dark:bg-slate-900"
+        renderHeader={({ expandButton, closeButton }) => (
+          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between flex-shrink-0">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight">Novo Lead</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Selecione o tipo de lead ou preencha os dados
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {expandButton}
+              {closeButton}
+            </div>
+          </div>
+        )}
+      >
+        <NewLeadPanel
+          onClose={() => setIsNewLeadModalOpen(false)}
+          onSave={(newLead) => {
+            addLead(newLead);
+            setIsNewLeadModalOpen(false);
+          }}
+        />
+      </ExpandableSidePanel>
 
       <AnimatePresence>
         {isRouletteModalOpen && (
@@ -479,16 +498,9 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
 
   return (
     <div className="flex flex-col h-full font-sans">
-      <SheetHeader className="px-6 py-4 border-b border-slate-200 bg-slate-50">
-        <SheetTitle className="text-lg font-bold text-slate-900 tracking-tight">Novo Lead</SheetTitle>
-        <SheetDescription className="text-sm text-slate-500">
-          {selectedLeadType ? `Cadastro de lead - ${leadTypeOptions.find(o => o.value === selectedLeadType)?.label}` : "Selecione o tipo de lead para continuar"}
-        </SheetDescription>
-      </SheetHeader>
-
       {!selectedLeadType ? (
         <div className="flex-1 p-6 space-y-3">
-          <p className="text-sm font-medium text-slate-700 mb-4">Qual o tipo deste lead?</p>
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-4">Qual o tipo deste lead?</p>
           {leadTypeOptions.map((option) => {
             const Icon = option.icon;
             return (
