@@ -9,7 +9,11 @@ import {
   Video,
   Info,
   Plus,
-  UserPlus
+  UserPlus,
+  X,
+  Trash2,
+  Lock,
+  File
 } from "lucide-react";
 import { clsx } from "clsx";
 import { messageService, Channel, Message } from "../services/message.service";
@@ -35,7 +39,14 @@ export function Messages() {
   const [searchResults, setSearchResults] = useState<Array<{id: string, name: string, type: string}>>([]);
   const [isSearching, setIsSearching] = useState(false);
   
+  // UX States
+  const [showDetails, setShowDetails] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const EMOJIS = ["😀", "😂", "🥰", "😎", "🤔", "👍", "🙌", "👏", "🔥", "✨", "💯", "🎉"];
 
   const activeChannel = channels.find(c => c.id === activeChannelId);
 
@@ -66,6 +77,50 @@ export function Messages() {
     const interval = setInterval(fetchChannels, 10000);
     return () => clearInterval(interval);
   }, []);
+
+  const handleRemoveParticipant = async (participantId: string) => {
+    if (!activeChannelId) return;
+    try {
+      await messageService.removeParticipant(activeChannelId, participantId);
+      await fetchChannels();
+      toast.success("Participante removido!");
+    } catch (error) {
+      console.error("Erro ao remover:", error);
+      toast.error("Erro ao remover participante");
+    }
+  };
+
+  const handleCloseChannel = async () => {
+    if (!activeChannelId) return;
+    try {
+      await messageService.updateStatus(activeChannelId, { status: 'closed' });
+      await fetchChannels();
+      setShowDetails(false);
+      toast.success("Canal encerrado!");
+    } catch (error) {
+      console.error("Erro ao encerrar:", error);
+      toast.error("Erro ao encerrar canal");
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeChannelId) return;
+
+    // Simulate file upload by sending a formatted text message
+    const simulatedMessage = `📎 Arquivo enviado: ${file.name}`;
+    messageService.sendMessage(activeChannelId, { content: simulatedMessage })
+      .then(() => {
+        fetchMessages(activeChannelId);
+        toast.success("Arquivo enviado!");
+      })
+      .catch(() => toast.error("Erro ao enviar arquivo"));
+      
+    // Reset input
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
 
   useEffect(() => {
     if (activeChannelId) {
@@ -373,7 +428,14 @@ export function Messages() {
                 <Video className="w-5 h-5" />
               </button>
               <div className="w-px h-6 bg-slate-200 mx-1"></div>
-              <button className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
+              <button 
+                onClick={() => setShowDetails(!showDetails)}
+                className={clsx(
+                  "p-2 rounded-lg transition-colors",
+                  showDetails ? "text-indigo-600 bg-indigo-50" : "text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                )}
+                title="Detalhes do Canal"
+              >
                 <Info className="w-5 h-5" />
               </button>
             </div>
@@ -415,40 +477,149 @@ export function Messages() {
 
           {/* Input Area */}
           <div className="p-4 bg-white border-t border-slate-200">
-            <div className="flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent transition-all">
-              <button className="p-2 text-slate-400 hover:text-slate-600 flex-shrink-0">
-                <Paperclip className="w-5 h-5" />
-              </button>
-              <textarea 
-                rows={1}
-                placeholder="Digite sua mensagem..."
-                value={messageText}
-                onChange={(e) => setMessageText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSendMessage();
-                  }
-                }}
-                className="flex-1 bg-transparent border-0 focus:ring-0 resize-none py-2 px-1 text-sm text-slate-800 placeholder:text-slate-400 outline-none max-h-32"
-                style={{ minHeight: '40px' }}
-              />
-              <button className="p-2 text-slate-400 hover:text-slate-600 flex-shrink-0">
-                <Smile className="w-5 h-5" />
-              </button>
-              <button 
-                onClick={handleSendMessage}
-                disabled={!messageText.trim()}
-                className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex-shrink-0 shadow-sm transition-colors"
-              >
-                <Send className="w-5 h-5" />
-              </button>
-            </div>
+            {activeChannel.status === 'closed' ? (
+              <div className="flex items-center justify-center p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 text-sm">
+                <Lock className="w-4 h-4 mr-2" /> Este canal foi encerrado.
+              </div>
+            ) : (
+              <div className="flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent transition-all relative">
+                <input 
+                  type="file" 
+                  ref={fileInputRef} 
+                  className="hidden" 
+                  onChange={handleFileUpload} 
+                />
+                <button 
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-2 text-slate-400 hover:text-slate-600 flex-shrink-0"
+                  title="Anexar arquivo"
+                >
+                  <Paperclip className="w-5 h-5" />
+                </button>
+                <textarea 
+                  rows={1}
+                  placeholder="Digite sua mensagem..."
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSendMessage();
+                    }
+                  }}
+                  className="flex-1 bg-transparent border-0 focus:ring-0 resize-none py-2 px-1 text-sm text-slate-800 placeholder:text-slate-400 outline-none max-h-32"
+                  style={{ minHeight: '40px' }}
+                />
+                
+                <div className="relative">
+                  <button 
+                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                    className="p-2 text-slate-400 hover:text-slate-600 flex-shrink-0"
+                  >
+                    <Smile className="w-5 h-5" />
+                  </button>
+                  
+                  {showEmojiPicker && (
+                    <div className="absolute bottom-full right-0 mb-2 p-2 bg-white border border-slate-200 shadow-xl rounded-lg grid grid-cols-4 gap-2 w-48 z-50">
+                      {EMOJIS.map(emoji => (
+                        <button
+                          key={emoji}
+                          onClick={() => {
+                            setMessageText(prev => prev + emoji);
+                            setShowEmojiPicker(false);
+                          }}
+                          className="text-xl hover:bg-slate-100 p-1 rounded transition-colors"
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                
+                <button 
+                  onClick={handleSendMessage}
+                  disabled={!messageText.trim()}
+                  className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex-shrink-0 shadow-sm transition-colors"
+                >
+                  <Send className="w-5 h-5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       ) : (
         <div className="flex-1 flex items-center justify-center bg-slate-50">
           <p className="text-slate-500 text-sm">Selecione ou crie um canal para começar</p>
+        </div>
+      )}
+
+      {/* Channel Details Sidebar */}
+      {activeChannel && showDetails && (
+        <div className="w-80 border-l border-slate-200 bg-white flex flex-col h-full shadow-xl z-20">
+          <div className="h-16 flex items-center justify-between px-6 border-b border-slate-200">
+            <h3 className="font-semibold text-slate-800">Detalhes do Canal</h3>
+            <button 
+              onClick={() => setShowDetails(false)}
+              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-100"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex flex-col items-center mb-8">
+              <div className="w-20 h-20 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold text-3xl mb-3 shadow-sm border border-indigo-200">
+                {activeChannel.name.charAt(0).toUpperCase()}
+              </div>
+              <h4 className="text-lg font-bold text-slate-900">{activeChannel.name}</h4>
+              <span className="px-2.5 py-0.5 mt-1 bg-slate-100 text-slate-600 text-xs font-medium rounded-full uppercase">
+                {activeChannel.type}
+              </span>
+            </div>
+
+            <div className="mb-6">
+              <h5 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Participantes ({activeChannel.participants?.length || 0})</h5>
+              <div className="space-y-3">
+                {activeChannel.participants?.map(p => (
+                  <div key={p} className="flex items-center justify-between group">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold">
+                        {p.substring(0, 2).toUpperCase()}
+                      </div>
+                      <span className="text-sm font-medium text-slate-700 truncate max-w-[120px]" title={p}>
+                        {p}
+                      </span>
+                    </div>
+                    {/* Allow removing others (in a real app, check permissions) */}
+                    {p !== user?.id && activeChannel.status !== 'closed' && (
+                      <button 
+                        onClick={() => handleRemoveParticipant(p)}
+                        className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all p-1"
+                        title="Remover"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {activeChannel.status !== 'closed' && (
+              <div className="pt-6 border-t border-slate-100 mt-auto">
+                <button 
+                  onClick={handleCloseChannel}
+                  className="w-full py-2.5 px-4 bg-red-50 hover:bg-red-100 text-red-600 text-sm font-medium rounded-lg transition-colors flex items-center justify-center"
+                >
+                  <Lock className="w-4 h-4 mr-2" /> Encerrar Canal
+                </button>
+                <p className="text-xs text-slate-400 mt-2 text-center">
+                  Canais encerrados não podem receber novas mensagens.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

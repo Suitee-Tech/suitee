@@ -50,6 +50,8 @@ func SetupRouter(cfg config.BaseConfig) *gin.Engine {
 		channels.GET("/:id/messages", msgHandler.GetMessages)
 		channels.POST("/:id/read", msgHandler.MarkRead)
 		channels.POST("/:id/participants", msgHandler.AddParticipant)
+		channels.DELETE("/:id/participants/:participantId", msgHandler.RemoveParticipant)
+		channels.PATCH("/:id/status", msgHandler.UpdateStatus)
 	}
 
 	return r

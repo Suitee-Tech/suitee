@@ -5,6 +5,7 @@ export interface Channel {
   tenant_id: string;
   name: string;
   type: 'direct' | 'group' | 'support' | 'lead' | 'deal';
+  status?: 'open' | 'closed';
   participants: string[];
   entity_id?: string;
   entity_type?: string;
@@ -42,6 +43,10 @@ export interface AddParticipantDTO {
   participant_id: string;
 }
 
+export interface UpdateChannelStatusDTO {
+  status: 'open' | 'closed';
+}
+
 class MessageService {
   private readonly baseUrl = '/channels';
 
@@ -77,6 +82,14 @@ class MessageService {
 
   async addParticipant(channelId: string, data: AddParticipantDTO): Promise<void> {
     await api.post(`${this.baseUrl}/${channelId}/participants`, data);
+  }
+
+  async removeParticipant(channelId: string, participantId: string): Promise<void> {
+    await api.delete(`${this.baseUrl}/${channelId}/participants/${participantId}`);
+  }
+
+  async updateStatus(channelId: string, data: UpdateChannelStatusDTO): Promise<void> {
+    await api.patch(`${this.baseUrl}/${channelId}/status`, data);
   }
 }
 
