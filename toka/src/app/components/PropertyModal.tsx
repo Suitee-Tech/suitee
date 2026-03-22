@@ -1,7 +1,11 @@
 import { useForm, useFieldArray } from "react-hook-form";
-import { X, Building2, MapPin, DollarSign, Home, Bed, Bath, Square, Image as ImageIcon, User, Briefcase, Plus, Trash2 } from "lucide-react";
+import { X, Building2, MapPin, DollarSign, Home, Bed, Bath, Square, Image as ImageIcon, User, Briefcase, Plus, Trash2, ChevronsUpDown, Check } from "lucide-react";
 import { Property, PropertyStatus, PropertyAddress } from "../data";
 import { useCRM } from "../context/CRMContext";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { clsx } from "clsx";
+import { useState } from "react";
 
 interface PropertyModalProps {
   isOpen: boolean;
@@ -23,7 +27,7 @@ const PROPERTY_TYPES = ['Apartamento', 'Casa', 'Cobertura', 'Terreno', 'Comercia
 export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps) {
   const { addProperty, updateProperty, leads, agents } = useCRM();
 
-  const { register, control, handleSubmit, formState: { errors }, reset, watch } = useForm<PropertyFormData>({
+  const { register, control, handleSubmit, formState: { errors }, reset, watch, setValue } = useForm<PropertyFormData>({
     defaultValues: property ? {
       title: property.title,
       address: property.address,
@@ -64,6 +68,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
     control,
     name: "capturingBrokers"
   });
+
+  const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
+  const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
 
   const availableFor = watch("availableFor");
 
@@ -303,18 +310,57 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     </button>
                   </div>
                   
-                  {ownerFields.map((field, index) => (
+                  {ownerFields.map((field, index) => {
+                    const currentOwnerId = watch(`owners.${index}.id`);
+                    const selectedOwner = leads.find(l => l.id === currentOwnerId);
+                    
+                    return (
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1">
-                        <select
-                          {...register(`owners.${index}.id` as const, { required: true })}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        <Popover 
+                          open={openOwnerCombobox[field.id]} 
+                          onOpenChange={(open) => setOpenOwnerCombobox(prev => ({ ...prev, [field.id]: open }))}
                         >
-                          <option value="">Selecione um cliente...</option>
-                          {leads.map(lead => (
-                            <option key={lead.id} value={lead.id}>{lead.name} {lead.isClient ? '(Cliente)' : '(Lead)'}</option>
-                          ))}
-                        </select>
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                            >
+                              {selectedOwner ? (
+                                <span className="truncate">{selectedOwner.name} {selectedOwner.isClient ? '(Cliente)' : '(Lead)'}</span>
+                              ) : (
+                                <span className="text-slate-400">Selecione um cliente...</span>
+                              )}
+                              <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                            <Command>
+                              <CommandInput placeholder="Buscar cliente..." />
+                              <CommandList>
+                                <CommandEmpty>Nenhum cliente encontrado.</CommandEmpty>
+                                <CommandGroup>
+                                  {leads.map(lead => (
+                                    <CommandItem
+                                      key={lead.id}
+                                      value={lead.name}
+                                      onSelect={() => {
+                                        setValue(`owners.${index}.id`, lead.id, { shouldValidate: true, shouldDirty: true });
+                                        setOpenOwnerCombobox(prev => ({ ...prev, [field.id]: false }));
+                                      }}
+                                      className="cursor-pointer"
+                                    >
+                                      <Check className={clsx("w-4 h-4 mr-2", currentOwnerId === lead.id ? "opacity-100" : "opacity-0")} />
+                                      <span>{lead.name} <span className="text-xs text-slate-400 ml-1">{lead.isClient ? '(Cliente)' : '(Lead)'}</span></span>
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                        {/* Hidden input to maintain react-hook-form connection */}
+                        <input type="hidden" {...register(`owners.${index}.id` as const, { required: true })} />
                       </div>
                       <div className="w-24">
                         <input
@@ -332,7 +378,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                  ))}
+                  )})}
                   {ownerFields.length === 0 && (
                     <p className="text-xs text-slate-400 italic">Nenhum proprietário vinculado.</p>
                   )}
@@ -353,18 +399,66 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     </button>
                   </div>
                   
-                  {brokerFields.map((field, index) => (
+                  {brokerFields.map((field, index) => {
+                    const currentBrokerId = watch(`capturingBrokers.${index}.id`);
+                    const selectedBroker = agents.find(a => a.id === currentBrokerId);
+
+                    return (
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1">
-                        <select
-                          {...register(`capturingBrokers.${index}.id` as const, { required: true })}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        <Popover 
+                          open={openBrokerCombobox[field.id]} 
+                          onOpenChange={(open) => setOpenBrokerCombobox(prev => ({ ...prev, [field.id]: open }))}
                         >
-                          <option value="">Selecione um corretor...</option>
-                          {agents.map(agent => (
-                            <option key={agent.id} value={agent.id}>{agent.name}</option>
-                          ))}
-                        </select>
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                            >
+                              {selectedBroker ? (
+                                <div className="flex items-center gap-2 truncate">
+                                  <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                                    {selectedBroker.name.charAt(0)}
+                                  </div>
+                                  <span className="truncate">{selectedBroker.name}</span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">Selecione um corretor...</span>
+                              )}
+                              <ChevronsUpDown className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg z-50" align="start">
+                            <Command>
+                              <CommandInput placeholder="Buscar corretor..." />
+                              <CommandList>
+                                <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
+                                <CommandGroup>
+                                  {agents.map(agent => (
+                                    <CommandItem
+                                      key={agent.id}
+                                      value={agent.name}
+                                      onSelect={() => {
+                                        setValue(`capturingBrokers.${index}.id`, agent.id, { shouldValidate: true, shouldDirty: true });
+                                        setOpenBrokerCombobox(prev => ({ ...prev, [field.id]: false }));
+                                      }}
+                                      className="cursor-pointer"
+                                    >
+                                      <Check className={clsx("w-4 h-4 mr-2", currentBrokerId === agent.id ? "opacity-100" : "opacity-0")} />
+                                      <div className="flex items-center gap-2">
+                                        <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                                          {agent.name.charAt(0)}
+                                        </div>
+                                        <span>{agent.name}</span>
+                                      </div>
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                        <input type="hidden" {...register(`capturingBrokers.${index}.id` as const, { required: true })} />
                       </div>
                       <div className="w-32">
                         <select
@@ -383,7 +477,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-                  ))}
+                  )})}
                    {brokerFields.length === 0 && (
                     <p className="text-xs text-slate-400 italic">Nenhum corretor vinculado.</p>
                   )}
