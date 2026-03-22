@@ -139,7 +139,14 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	// Pass the actual sender name if available from context/token
 	ctx := c.Request.Context()
-	if name := c.GetString("user_name"); name != "" {
+	
+	// Middleware sets "email" and "role", we can use email as a fallback if name isn't there
+	// But let's check if there's any user_name or email we can use
+	name := c.GetString("user_name")
+	if name == "" {
+		name = c.GetString("email")
+	}
+	if name != "" {
 		ctx = context.WithValue(ctx, "sender_name", name)
 	}
 
