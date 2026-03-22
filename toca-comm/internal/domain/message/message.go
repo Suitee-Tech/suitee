@@ -84,8 +84,8 @@ type Message struct {
 	Attachments []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`
 	Reactions   []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`
 	ReplyToID   string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
-	SentAt      time.Time    `json:"sent_at" bson:"sentat"`
-	ReadBy      []string     `json:"read_by" bson:"readby"` // Account IDs who read the message
+	SentAt      time.Time `json:"sent_at" bson:"sentat"`
+	ReadBy      []string  `json:"read_by" bson:"readby"` // Account IDs who read the message
 }
 
 // NewMessage creates a new Message with generated ID and timestamp
@@ -100,5 +100,31 @@ func NewMessage(channelID, tenantID, senderID, senderName, content string) *Mess
 		ContentType: "text",
 		SentAt:      time.Now(),
 		ReadBy:      []string{senderID},
+	}
+}
+
+// Template represents a pre-approved message template
+type Template struct {
+	ID        string    `json:"id" bson:"id"`
+	TenantID  string    `json:"tenant_id" bson:"tenantid"`
+	Name      string    `json:"name" bson:"name"`
+	Category  string    `json:"category" bson:"category"` // e.g., "visit", "proposal", "contract"
+	Content   string    `json:"content" bson:"content"`
+	Variables []string  `json:"variables" bson:"variables"` // e.g., ["client_name", "property_address", "date"]
+	CreatedBy string    `json:"created_by" bson:"createdby"`
+	CreatedAt time.Time `json:"created_at" bson:"createdat"`
+}
+
+// NewTemplate creates a new Template
+func NewTemplate(tenantID, name, category, content string, variables []string, createdBy string) *Template {
+	return &Template{
+		ID:        uuid.New().String(),
+		TenantID:  tenantID,
+		Name:      name,
+		Category:  category,
+		Content:   content,
+		Variables: variables,
+		CreatedBy: createdBy,
+		CreatedAt: time.Now(),
 	}
 }

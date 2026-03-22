@@ -11,6 +11,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
 	"github.com/oginoino/toca/toca-comm/internal/api/routes"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
@@ -63,6 +64,19 @@ func main() {
 	msgRepo := repository.NewMongoMessageRepository(mongoDB.DB)
 	msgService := service.NewMessageService(msgRepo, hub)
 	msgHandler := handlers.NewMessageHandler(msgService)
+
+	// Event Bus Setup
+	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+	if err != nil {
+		log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
+	} else {
+		defer eventBus.Close()
+		commEventHandler := service.NewCommEventHandler(msgService)
+		
+		// Subscribe to domain events
+		eventBus.Subscribe("deal.created", commEventHandler.HandleDealCreated)
+		eventBus.Subscribe("lead.created", commEventHandler.HandleLeadCreated)
+	}
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, wsHandler)

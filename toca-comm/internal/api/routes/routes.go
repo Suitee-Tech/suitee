@@ -52,5 +52,12 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		channels.PATCH("/:id/status", msgHandler.UpdateStatus)
 	}
 
+	// Templates endpoints
+	templates := v1.Group("/templates", authMiddleware)
+	{
+		templates.POST("", msgHandler.CreateTemplate)
+		templates.GET("", msgHandler.ListTemplates)
+	}
+
 	return r
 }

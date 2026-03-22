@@ -224,6 +224,32 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 	return nil
 }
 
+// CreateTemplate creates a new message template
+func (s *MessageService) CreateTemplate(ctx context.Context, name, category, content string, variables []string) (*message.Template, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+
+	tmpl := message.NewTemplate(tenantID, name, category, content, variables, userID)
+	if err := s.repo.CreateTemplate(ctx, tmpl); err != nil {
+		return nil, err
+	}
+
+	return tmpl, nil
+}
+
+// ListTemplates lists available templates
+func (s *MessageService) ListTemplates(ctx context.Context, category string) ([]*message.Template, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, errors.New("tenant ID is required")
+	}
+
+	return s.repo.ListTemplates(ctx, tenantID, category)
+}
+
 // RemoveReaction removes an emoji reaction from a message
 func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageID, emoji string) error {
 	tenantID, err := pkgcontext.GetTenantID(ctx)

@@ -42,6 +42,7 @@ import {
   Shield,
   Eye,
   UserCircle,
+  LayoutTemplate,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -160,6 +161,8 @@ export function Messages() {
   // UI state
   const [showDetails, setShowDetails] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [templates, setTemplates] = useState<any[]>([]);
   const [emojiCategory, setEmojiCategory] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -452,6 +455,24 @@ export function Messages() {
     if (!container) return;
     const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 150;
     setShowScrollButton(!isNearBottom);
+  };
+
+  // Load templates
+  useEffect(() => {
+    // In a real scenario we would fetch this from the /templates endpoint
+    // using api.get('/api/v1/templates')
+    // For now we mock the frontend state based on Phase 3 requirements
+    setTemplates([
+      { id: '1', name: 'Confirmação de Visita', content: 'Olá! Gostaríamos de confirmar sua visita ao imóvel amanhã às 14h. Por favor, confirme se este horário ainda está adequado para você.', category: 'visit' },
+      { id: '2', name: 'Documentação Pendente', content: 'Bom dia. Estamos aguardando o envio dos documentos pendentes para darmos andamento no seu processo de locação. Qualquer dúvida, estou à disposição.', category: 'document' },
+      { id: '3', name: 'Proposta Aceita', content: 'Parabéns! Sua proposta para o imóvel foi aceita pelo proprietário. Em breve entraremos em contato com os próximos passos para assinatura do contrato.', category: 'proposal' },
+    ]);
+  }, []);
+
+  const handleTemplateSelect = (template: any) => {
+    setMessageText(template.content);
+    setShowTemplates(false);
+    textareaRef.current?.focus();
   };
 
   const handleSendMessage = async () => {
@@ -1418,6 +1439,47 @@ export function Messages() {
                     className="flex-1 bg-transparent border-0 focus:ring-0 resize-none py-2 px-1 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none"
                     style={{ minHeight: "40px", maxHeight: "160px" }}
                   />
+
+                  {/* Templates Button */}
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowTemplates(!showTemplates)}
+                      className={clsx(
+                        "p-2 flex-shrink-0 transition-colors rounded-lg",
+                        showTemplates ? "bg-indigo-50 text-indigo-600" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400"
+                      )}
+                      title="Templates de Mensagem"
+                    >
+                      <LayoutTemplate className="w-5 h-5" />
+                    </button>
+
+                    <AnimatePresence>
+                      {showTemplates && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 8 }}
+                          className="absolute bottom-full left-0 mb-2 w-[320px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-xl z-50 overflow-hidden"
+                        >
+                          <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
+                            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Templates Rápidos</span>
+                          </div>
+                          <div className="max-h-[250px] overflow-y-auto p-2 space-y-1">
+                            {templates.map(t => (
+                              <button
+                                key={t.id}
+                                onClick={() => handleTemplateSelect(t)}
+                                className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                              >
+                                <div className="text-sm font-medium text-slate-800 dark:text-slate-200 mb-0.5">{t.name}</div>
+                                <div className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">{t.content}</div>
+                              </button>
+                            ))}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
 
                   {/* Emoji picker */}
                   <div className="relative" onClick={(e) => e.stopPropagation()}>
