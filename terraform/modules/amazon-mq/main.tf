@@ -38,6 +38,7 @@ resource "aws_mq_broker" "main" {
   publicly_accessible = false
   subnet_ids         = [var.private_subnet_ids[0]]
   security_groups    = [aws_security_group.mq.id]
+  auto_minor_version_upgrade = true
 
   user {
     username = var.mq_username
