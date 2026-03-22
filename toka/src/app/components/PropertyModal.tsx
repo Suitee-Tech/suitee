@@ -80,74 +80,70 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm">
-      <div 
-        className="bg-white rounded-3xl w-full max-w-3xl flex flex-col max-h-[90vh] shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex-none px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-xl flex items-center justify-center">
-              <Building2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                {property ? 'Editar Imóvel' : 'Novo Imóvel'}
-              </h2>
-              <p className="text-xs text-slate-500 font-medium">
-                {property ? 'Atualize as informações do imóvel' : 'Adicione um novo imóvel ao portfólio'}
-              </p>
-            </div>
+    <div className="flex flex-col h-full font-sans bg-white dark:bg-slate-900">
+      <div className="flex-none px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/50">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center">
+            <Building2 className="w-5 h-5" />
           </div>
-          <button 
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {property ? 'Editar Imóvel' : 'Novo Imóvel'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              {property ? 'Atualize as informações do imóvel' : 'Adicione um novo imóvel ao portfólio'}
+            </p>
+          </div>
         </div>
+        <button 
+          onClick={onClose}
+          className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
-        <div className="flex-1 overflow-y-auto p-6">
-          <form id="property-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8">
+      <div className="flex-1 overflow-y-auto p-6">
+        <form id="property-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8">
+          
+          {/* Basic Info Section */}
+          <div className="space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-700 pb-2 mb-4 flex items-center gap-2">
+              <Home className="w-4 h-4 text-indigo-500 dark:text-indigo-400" /> Informações Básicas
+            </h3>
             
-            {/* Basic Info Section */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 mb-4 flex items-center gap-2">
-                <Home className="w-4 h-4 text-indigo-500" /> Informações Básicas
-              </h3>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="md:col-span-2">
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
-                    Título
-                  </label>
-                  <input 
-                    {...register("title", { required: "Título é obrigatório" })}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
-                    placeholder="Ex: Cobertura Duplex no Leblon"
-                  />
-                  {errors.title && <span className="text-xs text-red-500 mt-1">{errors.title.message}</span>}
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="md:col-span-2">
+                <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
+                  Título
+                </label>
+                <input 
+                  {...register("title", { required: "Título é obrigatório" })}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                  placeholder="Ex: Cobertura Duplex no Leblon"
+                />
+                {errors.title && <span className="text-xs text-red-500 mt-1">{errors.title.message}</span>}
+              </div>
 
-                <div className="md:col-span-2">
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
-                    <MapPin className="w-4 h-4 text-slate-400" /> Endereço
-                  </label>
-                  <div className="grid grid-cols-6 gap-3">
-                    <div className="col-span-4">
-                      <input
-                        {...register("address.street", { required: "Rua é obrigatória" })}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
-                        placeholder="Rua / Avenida"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <input
-                        {...register("address.number", { required: "Número é obrigatório" })}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
-                        placeholder="Número"
-                      />
-                    </div>
+              <div className="md:col-span-2">
+                <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
+                  <MapPin className="w-4 h-4 text-slate-400" /> Endereço
+                </label>
+                <div className="grid grid-cols-6 gap-3">
+                  <div className="col-span-4">
+                    <input
+                      {...register("address.street", { required: "Rua é obrigatória" })}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      placeholder="Rua / Avenida"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <input
+                      {...register("address.number", { required: "Número é obrigatório" })}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      placeholder="Número"
+                    />
+                  </div>
                     <div className="col-span-3">
                       <input
                         {...register("address.complement")}
@@ -188,35 +184,35 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 </div>
 
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
+                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
                     <DollarSign className="w-4 h-4 text-slate-400" /> Valor (R$)
                   </label>
                   <input 
                     type="number"
                     {...register("price", { valueAsNumber: true, min: 0 })}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
+                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
                     <Building2 className="w-4 h-4 text-slate-400" /> Tipo
                   </label>
                   <select 
                     {...register("type")}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                   >
                     {PROPERTY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
 
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
+                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
                     Status
                   </label>
                   <select 
                     {...register("status")}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                   >
                     {PROPERTY_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
@@ -224,44 +220,44 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
                 <div className="grid grid-cols-3 gap-4 md:col-span-1">
                   <div>
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
                       <Bed className="w-3.5 h-3.5 text-slate-400" /> Quartos
                     </label>
                     <input 
                       type="number"
                       {...register("beds", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                     />
                   </div>
                   <div>
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
                       <Bath className="w-3.5 h-3.5 text-slate-400" /> Banheiros
                     </label>
                     <input 
                       type="number"
                       {...register("baths", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                     />
                   </div>
                   <div>
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
                       <Square className="w-3.5 h-3.5 text-slate-400" /> Área (m²)
                     </label>
                     <input 
                       type="number"
                       {...register("area", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                     />
                   </div>
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
+                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
                     <ImageIcon className="w-4 h-4 text-slate-400" /> URL da Imagem
                   </label>
                   <input 
                     {...register("image")}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                     placeholder="https://..."
                   />
                 </div>
@@ -270,14 +266,14 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
             {/* Ownership & Business Section */}
             <div className="space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 mb-4 flex items-center gap-2">
-                <Briefcase className="w-4 h-4 text-indigo-500" /> Negócio e Propriedade
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-700 pb-2 mb-4 flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-indigo-500 dark:text-indigo-400" /> Negócio e Propriedade
               </h3>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                  {/* Available For */}
                  <div className="md:col-span-2">
-                  <label className="block text-sm font-bold text-slate-700 mb-2">
+                  <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
                     Disponível para
                   </label>
                   <div className="flex gap-4">
@@ -286,30 +282,30 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                         type="checkbox" 
                         value="sale"
                         {...register("availableFor")}
-                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        className="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-indigo-600 focus:ring-indigo-500"
                       />
-                      <span className="text-sm text-slate-700">Venda</span>
+                      <span className="text-sm text-slate-700 dark:text-slate-300">Venda</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input 
                         type="checkbox" 
                         value="rent"
                         {...register("availableFor")}
-                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        className="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-indigo-600 focus:ring-indigo-500"
                       />
-                      <span className="text-sm text-slate-700">Locação</span>
+                      <span className="text-sm text-slate-700 dark:text-slate-300">Locação</span>
                     </label>
                   </div>
                 </div>
 
                 {/* Intermediation Contract */}
                 <div className="md:col-span-2">
-                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 mb-2">
+                  <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
                     Contrato de Intermediação (ID/Ref)
                   </label>
                   <input 
                     {...register("intermediationContractId")}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                     placeholder="Ex: ADM-2024-001"
                   />
                 </div>
@@ -317,13 +313,13 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 {/* Owners */}
                 <div className="md:col-span-2 space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300">
                       <User className="w-4 h-4 text-slate-400" /> Proprietários
                     </label>
                     <button
                       type="button"
                       onClick={() => appendOwner({ id: "", percentage: 100 })}
-                      className="text-xs flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-medium"
+                      className="text-xs flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium"
                     >
                       <Plus className="w-3 h-3" /> Adicionar
                     </button>
@@ -334,7 +330,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       <div className="flex-1">
                         <select
                           {...register(`owners.${index}.id` as const, { required: true })}
-                          className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                         >
                           <option value="">Selecione um cliente...</option>
                           {leads.map(lead => (
@@ -347,7 +343,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                           type="number"
                           placeholder="%"
                           {...register(`owners.${index}.percentage` as const, { valueAsNumber: true })}
-                          className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                         />
                       </div>
                       <button
@@ -367,13 +363,13 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 {/* Capturing Brokers */}
                 <div className="md:col-span-2 space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300">
                       <User className="w-4 h-4 text-slate-400" /> Corretores Captadores
                     </label>
                     <button
                       type="button"
                       onClick={() => appendBroker({ id: "", role: "captador" })}
-                      className="text-xs flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-medium"
+                      className="text-xs flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium"
                     >
                       <Plus className="w-3 h-3" /> Adicionar
                     </button>
@@ -384,7 +380,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       <div className="flex-1">
                         <select
                           {...register(`capturingBrokers.${index}.id` as const, { required: true })}
-                          className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                         >
                           <option value="">Selecione um corretor...</option>
                           {agents.map(agent => (
@@ -395,7 +391,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       <div className="w-32">
                         <select
                           {...register(`capturingBrokers.${index}.role` as const)}
-                          className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                         >
                           <option value="captador">Captador</option>
                           <option value="co_captador">Co-Captador</option>
@@ -421,11 +417,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           </form>
         </div>
 
-        <div className="flex-none px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3">
+        <div className="flex-none px-6 py-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex justify-end gap-3">
           <button 
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 bg-slate-100 rounded-xl transition-colors"
+            className="px-5 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 bg-slate-100 dark:bg-slate-800 rounded-xl transition-colors"
           >
             Cancelar
           </button>
@@ -438,6 +434,5 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           </button>
         </div>
       </div>
-    </div>
   );
 }

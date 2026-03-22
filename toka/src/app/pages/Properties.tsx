@@ -16,6 +16,7 @@ import { useNavigate } from "react-router";
 import { PropertyStatus, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
+import { Sheet, SheetContent } from "../components/ui/sheet";
 
 const getStatusColor = (status: PropertyStatus) => {
   switch (status) {
@@ -162,7 +163,24 @@ export function Properties() {
             </h2>
           </div>
 
-          {filteredProperties.length > 0 ? (
+          {properties.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full text-center py-20 px-4">
+              <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
+                <Building2 className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
+              </div>
+              <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">Seu portfólio está vazio</h4>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
+                Comece a construir sua carteira de imóveis adicionando seu primeiro cadastro para gerenciar e anunciar.
+              </p>
+              <button 
+                onClick={() => setIsModalOpen(true)}
+                className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                Adicionar Novo Imóvel
+              </button>
+            </div>
+          ) : filteredProperties.length > 0 ? (
             <motion.div layout className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
               <AnimatePresence>
                 {filteredProperties.map((property, idx) => {
@@ -258,12 +276,14 @@ export function Properties() {
             </AnimatePresence>
           </motion.div>
           ) : (
-            <div className="flex flex-col items-center justify-center py-20 text-center">
-              <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-4">
-                <Search className="w-8 h-8 text-slate-400" />
+            <div className="flex flex-col items-center justify-center py-20 text-center px-4">
+              <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4">
+                <Search className="w-8 h-8 text-slate-400 dark:text-slate-500" />
               </div>
-              <h3 className="text-lg font-bold text-slate-900">Nenhum imóvel encontrado</h3>
-              <p className="text-sm text-slate-500 mt-1 max-w-sm">Tente ajustar seus filtros ou termos de busca para encontrar o que procura.</p>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">Nenhum imóvel encontrado</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
+                Não encontramos nenhum imóvel com os filtros aplicados. Tente ajustar seus termos de busca.
+              </p>
               <button 
                 onClick={() => {
                   setSearchQuery("");
@@ -271,7 +291,7 @@ export function Properties() {
                   setPriceRange("Todos");
                   setBedsFilter("Todos");
                 }}
-                className="mt-6 px-4 py-2 bg-indigo-50 text-indigo-700 text-sm font-bold rounded-lg hover:bg-indigo-100 transition-colors"
+                className="text-sm font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-6 py-2.5 rounded-lg transition-colors"
               >
                 Limpar Filtros
               </button>
@@ -377,10 +397,15 @@ export function Properties() {
         )}
       </div>
 
-      <PropertyModal 
-        isOpen={isModalOpen} 
-        onClose={() => setIsModalOpen(false)} 
-      />
+      {/* New Property Sheet */}
+      <Sheet open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto p-0 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700">
+          <PropertyModal 
+            isOpen={isModalOpen} 
+            onClose={() => setIsModalOpen(false)}
+          />
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
