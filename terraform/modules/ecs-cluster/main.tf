@@ -24,10 +24,9 @@ resource "aws_ecs_cluster_capacity_providers" "this" {
   }
 }
 
-resource "aws_service_discovery_private_dns_namespace" "this" {
+resource "aws_service_discovery_http_namespace" "this" {
   name        = "${var.project}-${var.environment}.local"
   description = "Service discovery namespace for ${var.project}-${var.environment}"
-  vpc         = var.vpc_id
 
   tags = {
     Environment = var.environment

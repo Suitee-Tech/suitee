@@ -3,7 +3,8 @@
 ## Prerequisites
 
 ### 1. AWS Account
-Create an AWS account at https://aws.amazon.com if you don't have one.
+
+Create an AWS account at <https://aws.amazon.com> if you don't have one.
 
 ### 2. Install Tools
 
@@ -57,7 +58,7 @@ aws dynamodb create-table \
 
 ### 2. Create ECR Repositories and Push Initial Images
 
-```bash
+```Shell
 cd terraform
 
 # Initialize Terraform
@@ -161,6 +162,7 @@ aws iam create-open-id-connect-provider \
 ### 2. Create IAM Role for GitHub Actions
 
 Create a file `github-actions-trust-policy.json`:
+
 ```json
 {
   "Version": "2012-10-17",
@@ -198,19 +200,23 @@ aws iam attach-role-policy \
 
 In GitHub repo Settings > Environments, create:
 
-**`staging` environment:**
+**`staging`** **environment:**
+
 - No protection rules (auto-deploy)
 
-**`production` environment:**
+**`production`** **environment:**
+
 - Required reviewers: add team leads
 
 **For both environments, add these secrets:**
+
 - `AWS_ROLE_ARN`: The ARN of the IAM role created above
 - `DOCUMENTDB_PASSWORD`: DocumentDB master password
 - `MQ_PASSWORD`: Amazon MQ password
 - `JWT_SECRET`: JWT signing secret
 
 **For both environments, add these variables:**
+
 - `API_URL`: The ALB DNS name (e.g., `http://toca-staging-alb-xxxxx.us-east-1.elb.amazonaws.com/api/v1`)
 
 ## Verification
@@ -234,14 +240,15 @@ echo "Frontend: https://$CF_URL"
 
 ## Cost Management
 
-### Staging (~$230/month)
-- ECS Fargate: ~$80
-- DocumentDB: ~$55
-- NAT Gateway: ~$35
-- ALB: ~$20
-- Amazon MQ: ~$20
-- ElastiCache: ~$12
-- Other: ~$8
+### Staging (\~$230/month)
+
+- ECS Fargate: \~$80
+- DocumentDB: \~$55
+- NAT Gateway: \~$35
+- ALB: \~$20
+- Amazon MQ: \~$20
+- ElastiCache: \~$12
+- Other: \~$8
 
 ### Tear Down (when not in use)
 
@@ -274,3 +281,4 @@ Internet ──► ALB ──► Gateway (ECS Fargate)
            └─────┘ └──────┘    └──────────┘
            (Private subnets - no public access)
 ```
+
