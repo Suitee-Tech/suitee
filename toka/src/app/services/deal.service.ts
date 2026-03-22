@@ -180,10 +180,6 @@ class DealService {
     return api.get<{ data: DealDTO }>(`${this.baseUrl}/${id}`);
   }
 
-  async getStats() {
-    return api.get<{ data: { monthly_sales: number } }>(`${this.baseUrl}/stats`);
-  }
-
   async create(data: CreateDealDTO) {
     return api.post<{ data: DealDTO }>(this.baseUrl, data);
   }
