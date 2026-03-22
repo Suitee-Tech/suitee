@@ -558,17 +558,18 @@ export function PropertyDetails() {
                   <h3 className="text-lg font-bold text-slate-900 mb-6">Histórico de Movimentações</h3>
                   
                   {auditLog.filter(log => log.entityId === property.id).length > 0 ? (
-                    <div className="relative pl-6 space-y-6 before:absolute before:inset-0 before:ml-8 before:-translate-x-px before:h-full before:w-0.5 before:bg-slate-200">
+                    <div className="relative pl-6 space-y-6 before:absolute before:inset-y-2 before:left-[5px] before:w-0.5 before:bg-slate-200">
                       {auditLog
                         .filter(log => log.entityId === property.id)
                         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-                        .map(log => (
+                        .map((log, index, arr) => (
                           <div key={log.id} className="relative flex items-start gap-4">
-                            <div className={`absolute -left-6 top-1 w-4 h-4 rounded-full border-4 border-white z-10 ${
+                            <div className={clsx(
+                              "absolute -left-[27px] top-1.5 w-3 h-3 rounded-full border-2 border-white ring-1 ring-slate-200 z-10",
                               log.action === 'criacao' ? 'bg-indigo-500' :
                               log.action === 'status_change' ? 'bg-emerald-500' :
                               'bg-slate-400'
-                            }`}></div>
+                            )}></div>
                             <div>
                               <p className="text-sm font-bold text-slate-900">
                                 {log.action === 'criacao' ? 'Imóvel cadastrado' : 
@@ -648,15 +649,17 @@ export function PropertyDetails() {
                   <Square className="w-24 h-24" />
                 </div>
                 <h3 className="text-lg font-bold mb-1">Performance Web</h3>
-                <p className="text-slate-400 text-sm mb-6">Status em Portais: <span className="text-emerald-400 font-medium">Ativo</span></p>
+                <p className="text-slate-400 text-sm mb-6 flex items-center gap-1.5">
+                  Status em Portais: <span className={clsx("font-bold", property.publicationStatus === 'published' ? "text-emerald-400" : "text-amber-400")}>{property.publicationStatus === 'published' ? 'Ativo' : 'Rascunho'}</span>
+                </p>
                 
                 <div className="grid grid-cols-2 gap-4 mb-4">
                   <div>
-                    <span className="text-3xl font-black text-white">482</span>
+                    <span className="text-3xl font-black text-white">{property.views || 0}</span>
                     <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider block mt-1">Visualizações (7d)</span>
                   </div>
                   <div>
-                    <span className="text-3xl font-black text-white">12</span>
+                    <span className="text-3xl font-black text-white">{property.leadsGenerated || 0}</span>
                     <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider block mt-1">Leads Gerados</span>
                   </div>
                 </div>
