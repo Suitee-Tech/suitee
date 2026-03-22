@@ -17,7 +17,8 @@ import {
   Home,
   Shield,
   Save,
-  X
+  X,
+  Briefcase
 } from "lucide-react";
 import { PropertyStatus, Property, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
@@ -54,7 +55,7 @@ import { useCRM } from "../context/CRMContext";
 export function PropertyDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { properties, leads, updatePropertyStatus, updateProperty } = useCRM();
+  const { properties, leads, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
 
   const originalProperty = properties.find(p => p.id === id);
 
@@ -277,14 +278,22 @@ export function PropertyDetails() {
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Quartos</label>
                       <input type="number" value={property.beds} onChange={(e) => setProperty({...property, beds: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                     <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Suítes</label>
+                      <input type="number" value={property.suites || 0} onChange={(e) => setProperty({...property, suites: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                    </div>
+                    <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Banheiros</label>
                       <input type="number" value={property.baths} onChange={(e) => setProperty({...property, baths: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Vagas</label>
+                      <input type="number" value={property.parkingSpaces || 0} onChange={(e) => setProperty({...property, parkingSpaces: Number(e.target.value)})} className="w-full text-center text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Área (m²)</label>
@@ -307,16 +316,26 @@ export function PropertyDetails() {
                     <span className="text-[15px] font-medium leading-snug">{formatPropertyAddress(property.address)}</span>
                   </div>
                   
-                  <div className="grid grid-cols-3 gap-3 mb-8">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-8">
                     <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white shadow-sm rounded-2xl border border-slate-200">
                       <Bed className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 mb-1.5" />
                       <span className="text-lg sm:text-xl font-bold text-slate-900">{property.beds}</span>
                       <span className="text-[10px] sm:text-xs text-slate-500 font-bold uppercase tracking-wider">Quartos</span>
                     </div>
                     <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white shadow-sm rounded-2xl border border-slate-200">
+                      <Bed className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 mb-1.5" />
+                      <span className="text-lg sm:text-xl font-bold text-slate-900">{property.suites || 0}</span>
+                      <span className="text-[10px] sm:text-xs text-slate-500 font-bold uppercase tracking-wider">Suítes</span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white shadow-sm rounded-2xl border border-slate-200">
                       <Bath className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 mb-1.5" />
                       <span className="text-lg sm:text-xl font-bold text-slate-900">{property.baths}</span>
                       <span className="text-[10px] sm:text-xs text-slate-500 font-bold uppercase tracking-wider">Banheiros</span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white shadow-sm rounded-2xl border border-slate-200">
+                      <Car className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 mb-1.5" />
+                      <span className="text-lg sm:text-xl font-bold text-slate-900">{property.parkingSpaces || 0}</span>
+                      <span className="text-[10px] sm:text-xs text-slate-500 font-bold uppercase tracking-wider">Vagas</span>
                     </div>
                     <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-white shadow-sm rounded-2xl border border-slate-200">
                       <Square className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 mb-1.5" />
@@ -374,36 +393,46 @@ export function PropertyDetails() {
                     {isEditing ? (
                       <textarea 
                         className="w-full h-32 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4 focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
-                        defaultValue={`Magnífico ${property.type.toLowerCase()} localizado no ${property.address.neighborhood}. O imóvel conta com ${property.area}m² de área útil...`}
+                        value={property.description || ''}
+                        onChange={(e) => setProperty({...property, description: e.target.value})}
+                        placeholder="Digite a descrição detalhada do imóvel..."
                       />
                     ) : (
-                      <p className="text-slate-600 leading-relaxed text-sm sm:text-base">
-                        Magnífico {property.type.toLowerCase()} localizado no {property.address.neighborhood}.
-                        O imóvel conta com {property.area}m² de área útil, distribuídos em {property.beds} amplos quartos, 
-                        sendo {property.baths} suítes. Acabamento de altíssimo padrão, living para 3 ambientes integrado 
-                        a uma varanda espaçosa com vista livre. Cozinha planejada e área de serviço completa. 
-                        O condomínio oferece infraestrutura completa de lazer e segurança 24 horas.
+                      <p className="text-slate-600 leading-relaxed text-sm sm:text-base whitespace-pre-wrap">
+                        {property.description || 'Nenhuma descrição cadastrada para este imóvel.'}
                       </p>
                     )}
                     
-                    <h4 className="text-base font-bold text-slate-900 mt-8 mb-4">Infraestrutura do Condomínio</h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-4 gap-x-6">
-                      {[
-                        { icon: Shield, label: 'Portaria 24h' },
-                        { icon: Car, label: '3 Vagas' },
-                        { icon: Home, label: 'Salão de Festas' },
-                        { icon: Home, label: 'Piscina' },
-                        { icon: Home, label: 'Academia' },
-                        { icon: Home, label: 'Elevador Privativo' },
-                      ].map((item, idx) => (
-                        <div key={idx} className="flex items-center gap-3 text-slate-700">
-                          <div className="p-2 bg-slate-50 rounded-lg text-indigo-600">
-                            <item.icon className="w-4 h-4" />
+                    <h4 className="text-base font-bold text-slate-900 mt-8 mb-4">Infraestrutura e Comodidades</h4>
+                    {isEditing ? (
+                      <div className="mb-4">
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Comodidades (separadas por vírgula)</label>
+                        <input 
+                          type="text" 
+                          value={(property.amenities || []).join(', ')}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setProperty({
+                              ...property, 
+                              amenities: val.split(',').map(s => s.trim()).filter(Boolean)
+                            });
+                          }}
+                          className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                          placeholder="Ex: Piscina, Academia, Salão de Festas"
+                        />
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-4 gap-x-6">
+                        {(property.amenities && property.amenities.length > 0 ? property.amenities : ['Sem comodidades cadastradas']).map((item, idx) => (
+                          <div key={idx} className="flex items-center gap-3 text-slate-700">
+                            <div className="p-2 bg-slate-50 rounded-lg text-indigo-600">
+                              <Home className="w-4 h-4" />
+                            </div>
+                            <span className="text-sm font-medium">{item}</span>
                           </div>
-                          <span className="text-sm font-medium">{item.label}</span>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -416,35 +445,57 @@ export function PropertyDetails() {
                       <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
                         <div>
                           <p className="text-xs font-bold text-slate-500 uppercase">Condomínio</p>
-                          <p className="text-lg font-bold text-slate-900">R$ 2.450,00 <span className="text-xs font-normal text-slate-500">/mês</span></p>
+                          {isEditing ? (
+                            <div className="mt-1 flex items-center gap-2">
+                              <span className="text-slate-500 font-bold">R$</span>
+                              <input 
+                                type="number" 
+                                value={property.condominiumFee || 0}
+                                onChange={(e) => setProperty({...property, condominiumFee: Number(e.target.value)})}
+                                className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-500 outline-none"
+                              />
+                            </div>
+                          ) : (
+                            <p className="text-lg font-bold text-slate-900">{formatCurrency(property.condominiumFee || 0)} <span className="text-xs font-normal text-slate-500">/mês</span></p>
+                          )}
                         </div>
                       </div>
                       <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
                         <div>
                           <p className="text-xs font-bold text-slate-500 uppercase">IPTU</p>
-                          <p className="text-lg font-bold text-slate-900">R$ 8.900,00 <span className="text-xs font-normal text-slate-500">/ano</span></p>
+                          {isEditing ? (
+                            <div className="mt-1 flex items-center gap-2">
+                              <span className="text-slate-500 font-bold">R$</span>
+                              <input 
+                                type="number" 
+                                value={property.propertyTax || 0}
+                                onChange={(e) => setProperty({...property, propertyTax: Number(e.target.value)})}
+                                className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-500 outline-none"
+                              />
+                            </div>
+                          ) : (
+                            <p className="text-lg font-bold text-slate-900">{formatCurrency(property.propertyTax || 0)} <span className="text-xs font-normal text-slate-500">/ano</span></p>
+                          )}
                         </div>
                       </div>
                     </div>
                   </div>
 
                   <div className="pt-6 border-t border-slate-100">
-                    <h3 className="text-lg font-bold text-slate-900 mb-4">Comissionamento (Simulação)</h3>
-                    <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-5">
-                      <div className="flex justify-between items-center mb-3">
-                        <span className="text-sm font-medium text-slate-700">Valor de Venda</span>
-                        <span className="text-sm font-bold text-slate-900">{formatCurrency(property.price)}</span>
+                    <h3 className="text-lg font-bold text-slate-900 mb-6">Comissão (Venda)</h3>
+                    
+                    <div className="bg-slate-50 rounded-xl border border-slate-200 p-5 space-y-4">
+                      <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+                        <span className="text-sm font-bold text-slate-700">Comissão Total (6%)</span>
+                        <span className="text-lg font-bold text-indigo-600">{formatCurrency(property.price * 0.06)}</span>
                       </div>
-                      <div className="flex justify-between items-center mb-3 text-indigo-700">
-                        <span className="text-sm font-medium">Comissão Total (6%)</span>
-                        <span className="text-sm font-bold">{formatCurrency(property.price * 0.06)}</span>
-                      </div>
-                      <div className="w-full h-px bg-indigo-200 my-3"></div>
-                      <div className="flex justify-between items-center mb-2">
+                      
+                      <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-slate-600">Repasse Imobiliária (40%)</span>
-                        <span className="text-xs font-semibold text-slate-800">{formatCurrency((property.price * 0.06) * 0.4)}</span>
+                        <span className="text-xs font-bold text-slate-900">{formatCurrency((property.price * 0.06) * 0.4)}</span>
                       </div>
-                      <div className="flex justify-between items-center">
+                      
+                      <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-slate-600">Repasse Corretor (60%)</span>
                         <span className="text-xs font-bold text-emerald-600">{formatCurrency((property.price * 0.06) * 0.6)}</span>
                       </div>
@@ -461,65 +512,70 @@ export function PropertyDetails() {
                       + Novo Documento
                     </button>
                   </div>
-                  <div className="divide-y divide-slate-100">
-                    {[
-                      { name: 'Matrícula Atualizada', date: '10/10/2023', status: 'Válido', type: 'PDF' },
-                      { name: 'Certidão Negativa de Débitos', date: '05/10/2023', status: 'Válido', type: 'PDF' },
-                      { name: 'Autorização de Venda', date: '01/09/2023', status: 'Assinado', type: 'DOCX' },
-                      { name: 'Planta Baixa', date: '15/08/2023', status: 'Arquivo', type: 'DWG' },
-                    ].map((doc, i) => (
-                      <div key={i} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors group cursor-pointer">
-                        <div className="flex items-center gap-4">
-                          <div className="p-2.5 bg-slate-100 text-slate-500 rounded-lg group-hover:bg-indigo-100 group-hover:text-indigo-600 transition-colors">
-                            <FileText className="w-5 h-5" />
+                  
+                  {property.documents && property.documents.length > 0 ? (
+                    <div className="divide-y divide-slate-100">
+                      {property.documents.map((doc, i) => (
+                        <div key={i} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors group cursor-pointer">
+                          <div className="flex items-center gap-4">
+                            <div className="p-2.5 bg-slate-100 text-slate-500 rounded-lg group-hover:bg-indigo-100 group-hover:text-indigo-600 transition-colors">
+                              <FileText className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">{doc.name}</p>
+                              <p className="text-xs text-slate-500 mt-0.5">Adicionado em {new Date(doc.createdAt).toLocaleDateString('pt-BR')} • {doc.type}</p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-sm font-bold text-slate-900">{doc.name}</p>
-                            <p className="text-xs text-slate-500 mt-0.5">Adicionado em {doc.date} • {doc.type}</p>
-                          </div>
+                          <span className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-md ${
+                            doc.status === 'Válido' || doc.status === 'Assinado' ? 'bg-emerald-50 text-emerald-700' :
+                            doc.status === 'Pendente' ? 'bg-amber-50 text-amber-700' :
+                            'bg-slate-100 text-slate-700'
+                          }`}>
+                            {doc.status}
+                          </span>
                         </div>
-                        <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wider rounded-md">
-                          {doc.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-center py-10 bg-slate-50 border-t border-slate-100">
+                      <p className="text-sm text-slate-500 font-medium">Nenhum documento cadastrado.</p>
+                    </div>
+                  )}
                 </div>
               )}
 
               {activeTab === 'timeline' && (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
                   <h3 className="text-lg font-bold text-slate-900 mb-6">Histórico de Movimentações</h3>
-                  <div className="relative pl-6 space-y-6 before:absolute before:inset-0 before:ml-8 before:-translate-x-px before:h-full before:w-0.5 before:bg-slate-200">
-                    <div className="relative flex items-start gap-4">
-                      <div className="absolute -left-6 top-1 w-4 h-4 rounded-full border-4 border-white bg-indigo-500 z-10"></div>
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">Status alterado para Em Proposta</p>
-                        <p className="text-xs text-slate-500 mt-0.5">Por João Corretor • Há 2 dias</p>
-                      </div>
+                  
+                  {auditLog.filter(log => log.entityId === property.id).length > 0 ? (
+                    <div className="relative pl-6 space-y-6 before:absolute before:inset-0 before:ml-8 before:-translate-x-px before:h-full before:w-0.5 before:bg-slate-200">
+                      {auditLog
+                        .filter(log => log.entityId === property.id)
+                        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+                        .map(log => (
+                          <div key={log.id} className="relative flex items-start gap-4">
+                            <div className={`absolute -left-6 top-1 w-4 h-4 rounded-full border-4 border-white z-10 ${
+                              log.action === 'criacao' ? 'bg-indigo-500' :
+                              log.action === 'status_change' ? 'bg-emerald-500' :
+                              'bg-slate-400'
+                            }`}></div>
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">
+                                {log.action === 'criacao' ? 'Imóvel cadastrado' : 
+                                 log.action === 'status_change' ? `Status alterado para ${log.changes?.[0]?.newValue || 'novo status'}` :
+                                 'Informações atualizadas'}
+                              </p>
+                              <p className="text-xs text-slate-500 mt-0.5">Por {log.user || 'Sistema'} • {new Date(log.timestamp).toLocaleDateString('pt-BR')} às {new Date(log.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+                            </div>
+                          </div>
+                      ))}
                     </div>
-                    <div className="relative flex items-start gap-4">
-                      <div className="absolute -left-6 top-1 w-4 h-4 rounded-full border-4 border-white bg-indigo-500 z-10"></div>
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">Visita realizada: Carlos Silva</p>
-                        <p className="text-xs text-slate-500 mt-0.5">Por João Corretor • Há 5 dias</p>
-                      </div>
+                  ) : (
+                    <div className="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                      <p className="text-sm text-slate-500 font-medium">Nenhum histórico registrado para este imóvel.</p>
                     </div>
-                    <div className="relative flex items-start gap-4">
-                      <div className="absolute -left-6 top-1 w-4 h-4 rounded-full border-4 border-white bg-emerald-500 z-10"></div>
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">Matrícula aprovada pelo Jurídico</p>
-                        <p className="text-xs text-slate-500 mt-0.5">Por Sistema • Há 1 semana</p>
-                      </div>
-                    </div>
-                    <div className="relative flex items-start gap-4">
-                      <div className="absolute -left-6 top-1 w-4 h-4 rounded-full border-4 border-white bg-slate-400 z-10"></div>
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">Imóvel cadastrado (Em Captação)</p>
-                        <p className="text-xs text-slate-500 mt-0.5">Por Ana Captadora • Há 2 meses</p>
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -603,15 +659,65 @@ export function PropertyDetails() {
 
               {/* Owner Info (Protected) */}
               <div className="bg-amber-50 rounded-2xl border border-amber-100 p-5">
-                <div className="flex items-center gap-2 mb-3 text-amber-800">
-                  <Shield className="w-4 h-4" />
-                  <h3 className="text-sm font-bold uppercase tracking-wider">Dados do Proprietário</h3>
+                <div className="flex items-center justify-between mb-3 text-amber-800">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4" />
+                    <h3 className="text-sm font-bold uppercase tracking-wider">Dados do Proprietário</h3>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <p className="text-sm font-bold text-amber-900">Marta Rodrigues Pereira</p>
-                  <p className="text-xs text-amber-700">(11) 99888-7766</p>
-                  <p className="text-xs text-amber-700">marta.pereira@email.com</p>
+                
+                {property.owners && property.owners.length > 0 ? (
+                  <div className="space-y-4">
+                    {property.owners.map((ownerData, idx) => {
+                      const ownerLead = leads.find(l => l.id === ownerData.id);
+                      if (!ownerLead) return null;
+                      
+                      return (
+                        <div key={idx} className="space-y-1">
+                          <p className="text-sm font-bold text-amber-900 flex items-center justify-between">
+                            {ownerLead.name}
+                            {ownerData.percentage && <span className="text-xs bg-amber-100 px-1.5 rounded text-amber-800">{ownerData.percentage}%</span>}
+                          </p>
+                          {ownerLead.phone && <p className="text-xs text-amber-700">{ownerLead.phone}</p>}
+                          {ownerLead.email && <p className="text-xs text-amber-700 truncate">{ownerLead.email}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-amber-700 italic">Nenhum proprietário vinculado a este imóvel.</p>
+                )}
+              </div>
+
+              {/* Capturing Brokers */}
+              <div className="bg-indigo-50 rounded-2xl border border-indigo-100 p-5">
+                <div className="flex items-center gap-2 mb-3 text-indigo-800">
+                  <Briefcase className="w-4 h-4" />
+                  <h3 className="text-sm font-bold uppercase tracking-wider">Corretores (Captação)</h3>
                 </div>
+                
+                {property.capturingBrokers && property.capturingBrokers.length > 0 ? (
+                  <div className="space-y-4">
+                    {property.capturingBrokers.map((brokerData, idx) => {
+                      const broker = agents.find(a => a.id === brokerData.id);
+                      if (!broker) return null;
+                      
+                      return (
+                        <div key={idx} className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-xs font-bold text-indigo-700">
+                            {broker.name.charAt(0)}
+                          </div>
+                          <div>
+                            <p className="text-sm font-bold text-indigo-900">{broker.name}</p>
+                            <p className="text-xs text-indigo-700 capitalize">{brokerData.role.replace('_', ' ')}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-indigo-700 italic">Nenhum corretor captador vinculado.</p>
+                )}
               </div>
 
             </div>
