@@ -582,8 +582,9 @@ export function LeadDetails() {
                         {/* Linked property from backend */}
                         <div>
                           <Label>Imovel Vinculado</Label>
-                          {apiLead?.captacao_property_id ? (() => {
-                            const p = properties.find(pp => pp.id === apiLead.captacao_property_id);
+                          {apiLead?.captacao_property_id || lead.property ? (() => {
+                            const propId = apiLead?.captacao_property_id || lead.property;
+                            const p = properties.find(pp => pp.id === propId);
                             return p ? (
                               <Link to={`/imoveis/${p.id}`}
                                 className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:border-amber-300 hover:bg-amber-50/50 transition-all group">
@@ -597,7 +598,7 @@ export function LeadDetails() {
                                 <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-amber-500" />
                               </Link>
                             ) : (
-                              <p className="text-sm text-slate-500 bg-slate-50 rounded-lg p-3 border border-slate-100">Ref: {apiLead.captacao_property_id.substring(0, 8)}</p>
+                              <p className="text-sm text-slate-500 bg-slate-50 rounded-lg p-3 border border-slate-100">Ref: {propId?.substring(0, 8)}</p>
                             );
                           })() : (
                             <p className="text-sm text-slate-400 italic">Nenhum imovel vinculado ainda</p>
@@ -614,7 +615,12 @@ export function LeadDetails() {
                               className="w-full text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500" />
                           ) : (
                             <p className="text-lg font-black text-amber-700 flex items-center gap-1">
-                              <Wallet className="w-5 h-5" /> {fmt(editInterest.price_range?.max || lead.budget)}
+                              <Wallet className="w-5 h-5" />
+                              {(() => {
+                                const propId = apiLead?.captacao_property_id || lead.property;
+                                const p = properties.find(pp => pp.id === propId);
+                                return p ? fmt(p.price) : fmt(editInterest.price_range?.max || lead.budget || 0);
+                              })()}
                             </p>
                           )}
                         </div>
@@ -645,12 +651,27 @@ export function LeadDetails() {
                             </div>
                           ) : (
                             <div className="flex gap-2 mt-1">
-                              {(editInterest.type || '').split(',').filter(Boolean).map(t => (
-                                <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-amber-50 border border-amber-200 text-amber-700">
-                                  {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
-                                </span>
-                              ))}
-                              {!editInterest.type && <p className="text-sm text-slate-400 italic">Nao definido</p>}
+                              {(() => {
+                                const propId = apiLead?.captacao_property_id || lead.property;
+                                const p = properties.find(pp => pp.id === propId);
+                                if (p && p.availableFor && p.availableFor.length > 0) {
+                                  return p.availableFor.map(t => (
+                                    <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+                                      {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
+                                    </span>
+                                  ));
+                                }
+                                
+                                const types = (editInterest.type || '').split(',').filter(Boolean);
+                                if (types.length > 0) {
+                                  return types.map(t => (
+                                    <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+                                      {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
+                                    </span>
+                                  ));
+                                }
+                                return <p className="text-sm text-slate-400 italic">Nao definido</p>;
+                              })()}
                             </div>
                           )}
                         </div>
@@ -659,18 +680,26 @@ export function LeadDetails() {
                         <div>
                           <Label>Caracteristicas do Imovel</Label>
                           <div className="grid grid-cols-2 gap-3 mt-2">
-                            <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
-                              value={editInterest.features?.bedrooms} isEditing={isEditing}
-                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
-                            <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
-                              value={editInterest.features?.bathrooms} isEditing={isEditing}
-                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
-                            <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
-                              value={editInterest.features?.parking} isEditing={isEditing}
-                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                            <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area (m2)"
-                              value={editInterest.features?.area_min} isEditing={isEditing}
-                              onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
+                            {(() => {
+                                const propId = apiLead?.captacao_property_id || lead.property;
+                                const p = properties.find(pp => pp.id === propId);
+                                return (
+                                  <>
+                                    <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
+                                      value={isEditing ? editInterest.features?.bedrooms : (p ? p.beds : editInterest.features?.bedrooms)} isEditing={isEditing}
+                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
+                                    <FeatureField icon={<Bath className="w-4 h-4" />} label="Banheiros"
+                                      value={isEditing ? editInterest.features?.bathrooms : (p ? p.baths : editInterest.features?.bathrooms)} isEditing={isEditing}
+                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bathrooms: v } })} />
+                                    <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
+                                      value={isEditing ? editInterest.features?.parking : (p ? p.parkingSpaces : editInterest.features?.parking)} isEditing={isEditing}
+                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
+                                    <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area (m2)"
+                                      value={isEditing ? editInterest.features?.area_min : (p ? p.area : editInterest.features?.area_min)} isEditing={isEditing}
+                                      onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
+                                  </>
+                                );
+                            })()}
                           </div>
                         </div>
 
@@ -684,8 +713,12 @@ export function LeadDetails() {
                               className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
                           ) : (
                             <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
-                              <MapPin className="w-4 h-4 text-slate-400" />
-                              {editInterest.preferred_location || lead.property || 'Nao informado'}
+                              <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
+                              {(() => {
+                                const propId = apiLead?.captacao_property_id || lead.property;
+                                const p = properties.find(pp => pp.id === propId);
+                                return p ? `${p.address.street}, ${p.address.number} - ${p.address.neighborhood}` : (editInterest.preferred_location || lead.property || 'Nao informado');
+                              })()}
                             </p>
                           )}
                         </div>
