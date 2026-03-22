@@ -52,6 +52,15 @@ export interface Message {
   sent_at: string;
   edited_at?: string;
   read_by: string[];
+  is_flagged?: boolean;
+}
+
+export interface Metrics {
+  total_messages: number;
+  total_channels: number;
+  active_users: number;
+  flagged_messages: number;
+  avg_response_time_minutes: number;
 }
 
 export interface Channel {
@@ -136,6 +145,11 @@ class MessageService {
     const response = await api.get<{ data: { messages: Message[]; total: number } }>(
       `${this.baseUrl}/${channelId}/messages?limit=${limit}&offset=${offset}`
     );
+    return response.data?.data;
+  }
+
+  async getMetrics(): Promise<Metrics> {
+    const response = await api.get<{ data: Metrics }>('/api/v1/metrics');
     return response.data?.data;
   }
 

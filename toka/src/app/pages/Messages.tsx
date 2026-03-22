@@ -369,16 +369,8 @@ export function Messages() {
 
   const fetchMetrics = useCallback(async () => {
     try {
-      // Mock metrics fetch
-      // const res = await api.get('/api/v1/metrics');
-      // setMetrics(res.data);
-      setMetrics({
-        total_messages: 12450,
-        total_channels: 342,
-        active_users: 12,
-        flagged_messages: 5,
-        avg_response_time_minutes: 4.5
-      });
+      const res = await messageService.getMetrics();
+      setMetrics(res);
     } catch {
       // silent
     }
