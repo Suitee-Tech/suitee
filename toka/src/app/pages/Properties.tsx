@@ -16,7 +16,7 @@ import { useNavigate } from "react-router";
 import { PropertyStatus, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { Sheet, SheetContent } from "../components/ui/sheet";
+import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 
 const getStatusColor = (status: PropertyStatus) => {
   switch (status) {
@@ -397,15 +397,40 @@ export function Properties() {
         )}
       </div>
 
-      {/* New Property Sheet */}
-      <Sheet open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto p-0 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700">
-          <PropertyModal 
-            isOpen={isModalOpen} 
-            onClose={() => setIsModalOpen(false)}
-          />
-        </SheetContent>
-      </Sheet>
+      {/* New Property Panel */}
+      <ExpandableSidePanel
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        defaultSize="xl"
+        expandedSize="full"
+        bgClass="bg-white dark:bg-slate-900"
+        renderHeader={({ expandButton, closeButton }) => (
+          <div className="flex-none px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/50">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Novo Imóvel
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  Adicione um novo imóvel ao portfólio
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {expandButton}
+              {closeButton}
+            </div>
+          </div>
+        )}
+      >
+        <PropertyModal 
+          isOpen={isModalOpen} 
+          onClose={() => setIsModalOpen(false)} 
+        />
+      </ExpandableSidePanel>
     </div>
   );
 }
