@@ -241,6 +241,9 @@ func (r *MongoMessageRepository) SearchMessages(ctx context.Context, tenantID, q
 		filter["channelid"] = channelID
 	}
 	if query != "" {
+		// O campo "content" e "sendername" do MongoDB precisam ter os dados da busca, 
+		// ignorando case sensitive, mas como estamos usando "sendername",
+		// alguns dados antigos podem não ter o sendername. O content sempre terá.
 		filter["$or"] = []bson.M{
 			{"content": bson.M{"$regex": query, "$options": "i"}},
 			{"sendername": bson.M{"$regex": query, "$options": "i"}},

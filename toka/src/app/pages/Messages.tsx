@@ -861,14 +861,17 @@ export function Messages() {
     setIsSearchingMessages(true);
     setHasSearched(true);
     try {
-      const results = await messageService.searchMessages(query, activeChannelId || undefined);
+      // The parameter activeChannelId was removed from here because 
+      // we want a global search. If we pass activeChannelId, 
+      // it only searches in the CURRENT channel.
+      const results = await messageService.searchMessages(query);
       setSearchResults(results);
     } catch {
       setSearchResults([]);
     } finally {
       setIsSearchingMessages(false);
     }
-  }, [activeChannelId]);
+  }, []);
 
   const handleTyping = () => {
     if (!activeChannelId) return;
