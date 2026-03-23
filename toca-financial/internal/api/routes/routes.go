@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"os"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
@@ -42,6 +44,11 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	collectionRepo := mongodb.NewCollectionRepository(db.DB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
+
+	paymentRepo := mongodb.NewPaymentRepository(db.DB)
+	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
+	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -101,6 +108,19 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 		collections.GET("/:id", collectionHandler.GetByID)
 		collections.PUT("/:id", collectionHandler.Update)
 		collections.POST("/:id/actions", collectionHandler.AddAction)
+	}
+
+	payments := v1.Group("/payments")
+	{
+		payments.POST("", paymentHandler.CreatePayment)
+		payments.GET("/:id", paymentHandler.GetPaymentStatus)
+		payments.POST("/:id/cancel", paymentHandler.CancelPayment)
+	}
+
+	// Webhooks (No auth middleware)
+	webhooks := r.Group("/api/v1/webhooks")
+	{
+		webhooks.POST("/abacatepay", paymentHandler.Webhook)
 	}
 
 	return r
