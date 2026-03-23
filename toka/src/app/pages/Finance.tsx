@@ -1042,6 +1042,15 @@ export function Finance() {
                       </p>
                       <button
                         onClick={() => {
+                          if (!selectedContractId) {
+                            toast.error('Selecione um contrato ou negócio antes de prosseguir.');
+                            return;
+                          }
+                          if (baseValue <= 0) {
+                            toast.error('O valor deve ser maior que zero.');
+                            return;
+                          }
+
                           const createdIds: string[] = [];
 
                           const mainId = `TX-${Math.floor(Math.random() * 10000)}`;
