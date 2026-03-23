@@ -80,7 +80,7 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 };
 
 export function Finance() {
-  const { contracts, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
+  const { contracts, deals, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
     charges, overdueCharges, addCharge, markChargePaid,
     transfers, addTransfer, approveTransfer, processTransfer
   } = useCRM();
@@ -380,7 +380,18 @@ export function Finance() {
     setParticipants(prev => prev.filter(p => p.id !== id));
   };
 
-  const selectedContract = contracts.find(c => c.id === selectedContractId);
+  const foundContract = contracts.find(c => c.id === selectedContractId);
+  const foundDeal = deals.find(d => d.id === selectedContractId);
+  const selectedContract = foundContract ? {
+    id: foundContract.id,
+    client: foundContract.client,
+    property_title: foundContract.property_title
+  } : foundDeal ? {
+    id: foundDeal.id,
+    client: foundDeal.client,
+    property_title: foundDeal.property
+  } : undefined;
+
   const totalCommissionValue = baseValue * (commissionPercent / 100);
 
   const ParticipantRow = ({ id, role, name, percent, totalVal }: { id: number, role: string, name: string, percent: number, totalVal: number }) => {
@@ -420,6 +431,16 @@ export function Finance() {
 
   const renderLancamentos = () => {
     const filteredContracts = contracts.filter(c => c.type === lancamentoOrigem);
+    const convertedDeals = deals.filter(d => 
+      d.stage === 'Concluído' && 
+      (d.type.toLowerCase() === lancamentoOrigem || 
+       (d.type === 'Locação' && lancamentoOrigem === 'locacao'))
+    );
+
+    const availableSources = [
+      ...filteredContracts.map(c => ({ id: c.id, title: c.property_title, client: c.client, isDeal: false })),
+      ...convertedDeals.map(d => ({ id: d.id, title: d.property, client: d.client, isDeal: true }))
+    ];
 
     const hasDateFilter = lancDateFrom || lancDateTo;
     const recentLaunches = transactions
@@ -573,9 +594,11 @@ export function Finance() {
                             : "border-slate-200 focus:ring-indigo-600/20 focus:border-indigo-600"
                         )}
                       >
-                        <option value="">Selecione o contrato</option>
-                        {filteredContracts.map(c => (
-                          <option key={c.id} value={c.id}>{c.id} - {c.property_title} ({c.client})</option>
+                        <option value="">Selecione o contrato ou negócio</option>
+                        {availableSources.map(s => (
+                          <option key={s.id} value={s.id}>
+                            {s.isDeal ? '[Negócio] ' : ''}{s.id} - {s.title} ({s.client})
+                          </option>
                         ))}
                       </select>
                       {formTouched.contractId && formErrors.contractId && (
@@ -777,9 +800,11 @@ export function Finance() {
                           : "border-slate-200 focus:ring-indigo-600/20 focus:border-indigo-600"
                       )}
                     >
-                      <option value="">Selecione o contrato</option>
-                      {filteredContracts.map(c => (
-                        <option key={c.id} value={c.id}>{c.id} - {c.property_title}</option>
+                      <option value="">Selecione o contrato ou negócio</option>
+                      {availableSources.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {s.isDeal ? '[Negócio] ' : ''}{s.id} - {s.title}
+                        </option>
                       ))}
                     </select>
                     {formTouched.contractId && formErrors.contractId && (
