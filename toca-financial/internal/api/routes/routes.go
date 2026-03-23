@@ -33,8 +33,13 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	txService := service.NewTransactionService(txRepo)
 	txHandler := handlers.NewTransactionHandler(txService)
 
+	paymentRepo := mongodb.NewPaymentRepository(db.DB)
+	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
+	paymentHandler := handlers.NewPaymentHandler(paymentService)
+
 	chargeRepo := mongodb.NewChargeRepository(db.DB)
-	chargeService := service.NewChargeService(chargeRepo)
+	chargeService := service.NewChargeService(chargeRepo, paymentService)
 	chargeHandler := handlers.NewChargeHandler(chargeService)
 
 	transferRepo := mongodb.NewTransferRepository(db.DB)
@@ -44,11 +49,6 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	collectionRepo := mongodb.NewCollectionRepository(db.DB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
-
-	paymentRepo := mongodb.NewPaymentRepository(db.DB)
-	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
-	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
-	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
 	// API V1
 	v1 := r.Group("/api/v1")

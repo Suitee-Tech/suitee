@@ -44,7 +44,9 @@ type Charge struct {
 	Discount       float64    `json:"discount" bson:"discount"`
 	TotalAmount    float64    `json:"total_amount" bson:"total_amount"`
 	DueDate        time.Time  `json:"due_date" bson:"due_date"`
-	PaidAt         *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+        PaymentURL     string     `json:"payment_url,omitempty" bson:"payment_url,omitempty"`
+        PaymentID      string     `json:"payment_id,omitempty" bson:"payment_id,omitempty"`
+        PaidAt         *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
 	PaidAmount     *float64   `json:"paid_amount,omitempty" bson:"paid_amount,omitempty"`
 	PaymentMethod  string     `json:"payment_method,omitempty" bson:"payment_method,omitempty"`
 	Status         Status     `json:"status" bson:"status"`

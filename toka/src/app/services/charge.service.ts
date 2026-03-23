@@ -22,6 +22,8 @@ export interface Charge {
   status: string;
   created_at: string;
   updated_at: string;
+  payment_url?: string;
+  payment_id?: string;
 }
 
 export interface CreateChargeDTO {

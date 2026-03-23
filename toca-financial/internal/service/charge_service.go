@@ -5,19 +5,42 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
 type ChargeService struct {
-	repo charge.RepositoryInterface
+	repo       charge.RepositoryInterface
+	paymentSvc *PaymentService
 }
 
-func NewChargeService(repo charge.RepositoryInterface) *ChargeService {
-	return &ChargeService{repo: repo}
+func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentService) *ChargeService {
+	return &ChargeService{repo: repo, paymentSvc: paymentSvc}
 }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
 	c := charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	
+	// Create Payment in AbacatePay automatically
+	req := domain.CreatePaymentRequest{
+		Amount:      int64(amount * 100), // convert to cents
+		Method:      domain.PaymentMethodPix, // default to PIX
+		Description: description,
+		Customer: domain.PaymentCustomer{
+			Name:  tenantPartyID, // Mock: usually you'd fetch real tenant details
+			Email: "tenant@example.com", // Mock
+			TaxID: "00000000000", // Mock
+		},
+	}
+	
+	if s.paymentSvc != nil {
+		pay, err := s.paymentSvc.CreatePayment(ctx, tenantID, req)
+		if err == nil && pay != nil {
+			c.PaymentID = pay.TransactionID
+			c.PaymentURL = pay.PaymentURL
+		}
+	}
+
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}

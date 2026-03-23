@@ -88,7 +88,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	txRepo := &mockTxRepo{}
 
-	cService := service.NewChargeService(cRepo)
+	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 
@@ -147,7 +147,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 }
 
 func TestContractSignedEventHandler_Validation(t *testing.T) {
-	cService := service.NewChargeService(&mockChargeRepo{})
+	cService := service.NewChargeService(&mockChargeRepo{}, nil)
 	tService := service.NewTransferService(&mockTransferRepo{})
 	txService := service.NewTransactionService(&mockTxRepo{})
 
