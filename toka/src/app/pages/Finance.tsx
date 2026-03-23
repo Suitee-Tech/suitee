@@ -1254,6 +1254,7 @@ export function Finance() {
         contractId: ch.contract_id,
         _source: 'charge' as const,
         _chargeId: ch.id,
+        _paymentUrl: ch.payment_url,
       };
     });
 
@@ -1489,6 +1490,17 @@ export function Finance() {
                       </td>
                       <td className="py-4 px-4 text-right">
                         <div className="flex items-center justify-end gap-2 relative">
+                          {tx._source === 'charge' && tx._paymentUrl && (
+                            <a
+                              href={tx._paymentUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                              title="Pagar / Ver Link"
+                            >
+                              <Wallet className="w-4 h-4" />
+                            </a>
+                          )}
                           {tx.status === 'Pendente' && (
                             <button
                               onClick={() => {

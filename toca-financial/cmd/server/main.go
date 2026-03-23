@@ -51,8 +51,12 @@ func main() {
 	commRepo := mongodb.NewCommissionRepository(db.DB)
 	commService := service.NewCommissionService(commRepo)
 
+	paymentRepo := mongodb.NewPaymentRepository(db.DB)
+	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
+
 	chargeRepo := mongodb.NewChargeRepository(db.DB)
-	chargeService := service.NewChargeService(chargeRepo)
+	chargeService := service.NewChargeService(chargeRepo, paymentService)
 
 	transferRepo := mongodb.NewTransferRepository(db.DB)
 	transferService := service.NewTransferService(transferRepo)

@@ -78,7 +78,7 @@ interface NovaCobrancaModalProps {
 }
 
 export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps) {
-  const { addTransaction } = useCRM();
+  const { addCharge } = useCRM();
   const [step, setStep] = useState<1 | 2>(1);
   const [submitted, setSubmitted] = useState(false);
   const [form, setForm] = useState<ChargeFormData>({
@@ -130,6 +130,18 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
     return Object.keys(newErrors).length === 0;
   };
 
+  const mapCategoryToType = (category: string) => {
+    switch (category) {
+      case "Aluguel": return "RENT";
+      case "Condominio": return "CONDOMINIO";
+      case "IPTU": return "IPTU";
+      case "Agua":
+      case "Energia":
+      case "Gas": return "UTILITY";
+      default: return "OTHER";
+    }
+  };
+
   const handleSubmit = () => {
     if (!validateStep2()) return;
 
@@ -147,24 +159,20 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
       const currentMonthLabel = MONTHS[currentMonthIndex];
       const installmentSuffix = count > 1 ? ` (${i + 1}/${count})` : "";
 
-      const dueDateFormatted = `${dueDay}/${currentMonthNum}/${currentYear}`;
-      const isoDate = `${currentYear}-${currentMonthNum}-${dueDay}`;
+      const isoDate = `${currentYear}-${currentMonthNum}-${dueDay}T00:00:00Z`;
 
-      const transaction: Transaction = {
-        id: `COB-${contract.id}-${Date.now()}-${i}`,
-        contractId: contract.id,
-        type: "receita",
-        description: `${form.description} - ${currentMonthLabel}/${currentYear}${installmentSuffix}`,
-        value: form.recurrence === "parcelada" ? Math.round((value / count) * 100) / 100 : value,
-        date: isoDate,
-        status: "Pendente",
-        dueDate: dueDateFormatted,
-        paymentDate: null,
-        paymentMethod: null,
-        category: form.category,
-      };
-
-      addTransaction(transaction);
+      addCharge({
+        contract_id: contract.id,
+        tenant_party_id: contract.client || "unknown", // Ideal to use actual party ID
+        owner_id: "owner_123", // Needs actual owner ID
+        property_id: contract.property_title || "property_123",
+        type: mapCategoryToType(form.category),
+        description: `${form.description || 'Cobrança'} - ${currentMonthLabel}/${currentYear}${installmentSuffix}`,
+        reference_month: `${currentMonthNum}/${currentYear}`,
+        amount: form.recurrence === "parcelada" ? Math.round((value / count) * 100) / 100 : value,
+        due_date: isoDate,
+        discount: 0
+      });
     }
 
     setSubmitted(true);
@@ -718,7 +726,7 @@ interface NovoRepasseModalProps {
 }
 
 export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
-  const { addTransaction } = useCRM();
+  const { addTransfer } = useCRM();
   const [submitted, setSubmitted] = useState(false);
   const [form, setForm] = useState<RepasseFormData>({
     month: MONTHS[new Date().getMonth()],
@@ -765,26 +773,19 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
 
     const monthIndex = MONTHS.indexOf(form.month);
     const monthNum = String(monthIndex + 1).padStart(2, "0");
-    const isoDate = `${form.year}-${monthNum}-15`;
-    const monthLabel = `${form.month}/${form.year}`;
+    const monthLabel = `${monthNum}/${form.year}`;
 
-    const transaction: Transaction = {
-      id: `REP-${contract.id}-${Date.now()}`,
-      contractId: contract.id,
-      type: "repasse",
-      description: `Repasse - ${monthLabel}`,
-      value: Math.round(netValue * 100) / 100,
-      date: isoDate,
-      status: "Pendente",
-      paymentDate: null,
-      month: monthLabel,
-      grossValue: grossValue,
-      adminFee: adminFeeValue,
-      maintenanceDeductions: maintenanceDed,
-      utilityDeductions: utilityDed,
-    };
+    addTransfer({
+      contract_id: contract.id,
+      owner_id: "owner_123", // Should map to actual owner from contract
+      property_id: contract.property_title || "property_123",
+      reference_month: monthLabel,
+      gross_rent: grossValue,
+      admin_fee_percent: adminFeePct,
+      maintenance_deductions: maintenanceDed,
+      other_deductions: utilityDed,
+    });
 
-    addTransaction(transaction);
     setSubmitted(true);
     setTimeout(() => onClose(), 1800);
   };
