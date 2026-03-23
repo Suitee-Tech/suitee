@@ -152,7 +152,7 @@ class MessageService {
   }
 
   async getMetrics(): Promise<Metrics> {
-    const response = await api.get<{ data: Metrics }>('/api/v1/metrics');
+    const response = await api.get<{ data: Metrics }>('/metrics');
     return response.data?.data;
   }
 

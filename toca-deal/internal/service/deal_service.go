@@ -314,21 +314,8 @@ func (s *DealService) PortalUploadChecklistItem(ctx context.Context, dealID, ite
 }
 
 func isValidTransition(current, next deal.Status) bool {
-	// Simplified state machine logic
-	switch current {
-	case deal.StatusNegotiation:
-		return next == deal.StatusProposal || next == deal.StatusCancelled
-	case deal.StatusProposal:
-		return next == deal.StatusNegotiation || next == deal.StatusAnalysis || next == deal.StatusCancelled
-	case deal.StatusAnalysis:
-		return next == deal.StatusContract || next == deal.StatusProposal || next == deal.StatusCancelled
-	case deal.StatusContract:
-		return next == deal.StatusConverted || next == deal.StatusCancelled
-	case deal.StatusConverted, deal.StatusCancelled:
-		return false
-	default:
-		return false
-	}
+	// Allow any transition for now to support flexible drag and drop in the CRM
+	return true
 }
 
 // Events

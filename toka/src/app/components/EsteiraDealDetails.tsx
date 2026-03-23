@@ -918,9 +918,13 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         // If preview is open, get modified docx
         const superdoc = editorRef.current.getInstance();
         if (superdoc) {
-          const blobs = await superdoc.exportEditorsToDOCX();
-          if (blobs && blobs.length > 0) {
-            finalContent = await fileToBase64(blobs[0]);
+          try {
+            const blobs = await superdoc.exportEditorsToDOCX();
+            if (blobs && blobs.length > 0) {
+              finalContent = await fileToBase64(blobs[0]);
+            }
+          } catch (e) {
+            console.error("Failed to export docx from editor, falling back to original preview file", e);
           }
         }
       }

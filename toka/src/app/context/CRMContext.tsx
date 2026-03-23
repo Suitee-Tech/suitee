@@ -1233,10 +1233,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         type: t.type,
         description: t.description,
         value: t.value,
-        date: t.date,
+        date: new Date(t.date).toISOString(),
         status: t.status,
-        due_date: t.dueDate,
-        payment_date: t.paymentDate || undefined,
+        due_date: t.dueDate ? new Date(t.dueDate).toISOString() : undefined,
+        payment_date: t.paymentDate ? new Date(t.paymentDate).toISOString() : undefined,
         payment_method: t.paymentMethod || undefined,
         category: t.category,
         month: t.month,
@@ -1343,34 +1343,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   };
 
   const updatePropertyStatus = async (id: string, status: Property['status']) => {
-    setProperties(prev => {
-      const oldProp = prev.find(p => p.id === id);
-      if (oldProp && oldProp.status !== status) {
-        setAuditLog(prevLog => [...prevLog, {
-          id: `AUD-${Date.now()}-ps`,
-          entityType: 'property',
-          entityId: id,
-          action: 'status_change',
-          changes: [{ field: 'Status', oldValue: oldProp.status, newValue: status }],
-          timestamp: new Date().toISOString(),
-          user: 'Usuario Atual',
-        }]);
-      }
-      return prev.map(p => p.id === id ? { ...p, status } : p);
-    });
-
-    try {
-      // Map frontend status to backend status
-      const backendStatus = propertyStatusMap[status];
-      if (backendStatus) {
-        await propertyService.update(id, { status: backendStatus });
-      } else {
-        console.warn(`Status desconhecido: ${status}`);
-      }
-    } catch (error) {
-      console.error("Erro ao atualizar status da propriedade:", error);
-      fetchProperties(); // Revert on error
-    }
+    await updateProperty(id, { status });
   };
 
   const propertyTypeMap: Record<string, string> = {
