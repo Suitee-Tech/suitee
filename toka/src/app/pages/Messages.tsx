@@ -123,6 +123,25 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
+function highlightText(text: string, highlight: string) {
+  if (!highlight.trim()) return <span>{text}</span>;
+  const regex = new RegExp(`(${highlight})`, 'gi');
+  const parts = text.split(regex);
+  return (
+    <span>
+      {parts.map((part, i) =>
+        regex.test(part) ? (
+          <mark key={i} className="bg-yellow-200 dark:bg-yellow-800/50 text-slate-900 dark:text-yellow-100 rounded px-0.5">
+            {part}
+          </mark>
+        ) : (
+          <span key={i}>{part}</span>
+        )
+      )}
+    </span>
+  );
+}
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -1357,13 +1376,13 @@ export function Messages() {
                 }}>
                   <div className="flex justify-between items-center mb-4">
                     <span className="font-bold text-sm text-slate-900 dark:text-white capitalize flex items-center gap-1">
-                      {msg.sender_name || msg.sender_id}
+                      {highlightText(msg.sender_name || msg.sender_id || "", messageSearch)}
                       {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
                     </span>
                     <span className="text-xs text-slate-500 font-medium">{new Date(msg.sent_at).toLocaleString()}</span>
                   </div>
-                  <div className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50/50 dark:bg-yellow-900/10 p-3 rounded-lg border border-yellow-100 dark:border-yellow-900/30">
-                    {msg.content}
+                  <div className="text-sm text-slate-700 dark:text-slate-300 bg-yellow-50/50 dark:bg-yellow-900/10 p-3 rounded-lg border border-yellow-100 dark:border-yellow-900/30 whitespace-pre-wrap">
+                    {highlightText(msg.content || "", messageSearch)}
                   </div>
                 </div>
               ))

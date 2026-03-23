@@ -241,8 +241,10 @@ func (r *MongoMessageRepository) SearchMessages(ctx context.Context, tenantID, q
 		filter["channelid"] = channelID
 	}
 	if query != "" {
-		// Simple regex search (in production, use MongoDB Text Search index or ElasticSearch)
-		filter["content"] = bson.M{"$regex": query, "$options": "i"}
+		filter["$or"] = []bson.M{
+			{"content": bson.M{"$regex": query, "$options": "i"}},
+			{"sendername": bson.M{"$regex": query, "$options": "i"}},
+		}
 	}
 	if hashtag != "" {
 		filter["hashtags"] = hashtag
