@@ -114,16 +114,59 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export function Rentals() {
-  const { contracts, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
+  const { contracts, deals, properties, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
   
   // State for filtering
   const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao' | 'venda'>('Todos');
 
   const filteredContracts = useMemo(() => {
-    return contracts.filter(c => 
+    // Pegar contratos normais
+    const normalContracts = contracts.filter(c => 
       contractTypeFilter === 'Todos' ? true : c.type === contractTypeFilter
     );
-  }, [contracts, contractTypeFilter]);
+
+    // Pegar negócios ganhos (deals) que podem atuar como contratos/locações ativas
+    const convertedDeals = deals.filter(d => 
+      d.stage === 'Concluído' && 
+      (contractTypeFilter === 'Todos' || d.type.toLowerCase() === contractTypeFilter || (d.type === 'Locação' && contractTypeFilter === 'locacao'))
+    ).map(d => {
+      // Find property to get owner info
+      const prop = properties.find(p => p.title === d.property || p.id === d.property_id);
+      let ownerName = 'Não informado';
+      let ownerEmail = '';
+      let ownerPhone = '';
+
+      if (prop && prop.owners && prop.owners.length > 0) {
+        ownerName = prop.owners[0].name;
+        ownerEmail = prop.owners[0].email || '';
+        ownerPhone = prop.owners[0].phone || '';
+      } else if (prop && prop.owner) {
+        ownerName = prop.owner.name;
+        ownerEmail = prop.owner.email || '';
+        ownerPhone = prop.owner.phone || '';
+      }
+
+      return {
+        id: d.id,
+        property_title: d.property,
+        client: d.client,
+        client_email: d.client_email || 'Não informado',
+        client_phone: d.client_phone || 'Não informado',
+        client_doc: d.client_doc || 'Não informado',
+        owner_name: ownerName,
+        owner_email: ownerEmail,
+        owner_phone: ownerPhone,
+        type: d.type.toLowerCase() === 'locação' ? 'locacao' : 'venda',
+        status: 'Ativo',
+        start_date: d.created_at, // Mocking start date from deal creation
+        end_date: '2027-01-01', // Mocking end date
+        value: d.value,
+        isDeal: true
+      };
+    });
+
+    return [...normalContracts, ...convertedDeals];
+  }, [contracts, deals, properties, contractTypeFilter]);
 
   const [view, setView] = useState<ViewState>('list');
   const [activeModal, setActiveModal] = useState<ModalState>('none');
@@ -428,8 +471,8 @@ export function Rentals() {
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Calendar className="w-5 h-5 text-indigo-600" /> Periodo do Contrato</h3>
           <div className="grid grid-cols-2 gap-6 mb-6">
-            <div><p className="text-xs text-slate-500 mb-1">Inicio</p><p className="text-sm font-bold text-slate-900">31/12/2023</p></div>
-            <div><p className="text-xs text-slate-500 mb-1">Termino</p><p className="text-sm font-bold text-slate-900">30/12/2024</p></div>
+            <div><p className="text-xs text-slate-500 mb-1">Inicio</p><p className="text-sm font-bold text-slate-900">{selectedContract.start_date ? new Date(selectedContract.start_date).toLocaleDateString('pt-BR') : 'N/A'}</p></div>
+            <div><p className="text-xs text-slate-500 mb-1">Termino</p><p className="text-sm font-bold text-slate-900">{selectedContract.end_date ? new Date(selectedContract.end_date).toLocaleDateString('pt-BR') : 'N/A'}</p></div>
           </div>
           <div className="grid grid-cols-2 gap-6">
             <div><p className="text-xs text-slate-500 mb-1">Dia de vencimento</p><p className="text-sm font-bold text-slate-900">Dia 10 de cada mes</p></div>
@@ -440,27 +483,33 @@ export function Rentals() {
           <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><User className="w-5 h-5 text-indigo-600" /> Inquilino</h3>
           <div className="space-y-4">
             <div><p className="text-xs text-slate-500 mb-1">Nome</p><p className="text-sm font-bold text-slate-900">{selectedContract.client}</p></div>
-            <div className="flex items-center gap-2 text-sm text-slate-600"><Mail className="w-4 h-4 text-slate-400" /> contato@exemplo.com</div>
-            <div className="flex items-center gap-2 text-sm text-slate-600"><Phone className="w-4 h-4 text-slate-400" /> (11) 98765-4321</div>
-            <div className="flex items-center gap-2 text-sm text-slate-600"><FileText className="w-4 h-4 text-slate-400" /> CPF: 123.456.789-00</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600"><Mail className="w-4 h-4 text-slate-400" /> {selectedContract.client_email || 'Não informado'}</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600"><Phone className="w-4 h-4 text-slate-400" /> {selectedContract.client_phone || 'Não informado'}</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600"><FileText className="w-4 h-4 text-slate-400" /> CPF/CNPJ: {selectedContract.client_doc || 'Não informado'}</div>
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Crown className="w-5 h-5 text-indigo-600" /> Proprietario</h3>
           <div className="space-y-4">
-            <div><p className="text-xs text-slate-500 mb-1">Nome</p><p className="text-sm font-bold text-slate-900">Maria Oliveira</p></div>
-            <div className="flex items-center gap-2 text-sm text-slate-600"><Mail className="w-4 h-4 text-slate-400" /> maria.oliveira@email.com</div>
-            <div className="flex items-center gap-2 text-sm text-slate-600"><Phone className="w-4 h-4 text-slate-400" /> (11) 91234-5678</div>
-            <div className="flex items-center gap-2 text-sm text-slate-600"><CreditCard className="w-4 h-4 text-slate-400" /> Banco do Brasil - Ag: 1234 / Cc: 56789-0</div>
+            <div><p className="text-xs text-slate-500 mb-1">Nome</p><p className="text-sm font-bold text-slate-900">{selectedContract.owner_name || 'Não informado'}</p></div>
+            <div className="flex items-center gap-2 text-sm text-slate-600"><Mail className="w-4 h-4 text-slate-400" /> {selectedContract.owner_email || 'Não informado'}</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600"><Phone className="w-4 h-4 text-slate-400" /> {selectedContract.owner_phone || 'Não informado'}</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600"><CreditCard className="w-4 h-4 text-slate-400" /> Dados Bancários não cadastrados</div>
           </div>
         </div>
         {/* Garantia */}
         <div className="md:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><ShieldCheck className="w-5 h-5 text-indigo-600" /> Garantia Locaticia</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <div><p className="text-xs text-slate-500 mb-1">Tipo de Garantia</p><p className="text-sm font-bold text-slate-900">Caucao (3 meses)</p></div>
-            <div><p className="text-xs text-slate-500 mb-1">Valor Depositado</p><p className="text-sm font-bold text-slate-900">{formatCurrency(selectedContract.value * 3)}</p></div>
-            <div><p className="text-xs text-slate-500 mb-1">Status</p><span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold uppercase tracking-wider rounded-md border border-emerald-100 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Depositado</span></div>
+            <div><p className="text-xs text-slate-500 mb-1">Tipo de Garantia</p><p className="text-sm font-bold text-slate-900">{selectedContract.guarantee_type || 'Não informada'}</p></div>
+            <div><p className="text-xs text-slate-500 mb-1">Valor Depositado</p><p className="text-sm font-bold text-slate-900">{selectedContract.guarantee_value ? formatCurrency(selectedContract.guarantee_value) : 'N/A'}</p></div>
+            <div><p className="text-xs text-slate-500 mb-1">Status</p>
+              {selectedContract.guarantee_type ? (
+                <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold uppercase tracking-wider rounded-md border border-emerald-100 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Ativa</span>
+              ) : (
+                <span className="px-2.5 py-1 bg-slate-50 text-slate-500 text-[11px] font-bold uppercase tracking-wider rounded-md border border-slate-200 inline-flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Pendente</span>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1023,7 +1072,12 @@ export function Rentals() {
                               {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
                             </div>
                           </td>
-                          <td className="px-6 py-4"><span className="text-xs font-bold text-slate-900">{contract.display_id || contract.id.substring(0, 8)}</span></td>
+                          <td className="px-6 py-4">
+                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                              {contract.display_id || contract.id.substring(0, 8)}
+                              {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] uppercase tracking-wider">Negócio</span>}
+                            </span>
+                          </td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-2">
                               <div className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center text-slate-400"><User className="w-3 h-3" /></div>

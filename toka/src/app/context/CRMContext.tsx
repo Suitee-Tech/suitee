@@ -35,6 +35,9 @@ export interface EsteiraDeal {
   id: string;
   displayId?: string;
   client: string;
+  client_email?: string;
+  client_phone?: string;
+  client_doc?: string;
   clientId?: string;
   property: string;
   propertyId?: string;
@@ -42,6 +45,7 @@ export interface EsteiraDeal {
   value: number;
   stage: DealStage;
   date: string;
+  created_at?: string;
   alerts?: string[];
   avatarUrl: string;
   brokerId?: string;
@@ -521,6 +525,9 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
     id: deal.id,
     displayId: deal.display_id,
     client: client?.name || 'Cliente Desconhecido',
+    client_email: client?.email || '',
+    client_phone: client?.phone || '',
+    client_doc: client?.document || '',
     clientId: client?.id,
     property: property?.title || 'Imóvel Desconhecido',
     propertyId: property?.id,
@@ -528,6 +535,7 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
     value: deal.value,
     stage: dealStatusReverseMap[deal.status] || 'Em Negociação',
     date: new Date(deal.updated_at).toLocaleDateString('pt-BR'),
+    created_at: deal.created_at,
     avatarUrl: client?.avatar || '',
     alerts: [],
     brokerId: deal.broker_id
