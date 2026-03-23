@@ -610,6 +610,12 @@ export function Messages() {
     textareaRef.current?.focus();
   };
 
+  // Helper to ensure attachment URLs point to the gateway (port 8080) instead of the internal service port (8086)
+  const getAttachmentUrl = (url: string) => {
+    if (!url) return "";
+    return url.replace("http://localhost:8086", "http://localhost:8080");
+  };
+
   const handleSendMessage = async () => {
     const text = messageText.trim();
     if (!text && attachments.length === 0) return;
@@ -825,13 +831,16 @@ export function Messages() {
     }
   };
 
+  const [hasSearched, setHasSearched] = useState(false);
+
   const handleSearchMessages = useCallback(async (query: string) => {
-    setMessageSearch(query);
     if (!query.trim()) {
       setSearchResults([]);
+      setHasSearched(false);
       return;
     }
     setIsSearchingMessages(true);
+    setHasSearched(true);
     try {
       const results = await messageService.searchMessages(query, activeChannelId || undefined);
       setSearchResults(results);
@@ -971,24 +980,34 @@ export function Messages() {
                 type="text"
                 placeholder="Buscar em todas mensagens..."
                 value={messageSearch}
-                onChange={(e) => handleSearchMessages(e.target.value)}
+                onChange={(e) => setMessageSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    handleSearchMessages(messageSearch);
+                  }
+                }}
                 className="w-full pl-9 pr-8 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
               />
-              {isSearchingMessages && (
+              {isSearchingMessages ? (
                 <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500 animate-spin" />
-              )}
-              {messageSearch && !isSearchingMessages && (
+              ) : messageSearch ? (
                 <button
                   onClick={() => {
                     setMessageSearch("");
                     setSearchResults([]);
+                    setHasSearched(false);
                   }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" />
                 </button>
-              )}
+              ) : null}
             </div>
+            {hasSearched && !isSearchingMessages && messageSearch.trim() && (
+              <div className="text-xs text-slate-500 pl-1 mt-1 flex justify-between items-center">
+                <span>{searchResults.length} resultados encontrados</span>
+              </div>
+            )}
           </div>
 
           {/* Filter chips */}
@@ -1305,7 +1324,7 @@ export function Messages() {
             </div>
           </div>
         </div>
-      ) : messageSearch.trim() && (searchResults.length > 0 || isSearchingMessages) ? (
+      ) : hasSearched && messageSearch.trim() ? (
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
           <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1582,11 +1601,11 @@ export function Messages() {
                             <div className="mb-2">
                               {msg.attachments.map((att, i) =>
                                 att.type?.startsWith("image/") ? (
-                                  <img key={i} src={att.url} alt={att.name} className="rounded-lg max-w-[280px] max-h-[200px] object-cover" />
+                                  <img key={i} src={getAttachmentUrl(att.url)} alt={att.name} className="rounded-lg max-w-[280px] max-h-[200px] object-cover" />
                                 ) : (
                                   <a
                                     key={i}
-                                    href={att.url}
+                                    href={getAttachmentUrl(att.url)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className={clsx(
