@@ -67,7 +67,11 @@ func main() {
 	if storageDir == "" {
 		storageDir = "./uploads"
 	}
-	baseURL := "http://localhost:" + cfg.Port + "/uploads" // Simplified for local dev
+	gatewayURL := os.Getenv("GATEWAY_URL")
+	if gatewayURL == "" {
+		gatewayURL = "http://localhost:8080"
+	}
+	baseURL := gatewayURL + "/uploads"
 	storageService, err := storage.NewLocalStorage(storageDir, baseURL)
 	if err != nil {
 		log.Fatalf("Failed to initialize storage: %v", err)
