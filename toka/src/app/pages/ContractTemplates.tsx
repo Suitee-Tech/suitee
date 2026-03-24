@@ -59,83 +59,84 @@ export function ContractTemplates() {
   const editorCanvasRef = useRef<HTMLDivElement>(null);
   const detection = useVariableDetection(editorRef);
 
-  // Capture-phase drag-and-drop on the editor canvas
-  // We intercept BEFORE ProseMirror's own drop handler (which calls preventDefault)
+  // Drag-and-drop variable chips into the SuperDoc editor.
+  // SuperDoc uses a dual-editor architecture: a hidden ProseMirror contenteditable
+  // off-screen and a visible "presentation editor" (painted pages). SuperDoc has its
+  // own drop handler with hitTest(clientX, clientY) that maps visual coordinates to
+  // ProseMirror positions. We must NOT intercept the drop — instead we let SuperDoc
+  // handle it natively, and only add visual feedback + a fallback.
   useEffect(() => {
     const canvas = editorCanvasRef.current;
     if (!canvas) return;
 
-    let dragOverCount = 0;
+    let dragCounter = 0;
 
+    // Capture-phase dragover: call preventDefault to ensure browser allows the drop,
+    // even if SuperDoc's own dragover doesn't recognize the payload type.
+    // We do NOT call stopPropagation so SuperDoc's handlers still fire.
     const onDragOver = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("text/plain")) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
-      if (dragOverCount === 0) setIsDraggingOverEditor(true);
-      dragOverCount++;
     };
 
     const onDragEnter = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("text/plain")) return;
-      dragOverCount++;
-      if (dragOverCount === 1) setIsDraggingOverEditor(true);
+      dragCounter++;
+      if (dragCounter === 1) setIsDraggingOverEditor(true);
     };
 
     const onDragLeave = () => {
-      dragOverCount--;
-      if (dragOverCount <= 0) {
-        dragOverCount = 0;
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
         setIsDraggingOverEditor(false);
       }
     };
 
-    const onDrop = (e: DragEvent) => {
-      dragOverCount = 0;
+    // Bubble-phase drop fallback: only fires if SuperDoc did NOT handle the drop
+    // (SuperDoc calls stopPropagation when it handles a drop, preventing bubble).
+    const onDropFallback = (e: DragEvent) => {
+      dragCounter = 0;
       setIsDraggingOverEditor(false);
 
       const text = e.dataTransfer?.getData("text/plain");
       if (!text || !/^\{\{.+\}\}$/.test(text)) return;
 
-      // Intercept before ProseMirror
+      // If we got here, SuperDoc didn't handle it — try inserting via the hidden editor
       e.preventDefault();
-      e.stopPropagation();
-
-      // Find the ProseMirror contenteditable inside the editor canvas
-      const editableEl = canvas?.querySelector('[contenteditable="true"]') as HTMLElement | null;
-      if (!editableEl) return;
-
-      // Find the caret position at drop coordinates
-      const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
-
-      if (range && editableEl.contains(range.startContainer)) {
-        // Drop landed directly on editor text — insert at exact position
-        const sel = window.getSelection();
-        if (sel) {
-          sel.removeAllRanges();
-          sel.addRange(range);
-          document.execCommand("insertText", false, text);
-        }
-      } else {
-        // Drop landed on page margin, wrapper, or toolbar area
-        // Focus editor and insert at current cursor position
+      const editableEl = canvas.querySelector('[contenteditable="true"]') as HTMLElement | null;
+      if (editableEl) {
         editableEl.focus();
         document.execCommand("insertText", false, text);
+        setTimeout(() => detection.triggerScan(), 500);
+        toast.success(`Variável ${text} inserida no documento`);
+      } else {
+        navigator.clipboard.writeText(text);
+        toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
       }
-
-      setTimeout(() => detection.triggerScan(), 500);
-      toast.success(`Variável ${text} inserida no documento`);
     };
 
-    canvas.addEventListener("dragover", onDragOver, true);
-    canvas.addEventListener("dragenter", onDragEnter, true);
-    canvas.addEventListener("dragleave", onDragLeave, true);
-    canvas.addEventListener("drop", onDrop, true);
+    // dragend fires on the drag source when any drag finishes — use it to
+    // trigger a re-scan regardless of how the drop was handled.
+    const onDragEnd = () => {
+      dragCounter = 0;
+      setIsDraggingOverEditor(false);
+      setTimeout(() => detection.triggerScan(), 800);
+    };
+
+    canvas.addEventListener("dragover", onDragOver, true);     // capture
+    canvas.addEventListener("dragenter", onDragEnter, true);   // capture
+    canvas.addEventListener("dragleave", onDragLeave, true);   // capture
+    canvas.addEventListener("drop", onDropFallback, false);    // bubble (fallback)
+    window.addEventListener("dragend", onDragEnd, false);      // any drag end
 
     return () => {
       canvas.removeEventListener("dragover", onDragOver, true);
       canvas.removeEventListener("dragenter", onDragEnter, true);
       canvas.removeEventListener("dragleave", onDragLeave, true);
-      canvas.removeEventListener("drop", onDrop, true);
+      canvas.removeEventListener("drop", onDropFallback, false);
+      window.removeEventListener("dragend", onDragEnd, false);
     };
   }, [detection, templateFile]);
 

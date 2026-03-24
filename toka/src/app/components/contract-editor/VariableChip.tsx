@@ -56,7 +56,8 @@ export function VariableChip({
   const handleDragStart = useCallback((e: React.DragEvent) => {
     const text = `{{${variableKey}}}`;
     e.dataTransfer.setData("text/plain", text);
-    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("text/html", `<span>${text}</span>`);
+    e.dataTransfer.effectAllowed = "copyMove";
     setIsDragging(true);
   }, [variableKey]);
 
