@@ -94,7 +94,7 @@ export function PreviewVariableForm({
       </div>
 
       {/* Form */}
-      <ScrollArea className="flex-1">
+      <ScrollArea className="flex-1 min-h-0">
         <div className="px-5 py-4 space-y-5">
           {Object.entries(groupedVars).map(([category, vars]) => (
             <div key={category}>
