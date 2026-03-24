@@ -56,7 +56,82 @@ export function ContractTemplates() {
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
 
   const editorRef = useRef<SuperDocRef>(null);
+  const editorCanvasRef = useRef<HTMLDivElement>(null);
   const detection = useVariableDetection(editorRef);
+
+  // Capture-phase drag-and-drop on the editor canvas
+  // We intercept BEFORE ProseMirror's own drop handler (which calls preventDefault)
+  useEffect(() => {
+    const canvas = editorCanvasRef.current;
+    if (!canvas) return;
+
+    let dragOverCount = 0;
+
+    const onDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("text/plain")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      if (dragOverCount === 0) setIsDraggingOverEditor(true);
+      dragOverCount++;
+    };
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("text/plain")) return;
+      dragOverCount++;
+      if (dragOverCount === 1) setIsDraggingOverEditor(true);
+    };
+
+    const onDragLeave = () => {
+      dragOverCount--;
+      if (dragOverCount <= 0) {
+        dragOverCount = 0;
+        setIsDraggingOverEditor(false);
+      }
+    };
+
+    const onDrop = (e: DragEvent) => {
+      dragOverCount = 0;
+      setIsDraggingOverEditor(false);
+
+      const text = e.dataTransfer?.getData("text/plain");
+      if (!text || !/^\{\{.+\}\}$/.test(text)) return;
+
+      // Intercept before ProseMirror
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Find the caret position at drop coordinates
+      let range: Range | null = null;
+      if (document.caretRangeFromPoint) {
+        range = document.caretRangeFromPoint(e.clientX, e.clientY);
+      }
+
+      if (range) {
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+          // execCommand('insertText') is picked up by ProseMirror's input handling
+          document.execCommand("insertText", false, text);
+        }
+      }
+
+      setTimeout(() => detection.triggerScan(), 500);
+      toast.success(`Variável ${text} inserida no documento`);
+    };
+
+    canvas.addEventListener("dragover", onDragOver, true);
+    canvas.addEventListener("dragenter", onDragEnter, true);
+    canvas.addEventListener("dragleave", onDragLeave, true);
+    canvas.addEventListener("drop", onDrop, true);
+
+    return () => {
+      canvas.removeEventListener("dragover", onDragOver, true);
+      canvas.removeEventListener("dragenter", onDragEnter, true);
+      canvas.removeEventListener("dragleave", onDragLeave, true);
+      canvas.removeEventListener("drop", onDrop, true);
+    };
+  }, [detection, templateFile]);
 
   useEffect(() => {
     loadTemplates();
@@ -402,20 +477,8 @@ export function ContractTemplates() {
             {/* Document canvas */}
             {templateFile && (
               <div
+                ref={editorCanvasRef}
                 className="flex-1 h-full overflow-auto bg-slate-100 relative"
-                onDragOver={(e) => {
-                  if (e.dataTransfer.types.includes("text/plain")) {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "copy";
-                    setIsDraggingOverEditor(true);
-                  }
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setIsDraggingOverEditor(false);
-                  }
-                }}
-                onDrop={() => setIsDraggingOverEditor(false)}
               >
                 {isDraggingOverEditor && (
                   <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
