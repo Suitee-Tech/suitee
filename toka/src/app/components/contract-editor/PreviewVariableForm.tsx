@@ -1,7 +1,6 @@
 import { useState, useMemo } from "react";
 import { CheckCircle, AlertTriangle, FileText } from "lucide-react";
 import { getVariableByKey } from "../../data/contractVariables";
-import { ScrollArea } from "../ui/scroll-area";
 
 const PLACEHOLDER = "______________________";
 
@@ -94,7 +93,7 @@ export function PreviewVariableForm({
       </div>
 
       {/* Form */}
-      <ScrollArea className="flex-1 min-h-0">
+      <div className="flex-1 overflow-y-auto min-h-0 custom-scrollbar">
         <div className="px-5 py-4 space-y-5">
           {Object.entries(groupedVars).map(([category, vars]) => (
             <div key={category}>
@@ -138,7 +137,7 @@ export function PreviewVariableForm({
             </div>
           ))}
         </div>
-      </ScrollArea>
+      </div>
 
       {/* Footer */}
       <div className="px-5 py-3 border-t border-slate-100 bg-white flex items-center justify-between">
