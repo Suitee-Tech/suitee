@@ -107,17 +107,26 @@ export function ContractTemplates() {
       }
 
       if (range) {
+        // Verify the range landed inside a contenteditable (ProseMirror editor)
+        const container = range.startContainer;
+        const editable = (container instanceof HTMLElement ? container : container.parentElement)?.closest("[contenteditable]");
+        if (!editable) {
+          toast.info("Solte a variável dentro do texto do documento");
+          return;
+        }
+
         const sel = window.getSelection();
         if (sel) {
           sel.removeAllRanges();
           sel.addRange(range);
           // execCommand('insertText') is picked up by ProseMirror's input handling
           document.execCommand("insertText", false, text);
+          setTimeout(() => detection.triggerScan(), 500);
+          toast.success(`Variável ${text} inserida no documento`);
         }
+      } else {
+        toast.info("Solte a variável dentro do texto do documento");
       }
-
-      setTimeout(() => detection.triggerScan(), 500);
-      toast.success(`Variável ${text} inserida no documento`);
     };
 
     canvas.addEventListener("dragover", onDragOver, true);
@@ -478,18 +487,14 @@ export function ContractTemplates() {
             {templateFile && (
               <div
                 ref={editorCanvasRef}
-                className="flex-1 h-full overflow-auto bg-slate-100 relative"
+                className="flex-1 h-full overflow-auto bg-slate-100"
               >
-                {isDraggingOverEditor && (
-                  <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
-                    <div className="absolute inset-0 bg-indigo-500/5 border-2 border-dashed border-indigo-400 rounded-lg" />
-                    <div className="relative bg-white/90 backdrop-blur-sm px-4 py-2 rounded-lg shadow-lg border border-indigo-200">
-                      <p className="text-sm font-medium text-indigo-700">Solte a variável no documento</p>
-                    </div>
-                  </div>
-                )}
                 <div className="flex justify-center min-h-full py-6 px-4">
-                  <div className="w-full max-w-[850px] bg-white rounded-lg shadow-md border border-slate-200 min-h-full">
+                  <div className={`w-full max-w-[850px] bg-white rounded-lg shadow-md min-h-full transition-all duration-150 ${
+                    isDraggingOverEditor
+                      ? "ring-2 ring-indigo-400 ring-offset-2 border border-indigo-300 shadow-lg shadow-indigo-100"
+                      : "border border-slate-200"
+                  }`}>
                     <SuperDocEditor
                       key={templateFile.name + templateFile.size}
                       ref={editorRef}
