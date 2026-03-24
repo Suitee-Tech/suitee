@@ -100,33 +100,30 @@ export function ContractTemplates() {
       e.preventDefault();
       e.stopPropagation();
 
+      // Find the ProseMirror contenteditable inside the editor canvas
+      const editableEl = canvas?.querySelector('[contenteditable="true"]') as HTMLElement | null;
+      if (!editableEl) return;
+
       // Find the caret position at drop coordinates
-      let range: Range | null = null;
-      if (document.caretRangeFromPoint) {
-        range = document.caretRangeFromPoint(e.clientX, e.clientY);
-      }
+      const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
 
-      if (range) {
-        // Verify the range landed inside a contenteditable (ProseMirror editor)
-        const container = range.startContainer;
-        const editable = (container instanceof HTMLElement ? container : container.parentElement)?.closest("[contenteditable]");
-        if (!editable) {
-          toast.info("Solte a variável dentro do texto do documento");
-          return;
-        }
-
+      if (range && editableEl.contains(range.startContainer)) {
+        // Drop landed directly on editor text — insert at exact position
         const sel = window.getSelection();
         if (sel) {
           sel.removeAllRanges();
           sel.addRange(range);
-          // execCommand('insertText') is picked up by ProseMirror's input handling
           document.execCommand("insertText", false, text);
-          setTimeout(() => detection.triggerScan(), 500);
-          toast.success(`Variável ${text} inserida no documento`);
         }
       } else {
-        toast.info("Solte a variável dentro do texto do documento");
+        // Drop landed on page margin, wrapper, or toolbar area
+        // Focus editor and insert at current cursor position
+        editableEl.focus();
+        document.execCommand("insertText", false, text);
       }
+
+      setTimeout(() => detection.triggerScan(), 500);
+      toast.success(`Variável ${text} inserida no documento`);
     };
 
     canvas.addEventListener("dragover", onDragOver, true);
