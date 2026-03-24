@@ -155,3 +155,4 @@ toka/pnpm-lock.yaml
 /terraform/.terraform.lock.hcl
 AWS_ARCHITECTURE.md
 Makefile.aws
+toka/node_modules
