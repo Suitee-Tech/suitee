@@ -53,3 +53,16 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
 ];
 
 export const getVariableByKey = (key: string) => CONTRACT_VARIABLES.find(v => v.key === key);
+
+export const isSystemVariable = (key: string): boolean => CONTRACT_VARIABLES.some(v => v.key === key);
+
+export const slugifyVariableName = (text: string): string => {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s_]/g, "")
+    .trim()
+    .replace(/\s+/g, "_")
+    .slice(0, 40);
+};
