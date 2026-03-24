@@ -57,6 +57,7 @@ import { fillDocxTemplate, base64ToFile } from "../utils/docx";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { useRef } from "react";
+import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -780,6 +781,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [showPreview, setShowPreview] = useState(false);
   const [previewFile, setPreviewFile] = useState<File | null>(null);
+  const [showVariableForm, setShowVariableForm] = useState(false);
+  const [autoFilledData, setAutoFilledData] = useState<Record<string, string>>({});
   const editorRef = useRef<SuperDocRef>(null);
 
   const signers = dealDetails?.signers || [];
@@ -816,42 +819,29 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       .catch(err => console.error("Error loading property", err));
   }, [dealDetails?.property_id]);
 
-  const handlePreviewContract = async () => {
-    if (!dealDetails) return;
-    const template = templates.find(t => t.id === selectedTemplateId);
-    if (!template) {
-      toast.error("Selecione um template");
-      return;
-    }
+  const buildVariableData = (): Record<string, string> => {
+    if (!dealDetails) return {};
 
-    // Format address
     let formattedAddress = 'N/A';
     if (property?.address) {
       const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
       formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
     }
 
-    // Get buyer/seller specific data
     const buyerSigner = signers.find(s => s.role.toLowerCase() === 'comprador' || s.role.toLowerCase() === 'inquilino');
     const sellerSigner = signers.find(s => s.role.toLowerCase() === 'vendedor' || s.role.toLowerCase() === 'proprietario');
 
-    // Variables mapping
-    const data = {
-      // Pessoas - Comprador
+    return {
       buyer_name: buyerSigner?.name || buyerLead?.name || '______________________',
       buyer_email: buyerSigner?.email || buyerLead?.email || '______________________',
-      buyer_document: '______________________', // Placeholder for manual fill if missing
+      buyer_document: '______________________',
       buyer_phone: buyerLead?.phone || '______________________',
-      buyer_address: '______________________', // TODO: Get from lead/client details
-
-      // Pessoas - Vendedor
+      buyer_address: '______________________',
       seller_name: sellerSigner?.name || '______________________',
       seller_email: sellerSigner?.email || '______________________',
       seller_document: '______________________',
       seller_phone: '______________________',
       seller_address: '______________________',
-
-      // Imóvel
       property_address: formattedAddress,
       property_street: property?.address?.street || '',
       property_number: property?.address?.number || '',
@@ -860,30 +850,46 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       property_city: property?.address?.city || '',
       property_state: property?.address?.state || '',
       property_zip: property?.address?.postal_code || '',
-      property_registration: '______________________', // Matrícula
+      property_registration: '______________________',
       property_area: property?.areas?.total_area_m2?.toString() || '',
       property_rooms: property?.features?.bedrooms?.toString() || '',
-
-      // Negócio
       deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      deal_value_written: '______________________', // TODO: Implement number to text
+      deal_value_written: '______________________',
       down_payment: (dealDetails.proposals?.[0]?.down_payment || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
       installments: dealDetails.proposals?.[0]?.installments?.toString() || '1',
       installment_value: '______________________',
       commission_value: ((dealDetails.value || 0) * (dealDetails.commission || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
       commission_pct: dealDetails.commission?.toString() || '0',
       payment_method: dealDetails.proposals?.[0]?.payment_method || 'À Vista',
-
-      // Datas
       current_date: new Date().toLocaleDateString('pt-BR'),
       current_day: new Date().getDate().toString(),
       current_month: new Date().toLocaleString('pt-BR', { month: 'long' }),
       current_year: new Date().getFullYear().toString(),
       city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString('pt-BR')}` : new Date().toLocaleDateString('pt-BR'),
     };
+  };
+
+  const handlePreviewContract = () => {
+    if (!dealDetails) return;
+    const template = templates.find(t => t.id === selectedTemplateId);
+    if (!template) {
+      toast.error("Selecione um template");
+      return;
+    }
+
+    const data = buildVariableData();
+    setAutoFilledData(data);
+    setShowVariableForm(true);
+  };
+
+  const handleVariableFormConfirm = (finalData: Record<string, string>) => {
+    const template = templates.find(t => t.id === selectedTemplateId);
+    if (!template) return;
+
+    setShowVariableForm(false);
 
     try {
-      const base64Filled = fillDocxTemplate(template.content, data);
+      const base64Filled = fillDocxTemplate(template.content, finalData);
       const file = base64ToFile(base64Filled, `Preview_${template.name}.docx`);
       setPreviewFile(file);
       setShowPreview(true);
@@ -1173,6 +1179,18 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
               </p>
             )}
           </div>
+
+          {/* Variable Fill Form */}
+          {showVariableForm && (
+            <div className="mb-5 border border-slate-200 rounded-xl bg-white overflow-hidden shadow-sm">
+              <PreviewVariableForm
+                templateVariables={templates.find(t => t.id === selectedTemplateId)?.variables || []}
+                autoFilledData={autoFilledData}
+                onConfirm={handleVariableFormConfirm}
+                onCancel={() => setShowVariableForm(false)}
+              />
+            </div>
+          )}
 
           {/* Preview / Editor */}
           {showPreview && previewFile && (
