@@ -68,7 +68,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
           Criar Variável
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-0" sideOffset={8}>
+      <PopoverContent align="start" className="w-80 p-0 bg-white" sideOffset={8} style={{ backgroundColor: 'white' }}>
         {mode === "choose" && (
           <div className="p-3 space-y-3">
             <div className="flex items-start gap-2">
@@ -100,7 +100,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
         )}
 
         {mode === "existing" && (
-          <Command>
+          <Command className="bg-white" style={{ backgroundColor: 'white' }}>
             <CommandInput placeholder="Buscar variável..." />
             <CommandList className="max-h-[250px]">
               <CommandEmpty>Nenhuma variável encontrada.</CommandEmpty>
