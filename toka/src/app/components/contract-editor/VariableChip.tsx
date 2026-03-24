@@ -17,16 +17,28 @@ interface VariableChipProps {
   onRemap?: (key: string) => void;
 }
 
-const statusStyles: Record<VariableChipStatus, string> = {
-  system: "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100",
-  identified: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
-  unidentified: "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100",
-};
-
-const statusIcons: Record<VariableChipStatus, React.ReactNode> = {
-  system: null,
-  identified: <CheckCircle className="w-3 h-3 text-emerald-500 shrink-0" />,
-  unidentified: <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />,
+const statusConfig: Record<VariableChipStatus, { bg: string; text: string; border: string; hover: string; icon: React.ReactNode }> = {
+  system: {
+    bg: "bg-slate-50",
+    text: "text-indigo-700",
+    border: "border-slate-200",
+    hover: "hover:bg-indigo-50 hover:border-indigo-200",
+    icon: null,
+  },
+  identified: {
+    bg: "bg-emerald-50",
+    text: "text-emerald-700",
+    border: "border-emerald-200",
+    hover: "hover:bg-emerald-100",
+    icon: <CheckCircle className="w-3 h-3 text-emerald-500 shrink-0" />,
+  },
+  unidentified: {
+    bg: "bg-amber-50",
+    text: "text-amber-700",
+    border: "border-amber-200",
+    hover: "hover:bg-amber-100",
+    icon: <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />,
+  },
 };
 
 export function VariableChip({
@@ -46,6 +58,8 @@ export function VariableChip({
       isDragging: monitor.isDragging(),
     }),
   }), [variableKey]);
+
+  const config = statusConfig[status];
 
   const handleClick = () => {
     if (status === "unidentified" && onMap) {
@@ -74,23 +88,23 @@ export function VariableChip({
           onClick={handleClick}
           className={cn(
             "group inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition-all select-none",
-            statusStyles[status],
-            isDragging && "opacity-50 shadow-lg",
-            inDocument && status === "system" && "ring-1 ring-indigo-300"
+            config.bg, config.text, config.border, config.hover,
+            isDragging && "opacity-40 scale-95",
+            inDocument && status === "system" && "ring-1 ring-indigo-300 bg-indigo-50 border-indigo-200"
           )}
         >
-          <GripVertical className="w-3 h-3 opacity-30 group-hover:opacity-60 shrink-0 cursor-grab" />
-          {statusIcons[status]}
-          <span className="truncate max-w-[140px] font-mono text-[11px]">
-            {`{{${variableKey}}}`}
+          <GripVertical className="w-3 h-3 opacity-25 group-hover:opacity-50 shrink-0 cursor-grab" />
+          {config.icon}
+          <span className="truncate max-w-[130px] font-mono text-[11px] leading-tight">
+            {variableKey}
           </span>
           {status === "system" && (
-            <Copy className="w-3 h-3 opacity-0 group-hover:opacity-60 shrink-0 ml-auto" />
+            <Copy className="w-3 h-3 opacity-0 group-hover:opacity-50 shrink-0 ml-auto" />
           )}
           {(status === "identified" || status === "unidentified") && (
             <button
               onClick={handleSecondaryAction}
-              className="opacity-0 group-hover:opacity-60 hover:!opacity-100 shrink-0 ml-auto"
+              className="opacity-0 group-hover:opacity-50 hover:!opacity-100 shrink-0 ml-auto p-0.5 -m-0.5 rounded"
             >
               <ArrowRightLeft className="w-3 h-3" />
             </button>
@@ -98,18 +112,14 @@ export function VariableChip({
         </div>
       </TooltipTrigger>
       <TooltipContent side="right" sideOffset={8}>
-        <div className="text-xs">
-          <p className="font-medium">{label}</p>
+        <div className="text-xs max-w-[200px]">
+          <p className="font-semibold">{label}</p>
           {description && <p className="opacity-80 mt-0.5">{description}</p>}
-          {status === "unidentified" && (
-            <p className="mt-1 text-amber-200">Clique para mapear a uma variável do sistema</p>
-          )}
-          {status === "system" && (
-            <p className="mt-1 opacity-70">Clique para copiar</p>
-          )}
-          {status === "identified" && (
-            <p className="mt-1 text-emerald-200">Identificada no documento</p>
-          )}
+          <p className="mt-1 opacity-60">
+            {status === "unidentified" && "Clique para mapear a uma variavel do sistema"}
+            {status === "system" && "Clique para copiar"}
+            {status === "identified" && "Identificada no documento"}
+          </p>
         </div>
       </TooltipContent>
     </Tooltip>

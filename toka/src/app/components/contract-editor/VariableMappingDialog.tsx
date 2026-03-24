@@ -44,8 +44,8 @@ export function VariableMappingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden">
-        <DialogHeader className="px-4 pt-4 pb-2">
+      <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden bg-white" style={{ backgroundColor: 'white' }}>
+        <DialogHeader className="px-4 pt-4 pb-2 bg-white">
           <DialogTitle className="text-base flex items-center gap-2">
             {mode === "map" ? (
               <>Mapear variável</>
@@ -63,7 +63,7 @@ export function VariableMappingDialog({
             </span>
           </DialogDescription>
         </DialogHeader>
-        <Command className="border-t">
+        <Command className="border-t bg-white" style={{ backgroundColor: 'white' }}>
           <CommandInput
             placeholder="Buscar variável..."
             value={search}
