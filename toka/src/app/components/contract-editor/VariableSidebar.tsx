@@ -53,7 +53,7 @@ export function VariableSidebar({
 
   return (
     <div className="w-64 flex-shrink-0 flex flex-col gap-3 overflow-y-auto h-full pr-2">
-      <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col gap-3">
+      <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col gap-3" style={{ backgroundColor: 'white' }}>
         {/* Header */}
         <div className="flex items-center justify-between">
           <h4 className="font-semibold text-sm text-slate-800">Variáveis</h4>
