@@ -143,7 +143,7 @@ export function VariableSidebar({
           {activeTab === "sistema" && (
             <>
               <p className="text-[10px] text-slate-400 leading-relaxed">
-                Clique para copiar ou arraste para um campo de texto.
+                Clique para copiar ou arraste para o documento.
               </p>
               {CATEGORIES.map(cat => {
                 const vars = filteredSystemVars.filter(v => v.category === cat);

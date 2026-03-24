@@ -6,8 +6,6 @@ import "@superdoc-dev/react/style.css";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
-import { DndProvider } from "react-dnd";
-import { HTML5Backend } from "react-dnd-html5-backend";
 import PizZip from "pizzip";
 import { useVariableDetection } from "../hooks/useVariableDetection";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
@@ -54,6 +52,8 @@ export function ContractTemplates() {
   // Variable mapping dialog state
   const [mappingDialogOpen, setMappingDialogOpen] = useState(false);
   const [mappingTarget, setMappingTarget] = useState<{ key: string; mode: "map" | "remap" }>({ key: "", mode: "map" });
+
+  const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
 
   const editorRef = useRef<SuperDocRef>(null);
   const detection = useVariableDetection(editorRef);
@@ -315,7 +315,6 @@ export function ContractTemplates() {
 
   if (isCreating || editingTemplate) {
     return (
-      <DndProvider backend={HTML5Backend}>
         <div className={isFullScreen ? "fixed inset-0 z-50 bg-white flex flex-col" : "flex flex-col h-full bg-slate-100 dark:bg-slate-900"}>
           {/* Toolbar */}
           <div className="bg-white border-b border-slate-200 shadow-sm relative z-10">
@@ -402,7 +401,30 @@ export function ContractTemplates() {
 
             {/* Document canvas */}
             {templateFile && (
-              <div className="flex-1 h-full overflow-auto bg-slate-100">
+              <div
+                className="flex-1 h-full overflow-auto bg-slate-100 relative"
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("text/plain")) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "copy";
+                    setIsDraggingOverEditor(true);
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setIsDraggingOverEditor(false);
+                  }
+                }}
+                onDrop={() => setIsDraggingOverEditor(false)}
+              >
+                {isDraggingOverEditor && (
+                  <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
+                    <div className="absolute inset-0 bg-indigo-500/5 border-2 border-dashed border-indigo-400 rounded-lg" />
+                    <div className="relative bg-white/90 backdrop-blur-sm px-4 py-2 rounded-lg shadow-lg border border-indigo-200">
+                      <p className="text-sm font-medium text-indigo-700">Solte a variável no documento</p>
+                    </div>
+                  </div>
+                )}
                 <div className="flex justify-center min-h-full py-6 px-4">
                   <div className="w-full max-w-[850px] bg-white rounded-lg shadow-md border border-slate-200 min-h-full">
                     <SuperDocEditor
@@ -427,7 +449,6 @@ export function ContractTemplates() {
             onSelect={handleReplaceVariable}
           />
         </div>
-      </DndProvider>
     );
   }
 
