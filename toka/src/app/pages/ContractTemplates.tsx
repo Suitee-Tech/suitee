@@ -316,87 +316,95 @@ export function ContractTemplates() {
   if (isCreating || editingTemplate) {
     return (
       <DndProvider backend={HTML5Backend}>
-        <div className={isFullScreen ? "fixed inset-0 z-50 bg-white flex flex-col" : "flex flex-col h-full bg-slate-50 dark:bg-slate-900"}>
-          {/* Header */}
-          <div className="flex items-center justify-between px-6 py-3 bg-white border-b border-slate-200">
-            <div className="flex items-center gap-4">
-              <h2 className="text-base font-bold text-slate-900 whitespace-nowrap">
-                {isCreating ? "Novo Modelo" : "Editar Modelo"}
-              </h2>
-              <div className="h-6 w-px bg-slate-200" />
-              <input
-                type="text"
-                placeholder="Nome do Modelo"
-                value={templateName}
-                onChange={(e) => setTemplateName(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 placeholder:text-slate-400 min-w-[220px] focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-colors"
-              />
-              <input
-                type="text"
-                placeholder="Descrição (opcional)"
-                value={templateDesc}
-                onChange={(e) => setTemplateDesc(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 placeholder:text-slate-400 min-w-[260px] focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-colors"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <TextToVariablePopover onCreateVariable={handleCreateVariableFromText} />
-              <div className="flex items-center">
-                <input
-                  type="file"
-                  accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  className="hidden"
-                  id="import-docx"
-                  onChange={handleImportDocx}
-                />
-                <label
-                  htmlFor="import-docx"
-                  className="px-3 py-2 text-indigo-600 bg-white border border-indigo-200 hover:bg-indigo-50 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer"
+        <div className={isFullScreen ? "fixed inset-0 z-50 bg-white flex flex-col" : "flex flex-col h-full bg-slate-100 dark:bg-slate-900"}>
+          {/* Toolbar */}
+          <div className="bg-white border-b border-slate-200 shadow-sm relative z-10">
+            {/* Top row: title + actions */}
+            <div className="flex items-center justify-between px-5 py-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  onClick={() => {
+                    setIsCreating(false);
+                    setEditingTemplate(null);
+                    setTemplateFile(null);
+                    setIsFullScreen(false);
+                  }}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+                  title="Voltar"
                 >
-                  <Upload className="w-4 h-4" /> Importar DOCX
-                </label>
+                  <X className="w-4 h-4" />
+                </button>
+                <div className="h-5 w-px bg-slate-200" />
+                <input
+                  type="text"
+                  placeholder="Nome do modelo..."
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  className="px-0 py-1 bg-transparent border-none text-base font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-normal min-w-[200px] focus:outline-none"
+                />
+                <span className="text-slate-300 shrink-0">|</span>
+                <input
+                  type="text"
+                  placeholder="Descrição (opcional)"
+                  value={templateDesc}
+                  onChange={(e) => setTemplateDesc(e.target.value)}
+                  className="px-0 py-1 bg-transparent border-none text-sm text-slate-500 placeholder:text-slate-400 min-w-[180px] focus:outline-none"
+                />
               </div>
-              <button
-                onClick={() => setIsFullScreen(!isFullScreen)}
-                className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
-                title={isFullScreen ? "Sair da Tela Cheia" : "Tela Cheia"}
-              >
-                {isFullScreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
-              </button>
-              <button
-                onClick={() => {
-                  setIsCreating(false);
-                  setEditingTemplate(null);
-                  setTemplateFile(null);
-                  setIsFullScreen(false);
-                }}
-                className="px-3 py-2 text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
-              >
-                <X className="w-4 h-4" /> Cancelar
-              </button>
-              <button
-                onClick={handleSaveTemplate}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 shadow-sm"
-              >
-                <Save className="w-4 h-4" /> Salvar Modelo
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <TextToVariablePopover onCreateVariable={handleCreateVariableFromText} />
+                <div className="h-5 w-px bg-slate-200" />
+                <div className="flex items-center">
+                  <input
+                    type="file"
+                    accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="hidden"
+                    id="import-docx"
+                    onChange={handleImportDocx}
+                  />
+                  <label
+                    htmlFor="import-docx"
+                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" /> Importar
+                  </label>
+                </div>
+                <button
+                  onClick={() => setIsFullScreen(!isFullScreen)}
+                  className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                  title={isFullScreen ? "Sair da Tela Cheia" : "Tela Cheia"}
+                >
+                  {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+                <div className="h-5 w-px bg-slate-200" />
+                <button
+                  onClick={handleSaveTemplate}
+                  className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center gap-1.5 shadow-sm"
+                >
+                  <Save className="w-4 h-4" /> Salvar
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Editor area */}
-          <div className="flex-1 overflow-hidden bg-slate-100 p-4 flex gap-4">
-            <VariableSidebar
-              detection={detection}
-              onTriggerScan={detection.triggerScan}
-              onInsertVariable={handleInsertVariable}
-              onMapVariable={handleMapVariable}
-              onRemapVariable={handleRemapVariable}
-            />
+          {/* Editor workspace */}
+          <div className="flex-1 overflow-hidden flex">
+            {/* Sidebar */}
+            <div className="w-72 shrink-0 border-r border-slate-200 bg-white overflow-hidden">
+              <VariableSidebar
+                detection={detection}
+                onTriggerScan={detection.triggerScan}
+                onInsertVariable={handleInsertVariable}
+                onMapVariable={handleMapVariable}
+                onRemapVariable={handleRemapVariable}
+              />
+            </div>
 
+            {/* Document canvas */}
             {templateFile && (
-              <div className="flex-1 h-full w-full bg-slate-200/60 border border-slate-200 rounded-xl overflow-hidden flex flex-col items-center">
-                <div className="w-full h-full max-w-[850px] bg-white shadow-lg overflow-y-auto">
-                  <div className="min-h-full">
+              <div className="flex-1 h-full overflow-auto bg-slate-100">
+                <div className="flex justify-center min-h-full py-6 px-4">
+                  <div className="w-full max-w-[850px] bg-white rounded-lg shadow-md border border-slate-200 min-h-full">
                     <SuperDocEditor
                       key={templateFile.name + templateFile.size}
                       ref={editorRef}
