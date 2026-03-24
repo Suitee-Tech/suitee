@@ -1,7 +1,7 @@
+import { useState, useCallback } from "react";
 import { GripVertical, CheckCircle, AlertTriangle, Copy, ArrowRightLeft } from "lucide-react";
 import { cn } from "../ui/utils";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
-import { useDrag } from "react-dnd";
 
 export type VariableChipStatus = "system" | "identified" | "unidentified";
 
@@ -51,13 +51,18 @@ export function VariableChip({
   onMap,
   onRemap,
 }: VariableChipProps) {
-  const [{ isDragging }, drag] = useDrag(() => ({
-    type: "VARIABLE_CHIP",
-    item: { key: variableKey, text: `{{${variableKey}}}` },
-    collect: (monitor) => ({
-      isDragging: monitor.isDragging(),
-    }),
-  }), [variableKey]);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleDragStart = useCallback((e: React.DragEvent) => {
+    const text = `{{${variableKey}}}`;
+    e.dataTransfer.setData("text/plain", text);
+    e.dataTransfer.effectAllowed = "copy";
+    setIsDragging(true);
+  }, [variableKey]);
+
+  const handleDragEnd = useCallback(() => {
+    setIsDragging(false);
+  }, []);
 
   const config = statusConfig[status];
 
@@ -84,7 +89,9 @@ export function VariableChip({
     <Tooltip>
       <TooltipTrigger asChild>
         <div
-          ref={drag as unknown as React.Ref<HTMLDivElement>}
+          draggable
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
           onClick={handleClick}
           className={cn(
             "group inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition-all select-none",
@@ -117,7 +124,7 @@ export function VariableChip({
           {description && <p className="opacity-80 mt-0.5">{description}</p>}
           <p className="mt-1 opacity-60">
             {status === "unidentified" && "Clique para mapear a uma variavel do sistema"}
-            {status === "system" && "Clique para copiar"}
+            {status === "system" && "Arraste para o documento ou clique para copiar"}
             {status === "identified" && "Identificada no documento"}
           </p>
         </div>
