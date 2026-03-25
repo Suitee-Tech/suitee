@@ -16,9 +16,12 @@ export async function createTestUser(request: APIRequestContext): Promise<TestUs
   // Register
   const registerRes = await request.post(`${API_URL}/auth/register`, {
     data: {
-      name: 'E2E Test User',
+      firstname: 'E2E',
+      lastname: 'Test User',
       email,
       password,
+      confirm_password: password,
+      type: 'individual'
     },
   });
 

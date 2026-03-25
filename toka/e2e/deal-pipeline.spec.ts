@@ -3,7 +3,7 @@ import { createTestUser, apiRequest, type TestUser } from './fixtures/api';
 
 const API_URL = process.env.E2E_API_URL || 'http://localhost:8080/api/v1';
 
-test.describe('Deal Pipeline E2E', () => {
+test.describe.serial('Deal Pipeline E2E', () => {
   let user: TestUser;
   let propertyId: string;
   let leadId: string;

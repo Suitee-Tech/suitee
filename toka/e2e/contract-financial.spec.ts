@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createTestUser, apiRequest, type TestUser } from './fixtures/api';
 
-test.describe('Contract Signing -> Financial Event Flow', () => {
+test.describe.serial('Contract Signing -> Financial Event Flow', () => {
   let user: TestUser;
   let dealId: string;
   let contractId: string;
