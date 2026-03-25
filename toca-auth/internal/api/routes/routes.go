@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/middleware"
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
@@ -25,6 +27,11 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
 	r.Use(middleware.Logger())
 	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
 	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+
+	// Health check (no auth)
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-auth"})
+	})
 
 	// Dependencies
 	accountRepo := repository.NewAccountRepository(db.DB)

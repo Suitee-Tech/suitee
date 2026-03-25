@@ -2,20 +2,51 @@ package service
 
 import (
 	"context"
+	"time"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
 )
 
+// LeadCreatedEvent is published when a new lead is created
+type LeadCreatedEvent struct {
+	LeadID           string    `json:"lead_id"`
+	TenantID         string    `json:"tenant_id"`
+	Name             string    `json:"name"`
+	Email            string    `json:"email"`
+	Phone            string    `json:"phone"`
+	Source           string    `json:"source"`
+	AssignedBrokerID string    `json:"assigned_broker_id"`
+	Timestamp        time.Time `json:"timestamp"`
+}
+
+func (e LeadCreatedEvent) Name() string      { return "lead.created" }
+func (e LeadCreatedEvent) Payload() interface{} { return e }
+
+// LeadStatusChangedEvent is published when a lead's status changes
+type LeadStatusChangedEvent struct {
+	LeadID    string    `json:"lead_id"`
+	TenantID  string    `json:"tenant_id"`
+	OldStatus string    `json:"old_status"`
+	NewStatus string    `json:"new_status"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+func (e LeadStatusChangedEvent) Name() string      { return "lead.status_changed" }
+func (e LeadStatusChangedEvent) Payload() interface{} { return e }
+
 type LeadService struct {
 	repo         *mongodb.LeadRepository
 	rouletteRepo *mongodb.RouletteRepository
+	eventBus     events.EventBus
 }
 
-func NewLeadService(repo *mongodb.LeadRepository, rouletteRepo *mongodb.RouletteRepository) *LeadService {
+func NewLeadService(repo *mongodb.LeadRepository, rouletteRepo *mongodb.RouletteRepository, eventBus events.EventBus) *LeadService {
 	return &LeadService{
 		repo:         repo,
 		rouletteRepo: rouletteRepo,
+		eventBus:     eventBus,
 	}
 }
 
@@ -28,7 +59,26 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		}
 	}
 
-	return s.repo.Create(ctx, l)
+	if err := s.repo.Create(ctx, l); err != nil {
+		return err
+	}
+
+	// Publish lead.created event
+	if s.eventBus != nil {
+		evt := LeadCreatedEvent{
+			LeadID:           l.ID,
+			TenantID:         l.TenantID,
+			Name:             l.Name,
+			Email:            l.Email,
+			Phone:            l.Phone,
+			Source:           string(l.Source),
+			AssignedBrokerID: l.AssignedBrokerID,
+			Timestamp:        time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return nil
 }
 
 func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
@@ -36,7 +86,29 @@ func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error
 }
 
 func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
-	return s.repo.Update(ctx, l)
+	// Get existing lead to detect status changes
+	existing, err := s.repo.GetByID(ctx, l.ID)
+	if err != nil {
+		return s.repo.Update(ctx, l)
+	}
+
+	if err := s.repo.Update(ctx, l); err != nil {
+		return err
+	}
+
+	// Publish lead.status_changed event if status changed
+	if s.eventBus != nil && existing.Status != l.Status {
+		evt := LeadStatusChangedEvent{
+			LeadID:    l.ID,
+			TenantID:  l.TenantID,
+			OldStatus: string(existing.Status),
+			NewStatus: string(l.Status),
+			Timestamp: time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return nil
 }
 
 func (s *LeadService) Delete(ctx context.Context, id string) error {

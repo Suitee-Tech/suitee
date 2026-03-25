@@ -11,7 +11,9 @@ import (
 
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-crm/internal/api/routes"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca CRM API
@@ -44,8 +46,37 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
+	// Ensure MongoDB indexes
+	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
+		{Collection: "leads", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "leads", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "leads", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "email", Value: 1}}},
+		{Collection: "leads", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Collection: "brokers", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "roulette_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
+	}); err != nil {
+		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	}
+
+	// Setup EventBus
+	var eventBus events.EventBus
+	if cfg.RabbitMQ.URI != "" {
+		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+		if err != nil {
+			log.Printf("Failed to connect to RabbitMQ: %v. Using InMemory fallback.", err)
+			eventBus = events.NewInMemoryEventBus()
+		} else {
+			log.Println("Connected to RabbitMQ")
+			defer rb.Close()
+			eventBus = rb
+		}
+	} else {
+		log.Println("RabbitMQ URI not configured. Using InMemory EventBus.")
+		eventBus = events.NewInMemoryEventBus()
+	}
+
 	// Setup Router
-	r := routes.SetupRouter(cfg, db)
+	r := routes.SetupRouter(cfg, db, eventBus)
 
 	// Start Server
 	srv := &http.Server{

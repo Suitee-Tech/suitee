@@ -15,4 +15,5 @@ type EventHandler func(ctx context.Context, event Event) error
 type EventBus interface {
 	Publish(ctx context.Context, event Event) error
 	Subscribe(eventName string, handler EventHandler) error
+	SubscribeWithQueue(queueName string, eventName string, handler EventHandler) error
 }

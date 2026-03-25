@@ -1,0 +1,51 @@
+# Docker Compose override for E2E testing
+# Usage: docker compose -f docker-compose.yml -f docker-compose.test.yml up -d
+services:
+  mongo:
+    environment:
+      - MONGO_INITDB_DATABASE=toca_test
+    volumes:
+      - mongo_test_data:/data/db
+
+  toca-auth:
+    environment:
+      - DATABASE_NAME=toca_auth_test
+      - APP_ENV=test
+
+  toca-core:
+    environment:
+      - DATABASE_NAME=toca_core_test
+      - APP_ENV=test
+
+  toca-financial:
+    environment:
+      - DATABASE_NAME=toca_financial_test
+      - APP_ENV=test
+
+  toca-crm:
+    environment:
+      - DATABASE_NAME=toca_crm_test
+      - APP_ENV=test
+
+  toca-deal:
+    environment:
+      - DATABASE_NAME=toca_deal_test
+      - APP_ENV=test
+
+  toca-comm:
+    environment:
+      - DATABASE_NAME=toca_comm_test
+      - APP_ENV=test
+
+  toca-ops:
+    environment:
+      - DATABASE_NAME=toca_ops_test
+      - APP_ENV=test
+
+  toca-calendar:
+    environment:
+      - DATABASE_NAME=toca_calendar_test
+      - APP_ENV=test
+
+volumes:
+  mongo_test_data:

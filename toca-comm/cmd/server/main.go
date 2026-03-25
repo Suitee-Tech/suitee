@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
 	"github.com/oginoino/toca/toca-comm/internal/api/routes"
@@ -53,6 +54,17 @@ func main() {
 		}
 	}()
 
+	// Ensure MongoDB indexes
+	if err := database.EnsureIndexes(mongoDB.DB, []database.IndexDef{
+		{Collection: "channels", Keys: bson.D{{Key: "tenantid", Value: 1}}},
+		{Collection: "channels", Keys: bson.D{{Key: "tenantid", Value: 1}, {Key: "entityid", Value: 1}}},
+		{Collection: "messages", Keys: bson.D{{Key: "channelid", Value: 1}}},
+		{Collection: "messages", Keys: bson.D{{Key: "channelid", Value: 1}, {Key: "tenantid", Value: 1}}},
+		{Collection: "templates", Keys: bson.D{{Key: "tenantid", Value: 1}}},
+	}); err != nil {
+		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	}
+
 	// Dependencies
 	notifService := service.NewNotificationService()
 	notifHandler := handlers.NewNotificationHandler(notifService)
@@ -89,9 +101,9 @@ func main() {
 		defer eventBus.Close()
 		commEventHandler := service.NewCommEventHandler(msgService)
 		
-		// Subscribe to domain events
-		eventBus.Subscribe("deal.created", commEventHandler.HandleDealCreated)
-		eventBus.Subscribe("lead.created", commEventHandler.HandleLeadCreated)
+		// Subscribe to domain events with durable named queues
+		eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
+		eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
 	}
 
 	// Setup Router

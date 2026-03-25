@@ -38,10 +38,23 @@ clean:
 logs:
 	$(DOCKER_COMPOSE) logs -f
 
-# Run End-to-End Tests
+# Run End-to-End Tests (Playwright)
 test-e2e:
 	@echo "Running E2E tests..."
-	@cd tests/e2e && go test -v
+	@cd toka && npx playwright test
+
+# Run E2E tests with isolated test databases
+test-e2e-isolated:
+	@echo "Starting test environment..."
+	docker compose -f docker-compose.yml -f docker-compose.test.yml --env-file .env up -d
+	@echo "Waiting for services..."
+	@sleep 15
+	@echo "Cleaning test data..."
+	@./scripts/seed-test-data.sh
+	@echo "Running E2E tests..."
+	@cd toka && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
+	@echo "Stopping test environment..."
+	docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
 
 # Generate Swagger docs for all services
 swagger-all:

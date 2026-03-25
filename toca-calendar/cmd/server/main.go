@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"github.com/oginoino/toca/toca-calendar/internal/api/routes"
 	"github.com/oginoino/toca/toca-calendar/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-calendar/internal/service"
@@ -27,6 +28,17 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close(context.Background())
+
+	// Ensure MongoDB indexes
+	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
+		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "agent_id", Value: 1}}},
+		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
+		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "date", Value: 1}}},
+	}); err != nil {
+		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	}
 
 	// Setup repositories
 	apptRepo := mongodb.NewAppointmentRepository(db.DB)
