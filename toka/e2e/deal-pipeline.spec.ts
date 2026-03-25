@@ -19,6 +19,8 @@ test.describe.serial('Deal Pipeline E2E', () => {
       property_type: 'apartment',
       listing_type: 'sale',
       status: 'available',
+      publication_status: 'draft',
+      condition: 'new',
       address: {
         street: 'Rua Teste',
         number: '123',
@@ -67,6 +69,8 @@ test.describe.serial('Deal Pipeline E2E', () => {
       property_id: propertyId,
       customer_id: leadId,
       lead_id: leadId,
+      owner_id: user.accountId,
+      broker_id: user.accountId,
       value: 500000,
     });
 
@@ -74,13 +78,14 @@ test.describe.serial('Deal Pipeline E2E', () => {
     const body = await res.json();
     dealId = body.data?.id;
     expect(dealId).toBeDefined();
-    expect(body.data?.status).toBe('LEAD');
+    expect(body.data?.status).toBe('NEGOTIATION');
   });
 
   test('should add a proposal to the deal', async ({ request }) => {
     const res = await apiRequest(request, 'POST', `/deals/${dealId}/proposals`, user.token, {
       value: 480000,
       conditions: 'Payment in 30 days',
+      payment_method: 'bank_transfer',
     });
 
     expect(res.ok()).toBeTruthy();
