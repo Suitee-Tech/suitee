@@ -16,7 +16,6 @@ main
 .env.*.local
 
 
-go.sum
 
 # IDEs
 .vscode/
