@@ -13,7 +13,7 @@ import (
 type LeadCreatedEvent struct {
 	LeadID           string    `json:"lead_id"`
 	TenantID         string    `json:"tenant_id"`
-	Name             string    `json:"name"`
+	LeadName         string    `json:"name"`
 	Email            string    `json:"email"`
 	Phone            string    `json:"phone"`
 	Source           string    `json:"source"`
@@ -68,7 +68,7 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		evt := LeadCreatedEvent{
 			LeadID:           l.ID,
 			TenantID:         l.TenantID,
-			Name:             l.Name,
+			LeadName:         l.Name,
 			Email:            l.Email,
 			Phone:            l.Phone,
 			Source:           string(l.Source),
