@@ -101,7 +101,7 @@ func NewContractSignedEventHandler(chargeService *ChargeService, transferService
 		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
 		chargeType := charge.TypeRent
 		desc := "Aluguel + Encargos"
-		if dealType == "SALE" {
+		if dealType == "SALE" || dealType == "venda" {
 			chargeType = charge.TypeSale
 			desc = "Parcela Inicial / Sinal"
 		}
