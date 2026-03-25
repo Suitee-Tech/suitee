@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 const API_URL = process.env.E2E_API_URL || 'http://localhost:8080/api/v1';
 
-test.describe('Authentication Flow', () => {
+test.describe.serial('Authentication Flow', () => {
   const testEmail = `e2e-auth-${Date.now()}@test.com`;
   const testPassword = 'Test@123456';
   let accessToken: string;
@@ -10,9 +10,12 @@ test.describe('Authentication Flow', () => {
   test('should register a new user', async ({ request }) => {
     const res = await request.post(`${API_URL}/auth/register`, {
       data: {
-        name: 'E2E Auth Test',
+        firstname: 'E2E',
+        lastname: 'Auth Test',
         email: testEmail,
         password: testPassword,
+        confirm_password: testPassword,
+        type: 'individual'
       },
     });
 
