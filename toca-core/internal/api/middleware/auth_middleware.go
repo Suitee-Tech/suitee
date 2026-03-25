@@ -108,6 +108,7 @@ func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
 
 func isPublicEndpoint(path string) bool {
 	publicEndpoints := []string{
+		"/health",
 		"/api/v1/health",
 		// Add other public endpoints here
 	}
