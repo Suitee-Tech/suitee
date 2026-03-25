@@ -29,7 +29,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
 	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 
 	// Health check (no auth)
-	r.GET("/health", func(c *gin.Context) {
+	r.Any("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-auth"})
 	})
 

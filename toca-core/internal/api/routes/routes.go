@@ -36,7 +36,7 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService, partn
 
 	// API Versioning
         // Health check (no auth)
-        r.GET("/health", healthHandler.HealthCheck)
+        r.Any("/health", healthHandler.HealthCheck)
 
 	v1 := r.Group("/api/v1")
 	{

@@ -19,7 +19,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	inspectionHandler := handlers.NewInspectionHandler(inspectionService)
 
 	// Health check
-	r.GET("/health", func(c *gin.Context) {
+	r.Any("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"status":  "ok",
 			"service": "toca-ops",
