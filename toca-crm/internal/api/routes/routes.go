@@ -22,7 +22,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	r.Use(gin.Logger())
 
 	// Health check (no auth)
-	r.GET("/health", func(c *gin.Context) {
+	r.Any("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-crm"})
 	})
 

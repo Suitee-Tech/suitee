@@ -14,7 +14,7 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentS
 	r.Use(gin.Logger())
 
 	// Health check (public)
-	r.GET("/health", func(c *gin.Context) {
+	r.Any("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"status":  "ok",
 			"service": "toca-calendar",
