@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/api/routes"
 	"github.com/oginoino/toca/toca-ops/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-ops/internal/service"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func main() {
@@ -27,6 +28,19 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close(context.Background())
+
+	// Ensure MongoDB indexes
+	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
+		{Collection: "inspections", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "inspections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
+		{Collection: "inspections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "keys", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "keys", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
+		{Collection: "maintenance_tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "maintenance_tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+	}); err != nil {
+		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	}
 
 	// Repositories
 	maintenanceRepo := mongodb.NewMaintenanceRepository(db.DB)

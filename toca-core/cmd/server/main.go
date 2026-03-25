@@ -15,6 +15,8 @@ import (
 	"github.com/oginoino/toca-core/pkg/database"
 	"github.com/oginoino/toca-core/pkg/logger"
 	"github.com/oginoino/toca/pkg/events"
+	sharedDB "github.com/oginoino/toca/pkg/database"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca Core API
@@ -54,6 +56,18 @@ func main() {
 	}()
 	logger.Info("Connected to database", "name", cfg.Database.Name)
 
+	// Ensure MongoDB indexes
+	if err := sharedDB.EnsureIndexes(db.DB, []sharedDB.IndexDef{
+		{Collection: "properties", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "properties", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "properties", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_type", Value: 1}}},
+		{Collection: "partnerships", Keys: bson.D{{Key: "requester_id", Value: 1}}},
+		{Collection: "partnerships", Keys: bson.D{{Key: "target_id", Value: 1}}},
+		{Collection: "partnerships", Keys: bson.D{{Key: "status", Value: 1}}},
+	}); err != nil {
+		logger.Warn("Failed to ensure indexes", "error", err)
+	}
+
 	// Services
 	propertyRepo := repository.NewPropertyRepository(db.DB)
 	propertyService := service.NewPropertyService(propertyRepo)
@@ -72,7 +86,7 @@ func main() {
 
 			// Register Handler
 			dealHandler := service.NewDealEventHandler(propertyService)
-			if err := rb.Subscribe("deal.status_changed", dealHandler); err != nil {
+			if err := rb.SubscribeWithQueue("toca-core.deal.status_changed", "deal.status_changed", dealHandler); err != nil {
 				logger.Error("Failed to subscribe to deal events", "error", err)
 			} else {
 				logger.Info("Subscribed to deal.status_changed")

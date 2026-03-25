@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/api/routes"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca Deal API
@@ -44,6 +45,21 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close(context.Background())
+
+	// Ensure MongoDB indexes
+	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
+		{Collection: "deals", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "deals", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "deals", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "updated_at", Value: -1}}},
+		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "deal_id", Value: 1}}},
+		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
+		{Collection: "contract_templates", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+	}); err != nil {
+		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	}
 
 	// Setup EventBus
 	var eventBus events.EventBus
