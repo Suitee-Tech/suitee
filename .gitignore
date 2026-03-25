@@ -77,8 +77,6 @@ docker-compose.override.yml
 # Testing
 coverage.txt
 profile.out
-toca-financial/go.sum
-toca-crm/go.sum
 
 # Flutter/Dart
 .dart_tool/
