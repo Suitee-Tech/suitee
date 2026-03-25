@@ -1,10 +1,13 @@
 package routes
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	_ "github.com/oginoino/toca/toca-crm/docs"
 	"github.com/oginoino/toca/toca-crm/internal/api/handlers"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
@@ -13,15 +16,20 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 
+	// Health check (no auth)
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-crm"})
+	})
+
 	// Dependencies
 	leadRepo := mongodb.NewLeadRepository(db.DB)
 	rouletteRepo := mongodb.NewRouletteRepository(db.DB)
-	leadService := service.NewLeadService(leadRepo, rouletteRepo)
+	leadService := service.NewLeadService(leadRepo, rouletteRepo, eventBus)
 	leadHandler := handlers.NewLeadHandler(leadService)
 
 	brokerRepo := mongodb.NewBrokerRepository(db.DB)

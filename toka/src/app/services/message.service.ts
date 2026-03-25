@@ -195,7 +195,7 @@ class MessageService {
   }
 
   async searchMessages(query: string, channelId?: string, hashtag?: string, mention?: string) {
-    let url = `/api/v1/messages/search?q=${encodeURIComponent(query)}`;
+    let url = `/messages/search?q=${encodeURIComponent(query)}`;
     if (channelId) url += `&channelId=${channelId}`;
     if (hashtag) url += `&hashtag=${encodeURIComponent(hashtag)}`;
     if (mention) url += `&mention=${encodeURIComponent(mention)}`;
@@ -204,7 +204,7 @@ class MessageService {
   }
 
   async togglePinMessage(channelId: string, messageId: string, isPinned: boolean) {
-    const response = await api.patch(`/api/v1/channels/${channelId}/messages/${messageId}/pin`, { is_pinned: isPinned });
+    const response = await api.patch(`${this.baseUrl}/${channelId}/messages/${messageId}/pin`, { is_pinned: isPinned });
     return response.data;
   }
 
@@ -249,7 +249,7 @@ class MessageService {
   async uploadFile(channelId: string, file: File): Promise<Attachment> {
     const formData = new FormData();
     formData.append('file', file);
-    const response = await api.post<{ data: Attachment }>(`${this.baseUrl}/${channelId}/upload`, formData, {
+    const response = await api.post<{ data: Attachment }>(`${this.baseUrl}/${channelId}/messages/upload`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return response.data?.data;

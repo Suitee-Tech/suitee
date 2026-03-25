@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"net/http"
 	"os"
 
 	"github.com/gin-gonic/gin"
@@ -19,6 +20,11 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+
+	// Health check (no auth)
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-financial"})
+	})
 
 	// Dependencies
 	commRepo := mongodb.NewCommissionRepository(db.DB)
