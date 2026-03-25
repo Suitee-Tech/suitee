@@ -117,56 +117,22 @@ export function Rentals() {
   const { contracts, deals, properties, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
   
   // State for filtering
-  const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao' | 'venda'>('Todos');
+  const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao'>('Todos');
 
   const filteredContracts = useMemo(() => {
-    // Pegar contratos normais
-    const normalContracts = contracts.filter(c => 
-      contractTypeFilter === 'Todos' ? true : c.type === contractTypeFilter
-    );
+    // Pegar contratos normais, ignorando rascunhos (DRAFT) e filtrando apenas locação
+    const normalContracts = contracts.filter(c => {
+      // Filtrar rascunhos vazios
+      if (c.status === ContractStatus.DRAFT) return false;
+      
+      // OBRIGATÓRIO: Apenas contratos de locação
+      if (c.type !== 'locacao' && c.type !== 'RENTAL') return false;
 
-    // Pegar negócios ganhos (deals) que podem atuar como contratos/locações ativas
-    const convertedDeals = deals.filter(d => 
-      d.stage === 'Concluído' && 
-      (contractTypeFilter === 'Todos' || d.type.toLowerCase() === contractTypeFilter || (d.type === 'Locação' && contractTypeFilter === 'locacao'))
-    ).map(d => {
-      // Find property to get owner info
-      const prop = properties.find(p => p.title === d.property || p.id === d.property_id);
-      let ownerName = 'Não informado';
-      let ownerEmail = '';
-      let ownerPhone = '';
-
-      if (prop && prop.owners && prop.owners.length > 0) {
-        ownerName = prop.owners[0].name;
-        ownerEmail = prop.owners[0].email || '';
-        ownerPhone = prop.owners[0].phone || '';
-      } else if (prop && prop.owner) {
-        ownerName = prop.owner.name;
-        ownerEmail = prop.owner.email || '';
-        ownerPhone = prop.owner.phone || '';
-      }
-
-      return {
-        id: d.id,
-        property_title: d.property,
-        client: d.client,
-        client_email: d.client_email || 'Não informado',
-        client_phone: d.client_phone || 'Não informado',
-        client_doc: d.client_doc || 'Não informado',
-        owner_name: ownerName,
-        owner_email: ownerEmail,
-        owner_phone: ownerPhone,
-        type: d.type.toLowerCase() === 'locação' ? 'locacao' : 'venda',
-        status: 'Ativo',
-        start_date: d.created_at, // Mocking start date from deal creation
-        end_date: '2027-01-01', // Mocking end date
-        value: d.value,
-        isDeal: true
-      };
+      return true;
     });
 
-    return [...normalContracts, ...convertedDeals];
-  }, [contracts, deals, properties, contractTypeFilter]);
+    return normalContracts;
+  }, [contracts, contractTypeFilter]);
 
   const [view, setView] = useState<ViewState>('list');
   const [activeModal, setActiveModal] = useState<ModalState>('none');
@@ -1030,7 +996,6 @@ export function Rentals() {
                       >
                         <option value="Todos">Todos</option>
                         <option value="locacao">Locação</option>
-                        <option value="venda">Venda</option>
                       </select>
                     </div>
                     <div className="flex items-center gap-2">
