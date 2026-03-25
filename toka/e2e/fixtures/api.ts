@@ -7,6 +7,7 @@ export interface TestUser {
   password: string;
   token: string;
   companyId: string;
+  accountId: string;
 }
 
 export async function createTestUser(request: APIRequestContext): Promise<TestUser> {
@@ -39,16 +40,33 @@ export async function createTestUser(request: APIRequestContext): Promise<TestUs
   }
 
   const loginData = await loginRes.json();
-  const token = loginData.data?.access_token || loginData.access_token;
+  let token = loginData.data?.access_token || loginData.access_token;
+
+  // Get account ID
+  const meRes = await request.get(`${API_URL}/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const meData = await meRes.json();
+  const accountId = meData.data?.id || '';
 
   // Create company
   const companyRes = await request.post(`${API_URL}/companies`, {
     headers: { Authorization: `Bearer ${token}` },
     data: {
       name: `E2E Test Company ${Date.now()}`,
+      legal_name: `E2E Test Company ${Date.now()} LTDA`,
       tax_id: `${Date.now()}`.slice(-14).padStart(14, '0'),
       email: `company-${Date.now()}@test.com`,
+      phone: '11999999999',
       type: 'company',
+      address: {
+        street: 'Rua Teste',
+        number: '100',
+        district: 'Centro',
+        city: 'São Paulo',
+        state: 'SP',
+        zip_code: '01001-000',
+      },
     },
   });
 
@@ -56,9 +74,20 @@ export async function createTestUser(request: APIRequestContext): Promise<TestUs
   if (companyRes.ok()) {
     const companyData = await companyRes.json();
     companyId = companyData.data?.id || '';
+
+    // Switch context to company to get tenant-scoped token
+    const switchRes = await request.post(`${API_URL}/auth/switch-context`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { company_id: companyId },
+    });
+
+    if (switchRes.ok()) {
+      const switchData = await switchRes.json();
+      token = switchData.data?.access_token || token;
+    }
   }
 
-  return { email, password, token, companyId };
+  return { email, password, token, companyId, accountId };
 }
 
 export async function loginUser(
