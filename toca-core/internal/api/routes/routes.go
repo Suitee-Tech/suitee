@@ -35,12 +35,14 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService, partn
 	healthHandler := handlers.NewHealthHandler()
 
 	// API Versioning
+        // Health check (no auth)
+        r.GET("/health", healthHandler.HealthCheck)
+
 	v1 := r.Group("/api/v1")
 	{
 		// Swagger
 		v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-		v1.GET("/health", healthHandler.HealthCheck)
 
 		properties := v1.Group("/properties")
 		{
