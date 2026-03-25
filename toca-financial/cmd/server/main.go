@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/api/routes"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-financial/internal/service"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca Financial API
@@ -47,6 +48,27 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
+	// Ensure MongoDB indexes
+	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
+		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
+		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "due_date", Value: 1}}},
+		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "invoices", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "invoices", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "transactions", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "transactions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
+		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
+		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "payments", Keys: bson.D{{Key: "transaction_id", Value: 1}}},
+		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+	}); err != nil {
+		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	}
+
 	// Setup Services (needed for event handler)
 	commRepo := mongodb.NewCommissionRepository(db.DB)
 	commService := service.NewCommissionService(commRepo)
@@ -75,14 +97,14 @@ func main() {
 
 			// Register Handlers
 			dealHandler := service.NewDealEventHandler(commService)
-			if err := rb.Subscribe("deal.converted", dealHandler); err != nil {
+			if err := rb.SubscribeWithQueue("toca-financial.deal.converted", "deal.converted", dealHandler); err != nil {
 				log.Printf("Failed to subscribe to deal events: %v", err)
 			} else {
 				log.Println("Subscribed to deal.converted")
 			}
 
 			contractSignedHandler := service.NewContractSignedEventHandler(chargeService, transferService, txService)
-			if err := rb.Subscribe("contract.signed", contractSignedHandler); err != nil {
+			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				log.Printf("Failed to subscribe to contract.signed events: %v", err)
 			} else {
 				log.Println("Subscribed to contract.signed")

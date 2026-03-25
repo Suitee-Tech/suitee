@@ -48,3 +48,7 @@ func (b *InMemoryEventBus) Subscribe(eventName string, handler EventHandler) err
 	b.handlers[eventName] = append(b.handlers[eventName], handler)
 	return nil
 }
+
+func (b *InMemoryEventBus) SubscribeWithQueue(_ string, eventName string, handler EventHandler) error {
+	return b.Subscribe(eventName, handler)
+}

@@ -54,7 +54,7 @@ services:
 
   # Services
   toca-auth:
-    build: 
+    build:
       context: .
       dockerfile: toca-auth/Dockerfile
     container_name: toca-auth
@@ -71,11 +71,17 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-core:
-    build: 
+    build:
       context: .
       dockerfile: toca-core/Dockerfile
     container_name: toca-core
@@ -92,11 +98,17 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8082/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-financial:
-    build: 
+    build:
       context: .
       dockerfile: toca-financial/Dockerfile
     container_name: toca-financial
@@ -108,14 +120,23 @@ services:
       - DATABASE_NAME=toca_financial
       - JWT_SECRET=${JWT_SECRET}
       - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
       mongo:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-crm:
-    build: 
+    build:
       context: .
       dockerfile: toca-crm/Dockerfile
     container_name: toca-crm
@@ -126,14 +147,23 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_crm
       - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
       mongo:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8084/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-deal:
-    build: 
+    build:
       context: .
       dockerfile: toca-deal/Dockerfile
     container_name: toca-deal
@@ -150,11 +180,17 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8085/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-comm:
-    build: 
+    build:
       context: .
       dockerfile: toca-comm/Dockerfile
     container_name: toca-comm
@@ -171,11 +207,17 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8086/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-ops:
-    build: 
+    build:
       context: .
       dockerfile: toca-ops/Dockerfile
     container_name: toca-ops
@@ -186,14 +228,23 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_ops
       - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
       mongo:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8087/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
   toca-calendar:
-    build: 
+    build:
       context: .
       dockerfile: toca-calendar/Dockerfile
     container_name: toca-calendar
@@ -204,9 +255,18 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_calendar
       - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
       mongo:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - toca-network
 
@@ -229,14 +289,28 @@ services:
       - OPS_SERVICE_URL=${OPS_SERVICE_URL}
       - CALENDAR_SERVICE_URL=${CALENDAR_SERVICE_URL}
     depends_on:
-      - toca-auth
-      - toca-core
-      - toca-financial
-      - toca-crm
-      - toca-deal
-      - toca-comm
-      - toca-ops
-      - toca-calendar
+      toca-auth:
+        condition: service_healthy
+      toca-core:
+        condition: service_healthy
+      toca-financial:
+        condition: service_healthy
+      toca-crm:
+        condition: service_healthy
+      toca-deal:
+        condition: service_healthy
+      toca-comm:
+        condition: service_healthy
+      toca-ops:
+        condition: service_healthy
+      toca-calendar:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - toca-network
 

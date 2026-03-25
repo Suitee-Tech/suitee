@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -13,27 +14,61 @@ import (
 const (
 	ExchangeName = "toca.events"
 	ExchangeType = "topic"
+
+	DLXExchangeName = "toca.events.dlx"
+
+	reconnectDelay = 3 * time.Second
+	maxRetries     = 10
 )
+
+// subscription holds info needed to re-subscribe after reconnect
+type subscription struct {
+	queueName string
+	eventName string
+	handler   EventHandler
+}
 
 // RabbitMQEventBus implements EventBus interface using RabbitMQ
 type RabbitMQEventBus struct {
-	conn    *amqp.Connection
-	channel *amqp.Channel
-	uri     string
+	conn          *amqp.Connection
+	channel       *amqp.Channel
+	uri           string
+	mu            sync.Mutex
+	subscriptions []subscription
+	closed        bool
+	closeCh       chan struct{}
 }
 
 // NewRabbitMQEventBus creates a new RabbitMQEventBus
 func NewRabbitMQEventBus(uri string) (*RabbitMQEventBus, error) {
-	conn, err := amqp.Dial(uri)
+	bus := &RabbitMQEventBus{
+		uri:     uri,
+		closeCh: make(chan struct{}),
+	}
+
+	if err := bus.connect(); err != nil {
+		return nil, err
+	}
+
+	// Start reconnect monitor
+	go bus.monitorConnection()
+
+	return bus, nil
+}
+
+func (b *RabbitMQEventBus) connect() error {
+	conn, err := amqp.Dial(b.uri)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
 	}
 
 	ch, err := conn.Channel()
 	if err != nil {
-		return nil, fmt.Errorf("failed to open a channel: %w", err)
+		conn.Close()
+		return fmt.Errorf("failed to open a channel: %w", err)
 	}
 
+	// Declare main exchange
 	err = ch.ExchangeDeclare(
 		ExchangeName, // name
 		ExchangeType, // type
@@ -44,18 +79,101 @@ func NewRabbitMQEventBus(uri string) (*RabbitMQEventBus, error) {
 		nil,          // arguments
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to declare an exchange: %w", err)
+		ch.Close()
+		conn.Close()
+		return fmt.Errorf("failed to declare exchange: %w", err)
 	}
 
-	return &RabbitMQEventBus{
-		conn:    conn,
-		channel: ch,
-		uri:     uri,
-	}, nil
+	// Declare dead-letter exchange
+	err = ch.ExchangeDeclare(
+		DLXExchangeName, // name
+		"topic",         // type
+		true,            // durable
+		false,           // auto-deleted
+		false,           // internal
+		false,           // no-wait
+		nil,             // arguments
+	)
+	if err != nil {
+		ch.Close()
+		conn.Close()
+		return fmt.Errorf("failed to declare DLX exchange: %w", err)
+	}
+
+	b.conn = conn
+	b.channel = ch
+	return nil
+}
+
+func (b *RabbitMQEventBus) monitorConnection() {
+	for {
+		select {
+		case <-b.closeCh:
+			return
+		default:
+		}
+
+		if b.conn == nil || b.conn.IsClosed() {
+			b.reconnect()
+			continue
+		}
+
+		// Wait for connection close notification
+		connClose := b.conn.NotifyClose(make(chan *amqp.Error, 1))
+		select {
+		case <-b.closeCh:
+			return
+		case err := <-connClose:
+			if err != nil {
+				log.Printf("RabbitMQ connection lost: %v. Reconnecting...", err)
+				b.reconnect()
+			}
+		}
+	}
+}
+
+func (b *RabbitMQEventBus) reconnect() {
+	for i := 0; i < maxRetries; i++ {
+		select {
+		case <-b.closeCh:
+			return
+		default:
+		}
+
+		log.Printf("RabbitMQ reconnect attempt %d/%d", i+1, maxRetries)
+
+		b.mu.Lock()
+		err := b.connect()
+		if err != nil {
+			b.mu.Unlock()
+			log.Printf("RabbitMQ reconnect failed: %v", err)
+			time.Sleep(reconnectDelay * time.Duration(i+1))
+			continue
+		}
+
+		// Re-subscribe all existing subscriptions
+		for _, sub := range b.subscriptions {
+			if err := b.setupSubscription(sub.queueName, sub.eventName, sub.handler); err != nil {
+				log.Printf("Failed to re-subscribe to %s: %v", sub.eventName, err)
+			}
+		}
+		b.mu.Unlock()
+
+		log.Println("RabbitMQ reconnected successfully")
+		return
+	}
+
+	log.Printf("RabbitMQ reconnect failed after %d attempts", maxRetries)
 }
 
 // Close closes the connection and channel
 func (b *RabbitMQEventBus) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.closed = true
+	close(b.closeCh)
+
 	if b.channel != nil {
 		b.channel.Close()
 	}
@@ -66,6 +184,9 @@ func (b *RabbitMQEventBus) Close() {
 
 // Publish publishes an event to the exchange
 func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	body, err := json.Marshal(event.Payload())
 	if err != nil {
 		return fmt.Errorf("failed to marshal event payload: %w", err)
@@ -77,10 +198,11 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 		false,        // mandatory
 		false,        // immediate
 		amqp.Publishing{
-			ContentType: "application/json",
-			Body:        body,
-			Timestamp:   time.Now(),
-			Type:        event.Name(),
+			ContentType:  "application/json",
+			Body:         body,
+			Timestamp:    time.Now(),
+			Type:         event.Name(),
+			DeliveryMode: amqp.Persistent,
 		})
 
 	if err != nil {
@@ -90,15 +212,71 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 	return nil
 }
 
-// Subscribe subscribes to an event
+// Subscribe subscribes to an event with a durable named queue and manual ack
 func (b *RabbitMQEventBus) Subscribe(eventName string, handler EventHandler) error {
+	return b.SubscribeWithQueue("", eventName, handler)
+}
+
+// SubscribeWithQueue subscribes using a specific queue name for durability
+func (b *RabbitMQEventBus) SubscribeWithQueue(queueName string, eventName string, handler EventHandler) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if err := b.setupSubscription(queueName, eventName, handler); err != nil {
+		return err
+	}
+
+	// Store subscription for reconnect
+	b.subscriptions = append(b.subscriptions, subscription{
+		queueName: queueName,
+		eventName: eventName,
+		handler:   handler,
+	})
+
+	return nil
+}
+
+func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string, handler EventHandler) error {
+	dlqName := queueName + ".dlq"
+	if queueName == "" {
+		dlqName = eventName + ".dlq"
+	}
+
+	// Declare dead-letter queue
+	_, err := b.channel.QueueDeclare(
+		dlqName, // name
+		true,    // durable
+		false,   // delete when unused
+		false,   // exclusive
+		false,   // no-wait
+		nil,     // arguments
+	)
+	if err != nil {
+		return fmt.Errorf("failed to declare DLQ: %w", err)
+	}
+
+	// Bind DLQ to DLX exchange
+	err = b.channel.QueueBind(
+		dlqName,         // queue name
+		eventName,       // routing key
+		DLXExchangeName, // exchange
+		false,
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to bind DLQ: %w", err)
+	}
+
+	// Declare main queue with DLX configuration
 	q, err := b.channel.QueueDeclare(
-		"",    // name (empty means random generated name)
-		false, // durable
-		true,  // delete when unused
-		true,  // exclusive
-		false, // no-wait
-		nil,   // arguments
+		queueName, // name (empty means auto-generated, but named is better for durability)
+		true,      // durable
+		false,     // delete when unused
+		false,     // exclusive (false to allow reconnect)
+		false,     // no-wait
+		amqp.Table{
+			"x-dead-letter-exchange": DLXExchangeName,
+		},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to declare a queue: %w", err)
@@ -115,10 +293,16 @@ func (b *RabbitMQEventBus) Subscribe(eventName string, handler EventHandler) err
 		return fmt.Errorf("failed to bind a queue: %w", err)
 	}
 
+	// Set prefetch count to 1 for fair dispatch
+	err = b.channel.Qos(1, 0, false)
+	if err != nil {
+		return fmt.Errorf("failed to set QoS: %w", err)
+	}
+
 	msgs, err := b.channel.Consume(
 		q.Name, // queue
 		"",     // consumer
-		true,   // auto-ack
+		false,  // auto-ack (manual ack for reliability)
 		false,  // exclusive
 		false,  // no-local
 		false,  // no-wait
@@ -130,39 +314,28 @@ func (b *RabbitMQEventBus) Subscribe(eventName string, handler EventHandler) err
 
 	go func() {
 		for d := range msgs {
-			// Create a basic event implementation to pass to handler
-			evt := &SimpleEvent{
-				name:    d.Type,
-				payload: d.Body, // Note: payload here is raw JSON bytes
-			}
-
-			// We need a way to unmarshal into the specific type expected by the handler.
-			// However, the Event interface returns interface{}.
-			// The handler usually knows what type to expect.
-			// Let's modify the SimpleEvent to hold raw bytes and let the handler unmarshal,
-			// or we need a registry of event types.
-			// For simplicity in this step, we'll pass the raw bytes in a wrapper
-			// and let the handler deal with unmarshalling, or improve this later.
-			// Wait, the interface says Payload() interface{}.
-			// Let's make a generic map[string]interface{} for now if possible,
-			// or just pass the raw json.RawMessage.
-
 			var payload interface{}
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				log.Printf("Error unmarshalling event body: %v", err)
+				// Reject and send to DLQ
+				d.Nack(false, false)
 				continue
 			}
-			
-			// Re-wrap to ensure it matches what was sent if possible, 
-			// but JSON unmarshal to interface{} makes maps.
-			// Ideally we should unmarshal to a struct. 
-			// For now, let's stick to map[string]interface{} which is standard for JSON generic decoding.
-			
-			evt.payload = payload
+
+			evt := &SimpleEvent{
+				name:    d.Type,
+				payload: payload,
+			}
 
 			if err := handler(context.Background(), evt); err != nil {
 				log.Printf("Error handling event %s: %v", eventName, err)
+				// Reject and send to DLQ
+				d.Nack(false, false)
+				continue
 			}
+
+			// Acknowledge successful processing
+			d.Ack(false)
 		}
 	}()
 
