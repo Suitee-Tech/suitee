@@ -53,9 +53,19 @@ test.describe.serial('Authentication Flow', () => {
       headers: { Authorization: `Bearer ${accessToken}` },
       data: {
         name: 'E2E Test Imobiliaria',
-        tax_id: '12345678000199',
+        legal_name: 'E2E Test Imobiliaria LTDA',
+        tax_id: `${Date.now()}`.slice(-14).padStart(14, '0'),
         email: `company-${Date.now()}@test.com`,
+        phone: '11999999999',
         type: 'company',
+        address: {
+          street: 'Rua Teste',
+          number: '100',
+          district: 'Centro',
+          city: 'São Paulo',
+          state: 'SP',
+          zip_code: '01001-000',
+        },
       },
     });
 

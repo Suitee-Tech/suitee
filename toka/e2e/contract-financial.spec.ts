@@ -15,6 +15,8 @@ test.describe.serial('Contract Signing -> Financial Event Flow', () => {
       property_type: 'house',
       listing_type: 'rent',
       status: 'available',
+      publication_status: 'draft',
+      condition: 'new',
       address: {
         street: 'Rua Contrato',
         number: '456',
@@ -30,10 +32,26 @@ test.describe.serial('Contract Signing -> Financial Event Flow', () => {
     const propBody = await propRes.json();
     const propertyId = propBody.data?.id;
 
+    // Create a lead (customer)
+    const leadRes = await apiRequest(request, 'POST', '/leads', user.token, {
+      name: 'Contract Lead E2E',
+      email: `lead-contract-${Date.now()}@test.com`,
+      phone: '11999999999',
+      source: 'website',
+      status: 'new',
+      interest_type: 'rent',
+    });
+    const leadBody = await leadRes.json();
+    const leadId = leadBody.data?.id;
+
     // Create a deal
     const dealRes = await apiRequest(request, 'POST', '/deals', user.token, {
       type: 'rent',
       property_id: propertyId,
+      customer_id: leadId,
+      lead_id: leadId,
+      owner_id: user.accountId,
+      broker_id: user.accountId,
       value: 3000,
     });
     const dealBody = await dealRes.json();
@@ -43,12 +61,19 @@ test.describe.serial('Contract Signing -> Financial Event Flow', () => {
   test('should create a contract for the deal', async ({ request }) => {
     const res = await apiRequest(request, 'POST', '/contracts', user.token, {
       deal_id: dealId,
-      type: 'rent',
-      title: 'Contrato de Locação E2E',
+      type: 'locacao',
       content: 'Cláusula 1: Lorem ipsum dolor sit amet...',
       start_date: new Date().toISOString(),
       end_date: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-      monthly_value: 3000,
+      value: 3000,
+      signatories: [
+        {
+          id: user.accountId,
+          name: 'E2E Test User',
+          email: user.email,
+          role: 'locador',
+        },
+      ],
     });
 
     expect(res.ok()).toBeTruthy();
@@ -58,7 +83,10 @@ test.describe.serial('Contract Signing -> Financial Event Flow', () => {
   });
 
   test('should sign the contract', async ({ request }) => {
-    const res = await apiRequest(request, 'POST', `/contracts/${contractId}/sign`, user.token, {});
+    const res = await apiRequest(request, 'POST', `/contracts/${contractId}/sign`, user.token, {
+      signatory_id: user.accountId,
+      signature: 'E2E Test Signature',
+    });
 
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
