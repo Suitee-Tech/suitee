@@ -12,8 +12,9 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/pkg/database"
 	"github.com/oginoino/toca-auth/pkg/logger"
-	sharedDB "github.com/oginoino/toca/pkg/database"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // @title           Toca Auth API
@@ -58,15 +59,26 @@ func main() {
 	}()
 
 	// Ensure MongoDB indexes
-	if err := sharedDB.EnsureIndexes(db.DB, []sharedDB.IndexDef{
+	indexes := []struct {
+		Collection string
+		Keys       bson.D
+		Unique     bool
+	}{
 		{Collection: "credentials", Keys: bson.D{{Key: "email", Value: 1}}, Unique: true},
 		{Collection: "credentials", Keys: bson.D{{Key: "account_id", Value: 1}}},
 		{Collection: "accounts", Keys: bson.D{{Key: "type", Value: 1}}},
 		{Collection: "invitations", Keys: bson.D{{Key: "token", Value: 1}}, Unique: true},
 		{Collection: "invitations", Keys: bson.D{{Key: "email", Value: 1}, {Key: "company_id", Value: 1}}},
 		{Collection: "password_resets", Keys: bson.D{{Key: "token", Value: 1}}, Unique: true},
-	}); err != nil {
-		log.Warn("Failed to ensure indexes", "error", err)
+	}
+	for _, idx := range indexes {
+		model := mongo.IndexModel{Keys: idx.Keys}
+		if idx.Unique {
+			model.Options = options.Index().SetUnique(true)
+		}
+		if _, err := db.DB.Collection(idx.Collection).Indexes().CreateOne(context.Background(), model); err != nil {
+			log.Warn("Failed to create index", "collection", idx.Collection, "error", err)
+		}
 	}
 
 	// Setup router
