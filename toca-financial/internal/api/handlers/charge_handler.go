@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/service"
@@ -64,24 +65,31 @@ type PayChargeRequest struct {
 // @Failure      500  {object}  response.Response
 // @Router       /charges [post]
 func (h *ChargeHandler) Create(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.Create")
+
 	var req CreateChargeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		log.Warn("invalid request payload", "error", err)
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	ch, err := h.service.Create(c.Request.Context(), req.ContractID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.DueDate)
+	ch, err := h.service.Create(ctx, req.ContractID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.DueDate)
 	if err != nil {
+		log.Error("failed to create charge", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
+	log.Info("charge created successfully", "charge_id", ch.ID)
 	response.Created(c, "Charge created successfully", ch)
 }
 
@@ -102,20 +110,29 @@ func (h *ChargeHandler) Create(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /charges [get]
 func (h *ChargeHandler) List(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.List")
+
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	var status string
+	if s := c.Query("status"); s != "" {
+		status = s
+	}
+
 	contractID := c.Query("contract_id")
-	status := c.Query("status")
 	referenceMonth := c.Query("reference_month")
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	charges, total, err := h.service.List(c.Request.Context(), tenantID, contractID, status, referenceMonth, limit, offset)
+	charges, total, err := h.service.List(ctx, tenantID, contractID, status, referenceMonth, limit, offset)
 	if err != nil {
+		log.Error("failed to list charges", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -134,20 +151,39 @@ func (h *ChargeHandler) List(c *gin.Context) {
 // @Param        id path string true "Charge ID"
 // @Success      200  {object}  response.Response{data=charge.Charge}
 // @Failure      404  {object}  response.Response
+// @Failure      403  {object}  response.Response
 // @Router       /charges/{id} [get]
 func (h *ChargeHandler) GetByID(c *gin.Context) {
+	ctx := c.Request.Context()
 	id := c.Param("id")
-	ch, err := h.service.GetByID(c.Request.Context(), id)
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.GetByID", "charge_id", id)
+
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
-		response.NotFound(c, err.Error())
+		log.Warn("tenant context missing")
+		response.Forbidden(c, "tenant context required")
 		return
 	}
+
+	ch, err := h.service.GetByID(ctx, tenantID, id)
+	if err != nil {
+		log.Warn("failed to get charge", "error", err)
+		if err.Error() == "charge not found" {
+			response.NotFound(c, err.Error())
+		} else if err.Error() == "unauthorized" {
+			response.Forbidden(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
 	response.Success(c, "Charge retrieved successfully", ch)
 }
 
 // Update godoc
 // @Summary      Update charge
-// @Description  Update an existing charge
+// @Description  Update charge details
 // @Tags         charges
 // @Accept       json
 // @Produce      json
@@ -156,32 +192,36 @@ func (h *ChargeHandler) GetByID(c *gin.Context) {
 // @Param        request body handlers.UpdateChargeRequest true "Update Charge Request"
 // @Success      200  {object}  response.Response{data=charge.Charge}
 // @Failure      400  {object}  response.Response
-// @Failure      403  {object}  response.Response
 // @Failure      404  {object}  response.Response
-// @Failure      500  {object}  response.Response
+// @Failure      403  {object}  response.Response
 // @Router       /charges/{id} [put]
 func (h *ChargeHandler) Update(c *gin.Context) {
+	ctx := c.Request.Context()
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.Update", "charge_id", id)
+
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
 	var req UpdateChargeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		log.Warn("invalid request payload", "error", err)
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
-		response.NotFound(c, err.Error())
-		return
-	}
-
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
+		log.Warn("failed to get charge", "error", err)
+		if err.Error() == "charge not found" {
+			response.NotFound(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
 		return
 	}
 
@@ -194,22 +234,31 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 	if req.Amount > 0 {
 		existing.Amount = req.Amount
 	}
-	existing.LateFee = req.LateFee
-	existing.Interest = req.Interest
-	existing.Discount = req.Discount
+	if req.LateFee >= 0 {
+		existing.LateFee = req.LateFee
+	}
+	if req.Interest >= 0 {
+		existing.Interest = req.Interest
+	}
+	if req.Discount >= 0 {
+		existing.Discount = req.Discount
+	}
 	if req.DueDate != nil {
 		existing.DueDate = *req.DueDate
 	}
 	if req.Status != "" {
 		existing.Status = req.Status
 	}
+
 	existing.CalculateTotal()
 
-	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+	if err := h.service.Update(ctx, existing); err != nil {
+		log.Error("failed to update charge", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
+	log.Info("charge updated successfully")
 	response.Success(c, "Charge updated successfully", existing)
 }
 
@@ -225,35 +274,57 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 // @Success      200  {object}  response.Response{data=charge.Charge}
 // @Failure      400  {object}  response.Response
 // @Failure      404  {object}  response.Response
-// @Failure      500  {object}  response.Response
+// @Failure      403  {object}  response.Response
 // @Router       /charges/{id}/pay [post]
 func (h *ChargeHandler) Pay(c *gin.Context) {
+	ctx := c.Request.Context()
 	id := c.Param("id")
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.Pay", "charge_id", id)
+
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		log.Warn("tenant context missing")
+		response.Forbidden(c, "tenant context required")
+		return
+	}
 
 	var req PayChargeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		log.Warn("invalid request payload", "error", err)
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	ch, err := h.service.MarkPaid(c.Request.Context(), id, req.PaymentMethod, req.PaidAmount)
+	ch, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
+		log.Warn("failed to get charge", "error", err)
 		if err.Error() == "charge not found" {
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "charge already paid" || err.Error() == "cannot pay cancelled charge" {
-			response.ValidationError(c, err.Error())
 		} else {
 			response.InternalServerError(c, err.Error())
 		}
 		return
 	}
 
+	if err := ch.Pay(req.PaidAmount, req.PaymentMethod); err != nil {
+		log.Warn("failed to pay charge", "error", err)
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.service.Update(ctx, ch); err != nil {
+		log.Error("failed to update charge after payment", "error", err)
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	log.Info("charge paid successfully")
 	response.Success(c, "Charge paid successfully", ch)
 }
 
 // ListOverdue godoc
 // @Summary      List overdue charges
-// @Description  List all overdue charges
+// @Description  List all overdue charges for a tenant
 // @Tags         charges
 // @Accept       json
 // @Produce      json
@@ -263,14 +334,20 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /charges/overdue [get]
 func (h *ChargeHandler) ListOverdue(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.ListOverdue")
+
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	charges, err := h.service.ListOverdue(c.Request.Context(), tenantID)
+	st := string(charge.StatusOverdue)
+	charges, _, err := h.service.List(ctx, tenantID, "", st, "", 1000, 0)
 	if err != nil {
+		log.Error("failed to list overdue charges", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
 	}

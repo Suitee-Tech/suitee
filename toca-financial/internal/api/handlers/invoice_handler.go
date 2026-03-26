@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 	"github.com/oginoino/toca/toca-financial/internal/service"
@@ -14,6 +17,56 @@ type InvoiceHandler struct {
 
 func NewInvoiceHandler(service *service.InvoiceService) *InvoiceHandler {
 	return &InvoiceHandler{service: service}
+}
+
+type CreateInvoiceRequest struct {
+	ReferenceID string       `json:"reference_id" binding:"required"`
+	PayerID     string       `json:"payer_id" binding:"required"`
+	Amount      float64      `json:"amount" binding:"required,gt=0"`
+	DueDate     time.Time    `json:"due_date" binding:"required"`
+	Type        invoice.Type `json:"type" binding:"required"`
+}
+
+// Create godoc
+// @Summary      Create invoice
+// @Description  Create a new invoice
+// @Tags         invoices
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body CreateInvoiceRequest true "Invoice data"
+// @Success      201  {object}  response.Response{data=invoice.Invoice}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /invoices [post]
+func (h *InvoiceHandler) Create(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "InvoiceHandler.Create")
+
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		log.Warn("tenant context missing")
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req CreateInvoiceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		log.Warn("invalid request payload", "error", err)
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	inv, err := h.service.Create(ctx, req.ReferenceID, req.PayerID, req.Amount, req.DueDate, req.Type, tenantID)
+	if err != nil {
+		log.Error("failed to create invoice", "error", err)
+		response.InternalServerError(c, "failed to create invoice")
+		return
+	}
+
+	log.Info("invoice created successfully", "invoice_id", inv.ID)
+	response.Created(c, "Invoice created successfully", inv)
 }
 
 // List godoc
@@ -30,8 +83,12 @@ func NewInvoiceHandler(service *service.InvoiceService) *InvoiceHandler {
 // @Failure      500  {object}  response.Response
 // @Router       /invoices [get]
 func (h *InvoiceHandler) List(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "InvoiceHandler.List")
+
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
@@ -41,16 +98,17 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 		st := invoice.Status(s)
 		status = &st
 	}
-	
+
 	refID := c.Query("reference_id")
 	var refIDPtr *string
 	if refID != "" {
 		refIDPtr = &refID
 	}
 
-	invoices, err := h.service.List(c.Request.Context(), tenantID, status, refIDPtr)
+	invoices, err := h.service.List(ctx, tenantID, status, refIDPtr)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		log.Error("failed to list invoices", "error", err)
+		response.InternalServerError(c, "failed to list invoices")
 		return
 	}
 
@@ -70,21 +128,26 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 // @Failure      403  {object}  response.Response
 // @Router       /invoices/{id} [get]
 func (h *InvoiceHandler) GetByID(c *gin.Context) {
+	ctx := c.Request.Context()
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	log := logger.FromContext(ctx).With("handler", "InvoiceHandler.GetByID", "invoice_id", id)
+
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	inv, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	inv, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
+		log.Warn("failed to get invoice", "error", err)
 		if err.Error() == "invoice not found" {
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "unauthorized" {
+		} else if err.Error() == "unauthorized access to invoice" {
 			response.Forbidden(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalServerError(c, "failed to get invoice")
 		}
 		return
 	}
@@ -106,24 +169,30 @@ func (h *InvoiceHandler) GetByID(c *gin.Context) {
 // @Failure      403  {object}  response.Response
 // @Router       /invoices/{id}/pay [post]
 func (h *InvoiceHandler) Pay(c *gin.Context) {
+	ctx := c.Request.Context()
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	log := logger.FromContext(ctx).With("handler", "InvoiceHandler.Pay", "invoice_id", id)
+
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
+		log.Warn("tenant context missing")
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	inv, err := h.service.Pay(c.Request.Context(), tenantID, id)
+	inv, err := h.service.Pay(ctx, tenantID, id)
 	if err != nil {
+		log.Warn("failed to pay invoice", "error", err)
 		if err.Error() == "invoice not found" {
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "invoice already paid" || err.Error() == "cannot pay cancelled invoice" {
+		} else if err.Error() == "invoice is already paid" || err.Error() == "cannot pay a cancelled invoice" {
 			response.ValidationError(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalServerError(c, "failed to process payment")
 		}
 		return
 	}
 
+	log.Info("invoice paid successfully")
 	response.Success(c, "Invoice paid successfully", inv)
 }

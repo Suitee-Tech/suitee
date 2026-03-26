@@ -96,6 +96,19 @@ definitions:
       event:
         type: string
     type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_charge.AgingBucket:
+    properties:
+      count:
+        type: integer
+      label:
+        type: string
+      max_days:
+        type: integer
+      min_days:
+        type: integer
+      total_debt:
+        type: number
+    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge:
     properties:
       amount:
@@ -122,7 +135,11 @@ definitions:
         type: number
       paid_at:
         type: string
+      payment_id:
+        type: string
       payment_method:
+        type: string
+      payment_url:
         type: string
       property_id:
         type: string
@@ -159,6 +176,21 @@ definitions:
     - TypeUtility
     - TypeMaintenance
     - TypeOther
+  github_com_oginoino_toca_toca-financial_internal_domain_charge.DelinquencyStats:
+    properties:
+      active_collections:
+        type: integer
+      average_days_overdue:
+        type: number
+      average_debt_amount:
+        type: number
+      recovery_rate:
+        type: number
+      total_debt_amount:
+        type: number
+      total_overdue:
+        type: integer
+    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_charge.Status:
     enum:
     - PENDING
@@ -221,6 +253,23 @@ definitions:
       updated_at:
         type: string
     type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.CollectionStats:
+    properties:
+      active:
+        type: integer
+      guarantee_activated:
+        type: integer
+      judicial:
+        type: integer
+      negotiated:
+        type: integer
+      recovered_amount:
+        type: number
+      resolved:
+        type: integer
+      total_debt:
+        type: number
+    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_collection.Status:
     enum:
     - ACTIVE
@@ -270,6 +319,183 @@ definitions:
     - StatusApproved
     - StatusPaid
     - StatusCancelled
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DeadlineStatus:
+    enum:
+    - UPCOMING
+    - DUE_SOON
+    - OVERDUE
+    - COMPLETED
+    type: string
+    x-enum-varnames:
+    - DeadlineStatusUpcoming
+    - DeadlineStatusDueSoon
+    - DeadlineStatusOverdue
+    - DeadlineStatusCompleted
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport:
+    properties:
+      created_at:
+        type: string
+      file_url:
+        type: string
+      generated_at:
+        type: string
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobStatus'
+      submitted_at:
+        type: string
+      tenant_id:
+        type: string
+      total_amount:
+        type: number
+      total_rentals:
+        type: integer
+      total_sales:
+        type: integer
+      year:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobStatus:
+    enum:
+    - PENDING
+    - GENERATING
+    - READY
+    - SUBMITTED
+    - ERROR
+    type: string
+    x-enum-varnames:
+    - DimobStatusPending
+    - DimobStatusGenerating
+    - DimobStatusReady
+    - DimobStatusSubmitted
+    - DimobStatusError
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.FiscalDeadline:
+    properties:
+      description:
+        type: string
+      due_date:
+        type: string
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DeadlineStatus'
+      tenant_id:
+        type: string
+      title:
+        type: string
+      type:
+        description: DIMOB, NFSE, INFORME
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe:
+    properties:
+      created_at:
+        type: string
+      generated_at:
+        type: string
+      id:
+        type: string
+      owner_id:
+        type: string
+      owner_name:
+        type: string
+      pdf_url:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.InformeStatus'
+      tenant_id:
+        type: string
+      total_admin_fee:
+        type: number
+      total_gross:
+        type: number
+      total_net:
+        type: number
+      year:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.InformeStatus:
+    enum:
+    - PENDING
+    - GENERATING
+    - READY
+    - ERROR
+    type: string
+    x-enum-varnames:
+    - InformeStatusPending
+    - InformeStatusGenerating
+    - InformeStatusReady
+    - InformeStatusError
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Nfse:
+    properties:
+      amount:
+        type: number
+      created_at:
+        type: string
+      id:
+        type: string
+      issue_date:
+        type: string
+      number:
+        type: string
+      pdf_url:
+        type: string
+      recipient_document:
+        type: string
+      recipient_name:
+        type: string
+      reference_month:
+        type: string
+      service_description:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.NfseStatus'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      xml_url:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.NfseStatus:
+    enum:
+    - DRAFT
+    - ISSUED
+    - CANCELLED
+    - ERROR
+    type: string
+    x-enum-varnames:
+    - NfseStatusDraft
+    - NfseStatusIssued
+    - NfseStatusCancelled
+    - NfseStatusError
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistory:
+    properties:
+      file_url:
+        type: string
+      generated_at:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistoryStatus'
+      tenant_id:
+        type: string
+      type:
+        description: DIMOB, NFSE, INFORME
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistoryStatus:
+    enum:
+    - READY
+    - ERROR
+    type: string
+    x-enum-varnames:
+    - ReportHistoryStatusReady
+    - ReportHistoryStatusError
   github_com_oginoino_toca_toca-financial_internal_domain_invoice.Invoice:
     properties:
       amount:
@@ -391,6 +617,30 @@ definitions:
     - StatusApproved
     - StatusProcessed
     - StatusCancelled
+  github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard:
+    properties:
+      aging_report:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.AgingBucket'
+        type: array
+      collection_stats:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.CollectionStats'
+      stats:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.DelinquencyStats'
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_service.ProcessResult:
+    properties:
+      charges_marked_overdue:
+        type: integer
+      collections_created:
+        type: integer
+      collections_updated:
+        type: integer
+      late_fees_calculated:
+        type: integer
+      processed_at:
+        type: string
+    type: object
   internal_api_handlers.AddActionRequest:
     properties:
       description:
@@ -472,6 +722,25 @@ definitions:
     - broker_id
     - deal_id
     type: object
+  internal_api_handlers.CreateInvoiceRequest:
+    properties:
+      amount:
+        type: number
+      due_date:
+        type: string
+      payer_id:
+        type: string
+      reference_id:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_invoice.Type'
+    required:
+    - amount
+    - due_date
+    - payer_id
+    - reference_id
+    - type
+    type: object
   internal_api_handlers.CreateTransferRequest:
     properties:
       admin_fee_percent:
@@ -503,6 +772,36 @@ definitions:
     - owner_id
     - property_id
     - reference_month
+    type: object
+  internal_api_handlers.GenerateDimobRequest:
+    properties:
+      year:
+        type: integer
+    required:
+    - year
+    type: object
+  internal_api_handlers.GenerateInformesRequest:
+    properties:
+      year:
+        type: integer
+    required:
+    - year
+    type: object
+  internal_api_handlers.IssueNfseRequest:
+    properties:
+      amount:
+        type: number
+      recipient_id:
+        type: string
+      reference_month:
+        type: string
+      service_description:
+        type: string
+    required:
+    - amount
+    - recipient_id
+    - reference_month
+    - service_description
     type: object
   internal_api_handlers.PayChargeRequest:
     properties:
@@ -703,6 +1002,10 @@ paths:
                 data:
                   $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge'
               type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
         "404":
           description: Not Found
           schema:
@@ -715,7 +1018,7 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update an existing charge
+      description: Update charge details
       parameters:
       - description: Charge ID
         in: path
@@ -750,10 +1053,6 @@ paths:
             $ref: '#/definitions/response.Response'
         "404":
           description: Not Found
-          schema:
-            $ref: '#/definitions/response.Response'
-        "500":
-          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.Response'
       security:
@@ -794,12 +1093,12 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.Response'
-        "404":
-          description: Not Found
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.Response'
-        "500":
-          description: Internal Server Error
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.Response'
       security:
@@ -811,7 +1110,7 @@ paths:
     get:
       consumes:
       - application/json
-      description: List all overdue charges
+      description: List all overdue charges for a tenant
       produces:
       - application/json
       responses:
@@ -1159,6 +1458,460 @@ paths:
       summary: Get commission by ID
       tags:
       - commissions
+  /delinquency/aging:
+    get:
+      consumes:
+      - application/json
+      description: Get overdue charges aging report with bucket distribution
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get aging report
+      tags:
+      - delinquency
+  /delinquency/dashboard:
+    get:
+      consumes:
+      - application/json
+      description: Get complete delinquency dashboard with KPIs, aging report, and
+        collection stats
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get delinquency dashboard
+      tags:
+      - delinquency
+  /delinquency/process:
+    post:
+      consumes:
+      - application/json
+      description: Manually trigger the delinquency engine for the current tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_service.ProcessResult'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Trigger manual delinquency processing
+      tags:
+      - delinquency
+  /delinquency/stats:
+    get:
+      consumes:
+      - application/json
+      description: Get delinquency KPI statistics
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get delinquency stats
+      tags:
+      - delinquency
+  /fiscal/calendar:
+    get:
+      description: Returns fiscal deadlines for the year
+      parameters:
+      - description: Year
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.FiscalDeadline'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get fiscal calendar
+      tags:
+      - fiscal
+  /fiscal/dimob/{year}:
+    get:
+      description: Returns the DIMOB report status for a given year
+      parameters:
+      - description: Year
+        in: path
+        name: year
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get DIMOB report status
+      tags:
+      - fiscal
+  /fiscal/dimob/generate:
+    post:
+      consumes:
+      - application/json
+      description: Generates the DIMOB report for a given year
+      parameters:
+      - description: Generate DIMOB Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.GenerateDimobRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Generate DIMOB report
+      tags:
+      - fiscal
+  /fiscal/informes:
+    get:
+      description: Returns informes de rendimentos for a given year
+      parameters:
+      - description: Year
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List Informes de Rendimentos
+      tags:
+      - fiscal
+  /fiscal/informes/generate:
+    post:
+      consumes:
+      - application/json
+      description: Generates informes de rendimentos for all owners for a given year
+      parameters:
+      - description: Generate Informes Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.GenerateInformesRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Generate Informes de Rendimentos
+      tags:
+      - fiscal
+  /fiscal/nfse:
+    get:
+      description: List issued NFS-e with optional filters
+      parameters:
+      - description: Reference month (YYYY-MM)
+        in: query
+        name: month
+        type: string
+      - description: Status filter
+        in: query
+        name: status
+        type: string
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Nfse'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List NFS-e
+      tags:
+      - fiscal
+    post:
+      consumes:
+      - application/json
+      description: Issues a new NFS-e
+      parameters:
+      - description: Issue NFS-e Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.IssueNfseRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Nfse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Issue NFS-e
+      tags:
+      - fiscal
+  /fiscal/reports:
+    get:
+      description: Returns generated fiscal reports history
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistory'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List fiscal report history
+      tags:
+      - fiscal
+  /fiscal/reports/{id}/download:
+    get:
+      description: Downloads a generated fiscal report file
+      parameters:
+      - description: Report ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Download a fiscal report
+      tags:
+      - fiscal
   /invoices:
     get:
       consumes:
@@ -1198,6 +1951,46 @@ paths:
       security:
       - BearerAuth: []
       summary: List invoices
+      tags:
+      - invoices
+    post:
+      consumes:
+      - application/json
+      description: Create a new invoice
+      parameters:
+      - description: Invoice data
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_handlers.CreateInvoiceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_invoice.Invoice'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Create invoice
       tags:
       - invoices
   /invoices/{id}:

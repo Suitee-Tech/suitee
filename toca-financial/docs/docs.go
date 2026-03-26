@@ -185,7 +185,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "List all overdue charges",
+                "description": "List all overdue charges for a tenant",
                 "consumes": [
                     "application/json"
                 ],
@@ -279,6 +279,12 @@ const docTemplate = `{
                             ]
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -293,7 +299,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Update an existing charge",
+                "description": "Update charge details",
                 "consumes": [
                     "application/json"
                 ],
@@ -355,12 +361,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -429,14 +429,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.Response"
                         }
                     },
-                    "404": {
-                        "description": "Not Found",
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
                     },
-                    "500": {
-                        "description": "Internal Server Error",
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -976,6 +976,766 @@ const docTemplate = `{
                 }
             }
         },
+        "/delinquency/aging": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get overdue charges aging report with bucket distribution",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "delinquency"
+                ],
+                "summary": "Get aging report",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/delinquency/dashboard": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get complete delinquency dashboard with KPIs, aging report, and collection stats",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "delinquency"
+                ],
+                "summary": "Get delinquency dashboard",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/delinquency/process": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Manually trigger the delinquency engine for the current tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "delinquency"
+                ],
+                "summary": "Trigger manual delinquency processing",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_service.ProcessResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/delinquency/stats": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get delinquency KPI statistics",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "delinquency"
+                ],
+                "summary": "Get delinquency stats",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/calendar": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns fiscal deadlines for the year",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Get fiscal calendar",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Year",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.FiscalDeadline"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/dimob/generate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generates the DIMOB report for a given year",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Generate DIMOB report",
+                "parameters": [
+                    {
+                        "description": "Generate DIMOB Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_handlers.GenerateDimobRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/dimob/{year}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the DIMOB report status for a given year",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Get DIMOB report status",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Year",
+                        "name": "year",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/informes": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns informes de rendimentos for a given year",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "List Informes de Rendimentos",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Year",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/informes/generate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generates informes de rendimentos for all owners for a given year",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Generate Informes de Rendimentos",
+                "parameters": [
+                    {
+                        "description": "Generate Informes Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_handlers.GenerateInformesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/nfse": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List issued NFS-e with optional filters",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "List NFS-e",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Reference month (YYYY-MM)",
+                        "name": "month",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Status filter",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Nfse"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issues a new NFS-e",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Issue NFS-e",
+                "parameters": [
+                    {
+                        "description": "Issue NFS-e Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_handlers.IssueNfseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Nfse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/reports": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns generated fiscal reports history",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "List fiscal report history",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistory"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/reports/{id}/download": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Downloads a generated fiscal report file",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Download a fiscal report",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Report ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/invoices": {
             "get": {
                 "security": [
@@ -1028,6 +1788,73 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create a new invoice",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "invoices"
+                ],
+                "summary": "Create invoice",
+                "parameters": [
+                    {
+                        "description": "Invoice data",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_handlers.CreateInvoiceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_invoice.Invoice"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "403": {
@@ -1844,6 +2671,26 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.AgingBucket": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "max_days": {
+                    "type": "integer"
+                },
+                "min_days": {
+                    "type": "integer"
+                },
+                "total_debt": {
+                    "type": "number"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge": {
             "type": "object",
             "properties": {
@@ -1883,7 +2730,13 @@ const docTemplate = `{
                 "paid_at": {
                     "type": "string"
                 },
+                "payment_id": {
+                    "type": "string"
+                },
                 "payment_method": {
+                    "type": "string"
+                },
+                "payment_url": {
                     "type": "string"
                 },
                 "property_id": {
@@ -1932,6 +2785,29 @@ const docTemplate = `{
                 "TypeMaintenance",
                 "TypeOther"
             ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.DelinquencyStats": {
+            "type": "object",
+            "properties": {
+                "active_collections": {
+                    "type": "integer"
+                },
+                "average_days_overdue": {
+                    "type": "number"
+                },
+                "average_debt_amount": {
+                    "type": "number"
+                },
+                "recovery_rate": {
+                    "type": "number"
+                },
+                "total_debt_amount": {
+                    "type": "number"
+                },
+                "total_overdue": {
+                    "type": "integer"
+                }
+            }
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_charge.Status": {
             "type": "string",
@@ -2023,6 +2899,32 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.CollectionStats": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "integer"
+                },
+                "guarantee_activated": {
+                    "type": "integer"
+                },
+                "judicial": {
+                    "type": "integer"
+                },
+                "negotiated": {
+                    "type": "integer"
+                },
+                "recovered_amount": {
+                    "type": "number"
+                },
+                "resolved": {
+                    "type": "integer"
+                },
+                "total_debt": {
+                    "type": "number"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_collection.Status": {
             "type": "string",
             "enum": [
@@ -2088,6 +2990,259 @@ const docTemplate = `{
                 "StatusApproved",
                 "StatusPaid",
                 "StatusCancelled"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DeadlineStatus": {
+            "type": "string",
+            "enum": [
+                "UPCOMING",
+                "DUE_SOON",
+                "OVERDUE",
+                "COMPLETED"
+            ],
+            "x-enum-varnames": [
+                "DeadlineStatusUpcoming",
+                "DeadlineStatusDueSoon",
+                "DeadlineStatusOverdue",
+                "DeadlineStatusCompleted"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "file_url": {
+                    "type": "string"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobStatus"
+                },
+                "submitted_at": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "total_amount": {
+                    "type": "number"
+                },
+                "total_rentals": {
+                    "type": "integer"
+                },
+                "total_sales": {
+                    "type": "integer"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobStatus": {
+            "type": "string",
+            "enum": [
+                "PENDING",
+                "GENERATING",
+                "READY",
+                "SUBMITTED",
+                "ERROR"
+            ],
+            "x-enum-varnames": [
+                "DimobStatusPending",
+                "DimobStatusGenerating",
+                "DimobStatusReady",
+                "DimobStatusSubmitted",
+                "DimobStatusError"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.FiscalDeadline": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DeadlineStatus"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "DIMOB, NFSE, INFORME",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "owner_id": {
+                    "type": "string"
+                },
+                "owner_name": {
+                    "type": "string"
+                },
+                "pdf_url": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.InformeStatus"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "total_admin_fee": {
+                    "type": "number"
+                },
+                "total_gross": {
+                    "type": "number"
+                },
+                "total_net": {
+                    "type": "number"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.InformeStatus": {
+            "type": "string",
+            "enum": [
+                "PENDING",
+                "GENERATING",
+                "READY",
+                "ERROR"
+            ],
+            "x-enum-varnames": [
+                "InformeStatusPending",
+                "InformeStatusGenerating",
+                "InformeStatusReady",
+                "InformeStatusError"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Nfse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issue_date": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "string"
+                },
+                "pdf_url": {
+                    "type": "string"
+                },
+                "recipient_document": {
+                    "type": "string"
+                },
+                "recipient_name": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                },
+                "service_description": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.NfseStatus"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "xml_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.NfseStatus": {
+            "type": "string",
+            "enum": [
+                "DRAFT",
+                "ISSUED",
+                "CANCELLED",
+                "ERROR"
+            ],
+            "x-enum-varnames": [
+                "NfseStatusDraft",
+                "NfseStatusIssued",
+                "NfseStatusCancelled",
+                "NfseStatusError"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistory": {
+            "type": "object",
+            "properties": {
+                "file_url": {
+                    "type": "string"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistoryStatus"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "DIMOB, NFSE, INFORME",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.ReportHistoryStatus": {
+            "type": "string",
+            "enum": [
+                "READY",
+                "ERROR"
+            ],
+            "x-enum-varnames": [
+                "ReportHistoryStatusReady",
+                "ReportHistoryStatusError"
             ]
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_invoice.Invoice": {
@@ -2262,6 +3417,43 @@ const docTemplate = `{
                 "StatusCancelled"
             ]
         },
+        "github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard": {
+            "type": "object",
+            "properties": {
+                "aging_report": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.AgingBucket"
+                    }
+                },
+                "collection_stats": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.CollectionStats"
+                },
+                "stats": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.DelinquencyStats"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_service.ProcessResult": {
+            "type": "object",
+            "properties": {
+                "charges_marked_overdue": {
+                    "type": "integer"
+                },
+                "collections_created": {
+                    "type": "integer"
+                },
+                "collections_updated": {
+                    "type": "integer"
+                },
+                "late_fees_calculated": {
+                    "type": "integer"
+                },
+                "processed_at": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_api_handlers.AddActionRequest": {
             "type": "object",
             "required": [
@@ -2377,6 +3569,33 @@ const docTemplate = `{
                 }
             }
         },
+        "internal_api_handlers.CreateInvoiceRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "due_date",
+                "payer_id",
+                "reference_id",
+                "type"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "payer_id": {
+                    "type": "string"
+                },
+                "reference_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_invoice.Type"
+                }
+            }
+        },
         "internal_api_handlers.CreateTransferRequest": {
             "type": "object",
             "required": [
@@ -2419,6 +3638,51 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reference_month": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_handlers.GenerateDimobRequest": {
+            "type": "object",
+            "required": [
+                "year"
+            ],
+            "properties": {
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_api_handlers.GenerateInformesRequest": {
+            "type": "object",
+            "required": [
+                "year"
+            ],
+            "properties": {
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_api_handlers.IssueNfseRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "recipient_id",
+                "reference_month",
+                "service_description"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "recipient_id": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                },
+                "service_description": {
                     "type": "string"
                 }
             }

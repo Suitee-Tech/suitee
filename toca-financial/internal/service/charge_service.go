@@ -19,7 +19,10 @@ func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentServic
 }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
-	c := charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	c, err := charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create charge entity: %w", err)
+	}
 	
 	// Create Payment in AbacatePay automatically
 	req := domain.CreatePaymentRequest{
@@ -47,13 +50,16 @@ func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, o
 	return c, nil
 }
 
-func (s *ChargeService) GetByID(ctx context.Context, id string) (*charge.Charge, error) {
+func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	c, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
 		return nil, fmt.Errorf("charge not found")
+	}
+	if c.TenantID != tenantID {
+		return nil, fmt.Errorf("unauthorized")
 	}
 	return c, nil
 }
