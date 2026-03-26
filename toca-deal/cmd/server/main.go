@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/api/routes"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -56,6 +57,8 @@ func main() {
 		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
 		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
+		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "entity_id", Value: 1}, {Key: "entity_type", Value: 1}}},
+		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "category", Value: 1}}},
 		{Collection: "contract_templates", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 	}); err != nil {
 		log.Printf("Warning: Failed to ensure indexes: %v", err)
@@ -78,8 +81,22 @@ func main() {
 		eventBus = events.NewInMemoryEventBus()
 	}
 
+	// Setup Storage (local for dev, can swap with S3/GCS in production)
+	uploadDir := os.Getenv("UPLOAD_DIR")
+	if uploadDir == "" {
+		uploadDir = "./uploads"
+	}
+	uploadBaseURL := os.Getenv("UPLOAD_BASE_URL")
+	if uploadBaseURL == "" {
+		uploadBaseURL = "/uploads"
+	}
+	storageService, err := storage.NewLocalStorage(uploadDir, uploadBaseURL)
+	if err != nil {
+		log.Printf("Warning: Failed to initialize storage: %v. File uploads will be unavailable.", err)
+	}
+
 	// Setup Router
-	r := routes.SetupRouter(cfg, db, eventBus)
+	r := routes.SetupRouter(cfg, db, eventBus, storageService)
 
 	// Start Server
 	srv := &http.Server{
