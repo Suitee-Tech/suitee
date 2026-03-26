@@ -81,6 +81,57 @@ export function Inadimplencia() {
     }
   };
 
+  const handleGarantia = async () => {
+    if (!selectedItem) return;
+    setLoading(true);
+    try {
+      await updateCollection(selectedItem.collectionId, {
+        status: 'LEGAL_ACTION', // Usando LEGAL_ACTION para representar acionamento de garantia temporariamente
+        notes: "Garantia acionada"
+      });
+      toast.success("Garantia acionada com sucesso!");
+      closeModal();
+    } catch (error) {
+      toast.error("Erro ao acionar garantia.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRescisao = async () => {
+    if (!selectedItem) return;
+    setLoading(true);
+    try {
+      await updateCollection(selectedItem.collectionId, {
+        status: 'LEGAL_ACTION', // Usando LEGAL_ACTION para representar processo de rescisão
+        notes: "Processo de rescisão iniciado"
+      });
+      toast.success("Processo de rescisão iniciado!");
+      closeModal();
+    } catch (error) {
+      toast.error("Erro ao iniciar rescisão.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleJudicial = async () => {
+    if (!selectedItem) return;
+    setLoading(true);
+    try {
+      await updateCollection(selectedItem.collectionId, {
+        status: 'LEGAL_ACTION',
+        notes: "Processo judicial iniciado"
+      });
+      toast.success("Ação judicial registrada!");
+      closeModal();
+    } catch (error) {
+      toast.error("Erro ao registrar ação judicial.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const inadimplentesData: DisplayItem[] = useMemo(() => {
     let data = collections.map(c => ({
       id: c.contract_id,
@@ -599,8 +650,15 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">
-                      Acionar Garantia
+                    <button 
+                      onClick={handleGarantia}
+                      disabled={loading}
+                      className={clsx(
+                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        loading && "opacity-70 cursor-not-allowed"
+                      )}
+                    >
+                      {loading ? "Acionando..." : "Acionar Garantia"}
                     </button>
                   </div>
                 </>
@@ -669,8 +727,15 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">
-                      Registrar Processo
+                    <button 
+                      onClick={handleJudicial}
+                      disabled={loading}
+                      className={clsx(
+                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        loading && "opacity-70 cursor-not-allowed"
+                      )}
+                    >
+                      {loading ? "Registrando..." : "Registrar Processo"}
                     </button>
                   </div>
                 </>
@@ -841,8 +906,15 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button className="flex-[2] px-4 py-2.5 bg-rose-600 text-white text-sm font-bold rounded-xl hover:bg-rose-700 transition-colors shadow-md">
-                      Confirmar Encerramento
+                    <button 
+                      onClick={handleRescisao}
+                      disabled={loading}
+                      className={clsx(
+                        "flex-[2] px-4 py-2.5 bg-rose-600 text-white text-sm font-bold rounded-xl hover:bg-rose-700 transition-colors shadow-md",
+                        loading && "opacity-70 cursor-not-allowed"
+                      )}
+                    >
+                      {loading ? "Encerrando..." : "Confirmar Encerramento"}
                     </button>
                   </div>
                 </>
