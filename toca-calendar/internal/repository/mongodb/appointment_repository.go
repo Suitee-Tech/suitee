@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -13,11 +14,13 @@ import (
 )
 
 type appointmentRepository struct {
+	db         *mongo.Database
 	collection *mongo.Collection
 }
 
 func NewAppointmentRepository(db *mongo.Database) appointment.Repository {
 	return &appointmentRepository{
+		db:         db,
 		collection: db.Collection("appointments"),
 	}
 }
@@ -28,6 +31,17 @@ func (r *appointmentRepository) Create(ctx context.Context, appt *appointment.Ap
 
 	if appt.ID == "" {
 		return errors.New("appointment ID is required")
+	}
+
+	if appt.DisplayID == "" {
+		seqName := "appointment"
+		if appt.TenantID != "" {
+			seqName = appt.TenantID + "_appointment"
+		}
+		seq, err := database.NextSequence(ctx, r.db, seqName)
+		if err == nil {
+			appt.DisplayID = fmt.Sprintf("APT-%04d", seq)
+		}
 	}
 
 	_, err := r.collection.InsertOne(ctx, appt)

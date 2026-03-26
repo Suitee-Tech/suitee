@@ -419,8 +419,6 @@ export function Messages() {
     setIsLoading(true);
     fetchChannels().finally(() => setIsLoading(false));
     fetchMetrics();
-    const interval = setInterval(fetchChannels, 8000);
-    return () => clearInterval(interval);
   }, [fetchChannels, fetchMetrics]);
 
   // Poll messages for active channel

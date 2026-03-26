@@ -495,7 +495,10 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     availableFor: dto.available_for,
     interestedLeads: dto.interested_leads?.map(l => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
     activeDealId: dto.active_deal_id,
-    partnershipPortfolio: dto.partnership_portfolio
+    partnershipPortfolio: dto.partnership_portfolio,
+    publicationStatus: dto.publication_status || 'draft',
+    listingType: dto.listing_type || 'sale',
+    condition: dto.condition || 'used'
   };
 };
 
@@ -1525,10 +1528,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         title: updates.title !== undefined ? updates.title : oldProp.title,
         description: updates.description !== undefined ? updates.description : (oldProp.description || oldProp.title),
         status: propertyStatusMap[updates.status !== undefined ? updates.status : oldProp.status] || 'prospecting',
-        publication_status: 'draft', // Required by backend
-        property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment') as any, // Required
-        listing_type: 'sale', // Required
-        condition: 'used', // Required
+        publication_status: updates.publicationStatus !== undefined ? updates.publicationStatus : (oldProp.publicationStatus || 'draft'),
+        property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment') as any,
+        listing_type: updates.listingType !== undefined ? updates.listingType : (oldProp.listingType || 'sale'),
+        condition: updates.condition !== undefined ? updates.condition : (oldProp.condition || 'used'),
         address: updates.address ? {
           street: updates.address.street,
           number: updates.address.number,

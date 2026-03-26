@@ -3,6 +3,7 @@ import api from './api';
 /** Shape returned by the backend (snake_case) */
 interface ApiAppointmentRaw {
   id: string;
+  display_id?: string;
   title: string;
   date: string;
   time: string;
@@ -25,6 +26,7 @@ interface ApiAppointmentRaw {
 /** Frontend-friendly shape (camelCase) */
 export interface ApiAppointment {
   id: string;
+  displayId?: string;
   title: string;
   date: string;
   time: string;
@@ -82,6 +84,7 @@ export interface UpdateAppointmentDTO {
 function fromApi(raw: ApiAppointmentRaw): ApiAppointment {
   return {
     id: raw.id,
+    displayId: raw.display_id,
     title: raw.title,
     date: raw.date,
     time: raw.time,
