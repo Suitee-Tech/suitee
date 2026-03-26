@@ -49,7 +49,7 @@ func (h *DelinquencyHandler) GetDashboard(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  response.Response{data=[]charge.AgingBucket}
+// @Success      200  {object}  response.Response
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /delinquency/aging [get]
@@ -76,7 +76,7 @@ func (h *DelinquencyHandler) GetAgingReport(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  response.Response{data=charge.DelinquencyStats}
+// @Success      200  {object}  response.Response
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /delinquency/stats [get]

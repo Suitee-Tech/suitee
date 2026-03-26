@@ -1,0 +1,98 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/service"
+)
+
+// A simple mock repo for integration tests
+type mockChargeRepo struct {
+	charges map[string]*charge.Charge
+}
+
+func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
+	m.charges[c.ID] = c
+	return nil
+}
+func (m *mockChargeRepo) GetByID(ctx context.Context, id string) (*charge.Charge, error) {
+	c, ok := m.charges[id]
+	if !ok {
+		return nil, nil
+	}
+	return c, nil
+}
+func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error {
+	m.charges[c.ID] = c
+	return nil
+}
+func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
+func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, ids []string, status charge.Status) error {
+	return nil
+}
+func (m *mockChargeRepo) ListByIDs(ctx context.Context, ids []string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
+	return nil, nil
+}
+
+func TestChargeHandler_Create(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	svc := service.NewChargeService(repo, nil)
+	handler := NewChargeHandler(svc)
+
+	r := gin.Default()
+	// Mock tenant middleware
+	r.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "tenant-123")
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.POST("/charges", handler.Create)
+
+	reqBody := CreateChargeRequest{
+		ContractID:     "c-1",
+		TenantPartyID:  "t-1",
+		OwnerID:        "o-1",
+		PropertyID:     "p-1",
+		Type:           charge.TypeRent,
+		Description:    "Aluguel",
+		ReferenceMonth: "2024-01",
+		Amount:         1000.0,
+		DueDate:        time.Now().Add(time.Hour * 24),
+	}
+	body, _ := json.Marshal(reqBody)
+
+	req, _ := http.NewRequest("POST", "/charges", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}

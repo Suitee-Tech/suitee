@@ -1,6 +1,7 @@
 package charge
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,9 +45,9 @@ type Charge struct {
 	Discount       float64    `json:"discount" bson:"discount"`
 	TotalAmount    float64    `json:"total_amount" bson:"total_amount"`
 	DueDate        time.Time  `json:"due_date" bson:"due_date"`
-        PaymentURL     string     `json:"payment_url,omitempty" bson:"payment_url,omitempty"`
-        PaymentID      string     `json:"payment_id,omitempty" bson:"payment_id,omitempty"`
-        PaidAt         *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	PaymentURL     string     `json:"payment_url,omitempty" bson:"payment_url,omitempty"`
+	PaymentID      string     `json:"payment_id,omitempty" bson:"payment_id,omitempty"`
+	PaidAt         *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
 	PaidAmount     *float64   `json:"paid_amount,omitempty" bson:"paid_amount,omitempty"`
 	PaymentMethod  string     `json:"payment_method,omitempty" bson:"payment_method,omitempty"`
 	Status         Status     `json:"status" bson:"status"`
@@ -54,7 +55,14 @@ type Charge struct {
 	UpdatedAt      time.Time  `json:"updated_at" bson:"updated_at"`
 }
 
-func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) *Charge {
+func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*Charge, error) {
+	if amount <= 0 {
+		return nil, errors.New("amount must be greater than zero")
+	}
+	if tenantID == "" {
+		return nil, errors.New("tenant_id is required")
+	}
+
 	now := time.Now()
 	return &Charge{
 		ID:             uuid.New().String(),
@@ -72,15 +80,13 @@ func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, charge
 		Status:         StatusPending,
 		CreatedAt:      now,
 		UpdatedAt:      now,
-	}
+	}, nil
 }
 
 func (c *Charge) CalculateTotal() {
 	c.TotalAmount = c.Amount + c.LateFee + c.Interest - c.Discount
 }
 
-// CalculateLateFees calculates late fees and interest based on Brazilian standard rules.
-// Standard: 2% late fee + 1% monthly interest (pro-rata daily)
 func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
 	if c.Status == StatusPaid || c.Status == StatusCancelled {
 		return
@@ -89,7 +95,7 @@ func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float6
 		return
 	}
 
-	daysOverdue := int(time.Since(c.DueDate).Hours() / 24)
+	daysOverdue := int(time.Now().Sub(c.DueDate).Hours() / 24)
 	if daysOverdue <= 0 {
 		return
 	}
@@ -98,32 +104,64 @@ func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float6
 	c.LateFee = c.Amount * (lateFeePercent / 100)
 
 	// Interest: monthly rate pro-rata daily (typically 1% per month)
-	dailyRate := monthlyInterestPercent / 30 / 100
-	c.Interest = c.Amount * dailyRate * float64(daysOverdue)
+	dailyInterestRate := (monthlyInterestPercent / 100) / 30
+	c.Interest = c.Amount * dailyInterestRate * float64(daysOverdue)
 
 	c.CalculateTotal()
 }
 
-// DaysOverdue returns the number of days past due date
+func (c *Charge) Pay(amount float64, method string) error {
+	if c.Status == StatusPaid {
+		return errors.New("charge is already paid")
+	}
+	if c.Status == StatusCancelled {
+		return errors.New("cannot pay a cancelled charge")
+	}
+
+	if amount <= 0 {
+		return errors.New("payment amount must be greater than zero")
+	}
+
+	now := time.Now()
+	c.PaidAt = &now
+	c.PaidAmount = &amount
+	c.PaymentMethod = method
+	c.UpdatedAt = now
+
+	// Allow partial payments? For now we just mark as PAID if amount >= TotalAmount
+	if amount >= c.TotalAmount {
+		c.Status = StatusPaid
+	} else {
+		c.Status = StatusPartiallyPaid
+	}
+
+	return nil
+}
+
+func (c *Charge) Cancel() error {
+	if c.Status == StatusPaid {
+		return errors.New("cannot cancel a paid charge")
+	}
+	c.Status = StatusCancelled
+	c.UpdatedAt = time.Now()
+	return nil
+}
+
+func (c *Charge) MarkOverdue() error {
+if c.Status == StatusPaid || c.Status == StatusCancelled {
+return errors.New("cannot mark as overdue if paid or cancelled")
+}
+c.Status = StatusOverdue
+c.UpdatedAt = time.Now()
+return nil
+}
+
 func (c *Charge) DaysOverdue() int {
-	if c.Status == StatusPaid || c.Status == StatusCancelled {
-		return 0
-	}
-	if time.Now().Before(c.DueDate) {
-		return 0
-	}
-	return int(time.Since(c.DueDate).Hours() / 24)
+if c.Status == StatusPaid || c.Status == StatusCancelled {
+return 0
 }
-
-// IsOverdue returns true if the charge is past due and unpaid
-func (c *Charge) IsOverdue() bool {
-	return (c.Status == StatusPending || c.Status == StatusPartiallyPaid) && time.Now().After(c.DueDate)
+if time.Now().Before(c.DueDate) {
+return 0
 }
-
-// MarkOverdue transitions a pending charge to overdue status
-func (c *Charge) MarkOverdue() {
-	if c.Status == StatusPending || c.Status == StatusPartiallyPaid {
-		c.Status = StatusOverdue
-		c.UpdatedAt = time.Now()
-	}
+return int(time.Now().Sub(c.DueDate).Hours() / 24)
 }

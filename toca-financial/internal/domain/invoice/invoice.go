@@ -1,6 +1,7 @@
 package invoice
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,7 +41,20 @@ type Invoice struct {
 	TenantID    string     `json:"tenant_id" bson:"tenant_id"`
 }
 
-func New(referenceID, payerID string, amount float64, dueDate time.Time, invType Type, tenantID string) *Invoice {
+func New(referenceID, payerID string, amount float64, dueDate time.Time, invType Type, tenantID string) (*Invoice, error) {
+	if amount <= 0 {
+		return nil, errors.New("amount must be greater than zero")
+	}
+	if referenceID == "" {
+		return nil, errors.New("reference_id is required")
+	}
+	if payerID == "" {
+		return nil, errors.New("payer_id is required")
+	}
+	if tenantID == "" {
+		return nil, errors.New("tenant_id is required")
+	}
+
 	now := time.Now()
 	return &Invoice{
 		ID:          uuid.New().String(),
@@ -54,5 +68,40 @@ func New(referenceID, payerID string, amount float64, dueDate time.Time, invType
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		TenantID:    tenantID,
+	}, nil
+}
+
+func (i *Invoice) Pay() error {
+	if i.Status == StatusPaid {
+		return errors.New("invoice is already paid")
 	}
+	if i.Status == StatusCancelled {
+		return errors.New("cannot pay a cancelled invoice")
+	}
+	now := time.Now()
+	i.Status = StatusPaid
+	i.PaidAt = &now
+	i.UpdatedAt = now
+	return nil
+}
+
+func (i *Invoice) Cancel() error {
+	if i.Status == StatusPaid {
+		return errors.New("cannot cancel a paid invoice")
+	}
+	if i.Status == StatusCancelled {
+		return errors.New("invoice is already cancelled")
+	}
+	i.Status = StatusCancelled
+	i.UpdatedAt = time.Now()
+	return nil
+}
+
+func (i *Invoice) MarkOverdue() error {
+	if i.Status == StatusPaid || i.Status == StatusCancelled {
+		return errors.New("cannot mark as overdue if paid or cancelled")
+	}
+	i.Status = StatusOverdue
+	i.UpdatedAt = time.Now()
+	return nil
 }

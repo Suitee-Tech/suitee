@@ -87,6 +87,7 @@ func SetupRouter(
 
 	invoices := v1.Group("/invoices")
 	{
+		invoices.POST("", invHandler.Create)
 		invoices.GET("", invHandler.List)
 		invoices.GET("/:id", invHandler.GetByID)
 		invoices.POST("/:id/pay", invHandler.Pay)

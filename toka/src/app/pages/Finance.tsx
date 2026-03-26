@@ -141,9 +141,10 @@ export function Finance() {
           await invoiceService.pay(id);
           toast.success("Pagamento registrado com sucesso");
           loadInvoices();
-        } catch (error) {
+        } catch (error: any) {
           console.error("Failed to pay invoice", error);
-          toast.error("Erro ao registrar pagamento");
+          const errorMessage = error.response?.data?.message || "Erro ao registrar pagamento";
+          toast.error(errorMessage);
         }
       } else {
         toast.info("Apenas o status de pagamento pode ser atualizado via API por enquanto.");

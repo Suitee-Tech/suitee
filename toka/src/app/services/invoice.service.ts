@@ -17,6 +17,11 @@ export const invoiceService = {
     return response.data.data;
   },
 
+  create: async (data: { reference_id: string; payer_id: string; amount: number; due_date: string; type: string }): Promise<Invoice> => {
+    const response = await api.post<{ data: Invoice }>(INVOICE_SERVICE_URL, data);
+    return response.data.data;
+  },
+
   pay: async (id: string): Promise<Invoice> => {
     const response = await api.post<{ data: Invoice }>(`${INVOICE_SERVICE_URL}/${id}/pay`);
     return response.data.data;
