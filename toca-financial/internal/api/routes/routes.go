@@ -25,6 +25,7 @@ func SetupRouter(
 ) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
+	// Use standard Gin logger for now since we don't have a shared middleware package yet
 	r.Use(gin.Logger())
 
 	// Health check (no auth)
