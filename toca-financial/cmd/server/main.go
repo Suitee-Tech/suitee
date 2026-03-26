@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/api/routes"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-financial/internal/service"
@@ -41,11 +41,24 @@ func main() {
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
+	// Setup Logger
+	logger.Setup(logger.Config{
+		Level:  "info",
+		Format: "json",
+	})
+	logger.Info("Starting financial service", "port", cfg.Port)
+
+	// Context with cancellation
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	// Connect to Database
 	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name)
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		logger.Error("Failed to connect to database", "error", err)
+		os.Exit(1)
 	}
+	logger.Info("Connected to Database")
 	defer db.Close(context.Background())
 
 	// Ensure MongoDB indexes
@@ -66,7 +79,7 @@ func main() {
 		{Collection: "payments", Keys: bson.D{{Key: "transaction_id", Value: 1}}},
 		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 	}); err != nil {
-		log.Printf("Warning: Failed to ensure indexes: %v", err)
+		logger.Error("Failed to ensure MongoDB indexes", "error", err)
 	}
 
 	// Setup Services (needed for event handler)
@@ -91,25 +104,25 @@ func main() {
 	if cfg.RabbitMQ.URI != "" {
 		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
 		if err != nil {
-			log.Printf("Failed to connect to RabbitMQ: %v", err)
+			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {
 			defer rb.Close()
-			log.Println("Connected to RabbitMQ")
+			logger.Info("Connected to RabbitMQ")
 			eventBus = rb
 
 			// Register Handlers
 			dealHandler := service.NewDealEventHandler(commService)
 			if err := rb.SubscribeWithQueue("toca-financial.deal.converted", "deal.converted", dealHandler); err != nil {
-				log.Printf("Failed to subscribe to deal events: %v", err)
+				logger.Error("Failed to subscribe to deal events", "error", err)
 			} else {
-				log.Println("Subscribed to deal.converted")
+				logger.Info("Subscribed to deal.converted")
 			}
 
 			contractSignedHandler := service.NewContractSignedEventHandler(chargeService, transferService, txService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
-				log.Printf("Failed to subscribe to contract.signed events: %v", err)
+				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
-				log.Println("Subscribed to contract.signed")
+				logger.Info("Subscribed to contract.signed")
 			}
 		}
 	}
@@ -129,9 +142,9 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("Starting financial service on port %s", cfg.Port)
+		logger.Info("Starting financial service", "port", cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %s\n", err)
+			logger.Error("listen failed", "error", err)
 		}
 	}()
 
@@ -139,13 +152,13 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	log.Println("Shutting down server...")
+	logger.Info("Shutting down server...")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutdownCancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("Server forced to shutdown:", "error", err)
 	}
 
-	log.Println("Server exiting")
+	logger.Info("Server exiting")
 }

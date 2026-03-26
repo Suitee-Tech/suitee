@@ -133,6 +133,17 @@ export function Inadimplencia() {
         description: actionDesc
       });
       toast.success("Ação registrada com sucesso!");
+      
+      // Auto-trigger WhatsApp message generation intent
+      if (actionType === "Mensagem WhatsApp") {
+         const messageTemplate = `Olá ${selectedItem.inquilino}, identificamos uma pendência no valor de ${formatCurrency(selectedItem.valor)} referente ao contrato ${selectedItem.imovel}. Por favor, entre em contato conosco para regularização.`;
+         toast.info("Acesse a aba de Mensagens para enviar a cobrança ao cliente.", {
+            description: "O texto sugerido foi copiado para a área de transferência.",
+            duration: 8000,
+         });
+         navigator.clipboard.writeText(messageTemplate).catch(() => {});
+      }
+      
       closeModal();
       setActionDesc('');
     } catch (error) {
