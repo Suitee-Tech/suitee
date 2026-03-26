@@ -117,6 +117,141 @@ func (h *MessageHandler) GetChannel(c *gin.Context) {
 	response.Success(c, "Channel retrieved successfully", ch)
 }
 
+// UpdateChannelRequest holds the payload for updating a channel
+type UpdateChannelRequest struct {
+	Name        *string `json:"name"`
+	Description *string `json:"description"`
+}
+
+// UpdateChannel godoc
+// @Summary      Update a channel
+// @Description  Updates channel metadata (name, description)
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Channel ID"
+// @Param        request body handlers.UpdateChannelRequest true "Update Channel Request"
+// @Success      200  {object}  response.Response{data=message.Channel}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id} [patch]
+func (h *MessageHandler) UpdateChannel(c *gin.Context) {
+	channelID := c.Param("id")
+
+	var req UpdateChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	updates := make(map[string]interface{})
+	if req.Name != nil {
+		updates["name"] = *req.Name
+	}
+	if req.Description != nil {
+		updates["description"] = *req.Description
+	}
+
+	if len(updates) == 0 {
+		response.ValidationError(c, "no fields to update")
+		return
+	}
+
+	ch, err := h.service.UpdateChannel(c.Request.Context(), channelID, updates)
+	if err != nil {
+		if err.Error() == "channel not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channel updated successfully", ch)
+}
+
+// EditMessageRequest holds the payload for editing a message
+type EditMessageRequest struct {
+	Content string `json:"content" binding:"required"`
+}
+
+// EditMessage godoc
+// @Summary      Edit a message
+// @Description  Edits the content of a message (only by original sender)
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Param        request    body  handlers.EditMessageRequest true "Edit Message Request"
+// @Success      200  {object}  response.Response{data=message.Message}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId} [patch]
+func (h *MessageHandler) EditMessage(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+
+	var req EditMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	msg, err := h.service.EditMessage(c.Request.Context(), channelID, messageID, req.Content)
+	if err != nil {
+		switch err.Error() {
+		case "channel not found", "message not found":
+			response.NotFound(c, err.Error())
+		case "only the sender can edit this message":
+			response.Forbidden(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Message edited successfully", msg)
+}
+
+// DeleteMessage godoc
+// @Summary      Delete a message
+// @Description  Deletes a message from a channel (only by original sender)
+// @Tags         messages
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId} [delete]
+func (h *MessageHandler) DeleteMessage(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+
+	err := h.service.DeleteMessage(c.Request.Context(), channelID, messageID)
+	if err != nil {
+		switch err.Error() {
+		case "channel not found", "message not found":
+			response.NotFound(c, err.Error())
+		case "only the sender can delete this message":
+			response.Forbidden(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Message deleted successfully", nil)
+}
+
 // SendMessage godoc
 // @Summary      Send a message
 // @Description  Sends a message to a channel

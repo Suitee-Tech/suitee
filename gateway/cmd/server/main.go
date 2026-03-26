@@ -91,6 +91,8 @@ func main() {
 	r.Any("/api/v1/payments/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/webhooks", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/webhooks/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/fiscal", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/fiscal/*path", reverseProxy(financialServiceURL))
 
 	r.Any("/api/v1/leads", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/leads/*path", reverseProxy(crmServiceURL))

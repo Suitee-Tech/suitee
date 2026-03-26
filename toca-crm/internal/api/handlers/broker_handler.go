@@ -119,6 +119,33 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	response.Success(c, "Broker updated successfully", existing)
 }
 
+func (h *BrokerHandler) GetPerformance(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	b, err := h.repo.GetByID(c.Request.Context(), id)
+	if err != nil || b == nil {
+		response.NotFound(c, "broker not found")
+		return
+	}
+	if b.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	perf, err := h.repo.GetPerformance(c.Request.Context(), id, tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Broker performance retrieved successfully", perf)
+}
+
 func (h *BrokerHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
