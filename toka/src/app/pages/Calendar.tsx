@@ -461,7 +461,7 @@ export function Calendar() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Detalhes do Evento</h3>
-                  <p className="text-xs text-slate-500">{detailApt.id}</p>
+                  <p className="text-xs font-medium text-slate-500">{detailApt.displayId || detailApt.id}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -951,6 +951,9 @@ function ListView({ appointments, onClickEvent }: { appointments: Appointment[];
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1">
+                        <span className={clsx("text-xs font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600", a.status === "Cancelado" && "opacity-60")}>
+                          {a.displayId || 'APT-XXXX'}
+                        </span>
                         <span className={clsx("text-sm font-bold", a.status === "Cancelado" ? "text-slate-400 line-through" : "text-slate-900")}>
                           {a.title}
                         </span>

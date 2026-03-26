@@ -36,6 +36,7 @@ const (
 
 type Appointment struct {
 	ID          string   `json:"id" bson:"_id"`
+	DisplayID   string   `json:"display_id" bson:"display_id"`
 	TenantID    string   `json:"tenant_id" bson:"tenant_id"`
 	Title       string   `json:"title" bson:"title"`
 	Date        string   `json:"date" bson:"date"`               // YYYY-MM-DD

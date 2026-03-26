@@ -96,6 +96,8 @@ export interface Property {
   partnershipPortfolio?: boolean;
   documents?: { name: string; createdAt: string; status: string; type: string }[];
   publicationStatus?: 'draft' | 'published';
+  listingType?: 'sale' | 'rent' | 'exchange';
+  condition?: 'new' | 'used' | 'under_construction';
   views?: number;
   leadsGenerated?: number;
 }
