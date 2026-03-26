@@ -16,6 +16,17 @@ const (
 	StatusResolved            Status = "RESOLVED"
 )
 
+// CollectionStats represents collection case statistics
+type CollectionStats struct {
+	Active             int     `json:"active"`
+	Negotiated         int     `json:"negotiated"`
+	GuaranteeActivated int     `json:"guarantee_activated"`
+	Judicial           int     `json:"judicial"`
+	Resolved           int     `json:"resolved"`
+	TotalDebt          float64 `json:"total_debt"`
+	RecoveredAmount    float64 `json:"recovered_amount"`
+}
+
 type Action struct {
 	Date        time.Time `json:"date" bson:"date"`
 	Type        string    `json:"type" bson:"type"`
@@ -39,6 +50,24 @@ type Collection struct {
 	Notes            string     `json:"notes,omitempty" bson:"notes,omitempty"`
 	CreatedAt        time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at" bson:"updated_at"`
+}
+
+// AddCharge adds a charge ID to the collection if not already present
+func (c *Collection) AddCharge(chargeID string) {
+	for _, id := range c.ChargeIDs {
+		if id == chargeID {
+			return
+		}
+	}
+	c.ChargeIDs = append(c.ChargeIDs, chargeID)
+	c.UpdatedAt = time.Now()
+}
+
+// RecalculateDebt updates total debt and days overdue
+func (c *Collection) RecalculateDebt(totalDebt float64, maxDaysOverdue int) {
+	c.TotalDebt = totalDebt
+	c.DaysOverdue = maxDaysOverdue
+	c.UpdatedAt = time.Now()
 }
 
 func New(contractID, debtorID, debtorName, tenantID string, totalDebt float64, daysOverdue int, chargeIDs []string) *Collection {

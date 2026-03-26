@@ -41,10 +41,11 @@ type DisplayItem = {
 type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisao' | 'judicial';
 
 export function Inadimplencia() {
-  const { collections, addCollectionAction, updateCollection } = useCRM();
+  const { collections, addCollectionAction, updateCollection, processDelinquency } = useCRM();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
   const [selectedItem, setSelectedItem] = useState<DisplayItem | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
 
   // Form states
   const [actionType, setActionType] = useState('Ligação Telefônica');
@@ -152,6 +153,22 @@ export function Inadimplencia() {
     }
   };
 
+  const handleProcessDelinquency = async () => {
+    setIsProcessing(true);
+    try {
+      const result = await processDelinquency();
+      toast.success(
+        `Processamento concluído! ` +
+        `${result?.collections_created || 0} criados, ` +
+        `${result?.charges_marked_overdue || 0} cobranças atualizadas.`
+      );
+    } catch (error) {
+      toast.error("Erro ao processar inadimplência manualmente.");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   const renderModalHeader = (title: string, icon: React.ReactNode) => (
     <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between bg-white z-10">
       <div className="flex items-center gap-3">
@@ -199,6 +216,16 @@ export function Inadimplencia() {
             <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Gestão de Inadimplência</h1>
             <p className="text-sm text-slate-500 mt-1">Gerencie cobranças, garantias e processos judiciais de forma eficiente</p>
           </div>
+          <button 
+            onClick={handleProcessDelinquency}
+            disabled={isProcessing}
+            className={clsx(
+              "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-lg shadow-sm transition-colors",
+              isProcessing ? "bg-slate-100 text-slate-400 cursor-not-allowed" : "bg-indigo-600 text-white hover:bg-indigo-700"
+            )}
+          >
+            {isProcessing ? "Processando..." : "Processar Inadimplência"}
+          </button>
         </div>
       </div>
 

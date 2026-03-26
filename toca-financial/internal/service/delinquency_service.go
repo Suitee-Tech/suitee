@@ -1,0 +1,448 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
+)
+
+// DelinquencyConfig holds configuration for the delinquency engine
+type DelinquencyConfig struct {
+	// LateFeePercent is the flat late fee percentage (Brazilian default: 2%)
+	LateFeePercent float64
+	// MonthlyInterestPercent is the monthly interest rate (Brazilian default: 1%)
+	MonthlyInterestPercent float64
+	// AutoCreateCollectionAfterDays creates a collection case after N days overdue
+	AutoCreateCollectionAfterDays int
+	// ProcessInterval is how often the engine runs
+	ProcessInterval time.Duration
+}
+
+// DefaultDelinquencyConfig returns Brazilian standard defaults
+func DefaultDelinquencyConfig() DelinquencyConfig {
+	return DelinquencyConfig{
+		LateFeePercent:                2.0,
+		MonthlyInterestPercent:        1.0,
+		AutoCreateCollectionAfterDays: 5,
+		ProcessInterval:               1 * time.Hour,
+	}
+}
+
+// DelinquencyService is the core delinquency management engine
+type DelinquencyService struct {
+	chargeRepo     charge.RepositoryInterface
+	collectionRepo collection.RepositoryInterface
+	eventBus       events.EventBus
+	config         DelinquencyConfig
+
+	stopCh  chan struct{}
+	mu      sync.Mutex
+	running bool
+}
+
+// DelinquencyDashboard contains all dashboard data for the frontend
+type DelinquencyDashboard struct {
+	Stats           *charge.DelinquencyStats   `json:"stats"`
+	AgingReport     []charge.AgingBucket       `json:"aging_report"`
+	CollectionStats *collection.CollectionStats `json:"collection_stats"`
+}
+
+// ProcessResult contains the result of a delinquency processing run
+type ProcessResult struct {
+	ChargesMarkedOverdue int       `json:"charges_marked_overdue"`
+	LateFessCalculated   int       `json:"late_fees_calculated"`
+	CollectionsCreated   int       `json:"collections_created"`
+	CollectionsUpdated   int       `json:"collections_updated"`
+	ProcessedAt          time.Time `json:"processed_at"`
+}
+
+// ChargeOverdueEvent is published when a charge becomes overdue
+type ChargeOverdueEvent struct {
+	ChargeID    string    `json:"charge_id"`
+	ContractID  string    `json:"contract_id"`
+	TenantID    string    `json:"tenant_id"`
+	DebtorID    string    `json:"debtor_id"`
+	Amount      float64   `json:"amount"`
+	TotalAmount float64   `json:"total_amount"`
+	DaysOverdue int       `json:"days_overdue"`
+	DueDate     time.Time `json:"due_date"`
+}
+
+func (e ChargeOverdueEvent) Name() string         { return "charge.overdue" }
+func (e ChargeOverdueEvent) Payload() interface{} { return e }
+
+// CollectionCreatedEvent is published when a collection case is auto-created
+type CollectionCreatedEvent struct {
+	CollectionID string  `json:"collection_id"`
+	ContractID   string  `json:"contract_id"`
+	TenantID     string  `json:"tenant_id"`
+	DebtorID     string  `json:"debtor_id"`
+	TotalDebt    float64 `json:"total_debt"`
+	DaysOverdue  int     `json:"days_overdue"`
+	ChargeCount  int     `json:"charge_count"`
+}
+
+func (e CollectionCreatedEvent) Name() string         { return "collection.created" }
+func (e CollectionCreatedEvent) Payload() interface{} { return e }
+
+func NewDelinquencyService(
+	chargeRepo charge.RepositoryInterface,
+	collectionRepo collection.RepositoryInterface,
+	eventBus events.EventBus,
+	config DelinquencyConfig,
+) *DelinquencyService {
+	return &DelinquencyService{
+		chargeRepo:     chargeRepo,
+		collectionRepo: collectionRepo,
+		eventBus:       eventBus,
+		config:         config,
+		stopCh:         make(chan struct{}),
+	}
+}
+
+// Start begins the background delinquency processing loop
+func (s *DelinquencyService) Start() {
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return
+	}
+	s.running = true
+	s.mu.Unlock()
+
+	go func() {
+		log.Println("[Delinquency Engine] Started")
+		// Run immediately on start
+		result, err := s.ProcessOverdueCharges(context.Background())
+		if err != nil {
+			log.Printf("[Delinquency Engine] Initial processing error: %v", err)
+		} else {
+			log.Printf("[Delinquency Engine] Initial run: %d overdue, %d fees, %d collections created",
+				result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
+		}
+
+		ticker := time.NewTicker(s.config.ProcessInterval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ticker.C:
+				result, err := s.ProcessOverdueCharges(context.Background())
+				if err != nil {
+					log.Printf("[Delinquency Engine] Processing error: %v", err)
+				} else {
+					log.Printf("[Delinquency Engine] Processed: %d overdue, %d fees, %d collections",
+						result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
+				}
+			case <-s.stopCh:
+				log.Println("[Delinquency Engine] Stopped")
+				return
+			}
+		}
+	}()
+}
+
+// Stop stops the background processing loop
+func (s *DelinquencyService) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		close(s.stopCh)
+		s.running = false
+	}
+}
+
+// ProcessOverdueCharges is the main processing function that:
+// 1. Finds all pending charges past due
+// 2. Marks them as OVERDUE
+// 3. Calculates late fees and interest
+// 4. Creates or updates collection cases
+func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*ProcessResult, error) {
+	result := &ProcessResult{ProcessedAt: time.Now()}
+
+	// 1. Find all pending charges past due date
+	pendingCharges, err := s.chargeRepo.ListPendingPastDue(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list pending past due charges: %w", err)
+	}
+
+	if len(pendingCharges) == 0 {
+		return result, nil
+	}
+
+	// 2. Process each charge
+	overdueIDs := make([]string, 0)
+	for _, c := range pendingCharges {
+		// Mark as overdue
+		c.MarkOverdue()
+		overdueIDs = append(overdueIDs, c.ID)
+		result.ChargesMarkedOverdue++
+
+		// Calculate late fees
+		c.CalculateLateFees(s.config.LateFeePercent, s.config.MonthlyInterestPercent)
+		result.LateFessCalculated++
+
+		// Update charge with new status and fees
+		if err := s.chargeRepo.Update(ctx, c); err != nil {
+			log.Printf("[Delinquency Engine] Failed to update charge %s: %v", c.ID, err)
+			continue
+		}
+
+		// Publish overdue event
+		if s.eventBus != nil {
+			event := ChargeOverdueEvent{
+				ChargeID:    c.ID,
+				ContractID:  c.ContractID,
+				TenantID:    c.TenantID,
+				DebtorID:    c.TenantPartyID,
+				Amount:      c.Amount,
+				TotalAmount: c.TotalAmount,
+				DaysOverdue: c.DaysOverdue(),
+				DueDate:     c.DueDate,
+			}
+			if err := s.eventBus.Publish(ctx, event); err != nil {
+				log.Printf("[Delinquency Engine] Failed to publish overdue event for charge %s: %v", c.ID, err)
+			}
+		}
+
+		// 3. Auto-create or update collection case if past threshold
+		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
+			if err := s.ensureCollectionCase(ctx, c, result); err != nil {
+				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
+			}
+		}
+	}
+
+	return result, nil
+}
+
+// ensureCollectionCase creates a new collection case or adds the charge to an existing one
+func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge.Charge, result *ProcessResult) error {
+	// Check if charge is already in a collection
+	existing, err := s.collectionRepo.FindByChargeID(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+
+	if existing != nil {
+		// Update existing collection
+		existing.AddCharge(c.ID)
+
+		// Recalculate: fetch all charges in this collection
+		charges, err := s.chargeRepo.ListByIDs(ctx, existing.ChargeIDs)
+		if err == nil {
+			totalDebt := 0.0
+			maxDays := 0
+			for _, ch := range charges {
+				if ch.Status != charge.StatusPaid && ch.Status != charge.StatusCancelled {
+					totalDebt += ch.TotalAmount
+					days := ch.DaysOverdue()
+					if days > maxDays {
+						maxDays = days
+					}
+				}
+			}
+			existing.RecalculateDebt(totalDebt, maxDays)
+		}
+
+		if err := s.collectionRepo.Update(ctx, existing); err != nil {
+			return err
+		}
+		result.CollectionsUpdated++
+		return nil
+	}
+
+	// Check if debtor already has an active collection for this contract
+	activeByDebtor, err := s.collectionRepo.FindActiveByDebtor(ctx, c.TenantPartyID, c.TenantID)
+	if err != nil {
+		return err
+	}
+
+	if activeByDebtor != nil && activeByDebtor.ContractID == c.ContractID {
+		// Add charge to existing debtor collection
+		activeByDebtor.AddCharge(c.ID)
+		activeByDebtor.TotalDebt += c.TotalAmount
+		if c.DaysOverdue() > activeByDebtor.DaysOverdue {
+			activeByDebtor.DaysOverdue = c.DaysOverdue()
+		}
+		if err := s.collectionRepo.Update(ctx, activeByDebtor); err != nil {
+			return err
+		}
+		result.CollectionsUpdated++
+		return nil
+	}
+
+	// Create new collection case
+	coll := collection.New(
+		c.ContractID,
+		c.TenantPartyID,
+		c.TenantPartyID, // debtor_name - using ID as fallback, real name would come from CRM
+		c.TenantID,
+		c.TotalAmount,
+		c.DaysOverdue(),
+		[]string{c.ID},
+	)
+
+	if err := s.collectionRepo.Create(ctx, coll); err != nil {
+		return err
+	}
+	result.CollectionsCreated++
+
+	// Publish collection created event
+	if s.eventBus != nil {
+		event := CollectionCreatedEvent{
+			CollectionID: coll.ID,
+			ContractID:   c.ContractID,
+			TenantID:     c.TenantID,
+			DebtorID:     c.TenantPartyID,
+			TotalDebt:    c.TotalAmount,
+			DaysOverdue:  c.DaysOverdue(),
+			ChargeCount:  1,
+		}
+		if err := s.eventBus.Publish(ctx, event); err != nil {
+			log.Printf("[Delinquency Engine] Failed to publish collection event: %v", err)
+		}
+	}
+
+	return nil
+}
+
+// ── Dashboard & Analytics ──
+
+// GetDashboard returns the complete delinquency dashboard for a tenant
+func (s *DelinquencyService) GetDashboard(ctx context.Context, tenantID string) (*DelinquencyDashboard, error) {
+	dashboard := &DelinquencyDashboard{}
+
+	// Get charge delinquency stats
+	stats, err := s.chargeRepo.GetDelinquencyStats(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get delinquency stats: %w", err)
+	}
+	dashboard.Stats = stats
+
+	// Get aging report
+	aging, err := s.chargeRepo.AgingReport(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get aging report: %w", err)
+	}
+	dashboard.AgingReport = aging
+
+	// Get collection stats
+	collStats, err := s.collectionRepo.GetStats(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get collection stats: %w", err)
+	}
+	dashboard.CollectionStats = collStats
+
+	// Fill in active collections count
+	if stats != nil && collStats != nil {
+		stats.ActiveCollections = collStats.Active
+	}
+
+	return dashboard, nil
+}
+
+// GetAgingReport returns the aging report for a tenant
+func (s *DelinquencyService) GetAgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {
+	return s.chargeRepo.AgingReport(ctx, tenantID)
+}
+
+// GetDelinquencyStats returns KPI stats for a tenant
+func (s *DelinquencyService) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
+	stats, err := s.chargeRepo.GetDelinquencyStats(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	collStats, err := s.collectionRepo.GetStats(ctx, tenantID)
+	if err == nil && collStats != nil {
+		stats.ActiveCollections = collStats.Active
+	}
+
+	return stats, nil
+}
+
+// ProcessManualTrigger allows a manual trigger of the delinquency engine for a specific tenant
+func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID string) (*ProcessResult, error) {
+	result := &ProcessResult{ProcessedAt: time.Now()}
+
+	// Get overdue charges for this tenant
+	overdueCharges, err := s.chargeRepo.ListOverdue(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, c := range overdueCharges {
+		if c.Status == charge.StatusPending {
+			c.MarkOverdue()
+			result.ChargesMarkedOverdue++
+		}
+
+		c.CalculateLateFees(s.config.LateFeePercent, s.config.MonthlyInterestPercent)
+		result.LateFessCalculated++
+
+		if err := s.chargeRepo.Update(ctx, c); err != nil {
+			log.Printf("[Delinquency Engine] Failed to update charge %s: %v", c.ID, err)
+			continue
+		}
+
+		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
+			if err := s.ensureCollectionCase(ctx, c, result); err != nil {
+				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
+			}
+		}
+	}
+
+	return result, nil
+}
+
+// ResolveChargePayment handles when a charge gets paid, potentially resolving collection cases
+func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, chargeID string) error {
+	// Find collection containing this charge
+	coll, err := s.collectionRepo.FindByChargeID(ctx, chargeID)
+	if err != nil || coll == nil {
+		return err // No collection for this charge
+	}
+
+	// Check if all charges in collection are now paid
+	charges, err := s.chargeRepo.ListByIDs(ctx, coll.ChargeIDs)
+	if err != nil {
+		return err
+	}
+
+	allPaid := true
+	totalDebt := 0.0
+	maxDays := 0
+	for _, c := range charges {
+		if c.Status != charge.StatusPaid && c.Status != charge.StatusCancelled {
+			allPaid = false
+			totalDebt += c.TotalAmount
+			days := c.DaysOverdue()
+			if days > maxDays {
+				maxDays = days
+			}
+		}
+	}
+
+	if allPaid {
+		coll.Status = collection.StatusResolved
+		coll.TotalDebt = 0
+		action := collection.Action{
+			Date:        time.Now(),
+			Type:        "auto_resolved",
+			Description: "Todas as cobranças foram pagas. Caso resolvido automaticamente.",
+			UserID:      "system",
+		}
+		coll.Actions = append(coll.Actions, action)
+	} else {
+		coll.RecalculateDebt(totalDebt, maxDays)
+	}
+
+	return s.collectionRepo.Update(ctx, coll)
+}
