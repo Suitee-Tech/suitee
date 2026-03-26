@@ -20,25 +20,36 @@ func NewDocumentHandler(svc *service.DocumentService) *DocumentHandler {
 	return &DocumentHandler{service: svc}
 }
 
+// ── Request DTOs ──
+
 type CreateDocumentRequest struct {
-	ContractID string                    `json:"contract_id" binding:"required"`
 	Name       string                    `json:"name" binding:"required"`
 	Category   document.Category         `json:"category" binding:"required"`
 	FileType   string                    `json:"file_type" binding:"required"`
 	FileSize   int64                     `json:"file_size"`
+	ContractID string                    `json:"contract_id,omitempty"`
+	EntityID   string                    `json:"entity_id,omitempty"`
+	EntityType document.EntityType       `json:"entity_type,omitempty"`
+	Source     document.Source           `json:"source,omitempty"`
 	ExpiresAt  *time.Time                `json:"expires_at,omitempty"`
 	Notes      string                    `json:"notes,omitempty"`
+	Tags       []string                  `json:"tags,omitempty"`
 	Signers    []document.DocumentSigner `json:"signers,omitempty"`
 }
 
 type UpdateDocumentRequest struct {
-	Name      string                    `json:"name,omitempty"`
-	Category  document.Category         `json:"category,omitempty"`
-	Status    document.DocumentStatus   `json:"status,omitempty"`
-	ExpiresAt *time.Time                `json:"expires_at,omitempty"`
-	Notes     string                    `json:"notes,omitempty"`
-	Signers   []document.DocumentSigner `json:"signers,omitempty"`
+	Name       string                    `json:"name,omitempty"`
+	Category   document.Category         `json:"category,omitempty"`
+	Status     document.DocumentStatus   `json:"status,omitempty"`
+	EntityID   string                    `json:"entity_id,omitempty"`
+	EntityType document.EntityType       `json:"entity_type,omitempty"`
+	ExpiresAt  *time.Time                `json:"expires_at,omitempty"`
+	Notes      string                    `json:"notes,omitempty"`
+	Tags       []string                  `json:"tags,omitempty"`
+	Signers    []document.DocumentSigner `json:"signers,omitempty"`
 }
+
+// ── Create (JSON metadata) ──
 
 func (h *DocumentHandler) Create(c *gin.Context) {
 	var req CreateDocumentRequest
@@ -54,9 +65,24 @@ func (h *DocumentHandler) Create(c *gin.Context) {
 	}
 
 	userID, _ := context.GetAccountID(c.Request.Context())
-	d := document.New(req.ContractID, req.Name, req.Category, req.FileType, req.FileSize, userID, tenantID)
+	d := document.New(req.Name, req.Category, req.FileType, req.FileSize, userID, tenantID)
+
+	// Link to entity
+	if req.EntityID != "" && req.EntityType != "" {
+		d.LinkToEntity(req.EntityID, req.EntityType)
+	}
+	// Legacy contract_id support
+	if req.ContractID != "" {
+		d.LinkToContract(req.ContractID)
+	}
+	if req.Source != "" {
+		d.Source = req.Source
+	}
 	d.ExpiresAt = req.ExpiresAt
 	d.Notes = req.Notes
+	if req.Tags != nil {
+		d.Tags = req.Tags
+	}
 	if req.Signers != nil {
 		d.Signers = req.Signers
 	}
@@ -69,15 +95,139 @@ func (h *DocumentHandler) Create(c *gin.Context) {
 	response.Created(c, "Document created successfully", d)
 }
 
+// ── Upload (multipart file + metadata) ──
+
+func (h *DocumentHandler) Upload(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	userID, _ := context.GetAccountID(c.Request.Context())
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.ValidationError(c, "file is required: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	// Read optional form fields
+	name := c.PostForm("name")
+	if name == "" {
+		name = header.Filename
+	}
+	category := document.Category(c.DefaultPostForm("category", string(document.CategoryOutros)))
+	contractID := c.PostForm("contract_id")
+	entityID := c.PostForm("entity_id")
+	entityType := document.EntityType(c.PostForm("entity_type"))
+	source := document.Source(c.DefaultPostForm("source", string(document.SourceManual)))
+	notes := c.PostForm("notes")
+
+	d := document.New(name, category, contentType, header.Size, userID, tenantID)
+	d.Source = source
+	d.Notes = notes
+
+	if entityID != "" && entityType != "" {
+		d.LinkToEntity(entityID, entityType)
+	}
+	if contractID != "" {
+		d.LinkToContract(contractID)
+	}
+
+	// Upload the file to storage
+	if err := h.service.Upload(c.Request.Context(), d, header.Filename, contentType, header.Size, file); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	// Persist document metadata
+	if err := h.service.Create(c.Request.Context(), d); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Document uploaded successfully", d)
+}
+
+// ── Upload to existing document ──
+
+func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.ValidationError(c, "file is required: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	if err := h.service.Upload(c.Request.Context(), existing, header.Filename, contentType, header.Size, file); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "File uploaded to document successfully", existing)
+}
+
+// ── Download (redirect to file URL) ──
+
+func (h *DocumentHandler) Download(c *gin.Context) {
+	id := c.Param("id")
+
+	url, err := h.service.GetFileURL(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+
+	c.Redirect(http.StatusTemporaryRedirect, url)
+}
+
+// ── Get by ID ──
+
 func (h *DocumentHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
 	d, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		response.NotFound(c, err.Error())
 		return
 	}
 	response.Success(c, "Document retrieved successfully", d)
 }
+
+// ── Update metadata ──
 
 func (h *DocumentHandler) Update(c *gin.Context) {
 	id := c.Param("id")
@@ -95,7 +245,7 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 
 	existing, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		response.NotFound(c, err.Error())
 		return
 	}
 
@@ -113,11 +263,17 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 	if req.Status != "" {
 		existing.Status = req.Status
 	}
+	if req.EntityID != "" && req.EntityType != "" {
+		existing.LinkToEntity(req.EntityID, req.EntityType)
+	}
 	if req.ExpiresAt != nil {
 		existing.ExpiresAt = req.ExpiresAt
 	}
 	if req.Notes != "" {
 		existing.Notes = req.Notes
+	}
+	if req.Tags != nil {
+		existing.Tags = req.Tags
 	}
 	if req.Signers != nil {
 		existing.Signers = req.Signers
@@ -130,6 +286,8 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 
 	response.Success(c, "Document updated successfully", existing)
 }
+
+// ── Delete ──
 
 func (h *DocumentHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
@@ -147,18 +305,21 @@ func (h *DocumentHandler) Delete(c *gin.Context) {
 	response.Success(c, "Document deleted successfully", nil)
 }
 
-func (h *DocumentHandler) List(c *gin.Context) {
-	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
-	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	contractID := c.Query("contract_id")
+// ── List with filters ──
 
+func (h *DocumentHandler) List(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
-	if contractID != "" {
+	contractID := c.Query("contract_id")
+	entityID := c.Query("entity_id")
+	entityType := c.Query("entity_type")
+
+	// Shortcut: list by contract (backward compat)
+	if contractID != "" && entityID == "" {
 		docs, err := h.service.ListByContract(c.Request.Context(), contractID, tenantID)
 		if err != nil {
 			response.InternalServerError(c, err.Error())
@@ -168,7 +329,35 @@ func (h *DocumentHandler) List(c *gin.Context) {
 		return
 	}
 
-	docs, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
+	// Shortcut: list by entity
+	if entityID != "" && entityType != "" {
+		docs, err := h.service.ListByEntity(c.Request.Context(), entityID, document.EntityType(entityType), tenantID)
+		if err != nil {
+			response.InternalServerError(c, err.Error())
+			return
+		}
+		response.Success(c, "Documents retrieved successfully", docs)
+		return
+	}
+
+	// Full list with filters
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+
+	filters := document.ListFilters{
+		ContractID: contractID,
+		EntityID:   entityID,
+		Category:   document.Category(c.Query("category")),
+		Status:     document.DocumentStatus(c.Query("status")),
+		Source:     document.Source(c.Query("source")),
+		Limit:      limit,
+		Offset:     offset,
+	}
+	if entityType != "" {
+		filters.EntityType = document.EntityType(entityType)
+	}
+
+	docs, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -176,4 +365,86 @@ func (h *DocumentHandler) List(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Documents retrieved successfully", docs, page, int(limit), total)
+}
+
+// ── Search ──
+
+func (h *DocumentHandler) Search(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	query := c.Query("q")
+	if query == "" {
+		response.ValidationError(c, "query parameter 'q' is required")
+		return
+	}
+
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+
+	docs, total, err := h.service.Search(c.Request.Context(), tenantID, query, limit, offset)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Documents found", docs, page, int(limit), total)
+}
+
+// ── Create new version ──
+
+func (h *DocumentHandler) CreateVersion(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	userID, _ := context.GetAccountID(c.Request.Context())
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.ValidationError(c, "file is required: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	newDoc, err := h.service.CreateVersion(c.Request.Context(), id, tenantID, header.Filename, contentType, header.Size, file, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "New document version created", newDoc)
+}
+
+// ── List by entity (convenience endpoint) ──
+
+func (h *DocumentHandler) ListByEntity(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	entityType := document.EntityType(c.Param("entityType"))
+	entityID := c.Param("entityId")
+
+	docs, err := h.service.ListByEntity(c.Request.Context(), entityID, entityType, tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Documents retrieved successfully", docs)
 }

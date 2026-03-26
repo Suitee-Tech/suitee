@@ -8,6 +8,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/storage"
 	_ "github.com/oginoino/toca/toca-deal/docs"
 	"github.com/oginoino/toca/toca-deal/internal/api/handlers"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
@@ -16,7 +17,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
@@ -25,6 +26,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	r.Any("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-deal"})
 	})
+
+	// Serve uploaded files (static)
+	r.Static("/uploads", "./uploads")
 
 	// Dependencies
 	dealRepo := mongodb.NewDealRepository(db.DB)
@@ -36,7 +40,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	contractHandler := handlers.NewContractHandler(contractService)
 
 	docRepo := mongodb.NewDocumentRepository(db.DB)
-	docService := service.NewDocumentService(docRepo)
+	docService := service.NewDocumentService(docRepo, storageService)
 	docHandler := handlers.NewDocumentHandler(docService)
 
 	templateRepo := mongodb.NewTemplateRepository(db.DB)
@@ -107,13 +111,27 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		templates.DELETE("/:id", templateHandler.Delete)
 	}
 
+	// ── Documents: centralized single source of truth ──
 	documents := v1.Group("/documents")
 	{
+		// CRUD
 		documents.POST("", docHandler.Create)
 		documents.GET("", docHandler.List)
+		documents.GET("/search", docHandler.Search)
 		documents.GET("/:id", docHandler.GetByID)
 		documents.PUT("/:id", docHandler.Update)
 		documents.DELETE("/:id", docHandler.Delete)
+
+		// File operations
+		documents.POST("/upload", docHandler.Upload)
+		documents.POST("/:id/upload", docHandler.UploadToExisting)
+		documents.GET("/:id/download", docHandler.Download)
+
+		// Versioning
+		documents.POST("/:id/versions", docHandler.CreateVersion)
+
+		// Entity-scoped listing
+		documents.GET("/entity/:entityType/:entityId", docHandler.ListByEntity)
 	}
 
 	return r
