@@ -87,6 +87,8 @@ func main() {
 	r.Any("/api/v1/transfers/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/collections", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/collections/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/delinquency", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/delinquency/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/payments", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/payments/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/webhooks", reverseProxy(financialServiceURL))
