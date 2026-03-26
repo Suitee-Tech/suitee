@@ -32,10 +32,10 @@ type PaymentCustomer struct {
 }
 
 type Payment struct {
-	ID            bson.ObjectID   `json:"id" bson:"_id,omitempty"`
-	TenantID      string          `json:"tenant_id" bson:"tenant_id"`
-	TransactionID string          `json:"transaction_id" bson:"transaction_id"` // AbacatePay ID
-	Amount        int64           `json:"amount" bson:"amount"`                 // In cents
+	ID            bson.ObjectID `json:"id" bson:"_id,omitempty"`
+	TenantID      string        `json:"tenant_id" bson:"tenant_id"`
+	TransactionID string        `json:"transaction_id" bson:"transaction_id"` // AbacatePay ID
+	Amount        int64         `json:"amount" bson:"amount"`                 // In cents
 	Method        PaymentMethod   `json:"method" bson:"method"`
 	Status        PaymentStatus   `json:"status" bson:"status"`
 	Description   string          `json:"description" bson:"description"`

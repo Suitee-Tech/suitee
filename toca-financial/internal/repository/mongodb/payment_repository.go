@@ -21,9 +21,10 @@ func NewPaymentRepository(db *mongo.Database) *PaymentRepository {
 }
 
 func (r *PaymentRepository) Create(ctx context.Context, payment *domain.Payment) error {
-	if payment.ID.IsZero() {
-		payment.ID = bson.NewObjectID()
-	}
+	payment.ID = bson.NewObjectID()
+	payment.CreatedAt = time.Now()
+	payment.UpdatedAt = time.Now()
+
 	_, err := r.collection.InsertOne(ctx, payment)
 	return err
 }
@@ -68,7 +69,7 @@ func (r *PaymentRepository) UpdateStatus(ctx context.Context, id string, status 
 	res, err := r.collection.UpdateOne(
 		ctx,
 		bson.M{"_id": objID},
-		bson.M{"$set": bson.M{"status": status, "updated_at": bson.NewDateTimeFromTime(timeNow())}},
+		bson.M{"$set": bson.M{"status": status, "updated_at": timeNow()}},
 	)
 	if err != nil {
 		return err
