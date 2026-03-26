@@ -84,48 +84,29 @@ class FiscalService {
   // ── Calendar ──
 
   async getCalendar(year?: number) {
-    try {
-      const params: Record<string, string> = {};
-      if (year) params.year = String(year);
-      const response = await api.get<{ data: FiscalDeadlineDTO[] }>(`${this.baseUrl}/calendar`, { params });
-      return response.data;
-    } catch (error) {
-      // Mock fallback
-      return { data: [] };
-    }
+    const params: Record<string, string> = {};
+    if (year) params.year = String(year);
+    const response = await api.get<{ data: FiscalDeadlineDTO[] }>(`${this.baseUrl}/calendar`, { params });
+    return response.data;
   }
 
   // ── DIMOB ──
 
   async getDimobStatus(year: number) {
-    try {
-      const response = await api.get<{ data: DimobReportDTO }>(`${this.baseUrl}/dimob/${year}`);
-      return response.data;
-    } catch (error) {
-      // Mock fallback
-      return { data: { id: 'mock', year, status: 'READY', total_rentals: 0, total_sales: 0, total_amount: 0, created_at: new Date().toISOString(), tenant_id: 'mock' } as DimobReportDTO };
-    }
+    const response = await api.get<{ data: DimobReportDTO }>(`${this.baseUrl}/dimob/${year}`);
+    return response.data;
   }
 
   async generateDimob(year: number) {
-    try {
-      const response = await api.post<{ data: DimobReportDTO }>(`${this.baseUrl}/dimob/generate`, { year });
-      return response.data;
-    } catch (error) {
-      // Mock fallback
-      return { data: { id: 'mock', year, status: 'GENERATING', total_rentals: 0, total_sales: 0, total_amount: 0, created_at: new Date().toISOString(), tenant_id: 'mock' } as DimobReportDTO };
-    }
+    const response = await api.post<{ data: DimobReportDTO }>(`${this.baseUrl}/dimob/generate`, { year });
+    return response.data;
   }
 
   // ── NFS-e ──
 
   async listNfse(params?: { month?: string; status?: string; limit?: number; offset?: number }) {
-    try {
-      const response = await api.get<{ data: NfseDTO[]; meta: any }>(`${this.baseUrl}/nfse`, { params });
-      return response.data;
-    } catch (error) {
-      return { data: [], meta: {} };
-    }
+    const response = await api.get<{ data: NfseDTO[]; meta: any }>(`${this.baseUrl}/nfse`, { params });
+    return response.data;
   }
 
   async issueNfse(data: IssueNfseDTO) {
@@ -136,34 +117,22 @@ class FiscalService {
   // ── Informe de Rendimentos ──
 
   async listInformes(year?: number) {
-    try {
-      const params: Record<string, string> = {};
-      if (year) params.year = String(year);
-      const response = await api.get<{ data: InformeDTO[] }>(`${this.baseUrl}/informes`, { params });
-      return response.data;
-    } catch (error) {
-      return { data: [] };
-    }
+    const params: Record<string, string> = {};
+    if (year) params.year = String(year);
+    const response = await api.get<{ data: InformeDTO[] }>(`${this.baseUrl}/informes`, { params });
+    return response.data;
   }
 
   async generateInformes(year: number) {
-    try {
-      const response = await api.post<{ data: InformeDTO[] }>(`${this.baseUrl}/informes/generate`, { year });
-      return response.data;
-    } catch (error) {
-      return { data: [] };
-    }
+    const response = await api.post<{ data: InformeDTO[] }>(`${this.baseUrl}/informes/generate`, { year });
+    return response.data;
   }
 
   // ── Report History ──
 
   async getReportHistory(params?: { limit?: number; offset?: number }) {
-    try {
-      const response = await api.get<{ data: FiscalReportHistoryDTO[]; meta: any }>(`${this.baseUrl}/reports`, { params });
-      return response.data;
-    } catch (error) {
-      return { data: [], meta: {} };
-    }
+    const response = await api.get<{ data: FiscalReportHistoryDTO[]; meta: any }>(`${this.baseUrl}/reports`, { params });
+    return response.data;
   }
 
   async downloadReport(id: string) {
