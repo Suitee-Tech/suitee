@@ -64,6 +64,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		brokers.POST("", brokerHandler.Create)
 		brokers.GET("", brokerHandler.List)
 		brokers.GET("/:id", brokerHandler.GetByID)
+		brokers.GET("/:id/performance", brokerHandler.GetPerformance)
 		brokers.PUT("/:id", brokerHandler.Update)
 		brokers.DELETE("/:id", brokerHandler.Delete)
 	}

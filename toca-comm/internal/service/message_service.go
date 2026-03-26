@@ -67,6 +67,108 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 	return s.repo.ListChannels(ctx, tenantID, entityID)
 }
 
+// UpdateChannel updates channel metadata (name, description)
+func (s *MessageService) UpdateChannel(ctx context.Context, channelID string, updates map[string]interface{}) (*message.Channel, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, errors.New("tenant ID is required")
+	}
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	updated, err := s.repo.UpdateChannel(ctx, channelID, tenantID, updates)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_updated", map[string]interface{}{
+			"channel_id": channelID,
+		})
+	}
+
+	return updated, nil
+}
+
+// EditMessage edits the content of an existing message
+func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, content string) (*message.Message, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return nil, errors.New("tenant ID is required")
+	}
+	senderID, _ := pkgcontext.GetAccountID(ctx)
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	if msg.SenderID != senderID {
+		return nil, errors.New("only the sender can edit this message")
+	}
+
+	if err := s.repo.UpdateMessageContent(ctx, messageID, channelID, tenantID, content); err != nil {
+		return nil, err
+	}
+
+	msg.Content = content
+	msg.IsEdited = true
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "message_edited", map[string]interface{}{
+			"channel_id": channelID,
+			"message_id": messageID,
+			"content":    content,
+		})
+	}
+
+	return msg, nil
+}
+
+// DeleteMessage deletes a message from a channel
+func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID string) error {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		return errors.New("tenant ID is required")
+	}
+	senderID, _ := pkgcontext.GetAccountID(ctx)
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
+	if err != nil {
+		return err
+	}
+
+	if msg.SenderID != senderID {
+		return errors.New("only the sender can delete this message")
+	}
+
+	if err := s.repo.DeleteMessage(ctx, messageID, channelID, tenantID); err != nil {
+		return err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "message_deleted", map[string]interface{}{
+			"channel_id": channelID,
+			"message_id": messageID,
+		})
+	}
+
+	return nil
+}
+
 // SendMessage adds a message to a channel
 func (s *MessageService) SendMessage(ctx context.Context, channelID, content string) (*message.Message, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
