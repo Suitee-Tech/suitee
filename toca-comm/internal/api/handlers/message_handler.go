@@ -24,11 +24,11 @@ func NewMessageHandler(service *service.MessageService) *MessageHandler {
 
 // CreateChannelRequest holds the payload for creating a channel
 type CreateChannelRequest struct {
-	Name         string             `json:"name" binding:"required"`
+	Name         string              `json:"name" binding:"required"`
 	Type         message.ChannelType `json:"type" binding:"required"`
-	Participants []string           `json:"participants"`
-	EntityID     string             `json:"entity_id"`
-	EntityType   string             `json:"entity_type"`
+	Participants []string            `json:"participants"`
+	EntityID     string              `json:"entity_id"`
+	EntityType   string              `json:"entity_type"`
 }
 
 // SendMessageRequest holds the payload for sending a message
@@ -117,6 +117,141 @@ func (h *MessageHandler) GetChannel(c *gin.Context) {
 	response.Success(c, "Channel retrieved successfully", ch)
 }
 
+// UpdateChannelRequest holds the payload for updating a channel
+type UpdateChannelRequest struct {
+	Name        *string `json:"name"`
+	Description *string `json:"description"`
+}
+
+// UpdateChannel godoc
+// @Summary      Update a channel
+// @Description  Updates channel metadata (name, description)
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Channel ID"
+// @Param        request body handlers.UpdateChannelRequest true "Update Channel Request"
+// @Success      200  {object}  response.Response{data=message.Channel}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id} [patch]
+func (h *MessageHandler) UpdateChannel(c *gin.Context) {
+	channelID := c.Param("id")
+
+	var req UpdateChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	updates := make(map[string]any)
+	if req.Name != nil {
+		updates["name"] = *req.Name
+	}
+	if req.Description != nil {
+		updates["description"] = *req.Description
+	}
+
+	if len(updates) == 0 {
+		response.ValidationError(c, "no fields to update")
+		return
+	}
+
+	ch, err := h.service.UpdateChannel(c.Request.Context(), channelID, updates)
+	if err != nil {
+		if err.Error() == "channel not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channel updated successfully", ch)
+}
+
+// EditMessageRequest holds the payload for editing a message
+type EditMessageRequest struct {
+	Content string `json:"content" binding:"required"`
+}
+
+// EditMessage godoc
+// @Summary      Edit a message
+// @Description  Edits the content of a message (only by original sender)
+// @Tags         messages
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Param        request    body  handlers.EditMessageRequest true "Edit Message Request"
+// @Success      200  {object}  response.Response{data=message.Message}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId} [patch]
+func (h *MessageHandler) EditMessage(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+
+	var req EditMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	msg, err := h.service.EditMessage(c.Request.Context(), channelID, messageID, req.Content)
+	if err != nil {
+		switch err.Error() {
+		case "channel not found", "message not found":
+			response.NotFound(c, err.Error())
+		case "only the sender can edit this message":
+			response.Forbidden(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Message edited successfully", msg)
+}
+
+// DeleteMessage godoc
+// @Summary      Delete a message
+// @Description  Deletes a message from a channel (only by original sender)
+// @Tags         messages
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id         path  string true "Channel ID"
+// @Param        messageId  path  string true "Message ID"
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /channels/{id}/messages/{messageId} [delete]
+func (h *MessageHandler) DeleteMessage(c *gin.Context) {
+	channelID := c.Param("id")
+	messageID := c.Param("messageId")
+
+	err := h.service.DeleteMessage(c.Request.Context(), channelID, messageID)
+	if err != nil {
+		switch err.Error() {
+		case "channel not found", "message not found":
+			response.NotFound(c, err.Error())
+		case "only the sender can delete this message":
+			response.Forbidden(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Message deleted successfully", nil)
+}
+
 // SendMessage godoc
 // @Summary      Send a message
 // @Description  Sends a message to a channel
@@ -143,7 +278,7 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	// Pass the actual sender name if available from context/token
 	ctx := c.Request.Context()
-	
+
 	// The token only has email and role, let's use the email prefix
 	senderName := ""
 	if email, ok := c.Get("email"); ok && email != "" {
@@ -361,7 +496,8 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 	// In production, this would query the User or Message/Tag collections.
 	var results []map[string]string
 
-	if suggestionType == "mention" {
+	switch suggestionType {
+	case "mention":
 		// Mock users
 		users := []map[string]string{
 			{"id": "usr_1", "name": "João Corretor", "username": "joao.corretor"},
@@ -373,7 +509,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 				results = append(results, u)
 			}
 		}
-	} else if suggestionType == "hashtag" {
+	case "hashtag":
 		// Mock hashtags
 		tags := []map[string]string{
 			{"id": "urgente", "name": "urgente"},
@@ -386,7 +522,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 				results = append(results, t)
 			}
 		}
-	} else if suggestionType == "command" {
+	case "command":
 		cmds := []map[string]string{
 			{"id": "/encerrar", "name": "/encerrar", "description": "Encerra o canal atual"},
 			{"id": "/arquivar", "name": "/arquivar", "description": "Arquiva o canal atual"},
@@ -405,6 +541,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 func containsIgnoreCase(s, substr string) bool {
 	return len(s) >= len(substr) // simplified for example
 }
+
 // @Summary      Upload an attachment
 // @Description  Uploads a file to a channel and returns attachment metadata
 // @Tags         messages
@@ -448,6 +585,7 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 
 	response.Success(c, "File uploaded successfully", attachment)
 }
+
 type CreateTemplateRequest struct {
 	Name      string   `json:"name" binding:"required"`
 	Category  string   `json:"category" binding:"required"`

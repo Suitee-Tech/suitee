@@ -27,6 +27,10 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	})
 
 	// Dependencies
+	fiscalRepo := mongodb.NewFiscalRepository(db.DB)
+	fiscalService := service.NewFiscalService(fiscalRepo)
+	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
+
 	commRepo := mongodb.NewCommissionRepository(db.DB)
 	commService := service.NewCommissionService(commRepo)
 	commHandler := handlers.NewCommissionHandler(commService)
@@ -121,6 +125,19 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 		payments.POST("", paymentHandler.CreatePayment)
 		payments.GET("/:id", paymentHandler.GetPaymentStatus)
 		payments.POST("/:id/cancel", paymentHandler.CancelPayment)
+	}
+
+	fiscal := v1.Group("/fiscal")
+	{
+		fiscal.GET("/calendar", fiscalHandler.GetCalendar)
+		fiscal.GET("/dimob/:year", fiscalHandler.GetDimobStatus)
+		fiscal.POST("/dimob/generate", fiscalHandler.GenerateDimob)
+		fiscal.GET("/nfse", fiscalHandler.ListNfse)
+		fiscal.POST("/nfse", fiscalHandler.IssueNfse)
+		fiscal.GET("/informes", fiscalHandler.ListInformes)
+		fiscal.POST("/informes/generate", fiscalHandler.GenerateInformes)
+		fiscal.GET("/reports", fiscalHandler.ListReports)
+		fiscal.GET("/reports/:id/download", fiscalHandler.DownloadReport)
 	}
 
 	// Webhooks (No auth middleware)

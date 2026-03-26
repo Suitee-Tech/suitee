@@ -71,6 +71,58 @@ func (r *BrokerRepository) Delete(ctx context.Context, id, tenantID string) erro
 	return nil
 }
 
+// BrokerPerformance holds aggregated performance metrics for a broker
+type BrokerPerformance struct {
+	SalesVolume    float64 `json:"sales_volume" bson:"sales_volume"`
+	ActiveLeads    int     `json:"active_leads" bson:"active_leads"`
+	ConversionRate float64 `json:"conversion_rate" bson:"conversion_rate"`
+}
+
+func (r *BrokerRepository) GetPerformance(ctx context.Context, brokerID, tenantID string) (*BrokerPerformance, error) {
+	// Aggregate from leads collection to get broker-specific metrics
+	leadsCol := r.collection.Database().Collection("leads")
+
+	// Count total leads assigned to this broker
+	totalFilter := bson.M{"tenant_id": tenantID, "assigned_broker_id": brokerID}
+	totalLeads, err := leadsCol.CountDocuments(ctx, totalFilter)
+	if err != nil {
+		totalLeads = 0
+	}
+
+	// Count active leads (not converted/lost)
+	activeFilter := bson.M{
+		"tenant_id":          tenantID,
+		"assigned_broker_id": brokerID,
+		"status":             bson.M{"$nin": []string{"converted", "lost", "discarded"}},
+	}
+	activeLeads, err := leadsCol.CountDocuments(ctx, activeFilter)
+	if err != nil {
+		activeLeads = 0
+	}
+
+	// Count converted leads
+	convertedFilter := bson.M{
+		"tenant_id":          tenantID,
+		"assigned_broker_id": brokerID,
+		"status":             "converted",
+	}
+	convertedLeads, err := leadsCol.CountDocuments(ctx, convertedFilter)
+	if err != nil {
+		convertedLeads = 0
+	}
+
+	var conversionRate float64
+	if totalLeads > 0 {
+		conversionRate = float64(convertedLeads) / float64(totalLeads) * 100
+	}
+
+	return &BrokerPerformance{
+		SalesVolume:    float64(convertedLeads),
+		ActiveLeads:    int(activeLeads),
+		ConversionRate: conversionRate,
+	}, nil
+}
+
 func (r *BrokerRepository) List(ctx context.Context, tenantID string) ([]*broker.Broker, error) {
 	filter := bson.M{"tenant_id": tenantID}
 	cursor, err := r.collection.Find(ctx, filter)
