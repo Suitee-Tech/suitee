@@ -18,7 +18,8 @@ import {
   Send,
   ChevronDown,
   Plus,
-  History
+  History,
+  Check
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -26,11 +27,13 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM } from "../context/CRMContext";
 import type { MaintenanceTicket } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
 export function Maintenance() {
-  const { tickets, addTicket, updateTicket, addTransaction } = useCRM();
+  const { tickets, addTicket, updateTicket, addTransaction, properties, contracts } = useCRM();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
   const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
   const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
@@ -40,6 +43,12 @@ export function Maintenance() {
   
   const [isExpanded, setIsExpanded] = useState(false);
   const toggleExpand = () => setIsExpanded(prev => !prev);
+
+  // Form states for Nova Solicitação
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
+  const [selectedContractId, setSelectedContractId] = useState<string>('');
+  const [propertySearchOpen, setPropertySearchOpen] = useState(false);
+  const [contractSearchOpen, setContractSearchOpen] = useState(false);
 
   // Form states for Cobrança
   const [cobrancaValor, setCobrancaValor] = useState('');
@@ -63,7 +72,7 @@ export function Maintenance() {
 
     addTransaction({
       id: `TR-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`,
-      contractId: selectedItem.contractId,
+      contractId: selectedItem.contract_id,
       type: 'despesa',
       description: cobrancaDesc || `Serviço de ${selectedItem.category} - OS ${selectedItem.id}`,
       value: val,
@@ -102,7 +111,7 @@ export function Maintenance() {
         <div>
           <h2 className="text-xl font-bold text-slate-900">{title}</h2>
           {selectedItem && (
-            <p className="text-xs text-slate-500 mt-0.5">{selectedItem.id} - {selectedItem.propertyTitle}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{selectedItem.id} - {selectedItem.property_title}</p>
           )}
         </div>
       </div>
@@ -137,7 +146,7 @@ export function Maintenance() {
     const matchesTab = activeTab === 'Todas' || t.type === activeTab;
     const matchesSearch = searchTerm === '' || 
       t.id.toLowerCase().includes(searchTerm.toLowerCase()) || 
-      t.propertyTitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.property_title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       t.requester.toLowerCase().includes(searchTerm.toLowerCase());
     return matchesTab && matchesSearch;
   });
@@ -284,7 +293,7 @@ export function Maintenance() {
                         {getPriorityIcon(item.priority)}
                         <span className="text-sm font-bold text-slate-900">{item.id}</span>
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5">{item.date}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">{item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR') : ''}</div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
@@ -294,8 +303,8 @@ export function Maintenance() {
                       <div className="text-xs text-slate-500 mt-0.5">{item.category}</div>
                     </td>
                     <td className="px-6 py-4">
-                      <div className="text-sm font-medium text-slate-700 truncate max-w-[200px]" title={item.propertyTitle}>{item.propertyTitle}</div>
-                      <div className="text-xs text-indigo-600 font-bold mt-0.5">{item.contractId}</div>
+                      <div className="text-sm font-medium text-slate-700 truncate max-w-[200px]" title={item.property_title}>{item.property_title}</div>
+                      <div className="text-xs text-indigo-600 font-bold mt-0.5">{item.contract_id}</div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="text-sm font-bold text-slate-700">{item.requester}</div>
@@ -370,18 +379,29 @@ export function Maintenance() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     const fd = new FormData(e.currentTarget);
+                    
+                    const prop = properties.find(p => p.id === selectedPropertyId);
+                    const propTitle = prop ? (prop.displayId ? `${prop.displayId} - ${prop.title}` : prop.title) : 'Imóvel não especificado';
+                    
+                    const contract = contracts.find(c => c.id === selectedContractId);
+                    const contractDisplay = contract ? (contract.display_id || contract.id) : '';
+
                     addTicket({
                       type: fd.get('type') as any,
                       category: fd.get('category') as string,
-                      propertyId: 'P-XXX', // placeholder for newly generated ID logic
-                      propertyTitle: fd.get('propertyTitle') as string,
-                      contractId: fd.get('contractId') as string,
+                      property_id: selectedPropertyId || 'P-XXX',
+                      property_title: propTitle,
+                      contract_id: contractDisplay,
                       requester: fd.get('requester') as string,
                       profile: fd.get('profile') as any,
                       status: 'Em Análise',
                       priority: fd.get('priority') as any,
                       description: fd.get('description') as string,
-                    });
+                    } as any);
+                    
+                    // Reset forms
+                    setSelectedPropertyId('');
+                    setSelectedContractId('');
                     closeModal();
                   }}
                 >
@@ -426,13 +446,99 @@ export function Maintenance() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Imóvel Referência *</label>
-                      <input type="text" name="propertyTitle" placeholder="Ex: Apto 904 - Ed. Ville de France" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" required />
+                      <Popover open={propertySearchOpen} onOpenChange={setPropertySearchOpen}>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                          >
+                            {selectedPropertyId ? (
+                              <span className="truncate">
+                                {properties.find(p => p.id === selectedPropertyId)?.displayId} - {properties.find(p => p.id === selectedPropertyId)?.title}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">Selecione um imóvel...</span>
+                            )}
+                            <ChevronDown className="w-4 h-4 text-slate-400" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
+                          <Command className="w-full">
+                            <CommandInput placeholder="Buscar por código ou título..." className="h-10 text-sm border-b-0 focus:ring-0" />
+                            <CommandList className="max-h-[200px] overflow-y-auto">
+                              <CommandEmpty className="py-3 text-sm text-slate-500 text-center">Nenhum imóvel encontrado.</CommandEmpty>
+                              <CommandGroup>
+                                {properties.map((prop) => (
+                                  <CommandItem
+                                    key={prop.id}
+                                    value={`${prop.displayId} ${prop.title}`}
+                                    onSelect={() => {
+                                      setSelectedPropertyId(prop.id);
+                                      setPropertySearchOpen(false);
+                                    }}
+                                    className="px-3 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer flex items-center justify-between group"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="font-medium text-slate-900 truncate">{prop.displayId} - {prop.title}</p>
+                                      <p className="text-[10px] text-slate-500 truncate">{prop.address?.street}, {prop.address?.neighborhood}</p>
+                                    </div>
+                                    <Check className={clsx("w-4 h-4 shrink-0", selectedPropertyId === prop.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Contrato Referência</label>
-                        <input type="text" name="contractId" placeholder="Ex: CTR-2026-001" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <Popover open={contractSearchOpen} onOpenChange={setContractSearchOpen}>
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                            >
+                              {selectedContractId ? (
+                                <span className="truncate">
+                                  {contracts.find(c => c.id === selectedContractId)?.display_id || contracts.find(c => c.id === selectedContractId)?.id}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">Opcional</span>
+                              )}
+                              <ChevronDown className="w-4 h-4 text-slate-400" />
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
+                            <Command className="w-full">
+                              <CommandInput placeholder="Buscar por código..." className="h-10 text-sm border-b-0 focus:ring-0" />
+                              <CommandList className="max-h-[200px] overflow-y-auto">
+                                <CommandEmpty className="py-3 text-sm text-slate-500 text-center">Nenhum contrato encontrado.</CommandEmpty>
+                                <CommandGroup>
+                                  {contracts.map((ctr) => (
+                                    <CommandItem
+                                      key={ctr.id}
+                                      value={ctr.display_id || ctr.id}
+                                      onSelect={() => {
+                                        setSelectedContractId(ctr.id);
+                                        setContractSearchOpen(false);
+                                      }}
+                                      className="px-3 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer flex items-center justify-between group"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="font-medium text-slate-900 truncate">{ctr.display_id || ctr.id} - {ctr.type}</p>
+                                        <p className="text-[10px] text-slate-500 truncate">{ctr.customer_id}</p>
+                                      </div>
+                                      <Check className={clsx("w-4 h-4 shrink-0", selectedContractId === ctr.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Perfil Solicitante *</label>
@@ -557,7 +663,7 @@ export function Maintenance() {
                         <input type="radio" name="charge_target" className="mt-0.5 text-indigo-600 focus:ring-indigo-600 border-slate-300" defaultChecked />
                         <div>
                           <span className="block text-sm font-bold text-slate-900 group-hover:text-indigo-700">Cobrar do Inquilino</span>
-                          <span className="block text-xs text-slate-500 mt-1">Adicionar valor ao próximo boleto de aluguel (Contrato: {selectedItem.contractId})</span>
+                          <span className="block text-xs text-slate-500 mt-1">Adicionar valor ao próximo boleto de aluguel (Contrato: {selectedItem.contract_id})</span>
                         </div>
                       </label>
 
@@ -613,7 +719,7 @@ export function Maintenance() {
                     <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl flex items-center justify-between">
                       <div>
                         <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Contrato Vinculado</p>
-                        <p className="text-sm font-bold text-indigo-600 mt-1">{selectedItem.contractId}</p>
+                        <p className="text-sm font-bold text-indigo-600 mt-1">{selectedItem.contract_id}</p>
                       </div>
                       <button className="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-lg transition-colors">
                         Ver Contrato
