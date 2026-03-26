@@ -33,7 +33,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
 export function Maintenance() {
-  const { tickets, addTicket, updateTicket, addTransaction, properties, contracts } = useCRM();
+  const { tickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
   const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
   const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
@@ -47,8 +47,10 @@ export function Maintenance() {
   // Form states for Nova Solicitação
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
   const [selectedContractId, setSelectedContractId] = useState<string>('');
+  const [selectedRequesterId, setSelectedRequesterId] = useState<string>('');
   const [propertySearchOpen, setPropertySearchOpen] = useState(false);
   const [contractSearchOpen, setContractSearchOpen] = useState(false);
+  const [requesterSearchOpen, setRequesterSearchOpen] = useState(false);
 
   // Form states for Cobrança
   const [cobrancaValor, setCobrancaValor] = useState('');
@@ -386,13 +388,15 @@ export function Maintenance() {
                     const contract = contracts.find(c => c.id === selectedContractId);
                     const contractDisplay = contract ? (contract.display_id || contract.id) : '';
 
+                    const requesterName = leads.find(l => l.id === selectedRequesterId)?.name || 'Desconhecido';
+
                     addTicket({
                       type: fd.get('type') as any,
                       category: fd.get('category') as string,
                       property_id: selectedPropertyId || 'P-XXX',
                       property_title: propTitle,
                       contract_id: contractDisplay,
-                      requester: fd.get('requester') as string,
+                      requester: requesterName,
                       profile: fd.get('profile') as any,
                       status: 'Em Análise',
                       priority: fd.get('priority') as any,
@@ -402,6 +406,7 @@ export function Maintenance() {
                     // Reset forms
                     setSelectedPropertyId('');
                     setSelectedContractId('');
+                    setSelectedRequesterId('');
                     closeModal();
                   }}
                 >
@@ -550,9 +555,54 @@ export function Maintenance() {
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-sm font-bold text-slate-900 mb-1.5">Nome do Solicitante *</label>
-                      <input type="text" name="requester" placeholder="Nome completo" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" required />
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="col-span-2">
+                        <label className="block text-sm font-bold text-slate-900 mb-1.5">Nome do Solicitante *</label>
+                        <Popover open={requesterSearchOpen} onOpenChange={setRequesterSearchOpen}>
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                            >
+                              {selectedRequesterId ? (
+                                <span className="truncate">
+                                  {leads.find(l => l.id === selectedRequesterId)?.name}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">Selecione um solicitante (Cliente)...</span>
+                              )}
+                              <ChevronDown className="w-4 h-4 text-slate-400" />
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
+                            <Command className="w-full">
+                              <CommandInput placeholder="Buscar por nome ou email..." className="h-10 text-sm border-b-0 focus:ring-0" />
+                              <CommandList className="max-h-[200px] overflow-y-auto">
+                                <CommandEmpty className="py-3 text-sm text-slate-500 text-center">Nenhum cliente encontrado.</CommandEmpty>
+                                <CommandGroup>
+                                  {leads.filter(l => l.isClient).map((lead) => (
+                                    <CommandItem
+                                      key={lead.id}
+                                      value={lead.name}
+                                      onSelect={() => {
+                                        setSelectedRequesterId(lead.id);
+                                        setRequesterSearchOpen(false);
+                                      }}
+                                      className="px-3 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer flex items-center justify-between group"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="font-medium text-slate-900 truncate">{lead.name}</p>
+                                        <p className="text-[10px] text-slate-500 truncate">{lead.email}</p>
+                                      </div>
+                                      <Check className={clsx("w-4 h-4 shrink-0", selectedRequesterId === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
                     </div>
 
                     <div>
