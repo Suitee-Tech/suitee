@@ -90,6 +90,8 @@ type Message struct {
 	Hashtags    []string     `json:"hashtags,omitempty" bson:"hashtags,omitempty"` // Strings
 	ReplyToID   string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
 	IsPinned    bool         `json:"is_pinned,omitempty" bson:"ispinned,omitempty"`
+	IsEdited    bool         `json:"is_edited,omitempty" bson:"isedited,omitempty"`
+	EditedAt    *time.Time   `json:"edited_at,omitempty" bson:"editedat,omitempty"`
 	SentAt      time.Time    `json:"sent_at" bson:"sentat"`
 	ReadBy      []string     `json:"read_by" bson:"readby"` // Account IDs who read the message
 	IsFlagged   bool         `json:"is_flagged,omitempty" bson:"isflagged,omitempty"` // For moderation

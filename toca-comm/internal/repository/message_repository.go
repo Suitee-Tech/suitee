@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -20,12 +21,16 @@ type MessageRepository interface {
 	UpdateChannelPinned(ctx context.Context, channelID, userID string, isPinned bool) error
 	UpdateChannelMuted(ctx context.Context, channelID, userID string, isMuted bool) error
 
+	UpdateChannel(ctx context.Context, channelID, tenantID string, updates map[string]interface{}) (*message.Channel, error)
+
 	SaveMessage(ctx context.Context, msg *message.Message) error
 	GetMessage(ctx context.Context, messageID, channelID, tenantID string) (*message.Message, error)
 	GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error)
 	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, userID string) error
 	UpdateMessageReactions(ctx context.Context, messageID, channelID, tenantID string, reactions []message.Reaction) error
 	UpdateMessagePinStatus(ctx context.Context, messageID, channelID, tenantID string, isPinned bool) error
+	UpdateMessageContent(ctx context.Context, messageID, channelID, tenantID, content string) error
+	DeleteMessage(ctx context.Context, messageID, channelID, tenantID string) error
 	SearchMessages(ctx context.Context, tenantID, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error)
 
 	CreateTemplate(ctx context.Context, tmpl *message.Template) error
@@ -324,6 +329,56 @@ func (r *MongoMessageRepository) ListTemplates(ctx context.Context, tenantID, ca
 		templates = make([]*message.Template, 0)
 	}
 	return templates, nil
+}
+
+func (r *MongoMessageRepository) UpdateChannel(ctx context.Context, channelID, tenantID string, updates map[string]interface{}) (*message.Channel, error) {
+	filter := bson.M{"id": channelID, "tenantid": tenantID}
+	setFields := bson.M{"updatedat": time.Now()}
+	for k, v := range updates {
+		setFields[k] = v
+	}
+	update := bson.M{"$set": setFields}
+	_, err := r.channels.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return nil, err
+	}
+	// Return updated channel
+	var ch message.Channel
+	if err := r.channels.FindOne(ctx, filter).Decode(&ch); err != nil {
+		return nil, err
+	}
+	return &ch, nil
+}
+
+func (r *MongoMessageRepository) UpdateMessageContent(ctx context.Context, messageID, channelID, tenantID, content string) error {
+	filter := bson.M{"id": messageID, "channelid": channelID, "tenantid": tenantID}
+	update := bson.M{
+		"$set": bson.M{
+			"content":  content,
+			"isedited": true,
+			"editedat": time.Now(),
+		},
+	}
+	result, err := r.messages.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return err
+	}
+	if result.MatchedCount == 0 {
+		return errors.New("message not found")
+	}
+	return nil
+}
+
+func (r *MongoMessageRepository) DeleteMessage(ctx context.Context, messageID, channelID, tenantID string) error {
+	filter := bson.M{"id": messageID, "channelid": channelID, "tenantid": tenantID}
+	result, err := r.messages.DeleteOne(ctx, filter)
+	if err != nil {
+		return err
+	}
+	if result.DeletedCount == 0 {
+		return errors.New("message not found")
+	}
+	return nil
 }
 
 func (r *MongoMessageRepository) GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error) {
