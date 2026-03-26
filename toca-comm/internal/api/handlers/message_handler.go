@@ -24,11 +24,11 @@ func NewMessageHandler(service *service.MessageService) *MessageHandler {
 
 // CreateChannelRequest holds the payload for creating a channel
 type CreateChannelRequest struct {
-	Name         string             `json:"name" binding:"required"`
+	Name         string              `json:"name" binding:"required"`
 	Type         message.ChannelType `json:"type" binding:"required"`
-	Participants []string           `json:"participants"`
-	EntityID     string             `json:"entity_id"`
-	EntityType   string             `json:"entity_type"`
+	Participants []string            `json:"participants"`
+	EntityID     string              `json:"entity_id"`
+	EntityType   string              `json:"entity_type"`
 }
 
 // SendMessageRequest holds the payload for sending a message
@@ -146,7 +146,7 @@ func (h *MessageHandler) UpdateChannel(c *gin.Context) {
 		return
 	}
 
-	updates := make(map[string]interface{})
+	updates := make(map[string]any)
 	if req.Name != nil {
 		updates["name"] = *req.Name
 	}
@@ -278,7 +278,7 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	// Pass the actual sender name if available from context/token
 	ctx := c.Request.Context()
-	
+
 	// The token only has email and role, let's use the email prefix
 	senderName := ""
 	if email, ok := c.Get("email"); ok && email != "" {
@@ -496,7 +496,8 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 	// In production, this would query the User or Message/Tag collections.
 	var results []map[string]string
 
-	if suggestionType == "mention" {
+	switch suggestionType {
+	case "mention":
 		// Mock users
 		users := []map[string]string{
 			{"id": "usr_1", "name": "João Corretor", "username": "joao.corretor"},
@@ -508,7 +509,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 				results = append(results, u)
 			}
 		}
-	} else if suggestionType == "hashtag" {
+	case "hashtag":
 		// Mock hashtags
 		tags := []map[string]string{
 			{"id": "urgente", "name": "urgente"},
@@ -521,7 +522,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 				results = append(results, t)
 			}
 		}
-	} else if suggestionType == "command" {
+	case "command":
 		cmds := []map[string]string{
 			{"id": "/encerrar", "name": "/encerrar", "description": "Encerra o canal atual"},
 			{"id": "/arquivar", "name": "/arquivar", "description": "Arquiva o canal atual"},
@@ -540,6 +541,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 func containsIgnoreCase(s, substr string) bool {
 	return len(s) >= len(substr) // simplified for example
 }
+
 // @Summary      Upload an attachment
 // @Description  Uploads a file to a channel and returns attachment metadata
 // @Tags         messages
@@ -583,6 +585,7 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 
 	response.Success(c, "File uploaded successfully", attachment)
 }
+
 type CreateTemplateRequest struct {
 	Name      string   `json:"name" binding:"required"`
 	Category  string   `json:"category" binding:"required"`
