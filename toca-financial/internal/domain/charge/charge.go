@@ -78,3 +78,52 @@ func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, charge
 func (c *Charge) CalculateTotal() {
 	c.TotalAmount = c.Amount + c.LateFee + c.Interest - c.Discount
 }
+
+// CalculateLateFees calculates late fees and interest based on Brazilian standard rules.
+// Standard: 2% late fee + 1% monthly interest (pro-rata daily)
+func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
+	if c.Status == StatusPaid || c.Status == StatusCancelled {
+		return
+	}
+	if time.Now().Before(c.DueDate) {
+		return
+	}
+
+	daysOverdue := int(time.Since(c.DueDate).Hours() / 24)
+	if daysOverdue <= 0 {
+		return
+	}
+
+	// Late fee: flat percentage on original amount (typically 2%)
+	c.LateFee = c.Amount * (lateFeePercent / 100)
+
+	// Interest: monthly rate pro-rata daily (typically 1% per month)
+	dailyRate := monthlyInterestPercent / 30 / 100
+	c.Interest = c.Amount * dailyRate * float64(daysOverdue)
+
+	c.CalculateTotal()
+}
+
+// DaysOverdue returns the number of days past due date
+func (c *Charge) DaysOverdue() int {
+	if c.Status == StatusPaid || c.Status == StatusCancelled {
+		return 0
+	}
+	if time.Now().Before(c.DueDate) {
+		return 0
+	}
+	return int(time.Since(c.DueDate).Hours() / 24)
+}
+
+// IsOverdue returns true if the charge is past due and unpaid
+func (c *Charge) IsOverdue() bool {
+	return (c.Status == StatusPending || c.Status == StatusPartiallyPaid) && time.Now().After(c.DueDate)
+}
+
+// MarkOverdue transitions a pending charge to overdue status
+func (c *Charge) MarkOverdue() {
+	if c.Status == StatusPending || c.Status == StatusPartiallyPaid {
+		c.Status = StatusOverdue
+		c.UpdatedAt = time.Now()
+	}
+}

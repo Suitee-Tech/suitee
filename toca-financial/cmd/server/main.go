@@ -87,6 +87,7 @@ func main() {
 	txService := service.NewTransactionService(txRepo)
 
 	// RabbitMQ & Events
+	var eventBus events.EventBus
 	if cfg.RabbitMQ.URI != "" {
 		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
 		if err != nil {
@@ -94,6 +95,7 @@ func main() {
 		} else {
 			defer rb.Close()
 			log.Println("Connected to RabbitMQ")
+			eventBus = rb
 
 			// Register Handlers
 			dealHandler := service.NewDealEventHandler(commService)
@@ -112,8 +114,13 @@ func main() {
 		}
 	}
 
+	collectionRepo := mongodb.NewCollectionRepository(db.DB)
+	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig())
+	delinquencyService.Start()
+	defer delinquencyService.Stop()
+
 	// Setup Router
-	r := routes.SetupRouter(cfg, db)
+	r := routes.SetupRouter(cfg, db, eventBus, delinquencyService)
 
 	// Start Server
 	srv := &http.Server{

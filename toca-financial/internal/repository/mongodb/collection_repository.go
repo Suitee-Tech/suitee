@@ -97,3 +97,97 @@ func (r *collectionRepository) AddAction(ctx context.Context, id string, action 
 	}
 	return nil
 }
+
+func (r *collectionRepository) FindByChargeID(ctx context.Context, chargeID string) (*collection.Collection, error) {
+	var c collection.Collection
+	err := r.coll.FindOne(ctx, bson.M{
+		"charge_ids": chargeID,
+		"status":     bson.M{"$ne": string(collection.StatusResolved)},
+	}).Decode(&c)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to find collection by charge: %w", err)
+	}
+	return &c, nil
+}
+
+func (r *collectionRepository) FindByContract(ctx context.Context, contractID, tenantID string) ([]*collection.Collection, error) {
+	filter := bson.M{
+		"contract_id": contractID,
+		"tenant_id":   tenantID,
+	}
+	cursor, err := r.coll.Find(ctx, filter)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find collections by contract: %w", err)
+	}
+	defer cursor.Close(ctx)
+	var collections []*collection.Collection
+	if err := cursor.All(ctx, &collections); err != nil {
+		return nil, fmt.Errorf("failed to decode collections: %w", err)
+	}
+	return collections, nil
+}
+
+func (r *collectionRepository) FindActiveByDebtor(ctx context.Context, debtorID, tenantID string) (*collection.Collection, error) {
+	var c collection.Collection
+	err := r.coll.FindOne(ctx, bson.M{
+		"debtor_id": debtorID,
+		"tenant_id": tenantID,
+		"status":    bson.M{"$in": []string{string(collection.StatusActive), string(collection.StatusNegotiated)}},
+	}).Decode(&c)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to find active collection by debtor: %w", err)
+	}
+	return &c, nil
+}
+
+func (r *collectionRepository) GetStats(ctx context.Context, tenantID string) (*collection.CollectionStats, error) {
+	pipeline := bson.A{
+		bson.M{"$match": bson.M{"tenant_id": tenantID}},
+		bson.M{"$group": bson.M{
+			"_id":   "$status",
+			"count": bson.M{"$sum": 1},
+			"total": bson.M{"$sum": "$total_debt"},
+		}},
+	}
+	cursor, err := r.coll.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get collection stats: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	type statusResult struct {
+		Status string  `bson:"_id"`
+		Count  int     `bson:"count"`
+		Total  float64 `bson:"total"`
+	}
+
+	stats := &collection.CollectionStats{}
+	var results []statusResult
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, fmt.Errorf("failed to decode stats: %w", err)
+	}
+
+	for _, r := range results {
+		switch collection.Status(r.Status) {
+		case collection.StatusActive:
+			stats.Active = r.Count
+			stats.TotalDebt += r.Total
+		case collection.StatusNegotiated:
+			stats.Negotiated = r.Count
+		case collection.StatusGuaranteeActivated:
+			stats.GuaranteeActivated = r.Count
+		case collection.StatusJudicial:
+			stats.Judicial = r.Count
+		case collection.StatusResolved:
+			stats.Resolved = r.Count
+			stats.RecoveredAmount += r.Total
+		}
+	}
+	return stats, nil
+}

@@ -191,8 +191,7 @@ interface CRMContextType {
   addCollection: (data: CreateCollectionDTO) => Promise<void>;
   updateCollection: (id: string, data: UpdateCollectionDTO) => Promise<void>;
   addCollectionAction: (id: string, data: AddActionDTO) => Promise<void>;
-
-  // Keys (Chaves)
+  processDelinquency: () => Promise<any>;
   keys: Key[];
   addKey: (data: CreateKeyDTO) => Promise<void>;
   deleteKey: (id: string) => Promise<void>;
@@ -278,6 +277,7 @@ const defaultContextValue: CRMContextType = {
   addCollection: async () => { },
   updateCollection: async () => { },
   addCollectionAction: async () => { },
+  processDelinquency: async () => { return {}; },
   keys: [],
   addKey: async () => { },
   deleteKey: async () => { },
@@ -2068,6 +2068,22 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const processDelinquency = async () => {
+    try {
+      const response = await collectionService.processDelinquency();
+      const result = unwrapApiData<any>(response);
+      
+      // If collections were created or updated, fetch them again
+      if (result && (result.collections_created > 0 || result.collections_updated > 0)) {
+        await fetchCollections();
+      }
+      return result;
+    } catch (error) {
+      console.error("Erro ao processar inadimplência:", error);
+      throw error;
+    }
+  };
+
   // === Keys (Chaves) ===
   const fetchKeys = async () => {
     try {
@@ -2266,7 +2282,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       appointments, addAppointment, updateAppointment, deleteAppointment,
       charges, addCharge, markChargePaid, overdueCharges,
       transfers, addTransfer, approveTransfer, processTransfer,
-      collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction,
+      collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction, processDelinquency,
       keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
       inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
       dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal,

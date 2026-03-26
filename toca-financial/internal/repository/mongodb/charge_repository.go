@@ -114,3 +114,236 @@ func (r *chargeRepository) ListOverdue(ctx context.Context, tenantID string) ([]
 	}
 	return charges, nil
 }
+
+func (r *chargeRepository) BulkUpdateStatus(ctx context.Context, ids []string, status charge.Status) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	filter := bson.M{"_id": bson.M{"$in": ids}}
+	update := bson.M{"$set": bson.M{"status": status, "updated_at": time.Now()}}
+	_, err := r.collection.UpdateMany(ctx, filter, update)
+	if err != nil {
+		return fmt.Errorf("failed to bulk update charges: %w", err)
+	}
+	return nil
+}
+
+func (r *chargeRepository) ListByIDs(ctx context.Context, ids []string) ([]*charge.Charge, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	filter := bson.M{"_id": bson.M{"$in": ids}}
+	cursor, err := r.collection.Find(ctx, filter)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list charges by IDs: %w", err)
+	}
+	defer cursor.Close(ctx)
+	var charges []*charge.Charge
+	if err := cursor.All(ctx, &charges); err != nil {
+		return nil, fmt.Errorf("failed to decode charges: %w", err)
+	}
+	return charges, nil
+}
+
+func (r *chargeRepository) ListPendingPastDue(ctx context.Context) ([]*charge.Charge, error) {
+	now := time.Now()
+	filter := bson.M{
+		"status":   string(charge.StatusPending),
+		"due_date": bson.M{"$lt": now},
+	}
+	opts := options.Find().SetSort(bson.M{"due_date": 1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list pending past due charges: %w", err)
+	}
+	defer cursor.Close(ctx)
+	var charges []*charge.Charge
+	if err := cursor.All(ctx, &charges); err != nil {
+		return nil, fmt.Errorf("failed to decode charges: %w", err)
+	}
+	return charges, nil
+}
+
+func (r *chargeRepository) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {
+	now := time.Now()
+	pipeline := bson.A{
+		bson.M{"$match": bson.M{
+			"tenant_id": tenantID,
+			"status":    bson.M{"$in": []string{string(charge.StatusOverdue), string(charge.StatusPending)}},
+			"due_date":  bson.M{"$lt": now},
+		}},
+		bson.M{"$addFields": bson.M{
+			"days_overdue": bson.M{
+				"$dateDiff": bson.M{
+					"startDate": "$due_date",
+					"endDate":   now,
+					"unit":      "day",
+				},
+			},
+		}},
+		bson.M{"$bucket": bson.M{
+			"groupBy":    "$days_overdue",
+			"boundaries": []int{0, 31, 61, 91, 181, 366, 99999},
+			"default":    99999,
+			"output": bson.M{
+				"count":      bson.M{"$sum": 1},
+				"total_debt": bson.M{"$sum": "$total_amount"},
+			},
+		}},
+	}
+
+	cursor, err := r.collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate aging report: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	type bucketResult struct {
+		ID        interface{} `bson:"_id"`
+		Count     int         `bson:"count"`
+		TotalDebt float64     `bson:"total_debt"`
+	}
+
+	var results []bucketResult
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, fmt.Errorf("failed to decode aging report: %w", err)
+	}
+
+	labels := map[int]string{
+		0:     "1-30 dias",
+		31:    "31-60 dias",
+		61:    "61-90 dias",
+		91:    "91-180 dias",
+		181:   "181-365 dias",
+		366:   "365+ dias",
+		99999: "Outros",
+	}
+	maxDays := map[int]int{
+		0: 30, 31: 60, 61: 90, 91: 180, 181: 365, 366: 9999, 99999: 9999,
+	}
+
+	buckets := make([]charge.AgingBucket, 0, len(results))
+	for _, r := range results {
+		minDays := 0
+		switch v := r.ID.(type) {
+		case int32:
+			minDays = int(v)
+		case int64:
+			minDays = int(v)
+		case float64:
+			minDays = int(v)
+		}
+		label, ok := labels[minDays]
+		if !ok {
+			label = "Outros"
+		}
+		md, ok := maxDays[minDays]
+		if !ok {
+			md = 9999
+		}
+		buckets = append(buckets, charge.AgingBucket{
+			Label:     label,
+			MinDays:   minDays,
+			MaxDays:   md,
+			Count:     r.Count,
+			TotalDebt: r.TotalDebt,
+		})
+	}
+	return buckets, nil
+}
+
+func (r *chargeRepository) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
+	now := time.Now()
+
+	// Count overdue charges and sum debt
+	pipeline := bson.A{
+		bson.M{"$match": bson.M{
+			"tenant_id": tenantID,
+			"status":    bson.M{"$in": []string{string(charge.StatusOverdue), string(charge.StatusPending)}},
+			"due_date":  bson.M{"$lt": now},
+		}},
+		bson.M{"$group": bson.M{
+			"_id":               nil,
+			"total_overdue":     bson.M{"$sum": 1},
+			"total_debt_amount": bson.M{"$sum": "$total_amount"},
+			"avg_debt_amount":   bson.M{"$avg": "$total_amount"},
+		}},
+	}
+
+	cursor, err := r.collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get delinquency stats: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	stats := &charge.DelinquencyStats{}
+	type aggResult struct {
+		TotalOverdue    int     `bson:"total_overdue"`
+		TotalDebtAmount float64 `bson:"total_debt_amount"`
+		AvgDebtAmount   float64 `bson:"avg_debt_amount"`
+	}
+	var results []aggResult
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, fmt.Errorf("failed to decode stats: %w", err)
+	}
+	if len(results) > 0 {
+		stats.TotalOverdue = results[0].TotalOverdue
+		stats.TotalDebtAmount = results[0].TotalDebtAmount
+		stats.AverageDebtAmount = results[0].AvgDebtAmount
+	}
+
+	// Calculate average days overdue
+	avgDaysPipeline := bson.A{
+		bson.M{"$match": bson.M{
+			"tenant_id": tenantID,
+			"status":    bson.M{"$in": []string{string(charge.StatusOverdue)}},
+		}},
+		bson.M{"$addFields": bson.M{
+			"days_overdue": bson.M{
+				"$dateDiff": bson.M{
+					"startDate": "$due_date",
+					"endDate":   now,
+					"unit":      "day",
+				},
+			},
+		}},
+		bson.M{"$group": bson.M{
+			"_id":              nil,
+			"avg_days_overdue": bson.M{"$avg": "$days_overdue"},
+		}},
+	}
+
+	cursor2, err := r.collection.Aggregate(ctx, avgDaysPipeline)
+	if err == nil {
+		defer cursor2.Close(ctx)
+		type avgResult struct {
+			AvgDaysOverdue float64 `bson:"avg_days_overdue"`
+		}
+		var avgResults []avgResult
+		if err := cursor2.All(ctx, &avgResults); err == nil && len(avgResults) > 0 {
+			stats.AverageDaysOverdue = avgResults[0].AvgDaysOverdue
+		}
+	}
+
+	// Recovery rate: paid charges that were previously overdue (from last 12 months)
+	twelveMonthsAgo := now.AddDate(-1, 0, 0)
+	paidFilter := bson.M{
+		"tenant_id": tenantID,
+		"status":    string(charge.StatusPaid),
+		"paid_at":   bson.M{"$gte": twelveMonthsAgo},
+		"due_date":  bson.M{"$lt": "$paid_at"},
+	}
+	paidCount, _ := r.collection.CountDocuments(ctx, paidFilter)
+
+	totalOverdueEver := bson.M{
+		"tenant_id": tenantID,
+		"due_date":  bson.M{"$lt": now, "$gte": twelveMonthsAgo},
+		"status":    bson.M{"$in": []string{string(charge.StatusOverdue), string(charge.StatusPaid)}},
+	}
+	totalCount, _ := r.collection.CountDocuments(ctx, totalOverdueEver)
+	if totalCount > 0 {
+		stats.RecoveryRate = float64(paidCount) / float64(totalCount) * 100
+	}
+
+	return stats, nil
+}

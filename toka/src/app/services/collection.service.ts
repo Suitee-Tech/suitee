@@ -75,6 +75,11 @@ class CollectionService {
     const response = await api.post<{ data: Collection }>(`${this.baseUrl}/${id}/actions`, data);
     return response.data;
   }
+
+  async processDelinquency() {
+    const response = await api.post<any>('/delinquency/process');
+    return response.data;
+  }
 }
 
 export const collectionService = new CollectionService();

@@ -8,6 +8,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	_ "github.com/oginoino/toca/toca-financial/docs"
 	"github.com/oginoino/toca/toca-financial/internal/api/handlers"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
@@ -16,7 +17,12 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
+func SetupRouter(
+	cfg config.BaseConfig,
+	db *database.MongoDB,
+	eventBus events.EventBus,
+	delinquencyService *service.DelinquencyService,
+) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
@@ -59,6 +65,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 	collectionRepo := mongodb.NewCollectionRepository(db.DB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
+
+	delinquencyHandler := handlers.NewDelinquencyHandler(delinquencyService)
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -118,6 +126,14 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB) *gin.Engine {
 		collections.GET("/:id", collectionHandler.GetByID)
 		collections.PUT("/:id", collectionHandler.Update)
 		collections.POST("/:id/actions", collectionHandler.AddAction)
+	}
+
+	delinquency := v1.Group("/delinquency")
+	{
+		delinquency.GET("/dashboard", delinquencyHandler.GetDashboard)
+		delinquency.GET("/aging", delinquencyHandler.GetAgingReport)
+		delinquency.GET("/stats", delinquencyHandler.GetStats)
+		delinquency.POST("/process", delinquencyHandler.ProcessManual)
 	}
 
 	payments := v1.Group("/payments")

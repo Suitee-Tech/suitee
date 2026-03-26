@@ -31,6 +31,21 @@ func (m *mockChargeRepo) List(ctx context.Context, tenantID string, status strin
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return nil, nil
 }
+func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, ids []string, status charge.Status) error {
+	return nil
+}
+func (m *mockChargeRepo) ListByIDs(ctx context.Context, ids []string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context) ([]*charge.Charge, error) {
+	return nil, nil
+}
 func (m *mockChargeRepo) UpdateStatus(ctx context.Context, id string, status charge.Status, paidAt *time.Time, paidAmount *float64, paymentMethod string) error {
 	return nil
 }
