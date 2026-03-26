@@ -14,11 +14,13 @@ import (
 // Claims defines the JWT claims structure
 type Claims struct {
 	jwt.RegisteredClaims
-	AccountID string `json:"account_id"`
-	Email     string `json:"email"`
-	Role      string `json:"role"`
-	Type      string `json:"type"` // individual or company
-	TenantID  string `json:"tenant_id,omitempty"`
+	AccountID        string   `json:"account_id"`
+	Email            string   `json:"email"`
+	Name             string   `json:"name,omitempty"`
+	Role             string   `json:"role"`
+	Type             string   `json:"type"` // individual or company
+	TenantID         string   `json:"tenant_id,omitempty"`
+	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
 }
 
 // Config defines the configuration for the auth middleware
@@ -88,19 +90,21 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			// Store user info in context
 			c.Set("user_id", claims.AccountID)
 			c.Set("email", claims.Email)
+			c.Set("name", claims.Name)
 			c.Set("role", claims.Role)
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", claims.TenantID)
+			c.Set("partner_tenant_ids", claims.PartnerTenantIDs)
 
 			// Propagate context to request context for use in service/repository layers
 			reqCtx := c.Request.Context()
 			reqCtx = context.WithAccountID(reqCtx, claims.AccountID)
 			reqCtx = context.WithUserEmail(reqCtx, claims.Email)
+			reqCtx = context.WithUserName(reqCtx, claims.Name)
 			reqCtx = context.WithUserRole(reqCtx, claims.Role)
 			reqCtx = context.WithUserType(reqCtx, claims.Type)
-			if claims.TenantID != "" {
-				reqCtx = context.WithTenantID(reqCtx, claims.TenantID)
-			}
+			reqCtx = context.WithTenantID(reqCtx, claims.TenantID)
+			reqCtx = context.WithPartnerTenantIDs(reqCtx, claims.PartnerTenantIDs)
 			c.Request = c.Request.WithContext(reqCtx)
 
 			c.Next()

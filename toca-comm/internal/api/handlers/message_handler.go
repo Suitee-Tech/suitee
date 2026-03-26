@@ -281,7 +281,9 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	// The token only has email and role, let's use the email prefix
 	senderName := ""
-	if email, ok := c.Get("email"); ok && email != "" {
+	if name, ok := c.Get("name"); ok && name != "" {
+		senderName = name.(string)
+	} else if email, ok := c.Get("email"); ok && email != "" {
 		parts := strings.Split(email.(string), "@")
 		if len(parts) > 0 {
 			senderName = parts[0]

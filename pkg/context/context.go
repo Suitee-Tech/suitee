@@ -16,8 +16,12 @@ const (
 	UserTypeKey contextKey = "user_type"
 	// UserEmailKey is the key for user email in context
 	UserEmailKey contextKey = "user_email"
+	// UserNameKey is the key for user name in context
+	UserNameKey contextKey = "user_name"
 	// TenantIDKey is the key for tenant ID in context
 	TenantIDKey contextKey = "tenant_id"
+	// PartnerTenantIDsKey is the key for partner tenant IDs in context
+	PartnerTenantIDsKey contextKey = "partner_tenant_ids"
 )
 
 // GetAccountID retrieves the account ID from the context
@@ -66,6 +70,24 @@ func WithUserEmail(ctx context.Context, email string) context.Context {
 	return context.WithValue(ctx, UserEmailKey, email)
 }
 
+// GetUserName retrieves the user name from the context
+func GetUserName(ctx context.Context) (string, error) {
+	val := ctx.Value(UserNameKey)
+	if val == nil {
+		return "", errors.New("user name not found in context")
+	}
+	name, ok := val.(string)
+	if !ok {
+		return "", errors.New("user name is not a string")
+	}
+	return name, nil
+}
+
+// WithUserName adds the user name to the context
+func WithUserName(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, UserNameKey, name)
+}
+
 // GetTenantID retrieves the tenant ID from the context
 func GetTenantID(ctx context.Context) (string, error) {
 	val := ctx.Value(TenantIDKey)
@@ -82,4 +104,22 @@ func GetTenantID(ctx context.Context) (string, error) {
 // WithTenantID adds the tenant ID to the context
 func WithTenantID(ctx context.Context, tenantID string) context.Context {
 	return context.WithValue(ctx, TenantIDKey, tenantID)
+}
+
+// GetPartnerTenantIDs retrieves the partner tenant IDs from the context
+func GetPartnerTenantIDs(ctx context.Context) ([]string, error) {
+	val := ctx.Value(PartnerTenantIDsKey)
+	if val == nil {
+		return nil, errors.New("partner tenant IDs not found in context")
+	}
+	ids, ok := val.([]string)
+	if !ok {
+		return nil, errors.New("partner tenant IDs is not a slice of strings")
+	}
+	return ids, nil
+}
+
+// WithPartnerTenantIDs adds the partner tenant IDs to the context
+func WithPartnerTenantIDs(ctx context.Context, partnerTenantIDs []string) context.Context {
+	return context.WithValue(ctx, PartnerTenantIDsKey, partnerTenantIDs)
 }
