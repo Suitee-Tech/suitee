@@ -25,68 +25,15 @@ func (s *FiscalService) GetCalendar(ctx context.Context, tenantID string, year i
 		return nil, err
 	}
 
-	// If no deadlines exist yet, return the standard Brazilian fiscal deadlines for the year
+	// Se não houver prazos no banco, retorna array vazio em vez de gerar dados fictícios
 	if len(deadlines) == 0 {
-		if year == 0 {
-			year = time.Now().Year()
-		}
-		deadlines = s.getDefaultDeadlines(tenantID, year)
+		return []*fiscal.FiscalDeadline{}, nil
 	}
 
 	return deadlines, nil
 }
 
-func (s *FiscalService) getDefaultDeadlines(tenantID string, year int) []*fiscal.FiscalDeadline {
-	now := time.Now()
-	deadlines := []*fiscal.FiscalDeadline{
-		{
-			ID:          fmt.Sprintf("dimob-%d", year),
-			TenantID:    tenantID,
-			Type:        "DIMOB",
-			Title:       fmt.Sprintf("DIMOB %d", year),
-			Description: fmt.Sprintf("Declaração de Informações sobre Atividades Imobiliárias - Ano-calendário %d", year),
-			DueDate:     time.Date(year+1, 2, 28, 23, 59, 59, 0, time.UTC),
-		},
-		{
-			ID:          fmt.Sprintf("informe-%d", year),
-			TenantID:    tenantID,
-			Type:        "INFORME",
-			Title:       fmt.Sprintf("Informes de Rendimentos %d", year),
-			Description: fmt.Sprintf("Informe de rendimentos dos proprietários - Ano-calendário %d", year),
-			DueDate:     time.Date(year+1, 2, 28, 23, 59, 59, 0, time.UTC),
-		},
-	}
-
-	// Add monthly NFS-e deadlines
-	for month := time.January; month <= time.December; month++ {
-		dueDate := time.Date(year, month+1, 15, 23, 59, 59, 0, time.UTC)
-		if month == time.December {
-			dueDate = time.Date(year+1, time.January, 15, 23, 59, 59, 0, time.UTC)
-		}
-		deadlines = append(deadlines, &fiscal.FiscalDeadline{
-			ID:          fmt.Sprintf("nfse-%d-%02d", year, month),
-			TenantID:    tenantID,
-			Type:        "NFSE",
-			Title:       fmt.Sprintf("NFS-e %s/%d", month.String()[:3], year),
-			Description: fmt.Sprintf("Emissão de NFS-e referente a %s/%d", month.String(), year),
-			DueDate:     dueDate,
-		})
-	}
-
-	// Set statuses based on current date
-	for _, d := range deadlines {
-		switch {
-		case d.DueDate.Before(now.AddDate(0, 0, -1)):
-			d.Status = fiscal.DeadlineStatusOverdue
-		case d.DueDate.Before(now.AddDate(0, 0, 15)):
-			d.Status = fiscal.DeadlineStatusDueSoon
-		default:
-			d.Status = fiscal.DeadlineStatusUpcoming
-		}
-	}
-
-	return deadlines
-}
+// Removed getDefaultDeadlines logic since the UI should only display real deadlines from the database.
 
 // ── DIMOB ──
 
