@@ -121,7 +121,13 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 	}
 
 	// 5. Generate Tokens
-	return s.GenerateTokenPair(acc.ID, cred.Email, cred.Role, string(acc.Type), "")
+	name := ""
+	if acc.Individual != nil {
+		name = acc.Individual.FullName
+	} else if acc.Company != nil {
+		name = acc.Company.Name
+	}
+	return s.GenerateTokenPair(acc.ID, cred.Email, name, cred.Role, string(acc.Type), "")
 }
 
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
@@ -146,10 +152,16 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 		return nil, errors.New("account not found")
 	}
 
-	return s.GenerateTokenPair(cred.AccountID, cred.Email, cred.Role, string(acc.Type), "")
+	name := ""
+	if acc.Individual != nil {
+		name = acc.Individual.FullName
+	} else if acc.Company != nil {
+		name = acc.Company.Name
+	}
+	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, cred.Role, string(acc.Type), "")
 }
 
-func (s *AuthService) GenerateTokenPair(accountID, email, role, accType, tenantID string) (*auth.TokenPair, error) {
+func (s *AuthService) GenerateTokenPair(accountID, email, name, role, accType, tenantID string) (*auth.TokenPair, error) {
 	// Access Token
 	claims := auth.Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -162,6 +174,7 @@ func (s *AuthService) GenerateTokenPair(accountID, email, role, accType, tenantI
 		},
 		AccountID: accountID,
 		Email:     email,
+		Name:      name,
 		Role:      role,
 		Type:      accType,
 		TenantID:  tenantID,
@@ -221,7 +234,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*a
 		return nil, errors.New("user not found")
 	}
 
-	return s.GenerateTokenPair(claims.AccountID, claims.Email, claims.Role, claims.Type, claims.TenantID)
+	return s.GenerateTokenPair(claims.AccountID, claims.Email, claims.Name, claims.Role, claims.Type, claims.TenantID)
 }
 
 func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID string) (*auth.TokenPair, error) {
@@ -263,7 +276,11 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 
 	// 4. Generate Token with TenantID
 	// Ideally, role should be fetched from company membership if different
-	return s.GenerateTokenPair(userID, cred.Email, cred.Role, string(userAcc.Type), companyID)
+	name := ""
+	if userAcc.Individual != nil {
+		name = userAcc.Individual.FullName
+	}
+	return s.GenerateTokenPair(userID, cred.Email, name, cred.Role, string(userAcc.Type), companyID)
 }
 
 func (s *AuthService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
