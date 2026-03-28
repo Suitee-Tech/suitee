@@ -24,12 +24,16 @@ const (
 type LeadSource string
 
 const (
-	LeadSourceWebsite  LeadSource = "WEBSITE"
-	LeadSourceReferral LeadSource = "REFERRAL"
-	LeadSourceSocial   LeadSource = "SOCIAL"
-	LeadSourceManual   LeadSource = "MANUAL"
-	LeadSourceCampaign LeadSource = "CAMPAIGN"
-	LeadSourceOther    LeadSource = "OTHER"
+	LeadSourceWebsite   LeadSource = "WEBSITE"
+	LeadSourceReferral  LeadSource = "REFERRAL"
+	LeadSourceSocial    LeadSource = "SOCIAL"
+	LeadSourceManual    LeadSource = "MANUAL"
+	LeadSourceCampaign  LeadSource = "CAMPAIGN"
+	LeadSourceOther     LeadSource = "OTHER"
+	// Portal sources — leads captured from real estate portals
+	LeadSourceZAP       LeadSource = "ZAP_IMOVEIS"
+	LeadSourceOLX       LeadSource = "OLX_GRUPO_ZAP"
+	LeadSourceVivaReal  LeadSource = "VIVAREAL"
 )
 
 type AuthMetadata struct {

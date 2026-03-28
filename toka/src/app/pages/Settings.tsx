@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Building2,
@@ -61,7 +61,6 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
-import { useEffect } from "react";
 // Remove suiteeIcon import
 
 // ============================================================
@@ -243,14 +242,19 @@ const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
   { id: "n14", label: "Mensagem recebida do cliente no portal", email: false, whatsapp: true, inApp: true, category: "Comunicacao" },
 ];
 
-const INITIAL_INTEGRATIONS: Integration[] = [
-  { id: "int-1", name: "ZAP Imoveis", description: "Publicacao automatica de anuncios e captura de leads via XML.", status: "connected", icon: "zap", category: "Portais", lastSync: "12/03/2026 14:30", syncFrequency: "6h", apiKey: "zap_live_k8f2g...x9m1" },
-  { id: "int-2", name: "OLX / Grupo ZAP", description: "Distribuicao de anuncios para OLX e submarcas.", status: "connected", icon: "globe", category: "Portais", lastSync: "12/03/2026 12:00", syncFrequency: "12h" },
-  { id: "int-3", name: "VivaReal", description: "Integracao com o portal VivaReal para anuncios.", status: "disconnected", icon: "home", category: "Portais", lastSync: null, syncFrequency: "24h" },
+// Portal integrations are loaded from the backend (toca-portal service)
+// Other integrations remain as static items until their backends are built
+const STATIC_INTEGRATIONS: Integration[] = [
   { id: "int-4", name: "RD Station", description: "Automacao de marketing: envie contatos e oportunidades para fluxos.", status: "disconnected", icon: "mail", category: "Marketing", lastSync: null, syncFrequency: "tempo_real" },
   { id: "int-5", name: "Google Calendar", description: "Sincronize agendamentos e visitas com o Google Calendar.", status: "connected", icon: "calendar", category: "Produtividade", lastSync: "12/03/2026 15:00", syncFrequency: "tempo_real" },
   { id: "int-6", name: "WhatsApp Business API", description: "Envio de notificacoes e mensagens automaticas via WhatsApp.", status: "connected", icon: "phone", category: "Comunicacao", lastSync: "12/03/2026 15:45", syncFrequency: "tempo_real" },
   { id: "int-7", name: "Conta Azul", description: "Integracao contabil para emissao de notas e conciliacao.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
+];
+
+const PORTAL_DEFINITIONS: { portal: 'zap_imoveis' | 'olx_grupo_zap' | 'vivareal'; name: string; description: string; icon: string }[] = [
+  { portal: "zap_imoveis", name: "ZAP Imoveis", description: "Publicacao automatica de anuncios e captura de leads via XML.", icon: "zap" },
+  { portal: "olx_grupo_zap", name: "OLX / Grupo ZAP", description: "Distribuicao de anuncios para OLX e submarcas.", icon: "globe" },
+  { portal: "vivareal", name: "VivaReal", description: "Integracao com o portal VivaReal para anuncios.", icon: "home" },
 ];
 
 const INITIAL_WEBHOOKS: WebhookEndpoint[] = [
@@ -1842,7 +1846,8 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
 // ============================================================
 
 function IntegrationsTab({ onChange }: { onChange: () => void }) {
-  const [integrations, setIntegrations] = useState<Integration[]>(INITIAL_INTEGRATIONS);
+  const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
+  const [portalIntegrations, setPortalIntegrations] = useState<any[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>(INITIAL_WEBHOOKS);
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKey] = useState("tk_live_a4f2e8b1c7d9e3f5a6b8c1d2e4f6a8b0");
@@ -1851,32 +1856,127 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
   const [newWebhookEvents, setNewWebhookEvents] = useState<string[]>([]);
   const [deleteWebhook, setDeleteWebhook] = useState<WebhookEndpoint | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
 
-  const handleToggleIntegration = (id: string) => {
+  // Load portal integrations from backend
+  useEffect(() => {
+    const loadPortalIntegrations = async () => {
+      try {
+        const { portalService } = await import("../services/portal.service");
+        const backendIntegrations = await portalService.listIntegrations();
+        setPortalIntegrations(Array.isArray(backendIntegrations) ? backendIntegrations : []);
+      } catch {
+        // If backend is not available, show portals as disconnected
+        setPortalIntegrations([]);
+      }
+    };
+    loadPortalIntegrations();
+  }, []);
+
+  // Merge portal integrations from backend with portal definitions
+  const allIntegrations = useMemo(() => {
+    const safePortalIntegrations = Array.isArray(portalIntegrations) ? portalIntegrations : [];
+    const portalItems: Integration[] = PORTAL_DEFINITIONS.map((def) => {
+      const backendInteg = safePortalIntegrations.find((bi: any) => bi.portal === def.portal);
+      if (backendInteg) {
+        return {
+          id: backendInteg.id,
+          name: def.name,
+          description: def.description,
+          status: backendInteg.status === "active" ? "connected" as const : backendInteg.status === "error" ? "error" as const : "disconnected" as const,
+          icon: def.icon,
+          category: "Portais",
+          lastSync: backendInteg.last_sync_at ? new Date(backendInteg.last_sync_at).toLocaleString("pt-BR") : null,
+          syncFrequency: backendInteg.sync_frequency || "12h",
+        };
+      }
+      return {
+        id: `portal-${def.portal}`,
+        name: def.name,
+        description: def.description,
+        status: "disconnected" as const,
+        icon: def.icon,
+        category: "Portais",
+        lastSync: null,
+        syncFrequency: "12h",
+      };
+    });
+    return [...portalItems, ...integrations];
+  }, [portalIntegrations, integrations]);
+
+  const handleToggleIntegration = async (id: string) => {
     setConnectingId(id);
-    setTimeout(() => {
-      setIntegrations((prev) =>
-        prev.map((int) =>
-          int.id === id
-            ? {
-                ...int,
-                status: int.status === "connected" ? "disconnected" : "connected",
-                lastSync: int.status === "disconnected" ? "12/03/2026 16:00" : null,
-              }
-            : int
-        )
-      );
-      setConnectingId(null);
-      const integration = integrations.find((i) => i.id === id);
-      if (integration) {
-        toast.success(
-          integration.status === "connected"
-            ? `${integration.name} desconectado.`
-            : `${integration.name} conectado com sucesso!`
+
+    const safePortalIntegrations = Array.isArray(portalIntegrations) ? portalIntegrations : [];
+
+    // Check if this is a portal integration
+    const portalDef = PORTAL_DEFINITIONS.find((def) => id === `portal-${def.portal}`);
+    const existingPortal = safePortalIntegrations.find((bi: any) => bi.id === id);
+
+    try {
+      const { portalService } = await import("../services/portal.service");
+
+      if (existingPortal) {
+        // Disconnect: delete integration
+        await portalService.deleteIntegration(existingPortal.id);
+        setPortalIntegrations((prev) => Array.isArray(prev) ? prev.filter((p: any) => p.id !== existingPortal.id) : []);
+        toast.success(`${PORTAL_DEFINITIONS.find((d) => d.portal === existingPortal.portal)?.name || "Portal"} desconectado.`);
+      } else if (portalDef) {
+        // Connect: create integration with default values
+        const newInteg = await portalService.createIntegration({
+          portal: portalDef.portal,
+          contact_name: "Administrador",
+          contact_email: "contato@imobiliaria.com.br",
+          contact_phone: "11-99999-9999",
+          sync_frequency: "12h",
+          publication_type: "STANDARD",
+        });
+        setPortalIntegrations((prev) => Array.isArray(prev) ? [...prev, newInteg] : [newInteg]);
+        toast.success(`${portalDef.name} conectado com sucesso!`);
+      } else {
+        // Static integrations: toggle locally
+        setIntegrations((prev) =>
+          prev.map((int) =>
+            int.id === id
+              ? {
+                  ...int,
+                  status: int.status === "connected" ? "disconnected" : "connected",
+                  lastSync: int.status === "disconnected" ? new Date().toLocaleString("pt-BR") : null,
+                }
+              : int
+          )
         );
+        const integration = integrations.find((i) => i.id === id);
+        if (integration) {
+          toast.success(
+            integration.status === "connected"
+              ? `${integration.name} desconectado.`
+              : `${integration.name} conectado com sucesso!`
+          );
+        }
       }
       onChange();
-    }, 1500);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Erro ao alterar integracao.");
+    } finally {
+      setConnectingId(null);
+    }
+  };
+
+  const handleTriggerSync = async (id: string) => {
+    setSyncingId(id);
+    try {
+      const { portalService } = await import("../services/portal.service");
+      await portalService.triggerSync(id);
+      toast.success("Sincronizacao iniciada!");
+      // Reload integrations to update last_sync_at
+      const updated = await portalService.listIntegrations();
+      setPortalIntegrations(Array.isArray(updated) ? updated : []);
+    } catch {
+      toast.error("Erro ao iniciar sincronizacao.");
+    } finally {
+      setSyncingId(null);
+    }
   };
 
   const handleCopyApiKey = () => {
@@ -1930,12 +2030,12 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
 
   const integrationsByCategory = useMemo(() => {
     const map: Record<string, Integration[]> = {};
-    integrations.forEach((int) => {
+    allIntegrations.forEach((int) => {
       if (!map[int.category]) map[int.category] = [];
       map[int.category].push(int);
     });
     return map;
-  }, [integrations]);
+  }, [allIntegrations]);
 
   const getIntIcon = (icon: string) => {
     switch (icon) {
@@ -2037,7 +2137,17 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                         "Conectar"
                       )}
                     </button>
-                    {int.status === "connected" && (
+                    {int.status === "connected" && int.category === "Portais" && (
+                      <button
+                        onClick={() => handleTriggerSync(int.id)}
+                        disabled={syncingId === int.id}
+                        className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors"
+                        title="Sincronizar agora"
+                      >
+                        <RefreshCw className={clsx("w-4 h-4", syncingId === int.id && "animate-spin")} />
+                      </button>
+                    )}
+                    {int.status === "connected" && int.category !== "Portais" && (
                       <button className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors">
                         <Settings2 className="w-4 h-4" />
                       </button>

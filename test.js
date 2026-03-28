@@ -1,12 +1,12 @@
-function getContrastYIQ(hexcolor) {
-  hexcolor = hexcolor.replace("#", "");
-  if (hexcolor.length === 3) {
-    hexcolor = hexcolor.split("").map(c => c + c).join("");
+const unwrapApiData = (input) => {
+  if (input?.data && 'data' in input.data) {
+    return input.data.data;
   }
-  var r = parseInt(hexcolor.substr(0,2),16);
-  var g = parseInt(hexcolor.substr(2,2),16);
-  var b = parseInt(hexcolor.substr(4,2),16);
-  var yiq = ((r*299)+(g*587)+(b*114))/1000;
-  return (yiq >= 128) ? 'dark' : 'light';
-}
-console.log(getContrastYIQ("#D1FAE5")); // Light Green
+  return input?.data ?? input;
+};
+
+console.log(unwrapApiData({ data: { message: "ok", data: null } })); // expect null
+console.log(unwrapApiData({ data: { message: "ok", data: [1,2] } })); // expect [1,2]
+console.log(unwrapApiData({ data: null })); // expect null
+console.log(unwrapApiData({ data: [1,2] })); // expect [1,2]
+console.log(unwrapApiData({ message: "ok", data: [1,2] })); // expect [1,2]

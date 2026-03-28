@@ -184,6 +184,23 @@ func (h *Hub) BroadcastEvent(tenantID string, userIDs []string, eventType string
 	}
 }
 
+// GetTenantUserIDs returns all connected user IDs for a given tenant
+func (h *Hub) GetTenantUserIDs(tenantID string) []string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	tenantClients, ok := h.clients[tenantID]
+	if !ok {
+		return nil
+	}
+
+	userIDs := make([]string, 0, len(tenantClients))
+	for userID := range tenantClients {
+		userIDs = append(userIDs, userID)
+	}
+	return userIDs
+}
+
 // Write pump for a client
 func (c *Client) WritePump() {
 	defer func() {

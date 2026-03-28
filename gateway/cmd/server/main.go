@@ -57,6 +57,11 @@ func main() {
 		calendarServiceURL = "http://localhost:8088"
 	}
 
+	portalServiceURL := os.Getenv("PORTAL_SERVICE_URL")
+	if portalServiceURL == "" {
+		portalServiceURL = "http://localhost:8089"
+	}
+
 	r := gin.Default()
 	r.RedirectTrailingSlash = false
 
@@ -135,6 +140,14 @@ func main() {
 	r.Any("/api/v1/appointments", reverseProxy(calendarServiceURL))
 	r.Any("/api/v1/appointments/*path", reverseProxy(calendarServiceURL))
 
+	// Portal Service - public feed + webhook routes and authenticated management
+	r.Any("/api/v1/portals", reverseProxy(portalServiceURL))
+	r.Any("/api/v1/portals/*path", reverseProxy(portalServiceURL))
+	r.Any("/api/v1/integrations", reverseProxy(portalServiceURL))
+	r.Any("/api/v1/integrations/*path", reverseProxy(portalServiceURL))
+	r.Any("/api/v1/portal-stats", reverseProxy(portalServiceURL))
+	r.Any("/api/v1/portal-stats/*path", reverseProxy(portalServiceURL))
+
 	// Core Service (Fallback for other APIs, excluding previously matched)
 	// Gin doesn't support simple wildcard fallback like /api/*path if it conflicts with /api/v1/...
 	// So we need to explicitly route Core Service paths or use NoRoute/NoMethod for fallback
@@ -176,6 +189,7 @@ func main() {
 	log.Printf("Comm Service: %s", commServiceURL)
 	log.Printf("Ops Service: %s", opsServiceURL)
 	log.Printf("Calendar Service: %s", calendarServiceURL)
+	log.Printf("Portal Service: %s", portalServiceURL)
 
 	r.Run(":" + port)
 }
