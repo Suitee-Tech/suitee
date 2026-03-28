@@ -190,6 +190,15 @@ const COLOR_PRESETS = [
   { name: "Slate", value: "#475569" },
 ];
 
+const ACCENT_PRESETS = [
+  { name: "Green Flag", value: "#1C905B" },
+  { name: "Dark Green", value: "#064E3B" },
+  { name: "Medium Green", value: "#059669" },
+  { name: "Teal AI", value: "#00BABC" },
+  { name: "Mint AI", value: "#00E6C3" },
+  { name: "Light Green", value: "#D1FAE5" },
+];
+
 const FONT_OPTIONS = [
   { value: "DM Sans", label: "DM Sans (Padrao)" },
   { value: "Inter", label: "Inter" },
@@ -1107,6 +1116,18 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
 
   const [verifyingDomain, setVerifyingDomain] = useState(false);
 
+  const getContrastYIQ = (hexcolor: string) => {
+    hexcolor = hexcolor.replace("#", "");
+    if (hexcolor.length === 3) {
+      hexcolor = hexcolor.split("").map(c => c + c).join("");
+    }
+    const r = parseInt(hexcolor.substring(0, 2), 16);
+    const g = parseInt(hexcolor.substring(2, 4), 16);
+    const b = parseInt(hexcolor.substring(4, 6), 16);
+    const yiq = ((r * 299) + (g * 587) + (b * 114)) / 1000;
+    return (yiq >= 128) ? 'dark' : 'light';
+  };
+
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
     // Propagate to global theme context immediately for live preview
@@ -1163,7 +1184,7 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
           {/* Accent Color */}
           <div>
             <label className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3 block">Cor de Acento (Accent)</label>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 mb-4">
               <div
                 className="w-14 h-14 rounded-2xl shadow-inner border border-slate-200"
                 style={{ backgroundColor: settings.accentColor }}
@@ -1172,6 +1193,23 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
                 <SettingsInput value={settings.accentColor} onChange={(v) => update("accentColor", v)} mono className="w-36" />
                 <p className="text-[11px] text-slate-500">Sucesso, confirmacoes e badges</p>
               </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ACCENT_PRESETS.map((c) => (
+                <button
+                  key={c.value}
+                  onClick={() => update("accentColor", c.value)}
+                  className={clsx(
+                    "group flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all",
+                    settings.accentColor === c.value
+                      ? "border-primary-400 bg-primary-50 text-primary-700 ring-2 ring-primary-200"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  )}
+                >
+                  <span className="w-4 h-4 rounded-full shrink-0 border border-black/10" style={{ backgroundColor: c.value }} />
+                  {c.name}
+                </button>
+              ))}
             </div>
           </div>
 
