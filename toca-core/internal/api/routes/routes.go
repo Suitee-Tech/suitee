@@ -11,7 +11,12 @@ import (
 	_ "github.com/oginoino/toca-core/docs"
 )
 
-func SetupRouter(cfg *app.Config, propertyService service.PropertyService, partnershipService *service.PartnershipService) *gin.Engine {
+func SetupRouter(
+	cfg *app.Config,
+	propertyService service.PropertyService,
+	partnershipService *service.PartnershipService,
+	settingsService *service.SettingsService,
+) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -33,6 +38,7 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService, partn
 	propertyHandler := handlers.NewPropertyHandler(propertyService)
 	partnershipHandler := handlers.NewPartnershipHandler(partnershipService)
 	healthHandler := handlers.NewHealthHandler()
+	settingsHandler := handlers.NewSettingsHandler(settingsService)
 
 	// API Versioning
         // Health check (no auth)
@@ -67,6 +73,30 @@ func SetupRouter(cfg *app.Config, propertyService service.PropertyService, partn
 			partnerships.GET("/:id", partnershipHandler.GetByID)
 			partnerships.PUT("/:id/financial-config", partnershipHandler.UpdateFinancialConfig)
 			partnerships.PUT("/:id/permissions", partnershipHandler.UpdatePermissions)
+		}
+
+		companySettings := v1.Group("/company-settings")
+		{
+			companySettings.GET("", settingsHandler.GetCompanySettings)
+			companySettings.PUT("", settingsHandler.UpdateCompanySettings)
+			
+			companySettings.GET("/appearance", settingsHandler.GetAppearance)
+			companySettings.PUT("/appearance", settingsHandler.UpdateAppearance)
+			
+			companySettings.GET("/permissions", settingsHandler.GetPermissions)
+			companySettings.PUT("/permissions", settingsHandler.UpdatePermissions)
+			
+			companySettings.GET("/notifications", settingsHandler.GetNotifications)
+			companySettings.PUT("/notifications", settingsHandler.UpdateNotifications)
+			
+			companySettings.POST("/webhooks", settingsHandler.CreateWebhook)
+			companySettings.GET("/webhooks", settingsHandler.ListWebhooks)
+			companySettings.PUT("/webhooks/:id", settingsHandler.UpdateWebhook)
+			companySettings.DELETE("/webhooks/:id", settingsHandler.DeleteWebhook)
+			
+			companySettings.POST("/api-keys", settingsHandler.CreateAPIKey)
+			companySettings.GET("/api-keys", settingsHandler.ListAPIKeys)
+			companySettings.DELETE("/api-keys/:id", settingsHandler.RevokeAPIKey)
 		}
 	}
 

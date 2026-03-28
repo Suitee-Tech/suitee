@@ -3,6 +3,7 @@ package handlers
 import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
+	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca-auth/pkg/response"
@@ -210,6 +211,37 @@ func (h *AuthHandler) GetCompany(c *gin.Context) {
 	}
 
 	response.Success(c, "Company retrieved successfully", compAcc)
+}
+
+// UpdateCompany godoc
+// @Summary      Update company details
+// @Description  Update details of a specific company
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Param        request body company.Company true "Update Company Request"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id} [put]
+func (h *AuthHandler) UpdateCompany(c *gin.Context) {
+	companyID := c.Param("id")
+
+	var req company.Company
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.authService.UpdateCompanyAccount(c.Request.Context(), companyID, &req); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Company updated successfully", nil)
 }
 
 // AddUserToCompany godoc

@@ -1,0 +1,109 @@
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-auth/internal/domain/preferences"
+	"github.com/oginoino/toca-auth/internal/domain/user"
+	"github.com/oginoino/toca-auth/internal/service"
+)
+
+type SettingsHandler struct {
+	authService *service.AuthService
+}
+
+func NewSettingsHandler(authService *service.AuthService) *SettingsHandler {
+	return &SettingsHandler{
+		authService: authService,
+	}
+}
+
+func (h *SettingsHandler) UpdateProfile(c *gin.Context) {
+	accountID := c.GetString("userID")
+	if accountID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	var req user.User
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.authService.UpdateProfile(c.Request.Context(), accountID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "profile updated successfully"})
+}
+
+type changePasswordReq struct {
+	CurrentPassword string `json:"current_password" binding:"required"`
+	NewPassword     string `json:"new_password" binding:"required"`
+}
+
+func (h *SettingsHandler) ChangePassword(c *gin.Context) {
+	accountID := c.GetString("userID")
+	if accountID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	var req changePasswordReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.authService.ChangePassword(c.Request.Context(), accountID, req.CurrentPassword, req.NewPassword); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "password updated successfully"})
+}
+
+func (h *SettingsHandler) GetPreferences(c *gin.Context) {
+	accountID := c.GetString("userID")
+	if accountID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	prefs, err := h.authService.GetPreferences(c.Request.Context(), accountID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, prefs)
+}
+
+func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
+	accountID := c.GetString("userID")
+	if accountID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	var req preferences.UserPreferences
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.authService.UpdatePreferences(c.Request.Context(), accountID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "preferences updated successfully"})
+}
+
+func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
+	// Not implemented for file upload yet
+	c.JSON(http.StatusNotImplemented, gin.H{"error": "not implemented"})
+}

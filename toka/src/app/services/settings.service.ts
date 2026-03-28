@@ -1,0 +1,226 @@
+import api, { unwrapApiData } from './api';
+
+// --- User & Profile Types ---
+
+export interface UserPreferences {
+  id?: string;
+  account_id: string;
+  language: string;
+  timezone: string;
+  date_format: string;
+  session_timeout: number;
+  two_factor_enabled: boolean;
+}
+
+export interface UpdateProfileDTO {
+  firstname: string;
+  lastname: string;
+  phone?: string;
+  bio?: string;
+  avatar_url?: string;
+}
+
+export interface ChangePasswordDTO {
+  current_password?: string; // made optional for standard matching if empty
+  new_password?: string;
+}
+
+// --- Company Settings Types ---
+
+export interface CompanySettings {
+  id?: string;
+  tenant_id: string;
+  creci: string;
+  website: string;
+  horarioAbertura: string;
+  horarioFechamento: string;
+  diasOperacao: string[];
+  logoPreview?: string;
+  currency: string;
+  autoSave: boolean;
+  compactTables: boolean;
+}
+
+export interface AppearanceSettings {
+  id?: string;
+  tenant_id: string;
+  primaryColor: string;
+  accentColor: string;
+  sidebarStyle: string;
+  theme: string;
+  fontFamily: string;
+  showLogoLogin: boolean;
+  darkModeEnabled: boolean;
+  customDomain: string;
+  domainVerified: boolean;
+  loginTagline: string;
+  emailFooter: string;
+}
+
+export interface Permission {
+  id: string;
+  label: string;
+  module: string;
+  roles: Record<string, boolean>;
+}
+
+export interface CustomRole {
+  id: string;
+  name: string;
+  baseRole: string;
+  color: string;
+}
+
+export interface RolePermissions {
+  id?: string;
+  tenant_id: string;
+  permissions: Permission[];
+  customRoles: CustomRole[];
+}
+
+export interface NotificationChannel {
+  id: string;
+  label: string;
+  email: boolean;
+  whatsapp: boolean;
+  inApp: boolean;
+  category: string;
+}
+
+export interface NotificationSettings {
+  id?: string;
+  tenant_id: string;
+  channels: NotificationChannel[];
+  deliveryFreq: string;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+}
+
+export interface WebhookEndpoint {
+  id?: string;
+  tenant_id?: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  secret?: string;
+  lastTriggered?: string;
+}
+
+export interface APIKey {
+  id?: string;
+  tenant_id?: string;
+  name: string;
+  keyPrefix?: string;
+  scopes: string[];
+  isActive?: boolean;
+  lastUsed?: string;
+  expiresAt?: string;
+}
+
+export interface CreateAPIKeyResponse {
+  api_key: APIKey;
+  raw_key: string;
+}
+
+// API methods
+export const settingsService = {
+  // User Profile
+  updateProfile: async (data: UpdateProfileDTO): Promise<void> => {
+    await api.put('/settings/profile', data);
+  },
+
+  changePassword: async (data: ChangePasswordDTO): Promise<void> => {
+    await api.post('/settings/change-password', data);
+  },
+
+  // User Preferences
+  getPreferences: async (): Promise<UserPreferences> => {
+    const response = await api.get('/settings/preferences');
+    return unwrapApiData<UserPreferences>(response);
+  },
+
+  updatePreferences: async (data: Partial<UserPreferences>): Promise<void> => {
+    await api.put('/settings/preferences', data);
+  },
+
+  // Company Information (Basic)
+  updateCompanyAccount: async (companyId: string, data: any): Promise<void> => {
+    await api.put(`/companies/${companyId}`, data);
+  },
+
+  // Company Settings
+  getCompanySettings: async (): Promise<CompanySettings> => {
+    const response = await api.get('/company-settings');
+    return unwrapApiData<CompanySettings>(response);
+  },
+
+  updateCompanySettings: async (data: Partial<CompanySettings>): Promise<void> => {
+    await api.put('/company-settings', data);
+  },
+
+  // Appearance
+  getAppearance: async (): Promise<AppearanceSettings> => {
+    const response = await api.get('/company-settings/appearance');
+    return unwrapApiData<AppearanceSettings>(response);
+  },
+
+  updateAppearance: async (data: Partial<AppearanceSettings>): Promise<void> => {
+    await api.put('/company-settings/appearance', data);
+  },
+
+  // Permissions
+  getPermissions: async (): Promise<RolePermissions> => {
+    const response = await api.get('/company-settings/permissions');
+    return unwrapApiData<RolePermissions>(response);
+  },
+
+  updatePermissions: async (data: Partial<RolePermissions>): Promise<void> => {
+    await api.put('/company-settings/permissions', data);
+  },
+
+  // Notifications
+  getNotifications: async (): Promise<NotificationSettings> => {
+    const response = await api.get('/company-settings/notifications');
+    return unwrapApiData<NotificationSettings>(response);
+  },
+
+  updateNotifications: async (data: Partial<NotificationSettings>): Promise<void> => {
+    await api.put('/company-settings/notifications', data);
+  },
+
+  // Webhooks
+  listWebhooks: async (): Promise<WebhookEndpoint[]> => {
+    const response = await api.get('/company-settings/webhooks');
+    return unwrapApiData<WebhookEndpoint[]>(response) || [];
+  },
+
+  createWebhook: async (data: WebhookEndpoint): Promise<WebhookEndpoint> => {
+    const response = await api.post('/company-settings/webhooks', data);
+    return unwrapApiData<WebhookEndpoint>(response);
+  },
+
+  updateWebhook: async (id: string, data: Partial<WebhookEndpoint>): Promise<void> => {
+    await api.put(`/company-settings/webhooks/${id}`, data);
+  },
+
+  deleteWebhook: async (id: string): Promise<void> => {
+    await api.delete(`/company-settings/webhooks/${id}`);
+  },
+
+  // API Keys
+  listAPIKeys: async (): Promise<APIKey[]> => {
+    const response = await api.get('/company-settings/api-keys');
+    return unwrapApiData<APIKey[]>(response) || [];
+  },
+
+  createAPIKey: async (data: APIKey): Promise<CreateAPIKeyResponse> => {
+    const response = await api.post('/company-settings/api-keys', data);
+    return unwrapApiData<CreateAPIKeyResponse>(response);
+  },
+
+  revokeAPIKey: async (id: string): Promise<void> => {
+    await api.delete(`/company-settings/api-keys/${id}`);
+  },
+};
+
+export default settingsService;

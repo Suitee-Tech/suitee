@@ -79,6 +79,9 @@ func main() {
 	r.Any("/api/v1/companies", reverseProxy(authServiceURL))
 	r.Any("/api/v1/companies/*path", reverseProxy(authServiceURL))
 
+	r.Any("/api/v1/settings", reverseProxy(authServiceURL))
+	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
+
 	// Specialized Services (Specific Paths)
 	r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/commissions/*path", reverseProxy(financialServiceURL))
@@ -164,6 +167,8 @@ func main() {
 	r.Any("/api/v1/properties/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/partnerships", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/partnerships/*path", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/company-settings", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/company-settings/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/health", reverseProxy(coreServiceURL))
 	// Add other Core resources here if any
 

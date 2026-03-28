@@ -8,13 +8,13 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 export default function App() {
   return (
     <ErrorBoundary variant="page">
-      <ThemeProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <ThemeProvider>
           <CRMProvider>
             <RouterProvider router={router} />
           </CRMProvider>
-        </AuthProvider>
-      </ThemeProvider>
+        </ThemeProvider>
+      </AuthProvider>
     </ErrorBoundary>
   );
 }

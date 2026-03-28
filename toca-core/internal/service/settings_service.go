@@ -1,0 +1,158 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+
+	"github.com/oginoino/toca-core/internal/domain/core/settings"
+)
+
+type SettingsService struct {
+	companyRepo       settings.CompanySettingsRepository
+	appearanceRepo    settings.AppearanceRepository
+	permissionsRepo   settings.PermissionsRepository
+	notificationsRepo settings.NotificationSettingsRepository
+	webhookRepo       settings.WebhookRepository
+	apiKeyRepo        settings.APIKeyRepository
+}
+
+func NewSettingsService(
+	companyRepo settings.CompanySettingsRepository,
+	appearanceRepo settings.AppearanceRepository,
+	permissionsRepo settings.PermissionsRepository,
+	notificationsRepo settings.NotificationSettingsRepository,
+	webhookRepo settings.WebhookRepository,
+	apiKeyRepo settings.APIKeyRepository,
+) *SettingsService {
+	return &SettingsService{
+		companyRepo:       companyRepo,
+		appearanceRepo:    appearanceRepo,
+		permissionsRepo:   permissionsRepo,
+		notificationsRepo: notificationsRepo,
+		webhookRepo:       webhookRepo,
+		apiKeyRepo:        apiKeyRepo,
+	}
+}
+
+// Company Settings
+func (s *SettingsService) GetCompanySettings(ctx context.Context, tenantID string) (*settings.CompanySettings, error) {
+	result, err := s.companyRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return &settings.CompanySettings{TenantID: tenantID}, nil
+	}
+	return result, nil
+}
+
+func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID string, req *settings.CompanySettings) error {
+	req.TenantID = tenantID
+	return s.companyRepo.Upsert(ctx, req)
+}
+
+// Appearance
+func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*settings.AppearanceSettings, error) {
+	result, err := s.appearanceRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return &settings.AppearanceSettings{TenantID: tenantID}, nil
+	}
+	return result, nil
+}
+
+func (s *SettingsService) UpdateAppearance(ctx context.Context, tenantID string, req *settings.AppearanceSettings) error {
+	req.TenantID = tenantID
+	return s.appearanceRepo.Upsert(ctx, req)
+}
+
+// Permissions
+func (s *SettingsService) GetPermissions(ctx context.Context, tenantID string) (*settings.RolePermissions, error) {
+	result, err := s.permissionsRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return &settings.RolePermissions{TenantID: tenantID}, nil
+	}
+	return result, nil
+}
+
+func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string, req *settings.RolePermissions) error {
+	req.TenantID = tenantID
+	return s.permissionsRepo.Upsert(ctx, req)
+}
+
+// Notifications
+func (s *SettingsService) GetNotificationSettings(ctx context.Context, tenantID string) (*settings.NotificationSettings, error) {
+	result, err := s.notificationsRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return &settings.NotificationSettings{TenantID: tenantID}, nil
+	}
+	return result, nil
+}
+
+func (s *SettingsService) UpdateNotificationSettings(ctx context.Context, tenantID string, req *settings.NotificationSettings) error {
+	req.TenantID = tenantID
+	return s.notificationsRepo.Upsert(ctx, req)
+}
+
+// Webhooks
+func (s *SettingsService) CreateWebhook(ctx context.Context, tenantID string, req *settings.WebhookEndpoint) error {
+	req.TenantID = tenantID
+	// Generate secret
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return err
+	}
+	req.Secret = "whsec_" + hex.EncodeToString(b)
+	return s.webhookRepo.Create(ctx, req)
+}
+
+func (s *SettingsService) ListWebhooks(ctx context.Context, tenantID string) ([]settings.WebhookEndpoint, error) {
+	return s.webhookRepo.ListByTenantID(ctx, tenantID)
+}
+
+func (s *SettingsService) UpdateWebhook(ctx context.Context, tenantID string, req *settings.WebhookEndpoint) error {
+	req.TenantID = tenantID
+	return s.webhookRepo.Update(ctx, req)
+}
+
+func (s *SettingsService) DeleteWebhook(ctx context.Context, id string) error {
+	return s.webhookRepo.Delete(ctx, id)
+}
+
+// API Keys
+func (s *SettingsService) GenerateAPIKey(ctx context.Context, tenantID string, req *settings.APIKey) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	rawKey := "toca_" + hex.EncodeToString(b)
+
+	req.TenantID = tenantID
+	req.KeyPrefix = rawKey[:12]
+	
+	hash := sha256.Sum256([]byte(rawKey))
+	req.KeyHash = hex.EncodeToString(hash[:])
+	
+	if err := s.apiKeyRepo.Create(ctx, req); err != nil {
+		return "", err
+	}
+	return rawKey, nil
+}
+
+func (s *SettingsService) ListAPIKeys(ctx context.Context, tenantID string) ([]settings.APIKey, error) {
+	return s.apiKeyRepo.ListByTenantID(ctx, tenantID)
+}
+
+func (s *SettingsService) RevokeAPIKey(ctx context.Context, id string) error {
+	return s.apiKeyRepo.Revoke(ctx, id)
+}

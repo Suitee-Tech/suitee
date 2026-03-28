@@ -64,6 +64,12 @@ func main() {
 		{Collection: "partnerships", Keys: bson.D{{Key: "requester_id", Value: 1}}},
 		{Collection: "partnerships", Keys: bson.D{{Key: "target_id", Value: 1}}},
 		{Collection: "partnerships", Keys: bson.D{{Key: "status", Value: 1}}},
+		{Collection: "company_settings", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
+		{Collection: "appearance_settings", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
+		{Collection: "role_permissions", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
+		{Collection: "notification_settings", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
+		{Collection: "webhooks", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "api_keys", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 	}); err != nil {
 		logger.Warn("Failed to ensure indexes", "error", err)
 	}
@@ -74,6 +80,14 @@ func main() {
 
 	partnershipRepo := repository.NewPartnershipRepository(db.DB)
 	partnershipService := service.NewPartnershipService(partnershipRepo)
+
+	companyRepo := repository.NewCompanySettingsRepository(db.DB)
+	appearanceRepo := repository.NewAppearanceRepository(db.DB)
+	permissionsRepo := repository.NewPermissionsRepository(db.DB)
+	notificationsRepo := repository.NewNotificationSettingsRepository(db.DB)
+	webhookRepo := repository.NewWebhookRepository(db.DB)
+	apiKeyRepo := repository.NewAPIKeyRepository(db.DB)
+	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo)
 
 	// RabbitMQ & Events
 	if cfg.RabbitMQ.URI != "" {
@@ -96,7 +110,7 @@ func main() {
 		logger.Warn("RabbitMQ URI not configured. Event subscription disabled.")
 	}
 
-	router := routes.SetupRouter(cfg, propertyService, partnershipService)
+	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

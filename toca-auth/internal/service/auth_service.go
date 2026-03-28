@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
+	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/pkg/logger"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -26,15 +27,24 @@ type AuthService struct {
 	credentialRepo    auth.Repository
 	invitationRepo    invitation.Repository
 	passwordResetRepo auth.PasswordResetRepository
+	preferencesRepo   preferences.Repository
 	config            *app.Config
 }
 
-func NewAuthService(accRepo account.Repository, credRepo auth.Repository, inviteRepo invitation.Repository, pwdResetRepo auth.PasswordResetRepository, cfg *app.Config) *AuthService {
+func NewAuthService(
+	accRepo account.Repository,
+	credRepo auth.Repository,
+	inviteRepo invitation.Repository,
+	pwdResetRepo auth.PasswordResetRepository,
+	prefsRepo preferences.Repository,
+	cfg *app.Config,
+) *AuthService {
 	return &AuthService{
 		accountRepo:       accRepo,
 		credentialRepo:    credRepo,
 		invitationRepo:    inviteRepo,
 		passwordResetRepo: pwdResetRepo,
+		preferencesRepo:   prefsRepo,
 		config:            cfg,
 	}
 }
@@ -634,4 +644,115 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *auth.ResetPassword
 	}
 
 	return nil
+}
+
+func (s *AuthService) VerifyPasswordResetToken(ctx context.Context, token string) (bool, error) {
+	resetReq, err := s.passwordResetRepo.GetByToken(ctx, token)
+	if err != nil {
+		return false, err
+	}
+	if resetReq == nil {
+		return false, nil
+	}
+
+	if resetReq.ExpiresAt.Before(time.Now()) {
+		return false, nil
+	}
+	if resetReq.Used {
+		return false, nil
+	}
+
+	return true, nil
+}
+
+// UpdateProfile updates the individual user profile
+func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *user.User) error {
+	acc, err := s.accountRepo.GetByID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if acc == nil || acc.Individual == nil {
+		return errors.New("account not found or not an individual")
+	}
+
+	acc.Individual.FirstName = req.FirstName
+	acc.Individual.LastName = req.LastName
+	acc.Individual.FullName = fmt.Sprintf("%s %s", req.FirstName, req.LastName)
+	acc.Individual.Phone = req.Phone
+	acc.Individual.Bio = req.Bio
+	if req.AvatarURL != "" {
+		acc.Individual.AvatarURL = req.AvatarURL
+	}
+	acc.UpdatedAt = time.Now()
+
+	return s.accountRepo.Update(ctx, acc)
+}
+
+// ChangePassword updates the user's password
+func (s *AuthService) ChangePassword(ctx context.Context, accountID, currentPwd, newPwd string) error {
+	cred, err := s.credentialRepo.GetByAccountID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if cred == nil {
+		return errors.New("credential not found")
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(currentPwd)); err != nil {
+		return errors.New("invalid current password")
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPwd), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("failed to hash new password: %w", err)
+	}
+
+	return s.credentialRepo.UpdatePassword(ctx, cred.Email, string(hashedPassword))
+}
+
+// GetPreferences gets the user preferences
+func (s *AuthService) GetPreferences(ctx context.Context, accountID string) (*preferences.UserPreferences, error) {
+	prefs, err := s.preferencesRepo.GetByAccountID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if prefs == nil {
+		// return default preferences
+		return &preferences.UserPreferences{
+			AccountID:        accountID,
+			Language:         "pt-BR",
+			Timezone:         "America/Sao_Paulo",
+			DateFormat:       "DD/MM/YYYY",
+			SessionTimeout:   30,
+			TwoFactorEnabled: false,
+		}, nil
+	}
+	return prefs, nil
+}
+
+// UpdatePreferences updates the user preferences
+func (s *AuthService) UpdatePreferences(ctx context.Context, accountID string, req *preferences.UserPreferences) error {
+	req.AccountID = accountID
+	return s.preferencesRepo.Upsert(ctx, req)
+}
+
+// UpdateCompanyAccount updates company information
+func (s *AuthService) UpdateCompanyAccount(ctx context.Context, companyID string, req *company.Company) error {
+	acc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	if acc == nil || acc.Company == nil {
+		return errors.New("company account not found")
+	}
+
+	acc.Company.Name = req.Name
+	acc.Company.LegalName = req.LegalName
+	acc.Company.TaxID = req.TaxID
+	acc.Company.Email = req.Email
+	acc.Company.Phone = req.Phone
+	acc.Company.Address = req.Address
+	acc.UpdatedAt = time.Now()
+
+	return s.accountRepo.Update(ctx, acc)
 }

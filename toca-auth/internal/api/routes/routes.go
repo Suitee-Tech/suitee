@@ -38,8 +38,10 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
 	credentialRepo := repository.NewCredentialRepository(db.DB)
 	invitationRepo := repository.NewInvitationRepository(db.DB)
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, cfg)
+	preferencesRepo := repository.NewPreferencesRepository(db.DB)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, cfg)
 	authHandler := handlers.NewAuthHandler(authService)
+	settingsHandler := handlers.NewSettingsHandler(authService)
 
 	// API Versioning
 	v1 := r.Group("/api/v1")
@@ -70,8 +72,19 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
 		{
 			companies.POST("", authHandler.CreateCompany)
 			companies.GET("/:id", authHandler.GetCompany)
+			companies.PUT("/:id", authHandler.UpdateCompany)
 			companies.POST("/:id/users", authHandler.AddUserToCompany)
 			companies.POST("/:id/invite", authHandler.CreateInvitation)
+		}
+
+		settings := v1.Group("/settings")
+		settings.Use(middleware.AuthMiddleware(cfg))
+		{
+			settings.PUT("/profile", settingsHandler.UpdateProfile)
+			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)
+			settings.POST("/change-password", settingsHandler.ChangePassword)
+			settings.GET("/preferences", settingsHandler.GetPreferences)
+			settings.PUT("/preferences", settingsHandler.UpdatePreferences)
 		}
 	}
 
