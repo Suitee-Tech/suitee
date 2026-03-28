@@ -29,18 +29,18 @@ interface ThemeContextType {
 // DEFAULTS
 // ============================================================
 
-const DEFAULT_THEME: ThemeSettings = {
-  primaryColor: "#355872",
+export const DEFAULT_THEME: ThemeSettings = {
+  primaryColor: "#1C905B",
   accentColor: "#10b981",
   sidebarStyle: "default",
   theme: "light",
-  fontFamily: "DM Sans",
+  fontFamily: "Inter",
   showLogoLogin: true,
   darkModeEnabled: true,
   customDomain: "crm.suaimobiliaria.com.br",
   domainVerified: false,
-  loginTagline: "Seu sistema imobiliário completo",
-  emailFooter: "Imobiliaria suitee - Transformando o mercado imobiliario",
+  loginTagline: "O CRM Imobiliario mais inteligente do mercado.",
+  emailFooter: "Enviado por suitee - Gestao Inteligente",
 };
 
 const STORAGE_KEY = "suitee-theme-settings";
