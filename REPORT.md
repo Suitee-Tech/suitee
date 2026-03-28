@@ -24,7 +24,7 @@ Durante a análise da aplicação, com foco inicial no microsserviço **toca-fin
 - Implementado um **Teste de Integração HTTP** no pacote de Handlers (usando `httptest` e `gin.TestMode`), garantindo que o ciclo de vida completo da requisição, validação de payload e retorno JSON operem corretamente, isolando o banco de dados através de repositórios "in-memory" (mockados).
 
 ### 2.4. Integração com Frontend
-- Atualizamos o cliente API no frontend (`toka/src/app/services/invoice.service.ts`) para expor a função `create` da fatura.
+- Atualizamos o cliente API no frontend (`suitee/src/app/services/invoice.service.ts`) para expor a função `create` da fatura.
 - Melhoramos a página `Finance.tsx` para realizar parse adequado dos erros mapeados da API e exibir as mensagens de negócio diretamente para o usuário usando o componente de Toast (Sonner).
 
 ### 2.5. Documentação

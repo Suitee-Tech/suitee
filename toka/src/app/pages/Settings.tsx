@@ -62,7 +62,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useEffect } from "react";
-// Remove tokaIcon import
+// Remove suiteeIcon import
 
 // ============================================================
 // TYPES
@@ -180,7 +180,7 @@ const TABS: { id: SettingsTab; label: string; icon: any; badge?: string }[] = [
 const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sab", "Dom"];
 
 const COLOR_PRESETS = [
-  { name: "TOKA Azul", value: "#355872" },
+  { name: "suitee Azul", value: "#355872" },
   { name: "Indigo", value: "#6366f1" },
   { name: "Esmeralda", value: "#10b981" },
   { name: "Violeta", value: "#8b5cf6" },
@@ -285,7 +285,7 @@ export function Settings() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Configuracoes</h1>
-              <p className="text-sm text-slate-500 mt-1">Gerencie as parametrizacoes e preferencias do seu sistema TOKA.</p>
+              <p className="text-sm text-slate-500 mt-1">Gerencie as parametrizacoes e preferencias do seu sistema suitee.</p>
             </div>
             <div className="flex items-center gap-3">
               {hasChanges && (
@@ -1257,7 +1257,7 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
                 ))}
               </div>
             </FieldRow>
-            <FieldRow label="Exibir logotipo na tela de Login" description="Substitui o logo TOKA pelo da sua empresa">
+            <FieldRow label="Exibir logotipo na tela de Login" description="Substitui o logo suitee pelo da sua empresa">
               <Toggle checked={settings.showLogoLogin} onChange={(v) => update("showLogoLogin", v)} />
             </FieldRow>
             <FieldRow label="Habilitar modo escuro para usuarios" description="Permitir que cada usuario ative o tema escuro">
@@ -1296,7 +1296,7 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
           {!settings.domainVerified && (
             <div className="flex items-start gap-2 bg-amber-50 text-amber-800 p-4 rounded-xl border border-amber-200">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-              <p className="text-sm">Configure o registro CNAME no seu provedor de dominio (Registro.br, Cloudflare, etc) apontando para <strong>cname.tokacrm.com</strong>.</p>
+              <p className="text-sm">Configure o registro CNAME no seu provedor de dominio (Registro.br, Cloudflare, etc) apontando para <strong>cname.suiteecrm.com</strong>.</p>
             </div>
           )}
         </div>
@@ -1885,7 +1885,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
   return (
     <div className="space-y-6">
       {/* API Key */}
-      <SectionCard title="Chave de API do TOKA" subtitle="Use esta chave para autenticar integracoes externas">
+      <SectionCard title="Chave de API do suitee" subtitle="Use esta chave para autenticar integracoes externas">
         <div className="space-y-4">
           <div className="flex items-center gap-3">
             <div className="flex-1 relative">

@@ -114,7 +114,7 @@ terraform apply staging.tfplan
 
 ```bash
 # Build frontend with the ALB URL
-cd ../toka
+cd ../suitee
 ALB_DNS=$(cd ../terraform && terraform output -raw alb_dns_name)
 VITE_API_URL="http://$ALB_DNS/api/v1" npm run build
 

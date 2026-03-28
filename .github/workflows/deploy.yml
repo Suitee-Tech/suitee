@@ -99,14 +99,14 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: toka/package-lock.json
+          cache-dependency-path: suitee/package-lock.json
 
       - name: Install dependencies
-        working-directory: toka
+        working-directory: suitee
         run: npm ci
 
       - name: Build
-        working-directory: toka
+        working-directory: suitee
         env:
           VITE_API_URL: ${{ vars.API_URL }}
         run: npm run build
@@ -115,7 +115,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: frontend-dist
-          path: toka/dist/
+          path: suitee/dist/
           retention-days: 1
 
   # ─────────────────────────────────────────

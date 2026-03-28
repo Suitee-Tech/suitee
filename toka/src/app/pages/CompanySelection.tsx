@@ -2,8 +2,8 @@ import { useNavigate } from "react-router";
 import { Building2, Plus, ArrowRight, LogOut, ChevronRight } from "lucide-react";
 import { motion } from "motion/react";
 import { useAuth } from "../context/AuthContext";
-import tokaLogo from "../../assets/logo.png";
-// removed tokaIcon
+import suiteeLogo from "../../assets/logo.png";
+// removed suiteeIcon
 
 export function CompanySelection() {
   const navigate = useNavigate();
@@ -24,7 +24,7 @@ export function CompanySelection() {
       {/* Top Bar */}
       <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 text-slate-900">
-          <img src={tokaLogo} alt="Toka Logo" className="h-6 object-contain" />
+          <img src={suiteeLogo} alt="suitee Logo" className="h-6 object-contain" />
         </div>
         <button
           onClick={logout}
@@ -44,7 +44,7 @@ export function CompanySelection() {
         >
           <div className="text-center mb-10">
             <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-              <img src="/icon.png" alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
+              <img src="/icon.png" alt="suitee Icon" className="w-10 h-10 object-contain opacity-80" />
             </div>
             <h1 className="text-3xl font-bold text-slate-900 mb-2">Selecione seu Workspace</h1>
             <p className="text-slate-500">Sua conta está vinculada a múltiplos ambientes. Escolha qual imobiliária deseja acessar agora.</p>

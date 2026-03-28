@@ -12,7 +12,7 @@ import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
 import { TextToVariablePopover } from "../components/contract-editor/TextToVariablePopover";
 
-const EDITOR_USER = { name: "Admin", email: "admin@toka.com" };
+const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
 
 const base64ToFile = (base64: string, filename: string): File => {
   try {

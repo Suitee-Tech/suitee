@@ -74,7 +74,7 @@ const PLANS = [
   },
   {
     id: "pro",
-    name: "TOKA PRO",
+    name: "suitee PRO",
     price: "R$ 499",
     period: "/mes",
     description: "A escolha certa para imobiliárias em crescimento.",

@@ -1,7 +1,7 @@
 
-  # toka
+  # suitee
 
-  This is a code bundle for toka. The original project is available at https://www.figma.com/design/BWRanCEfNGqx0y9GgxO5iV/toka.
+  This is a code bundle for suitee. The original project is available at https://www.figma.com/design/BWRanCEfNGqx0y9GgxO5iV/suitee.
 
   ## Running the code
 

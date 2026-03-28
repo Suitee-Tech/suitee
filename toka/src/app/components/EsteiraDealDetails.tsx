@@ -1219,7 +1219,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                         <SuperDocEditor
                           ref={editorRef}
                           document={previewFile}
-                          user={{ name: "Admin", email: "admin@toka.com" }}
+                          user={{ name: "Admin", email: "admin@suitee.com" }}
                           isInternal={true}
                           hideToolbar={false}
                         />
@@ -1363,7 +1363,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                     <div className="min-h-full">
                         <SuperDocEditor
                           document={base64ToFile(contract.content, 'contrato.docx')}
-                          user={{ name: "Admin", email: "admin@toka.com" }}
+                          user={{ name: "Admin", email: "admin@suitee.com" }}
                           isInternal={true}
                           hideToolbar={true}
                         />

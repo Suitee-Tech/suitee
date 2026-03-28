@@ -41,7 +41,7 @@ logs:
 # Run End-to-End Tests (Playwright)
 test-e2e:
 	@echo "Running E2E tests..."
-	@cd toka && npx playwright test
+	@cd suitee && npx playwright test
 
 # Run E2E tests with isolated test databases
 test-e2e-isolated:
@@ -52,7 +52,7 @@ test-e2e-isolated:
 	@echo "Cleaning test data..."
 	@./scripts/seed-test-data.sh
 	@echo "Running E2E tests..."
-	@cd toka && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
+	@cd suitee && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
 	@echo "Stopping test environment..."
 	docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
 

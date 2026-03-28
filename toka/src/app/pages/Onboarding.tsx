@@ -15,8 +15,8 @@ import {
 import { clsx } from "clsx";
 import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
-import tokaLogo from "../../assets/logo.png";
-// removed tokaIcon
+import suiteeLogo from "../../assets/logo.png";
+// removed suiteeIcon
 
 const companySchema = z.object({
   name: z.string().min(2, "Nome da empresa é obrigatório"),
@@ -109,7 +109,7 @@ export function Onboarding() {
       {/* Top Bar */}
       <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 text-slate-900">
-          <img src={tokaLogo} alt="Toka Logo" className="h-6 object-contain" />
+          <img src={suiteeLogo} alt="suitee Logo" className="h-6 object-contain" />
         </div>
         <button
           onClick={() => navigate("/login")}
@@ -148,9 +148,9 @@ export function Onboarding() {
               <div className="space-y-6">
                 <div className="text-center mb-8">
                   <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-6">
-                    <img src="/icon.png" alt="Toka Icon" className="w-10 h-10 object-contain opacity-80" />
+                    <img src="/icon.png" alt="suitee Icon" className="w-10 h-10 object-contain opacity-80" />
                   </div>
-                  <h1 className="text-2xl font-bold text-slate-900 mb-2">Bem-vindo(a) ao TOKA!</h1>
+                  <h1 className="text-2xl font-bold text-slate-900 mb-2">Bem-vindo(a) ao suitee!</h1>
                   <p className="text-slate-500">Para começarmos, qual o nome da sua imobiliária?</p>
                 </div>
 
