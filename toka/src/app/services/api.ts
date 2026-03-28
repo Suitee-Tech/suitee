@@ -3,7 +3,13 @@ import axios from 'axios';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 
 export const unwrapApiData = <T>(input: any): T => {
-  return input?.data?.data ?? input?.data ?? input;
+  if (input && typeof input === 'object' && 'data' in input) {
+    if (input.data && typeof input.data === 'object' && 'data' in input.data) {
+      return input.data.data;
+    }
+    return input.data;
+  }
+  return input;
 };
 
 const api = axios.create({

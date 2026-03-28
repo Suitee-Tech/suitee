@@ -28,6 +28,11 @@ func NewMessageService(repo repository.MessageRepository, hub *Hub, storageServi
 	}
 }
 
+// Hub returns the WebSocket hub for event broadcasting
+func (s *MessageService) Hub() *Hub {
+	return s.hub
+}
+
 // CreateChannel creates a new messaging channel for a tenant
 func (s *MessageService) CreateChannel(ctx context.Context, name string, channelType message.ChannelType, participants []string, entityID, entityType string) (*message.Channel, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)

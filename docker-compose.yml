@@ -270,6 +270,40 @@ services:
     networks:
       - toca-network
 
+  toca-portal:
+    build:
+      context: .
+      dockerfile: toca-portal/Dockerfile
+    container_name: toca-portal
+    ports:
+      - "${PORTAL_PORT}:8089"
+    environment:
+      - PORT=8089
+      - DATABASE_URI=${DATABASE_URI}
+      - DATABASE_NAME=toca_portal
+      - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - CORE_SERVICE_URL=http://toca-core:8082
+      - CRM_SERVICE_URL=http://toca-crm:8084
+      - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      toca-core:
+        condition: service_healthy
+      toca-crm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8089/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - toca-network
+
   # API Gateway
   gateway:
     build:
@@ -288,6 +322,7 @@ services:
       - COMM_SERVICE_URL=${COMM_SERVICE_URL}
       - OPS_SERVICE_URL=${OPS_SERVICE_URL}
       - CALENDAR_SERVICE_URL=${CALENDAR_SERVICE_URL}
+      - PORTAL_SERVICE_URL=${PORTAL_SERVICE_URL:-http://toca-portal:8089}
     depends_on:
       toca-auth:
         condition: service_healthy
@@ -304,6 +339,8 @@ services:
       toca-ops:
         condition: service_healthy
       toca-calendar:
+        condition: service_healthy
+      toca-portal:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
