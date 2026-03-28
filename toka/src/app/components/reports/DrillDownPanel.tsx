@@ -73,8 +73,8 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
                     "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
                     isExpanded
                       ? isDark
-                        ? "text-indigo-400 bg-indigo-900/30 border-indigo-700 hover:bg-indigo-900/50"
-                        : "text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+                        ? "text-primary-400 bg-primary-900/30 border-primary-700 hover:bg-primary-900/50"
+                        : "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
                       : isDark
                         ? "text-slate-400 bg-slate-700 border-slate-600 hover:bg-slate-600 hover:text-slate-200 shadow-sm"
                         : "text-slate-500 bg-white border-slate-200 hover:bg-slate-50 hover:text-slate-700 shadow-sm"
@@ -153,7 +153,7 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
                         {rec.value && (
                           <span className={clsx("text-sm font-bold", isDark ? "text-slate-300" : "text-slate-700")}>{rec.value}</span>
                         )}
-                        <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+                        <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-primary-500 transition-colors" />
                       </div>
                     </div>
                     {rec.status && (

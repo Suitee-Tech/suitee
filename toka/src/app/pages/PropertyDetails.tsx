@@ -33,8 +33,8 @@ import { EmptyState } from "../components/ui/EmptyState";
 const getStatusColor = (status: PropertyStatus) => {
   switch (status) {
     case 'Em Captação': return 'bg-purple-500/90 text-white';
-    case 'Em Portfólio': return 'bg-indigo-500/90 text-white';
-    case 'Anunciado': return 'bg-indigo-500/90 text-white';
+    case 'Em Portfólio': return 'bg-primary-500/90 text-white';
+    case 'Anunciado': return 'bg-primary-500/90 text-white';
     case 'Em Atendimento': return 'bg-cyan-500/90 text-white';
     case 'Em Negociação': return 'bg-amber-500/90 text-white';
     case 'Em Proposta': return 'bg-orange-500/90 text-white';
@@ -85,7 +85,7 @@ export function PropertyDetails() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-slate-50 p-8">
         <h2 className="text-xl font-bold text-slate-800">Imóvel não encontrado</h2>
-        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg">Voltar</button>
+        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
       </div>
     );
   }
@@ -136,7 +136,7 @@ export function PropertyDetails() {
                 </button>
                 <button
                   onClick={handleSave}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
                 >
                   <Save className="w-4 h-4" /> Salvar Alterações
                 </button>
@@ -146,7 +146,7 @@ export function PropertyDetails() {
                 <button className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors border border-transparent">
                   <Heart className="w-5 h-5" />
                 </button>
-                <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors border border-transparent">
+                <button className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors border border-transparent">
                   <Share className="w-5 h-5" />
                 </button>
                 <button
@@ -182,7 +182,7 @@ export function PropertyDetails() {
                       type="text"
                       value={property.image}
                       onChange={(e) => setProperty({ ...property, image: e.target.value })}
-                      className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                      className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
                     />
                   </div>
                 </div>
@@ -215,7 +215,7 @@ export function PropertyDetails() {
                             setProperty({ ...property, status: s });
                             setShowStatusDropdown(false);
                           }}
-                          className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors ${s === property.status ? 'font-bold text-indigo-600 bg-indigo-50/50' : 'text-slate-700'}`}
+                          className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors ${s === property.status ? 'font-bold text-primary-600 bg-primary-50/50' : 'text-slate-700'}`}
                         >
                           {s}
                         </button>
@@ -247,19 +247,19 @@ export function PropertyDetails() {
                       type="text"
                       value={property.title}
                       onChange={(e) => setProperty({ ...property, title: e.target.value })}
-                      className="w-full text-xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                      className="w-full text-xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Endereço</label>
                     <div className="grid grid-cols-6 gap-2">
-                      <input type="text" value={property.address.street} onChange={(e) => setProperty({ ...property, address: { ...property.address, street: e.target.value } })} className="col-span-4 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Rua" />
-                      <input type="text" value={property.address.number} onChange={(e) => setProperty({ ...property, address: { ...property.address, number: e.target.value } })} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Nº" />
-                      <input type="text" value={property.address.complement || ''} onChange={(e) => setProperty({ ...property, address: { ...property.address, complement: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Complemento" />
-                      <input type="text" value={property.address.neighborhood} onChange={(e) => setProperty({ ...property, address: { ...property.address, neighborhood: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Bairro" />
-                      <input type="text" value={property.address.city} onChange={(e) => setProperty({ ...property, address: { ...property.address, city: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="Cidade" />
-                      <input type="text" value={property.address.stateCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, stateCode: e.target.value } })} className="col-span-1 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none uppercase" placeholder="UF" maxLength={2} />
-                      <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, postalCode: e.target.value } })} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none" placeholder="CEP" />
+                      <input type="text" value={property.address.street} onChange={(e) => setProperty({ ...property, address: { ...property.address, street: e.target.value } })} className="col-span-4 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Rua" />
+                      <input type="text" value={property.address.number} onChange={(e) => setProperty({ ...property, address: { ...property.address, number: e.target.value } })} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Nº" />
+                      <input type="text" value={property.address.complement || ''} onChange={(e) => setProperty({ ...property, address: { ...property.address, complement: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Complemento" />
+                      <input type="text" value={property.address.neighborhood} onChange={(e) => setProperty({ ...property, address: { ...property.address, neighborhood: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Bairro" />
+                      <input type="text" value={property.address.city} onChange={(e) => setProperty({ ...property, address: { ...property.address, city: e.target.value } })} className="col-span-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Cidade" />
+                      <input type="text" value={property.address.stateCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, stateCode: e.target.value } })} className="col-span-1 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none uppercase" placeholder="UF" maxLength={2} />
+                      <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, postalCode: e.target.value } })} className="col-span-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="CEP" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
@@ -268,7 +268,7 @@ export function PropertyDetails() {
                       <select
                         value={property.type}
                         onChange={(e) => setProperty({ ...property, type: e.target.value })}
-                        className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                        className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
                       >
                         <option value="Apartamento">Apartamento</option>
                         <option value="Casa">Casa</option>
@@ -284,7 +284,7 @@ export function PropertyDetails() {
                         type="number"
                         value={property.price}
                         onChange={(e) => setProperty({ ...property, price: Number(e.target.value) })}
-                        className="w-full text-sm font-bold text-indigo-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                        className="w-full text-sm font-bold text-primary-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
                       />
                     </div>
                   </div>
@@ -314,7 +314,7 @@ export function PropertyDetails() {
               ) : (
                 <>
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-sm font-bold text-indigo-600 uppercase tracking-wider bg-indigo-50 px-2.5 py-1 rounded-md">{property.type}</span>
+                    <span className="text-sm font-bold text-primary-600 uppercase tracking-wider bg-primary-50 px-2.5 py-1 rounded-md">{property.type}</span>
                   </div>
 
                   <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 leading-tight mb-4 tracking-tight">
@@ -322,7 +322,7 @@ export function PropertyDetails() {
                   </h1>
 
                   <div className="flex items-start text-slate-500 mb-8 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                    <MapPin className="w-5 h-5 mr-3 text-indigo-500 shrink-0 mt-0.5" />
+                    <MapPin className="w-5 h-5 mr-3 text-primary-500 shrink-0 mt-0.5" />
                     <span className="text-[15px] font-medium leading-snug">{formatPropertyAddress(property.address)}</span>
                   </div>
 
@@ -381,7 +381,7 @@ export function PropertyDetails() {
                 className={clsx(
                   "px-4 py-3 text-sm font-bold whitespace-nowrap border-b-2 transition-colors",
                   activeTab === tab.id
-                    ? "border-indigo-600 text-indigo-700"
+                    ? "border-primary-600 text-primary-700"
                     : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
                 )}
               >
@@ -402,7 +402,7 @@ export function PropertyDetails() {
                     <h3 className="text-lg font-bold text-slate-900 mb-4">Descrição do Imóvel</h3>
                     {isEditing ? (
                       <textarea
-                        className="w-full h-32 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4 focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
+                        className="w-full h-32 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-4 focus:ring-2 focus:ring-primary-500 outline-none resize-none"
                         value={property.description || ''}
                         onChange={(e) => setProperty({ ...property, description: e.target.value })}
                         placeholder="Digite a descrição detalhada do imóvel..."
@@ -427,7 +427,7 @@ export function PropertyDetails() {
                               amenities: val.split(',').map(s => s.trim()).filter(Boolean)
                             });
                           }}
-                          className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                          className="w-full text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
                           placeholder="Ex: Piscina, Academia, Salão de Festas"
                         />
                       </div>
@@ -435,7 +435,7 @@ export function PropertyDetails() {
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-4 gap-x-6">
                         {(property.amenities && property.amenities.length > 0 ? property.amenities : ['Sem comodidades cadastradas']).map((item, idx) => (
                           <div key={idx} className="flex items-center gap-3 text-slate-700">
-                            <div className="p-2 bg-slate-50 rounded-lg text-indigo-600">
+                            <div className="p-2 bg-slate-50 rounded-lg text-primary-600">
                               <Home className="w-4 h-4" />
                             </div>
                             <span className="text-sm font-medium">{item}</span>
@@ -462,7 +462,7 @@ export function PropertyDetails() {
                                 type="number"
                                 value={property.condominiumFee || 0}
                                 onChange={(e) => setProperty({ ...property, condominiumFee: Number(e.target.value) })}
-                                className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-500 outline-none"
+                                className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-primary-500 outline-none"
                               />
                             </div>
                           ) : (
@@ -480,7 +480,7 @@ export function PropertyDetails() {
                                 type="number"
                                 value={property.propertyTax || 0}
                                 onChange={(e) => setProperty({ ...property, propertyTax: Number(e.target.value) })}
-                                className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-500 outline-none"
+                                className="w-full text-lg font-bold text-slate-900 bg-white border border-slate-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-primary-500 outline-none"
                               />
                             </div>
                           ) : (
@@ -497,7 +497,7 @@ export function PropertyDetails() {
                     <div className="bg-slate-50 rounded-xl border border-slate-200 p-5 space-y-4">
                       <div className="flex items-center justify-between pb-4 border-b border-slate-200">
                         <span className="text-sm font-bold text-slate-700">Comissão Total (6%)</span>
-                        <span className="text-lg font-bold text-indigo-600">{formatCurrency(property.price * 0.06)}</span>
+                        <span className="text-lg font-bold text-primary-600">{formatCurrency(property.price * 0.06)}</span>
                       </div>
 
                       <div className="flex items-center justify-between">
@@ -518,7 +518,7 @@ export function PropertyDetails() {
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                   <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                     <h3 className="text-lg font-bold text-slate-900">Documentos do Imóvel</h3>
-                    <button className="px-3 py-1.5 bg-indigo-50 text-indigo-700 text-sm font-medium rounded-lg hover:bg-indigo-100 transition-colors">
+                    <button className="px-3 py-1.5 bg-primary-50 text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-100 transition-colors">
                       + Novo Documento
                     </button>
                   </div>
@@ -528,7 +528,7 @@ export function PropertyDetails() {
                       {property.documents.map((doc, i) => (
                         <div key={i} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors group cursor-pointer">
                           <div className="flex items-center gap-4">
-                            <div className="p-2.5 bg-slate-100 text-slate-500 rounded-lg group-hover:bg-indigo-100 group-hover:text-indigo-600 transition-colors">
+                            <div className="p-2.5 bg-slate-100 text-slate-500 rounded-lg group-hover:bg-primary-100 group-hover:text-primary-600 transition-colors">
                               <FileText className="w-5 h-5" />
                             </div>
                             <div>
@@ -568,7 +568,7 @@ export function PropertyDetails() {
                           <div key={log.id} className="relative flex items-start gap-4">
                             <div className={clsx(
                               "absolute -left-[27px] top-1.5 w-3 h-3 rounded-full border-2 border-white ring-1 ring-slate-200 z-10",
-                              log.action === 'criacao' ? 'bg-indigo-500' :
+                              log.action === 'criacao' ? 'bg-primary-500' :
                                 log.action === 'status_change' ? 'bg-emerald-500' :
                                   'bg-slate-400'
                             )}></div>
@@ -602,7 +602,7 @@ export function PropertyDetails() {
               <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-base font-bold text-slate-900">CRM: Leads Ativos</h3>
-                  <span className="px-2 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-md">
+                  <span className="px-2 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-md">
                     {interestedLeads.length} matches
                   </span>
                 </div>
@@ -613,14 +613,14 @@ export function PropertyDetails() {
                       <div
                         key={lead.id}
                         onClick={() => navigate(`/leads/${lead.id}`)}
-                        className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 hover:border-indigo-100 hover:shadow-sm cursor-pointer transition-all group"
+                        className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 hover:border-primary-100 hover:shadow-sm cursor-pointer transition-all group"
                       >
                         <img src={lead.avatar} alt={lead.name} className="w-10 h-10 rounded-full object-cover border border-slate-200" />
                         <div className="flex-1 min-w-0">
-                          <h4 className="text-sm font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">{lead.name}</h4>
+                          <h4 className="text-sm font-bold text-slate-900 truncate group-hover:text-primary-600 transition-colors">{lead.name}</h4>
                           <span className={`inline-flex px-1.5 py-0.5 mt-1 rounded text-[10px] font-bold uppercase tracking-wider
-                            ${lead.status === 'Novo' ? 'bg-indigo-50 text-indigo-700' :
-                              lead.status === 'Em Atendimento' ? 'bg-indigo-50 text-indigo-700' :
+                            ${lead.status === 'Novo' ? 'bg-primary-50 text-primary-700' :
+                              lead.status === 'Em Atendimento' ? 'bg-primary-50 text-primary-700' :
                                 lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700' :
                                   lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700' :
                                     lead.status === 'Em Negociação' ? 'bg-amber-50 text-amber-700' :
@@ -632,7 +632,7 @@ export function PropertyDetails() {
                             {lead.status}
                           </span>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-primary-500 transition-colors" />
                       </div>
                     ))}
                   </div>
@@ -796,8 +796,8 @@ export function PropertyDetails() {
               </div>
 
               {/* Capturing Brokers */}
-              <div className="bg-indigo-50 rounded-2xl border border-indigo-100 p-5">
-                <div className="flex items-center justify-between mb-3 text-indigo-800">
+              <div className="bg-primary-50 rounded-2xl border border-primary-100 p-5">
+                <div className="flex items-center justify-between mb-3 text-primary-800">
                   <div className="flex items-center gap-2">
                     <Briefcase className="w-4 h-4" />
                     <h3 className="text-sm font-bold uppercase tracking-wider">Corretores (Captação)</h3>
@@ -805,7 +805,7 @@ export function PropertyDetails() {
                   {isEditing && (
                     <button
                       onClick={() => setProperty(prev => prev ? { ...prev, capturingBrokers: [...(prev.capturingBrokers || []), { id: "", role: "captador" }] } : prev)}
-                      className="text-xs flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-medium"
+                      className="text-xs flex items-center gap-1 text-primary-600 hover:text-primary-800 font-medium"
                     >
                       <Plus className="w-3 h-3" /> Adicionar
                     </button>
@@ -829,7 +829,7 @@ export function PropertyDetails() {
                                   <PopoverTrigger asChild>
                                     <button
                                       type="button"
-                                      className="w-full flex items-center justify-between px-3 py-2 bg-white border border-indigo-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                                      className="w-full flex items-center justify-between px-3 py-2 bg-white border border-primary-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
                                     >
                                       {broker ? (
                                         <div className="flex items-center gap-2 truncate">
@@ -885,7 +885,7 @@ export function PropertyDetails() {
                                     newBrokers[idx] = { ...newBrokers[idx], role: e.target.value };
                                     setProperty(prev => prev ? { ...prev, capturingBrokers: newBrokers } : prev);
                                   }}
-                                  className="w-full bg-white border border-indigo-200 text-slate-900 text-sm rounded-md px-2 py-2 outline-none focus:ring-1 focus:ring-indigo-500"
+                                  className="w-full bg-white border border-primary-200 text-slate-900 text-sm rounded-md px-2 py-2 outline-none focus:ring-1 focus:ring-primary-500"
                                 >
                                   <option value="captador">Captador</option>
                                   <option value="co_captador">Co-Captador</option>
@@ -907,12 +907,12 @@ export function PropertyDetails() {
                             <>
                               {broker && (
                                 <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-xs font-bold text-indigo-700">
+                                  <div className="w-8 h-8 rounded-full bg-primary-200 flex items-center justify-center text-xs font-bold text-primary-700">
                                     {broker.name.charAt(0)}
                                   </div>
                                   <div>
-                                    <p className="text-sm font-bold text-indigo-900">{broker.name}</p>
-                                    <p className="text-xs text-indigo-700 capitalize">{brokerData.role.replace('_', ' ')}</p>
+                                    <p className="text-sm font-bold text-primary-900">{broker.name}</p>
+                                    <p className="text-xs text-primary-700 capitalize">{brokerData.role.replace('_', ' ')}</p>
                                   </div>
                                 </div>
                               )}
@@ -923,7 +923,7 @@ export function PropertyDetails() {
                     })}
                   </div>
                 ) : (
-                  <p className="text-xs text-indigo-700 italic">Nenhum corretor captador vinculado.</p>
+                  <p className="text-xs text-primary-700 italic">Nenhum corretor captador vinculado.</p>
                 )}
               </div>
 

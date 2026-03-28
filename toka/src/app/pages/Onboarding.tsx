@@ -125,9 +125,9 @@ export function Onboarding() {
           {/* Progress */}
           <div className="mb-10 flex items-center justify-center">
             <div className="flex items-center gap-2">
-              <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 1 ? "bg-indigo-600" : "bg-slate-200")} />
-              <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 2 ? "bg-indigo-600" : "bg-slate-200")} />
-              <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 3 ? "bg-indigo-600" : "bg-slate-200")} />
+              <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 1 ? "bg-primary-600" : "bg-slate-200")} />
+              <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 2 ? "bg-primary-600" : "bg-slate-200")} />
+              <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 3 ? "bg-primary-600" : "bg-slate-200")} />
             </div>
           </div>
 
@@ -161,7 +161,7 @@ export function Onboarding() {
                     value={formData.name}
                     onChange={(e) => updateForm('name', e.target.value)}
                     placeholder="Ex: Lumière Imóveis"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-lg font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-lg font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                   />
                 </div>
                 <div>
@@ -171,7 +171,7 @@ export function Onboarding() {
                     value={formData.legal_name}
                     onChange={(e) => updateForm('legal_name', e.target.value)}
                     placeholder="Ex: Lumière Negócios Imobiliários Ltda"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -182,7 +182,7 @@ export function Onboarding() {
                       value={formData.tax_id}
                       onChange={(e) => updateForm('tax_id', e.target.value)}
                       placeholder="00.000.000/0000-00"
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                   <div>
@@ -192,7 +192,7 @@ export function Onboarding() {
                       value={formData.phone}
                       onChange={(e) => updateForm('phone', e.target.value)}
                       placeholder="(00) 00000-0000"
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -202,7 +202,7 @@ export function Onboarding() {
             {step === 2 && (
               <div className="space-y-6">
                 <div className="text-center mb-8">
-                  <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <div className="w-16 h-16 bg-primary-50 text-primary-600 rounded-full flex items-center justify-center mx-auto mb-6">
                     <MapPin className="w-8 h-8" />
                   </div>
                   <h1 className="text-2xl font-bold text-slate-900 mb-2">Endereço Comercial</h1>
@@ -216,7 +216,7 @@ export function Onboarding() {
                       mask="99999-999"
                       value={formData.address.zip_code}
                       onChange={(e) => updateAddress('zip_code', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                   <div className="col-span-2">
@@ -225,7 +225,7 @@ export function Onboarding() {
                       type="text"
                       value={formData.address.street}
                       onChange={(e) => updateAddress('street', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -237,7 +237,7 @@ export function Onboarding() {
                       type="text"
                       value={formData.address.number}
                       onChange={(e) => updateAddress('number', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                   <div className="col-span-2">
@@ -246,7 +246,7 @@ export function Onboarding() {
                       type="text"
                       value={formData.address.complement}
                       onChange={(e) => updateAddress('complement', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -258,7 +258,7 @@ export function Onboarding() {
                       type="text"
                       value={formData.address.district}
                       onChange={(e) => updateAddress('district', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                   <div className="col-span-1">
@@ -267,7 +267,7 @@ export function Onboarding() {
                       type="text"
                       value={formData.address.city}
                       onChange={(e) => updateAddress('city', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                     />
                   </div>
                   <div className="col-span-1">
@@ -275,7 +275,7 @@ export function Onboarding() {
                     <select
                       value={formData.address.state}
                       onChange={(e) => updateAddress('state', e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all appearance-none"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none transition-all appearance-none"
                     >
                       <option value="">UF</option>
                       <option value="SP">SP</option>
@@ -293,7 +293,7 @@ export function Onboarding() {
             {step === 3 && (
               <div className="space-y-6">
                 <div className="text-center mb-8">
-                  <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <div className="w-16 h-16 bg-primary-50 text-primary-600 rounded-full flex items-center justify-center mx-auto mb-6">
                     <Users className="w-8 h-8" />
                   </div>
                   <h1 className="text-2xl font-bold text-slate-900 mb-2">Tamanho da Equipe</h1>
@@ -308,7 +308,7 @@ export function Onboarding() {
                       className={clsx(
                         "py-4 rounded-xl border text-sm font-bold transition-all",
                         formData.size === size
-                          ? "bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm"
+                          ? "bg-primary-50 border-primary-600 text-primary-700 shadow-sm"
                           : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
                       )}
                     >
@@ -343,7 +343,7 @@ export function Onboarding() {
                   else handleCreateCompany();
                 }}
                 disabled={isLoading || (step === 1 && !formData.name)}
-                className="flex-1 py-4 bg-indigo-600 text-white text-base font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 py-4 bg-primary-600 text-white text-base font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

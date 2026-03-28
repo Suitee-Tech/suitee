@@ -146,8 +146,8 @@ export function Layout() {
             className={clsx(
               "hidden lg:flex p-2 rounded-lg transition-colors shrink-0",
               resolvedMode === "dark"
-                ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-700"
-                : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+                ? "text-slate-400 hover:text-primary-400 hover:bg-slate-700"
+                : "text-slate-400 hover:text-primary-600 hover:bg-primary-50"
             )}
             title={isExpanded ? "Recolher menu" : "Expandir menu"}
           >
@@ -179,8 +179,8 @@ export function Layout() {
                     isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
                     isActive
                       ? resolvedMode === "dark"
-                        ? "bg-indigo-900/50 text-indigo-300"
-                        : "bg-indigo-50 text-indigo-700"
+                        ? "bg-primary-900/50 text-primary-300"
+                        : "bg-primary-50 text-primary-700"
                       : resolvedMode === "dark"
                         ? "text-slate-400 hover:bg-slate-700 hover:text-slate-200"
                         : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -210,7 +210,7 @@ export function Layout() {
             isExpanded ? "gap-3" : "lg:flex-col lg:gap-3 lg:justify-center gap-3"
           )}>
             <div className={clsx(
-              "rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold shrink-0 transition-all duration-300",
+              "rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold shrink-0 transition-all duration-300",
               isExpanded ? "w-10 h-10 text-sm" : "lg:w-8 lg:h-8 w-10 h-10 text-xs"
             )}>
               {(user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'}
@@ -266,8 +266,8 @@ export function Layout() {
                 className={clsx(
                   "w-full pl-10 pr-4 py-2 border-transparent rounded-lg text-sm outline-none transition-all",
                   resolvedMode === "dark"
-                    ? "bg-slate-700 text-slate-200 placeholder:text-slate-500 focus:bg-slate-600 focus:ring-2 focus:ring-indigo-500/30"
-                    : "bg-slate-100 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+                    ? "bg-slate-700 text-slate-200 placeholder:text-slate-500 focus:bg-slate-600 focus:ring-2 focus:ring-primary-500/30"
+                    : "bg-slate-100 focus:bg-white focus:border-primary-500 focus:ring-2 focus:ring-primary-200"
                 )}
               />
             </div>
@@ -281,7 +281,7 @@ export function Layout() {
               <Bell className="w-5 h-5" />
               <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full border-2 border-white"></span>
             </button>
-            <button className="hidden sm:flex items-center justify-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
+            <button className="hidden sm:flex items-center justify-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
               + Novo Lead
             </button>
           </div>

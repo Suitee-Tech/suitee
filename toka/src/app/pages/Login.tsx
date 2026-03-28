@@ -259,7 +259,7 @@ export function Login() {
               onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); }}
               className={clsx(
                 "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
-                isLogin ? "text-indigo-600" : "text-slate-500 hover:text-slate-700"
+                isLogin ? "text-primary-600" : "text-slate-500 hover:text-slate-700"
               )}
             >
               Entrar
@@ -268,7 +268,7 @@ export function Login() {
               onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); }}
               className={clsx(
                 "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
-                !isLogin ? "text-indigo-600" : "text-slate-500 hover:text-slate-700"
+                !isLogin ? "text-primary-600" : "text-slate-500 hover:text-slate-700"
               )}
             >
               Cadastre-se
@@ -308,7 +308,7 @@ export function Login() {
                         onChange={(e) => updateLoginData('email', e.target.value)}
                         placeholder="nome@imobiliaria.com.br"
                         className={clsx(
-                          "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none transition-all placeholder:text-slate-400 font-medium",
+                          "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-slate-400 font-medium",
                           fieldErrors.email ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                         )}
                       />
@@ -319,7 +319,7 @@ export function Login() {
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Senha</label>
-                      <button type="button" className="text-xs font-bold text-indigo-600 hover:text-indigo-700">Esqueci minha senha</button>
+                      <button type="button" className="text-xs font-bold text-primary-600 hover:text-primary-700">Esqueci minha senha</button>
                     </div>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
@@ -330,7 +330,7 @@ export function Login() {
                         onChange={(e) => updateLoginData('password', e.target.value)}
                         placeholder="••••••••"
                         className={clsx(
-                          "w-full pl-10 pr-10 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none transition-all placeholder:text-slate-400 font-medium",
+                          "w-full pl-10 pr-10 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-slate-400 font-medium",
                           fieldErrors.password ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                         )}
                       />
@@ -348,7 +348,7 @@ export function Login() {
                   <button
                     type="submit"
                     disabled={isLoading}
-                    className="w-full py-3.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
+                    className="w-full py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     {isLoading ? (
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -387,13 +387,13 @@ export function Login() {
                   </button>
                 </div>
 
-                <div className="mt-8 bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex gap-3">
+                <div className="mt-8 bg-primary-50 border border-primary-100 rounded-xl p-4 flex gap-3">
                   <div className="mt-1 shrink-0">
                     <img src="/icon.png" alt="suitee Icon" className="w-5 h-5 object-contain" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-indigo-900">Recebeu um convite?</h4>
-                    <p className="text-xs text-indigo-700 mt-0.5">Se a sua imobiliária já usa o suitee, peça o link de convite para ingressar no time.</p>
+                    <h4 className="text-sm font-bold text-primary-900">Recebeu um convite?</h4>
+                    <p className="text-xs text-primary-700 mt-0.5">Se a sua imobiliária já usa o suitee, peça o link de convite para ingressar no time.</p>
                   </div>
                 </div>
               </motion.div>
@@ -408,7 +408,7 @@ export function Login() {
                 <div className="mb-6 flex items-center justify-between">
                   <div className="flex gap-1.5">
                     {[1, 2, 3, 4].map(s => (
-                      <div key={s} className={clsx("h-1.5 rounded-full transition-all duration-300", step >= s ? "bg-indigo-600" : "bg-slate-200", step === s ? "w-8" : "w-4")} />
+                      <div key={s} className={clsx("h-1.5 rounded-full transition-all duration-300", step >= s ? "bg-primary-600" : "bg-slate-200", step === s ? "w-8" : "w-4")} />
                     ))}
                   </div>
                   <span className="text-xs font-bold text-slate-400">Passo {step} de 4</span>
@@ -449,7 +449,7 @@ export function Login() {
                             onChange={(e) => updateRegData('email', e.target.value)}
                             placeholder="nome@suaimobiliaria.com.br"
                             className={clsx(
-                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400",
+                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-slate-400",
                               fieldErrors.email ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           />
@@ -466,7 +466,7 @@ export function Login() {
                             onChange={(e) => updateRegData('phone', e.target.value)}
                             placeholder="(00) 00000-0000"
                             className={clsx(
-                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all placeholder:text-slate-400",
+                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-slate-400",
                               fieldErrors.phone ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           />
@@ -488,7 +488,7 @@ export function Login() {
                               value={regData.firstName}
                               onChange={(e) => updateRegData('firstName', e.target.value)}
                               className={clsx(
-                                "w-full pl-9 pr-3 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all",
+                                "w-full pl-9 pr-3 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
                                 fieldErrors.firstName ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                               )}
                             />
@@ -502,7 +502,7 @@ export function Login() {
                             value={regData.lastName}
                             onChange={(e) => updateRegData('lastName', e.target.value)}
                             className={clsx(
-                              "w-full px-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all",
+                              "w-full px-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
                               fieldErrors.lastName ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           />
@@ -517,7 +517,7 @@ export function Login() {
                             value={regData.role}
                             onChange={(e) => updateRegData('role', e.target.value)}
                             className={clsx(
-                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all appearance-none",
+                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all appearance-none",
                               fieldErrors.role ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           >
@@ -544,7 +544,7 @@ export function Login() {
                             value={regData.password}
                             onChange={(e) => updateRegData('password', e.target.value)}
                             className={clsx(
-                              "w-full pl-10 pr-10 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all",
+                              "w-full pl-10 pr-10 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
                               fieldErrors.password ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           />
@@ -567,7 +567,7 @@ export function Login() {
                             value={regData.confirmPassword}
                             onChange={(e) => updateRegData('confirmPassword', e.target.value)}
                             className={clsx(
-                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all",
+                              "w-full pl-10 pr-4 py-3 bg-white border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
                               fieldErrors.confirmPassword ? "border-red-300 focus:ring-red-200" : "border-slate-200"
                             )}
                           />
@@ -580,7 +580,7 @@ export function Login() {
                   {step === 4 && (
                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm">
                       <div className="flex items-center gap-4 border-b border-slate-100 pb-4">
-                        <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold text-lg">
+                        <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center font-bold text-lg">
                           {regData.firstName.charAt(0) || 'U'}
                         </div>
                         <div>
@@ -625,7 +625,7 @@ export function Login() {
                       else handleRegister();
                     }}
                     disabled={isLoading}
-                    className="flex-1 py-3.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-70 disabled:cursor-not-allowed"
+                    className="flex-1 py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     {isLoading ? (
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

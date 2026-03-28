@@ -1,0 +1,240 @@
+# Suitee — Design System & Token Specification
+
+**Versão 1.0 · Março 2026**
+CRM Imobiliário com Inteligência Artificial
+
+---
+
+## Logo & Ícone
+
+| Logo completo | Ícone isolado |
+|:---:|:---:|
+| ![Suitee Logo](logo.png) | ![Suitee Icon](apple-touch-icon.png) |
+
+- **Logo oficial:** `logo.png` — uso em headers, páginas de marketing, documentos.
+- **Ícone isolado:** `apple-touch-icon.png` / `favicon.ico` — uso em favicons, avatars, app icons.
+- O produto utiliza gênero masculino em português: **"o Suitee"**.
+
+---
+
+## 1. Brand Overview
+
+O Suitee é um CRM imobiliário com inteligência artificial para o mercado brasileiro. A identidade visual transmite confiança, tecnologia e modernidade, com uma estética "photo-forward" inspirada no Nubank — tipografia limpa, imagens de pessoas reais e experiência mobile-first.
+
+### Design Principles
+
+| Princípio | Descrição |
+|---|---|
+| **Clarity** | Interfaces limpas com forte hierarquia visual. Todo elemento tem um propósito. |
+| **Trust** | Tons de verde transmitem segurança e profissionalismo no mercado imobiliário. |
+| **Intelligence** | Elementos de IA usam gradiente animado (`#00BABC` → `#1B8F5B` → `#00E6C3`). |
+| **Accessibility** | Contraste mínimo WCAG AA em todos os textos e componentes interativos. |
+
+---
+
+## 2. Color Palette
+
+### Primary Colors
+
+| Swatch | Nome | Hex | Token |
+|---|---|---|---|
+| 🟩 | Green Flag | `#1C905B` | `--primary` |
+| 🟢 | Dark Green | `#064E3B` | `--primary-dark` |
+| 🟩 | Medium Green | `#059669` | `--primary-medium` |
+| 🟢 | Light Green | `#D1FAE5` | `--primary-light` |
+
+### AI Gradient Colors
+
+| Nome | Hex | Posição |
+|---|---|---|
+| Teal AI | `#00BABC` | `gradient-start` |
+| Green AI | `#1B8F5B` | `gradient-mid` |
+| Mint AI | `#00E6C3` | `gradient-end` |
+
+Uso: `linear-gradient(135deg, #00BABC, #1B8F5B, #00E6C3)`
+
+### Neutral & UI Colors
+
+| Nome | Hex | Token |
+|---|---|---|
+| Background | `#F6F5EC` | `--background` |
+| Foreground | `#1E293B` | `--foreground` |
+| Card | `#FFFFFF` | `--card` |
+| Muted | `#F5F5DC` | `--muted` |
+
+### Semantic Colors
+
+| Nome | Hex | Token |
+|---|---|---|
+| Destructive | `#DC2626` | `--destructive` |
+| Border | `#E5E7EB` | `--border` |
+| Accent | `#D1FAE5` | `--accent` |
+| Ring / Focus | `#1C905B` | `--ring` |
+
+---
+
+## 3. Typography
+
+**Fonte primária:** Inter (Google Fonts)
+**Fallback:** `system-ui, sans-serif`
+
+### Type Scale
+
+| Token | Tamanho | Line Height | Letter Spacing | Weight | Classe |
+|---|---|---|---|---|---|
+| Display | 4.5rem (72px) | 1.05 | -0.03em | 700 | `text-display` |
+| Display SM | 2.75rem (44px) | 1.08 | -0.02em | 700 | `text-display-sm` |
+| Heading | 3rem (48px) | 1.12 | -0.02em | 600 | `text-heading` |
+| Heading SM | 1.75rem (28px) | 1.2 | -0.01em | 600 | `text-heading-sm` |
+| Body LG | 1.125rem (18px) | 1.7 | — | 400 | `text-body-lg` |
+| Body | 1rem (16px) | 1.7 | — | 400 | `text-body` |
+
+### Available Weights
+
+`300` Light · `400` Regular · `500` Medium · `600` SemiBold · `700` Bold · `800` ExtraBold · `900` Black
+
+---
+
+## 4. Spacing & Border Radius
+
+### Spacing System
+
+Baseado na escala de 4px do Tailwind CSS. Container centralizado com padding responsivo:
+
+| Contexto | Valor | Descrição |
+|---|---|---|
+| Container default | `1rem` (16px) | Mobile padding |
+| Container sm | `1.5rem` (24px) | Tablet padding |
+| Container lg | `2rem` (32px) | Desktop padding |
+| Max width | `1280px` | Breakpoint `2xl` |
+
+### Border Radius
+
+Variável base: `--radius = 1rem (16px)`
+
+| Token | Cálculo | Valor | Classe |
+|---|---|---|---|
+| `lg` | `var(--radius)` | 16px | `rounded-lg` |
+| `md` | `calc(var(--radius) - 2px)` | 14px | `rounded-md` |
+| `sm` | `calc(var(--radius) - 4px)` | 12px | `rounded-sm` |
+
+---
+
+## 5. Components
+
+### Button
+
+Componente base com CVA (class-variance-authority). Suporta composição via `asChild` (Radix Slot).
+
+| Variant | Classes | Uso |
+|---|---|---|
+| `default` | `bg-primary text-primary-fg` | CTA principal, formulários |
+| `destructive` | `bg-destructive text-destr-fg` | Ações destrutivas |
+| `outline` | `border-input bg-background` | Ação secundária |
+| `secondary` | `bg-secondary text-sec-fg` | Ação terciária |
+| `ghost` | `hover:bg-accent` | Navegação, ícones |
+| `link` | `text-primary underline` | Links inline |
+
+**Sizes:** `default` (h-10 px-4) · `sm` (h-9 px-3) · `lg` (h-11 px-8) · `icon` (h-10 w-10)
+
+### AI Elements
+
+Elementos relacionados à IA recebem tratamento visual especial:
+
+- **Gradiente animado:** `linear-gradient(135deg, #00BABC, #1B8F5B, #00E6C3)`
+- **Animação "living glow"** (pulse/breathing), sem rotação
+- A palavra **"smart"** exibe preenchimento com gradiente animado
+- Cards de IA possuem bordas arredondadas com gradiente
+- Componentes: `SuiteeAnimatedIcon` (ícone animado) e `SuiteeAISmallIcon` (uso inline)
+
+---
+
+## 6. Animations & Transitions
+
+### Keyframes
+
+| Nome | Descrição | Duração |
+|---|---|---|
+| `accordion-down` | `height: 0` → `var(--radix-accordion-content-height)` | 0.2s ease-out |
+| `accordion-up` | `height: var(...)` → `0` | 0.2s ease-out |
+| `fade-up` | `opacity:0 translateY(30px)` → `opacity:1 translateY(0)` | 0.7s ease-out forwards |
+
+### Scroll Animation Hook
+
+`useScrollAnimation` — hook customizado com Intersection Observer para animações de entrada baseadas em scroll. Usado em seções de conteúdo para efeito fade-up.
+
+### UI Transitions
+
+Todos os componentes interativos utilizam `transition-colors` do Tailwind para hover/focus suave. Scroll behavior: `smooth` (global no `html`).
+
+---
+
+## 7. Dark Mode
+
+Sistema suporta dark mode via classe `.dark` no root element (`next-themes`). Todos os tokens possuem variantes dark:
+
+| Token | Light | Dark | Descrição |
+|---|---|---|---|
+| `--background` | `#F6F5EC` | `#0D1117` | Background principal |
+| `--foreground` | `#1E293B` | `#F2F2F2` | Texto principal |
+| `--primary` | `#1C905B` | `hsl(160, 84%, 45%)` | Primária (mais brilhante no dark) |
+| `--card` | `#FFFFFF` | `hsl(222, 47%, 8%)` | Background de cards |
+| `--muted` | `hsl(55, 40%, 95%)` | `hsl(220, 15%, 15%)` | Elementos sutis |
+| `--border` | `#E5E7EB` | `hsl(220, 15%, 18%)` | Bordas |
+
+---
+
+## 8. File Structure & Assets
+
+### Tokens & Configuração
+
+| Arquivo | Descrição |
+|---|---|
+| `src/index.css` | CSS variables (design tokens), temas light/dark |
+| `tailwind.config.ts` | Extensões Tailwind, tipografia, cores, animações |
+
+### UI Components (shadcn/ui)
+
+Todos em `src/components/ui/`. Baseados em Radix UI com CVA + Tailwind styling:
+
+`accordion` · `alert` · `alert-dialog` · `avatar` · `badge` · `button` · `calendar` · `card` · `carousel` · `checkbox` · `collapsible` · `command` · `context-menu` · `dialog` · `drawer` · `dropdown-menu` · `form` · `hover-card` · `input` · `label` · `menubar` · `navigation-menu` · `pagination` · `popover` · `progress` · `radio-group` · `resizable` · `scroll-area` · `select` · `separator` · `sheet` · `sidebar` · `skeleton` · `slider` · `sonner` · `switch` · `table` · `tabs` · `textarea` · `toast` · `toggle` · `toggle-group` · `tooltip`
+
+### Assets
+
+| Arquivo | Uso |
+|---|---|
+| `logo.png` | Logo completo com nome |
+| `apple-touch-icon.png` | Ícone isolado (touch icon) |
+| `favicon.ico` | Ícone para navegador |
+| `hero-person.jpg` | Imagem principal do hero |
+| `carousel-*.jpg` | 6 imagens do carrossel de features |
+| `avatar-*.jpg` | 3 avatares de depoimentos |
+| `og-image.jpg` | Imagem de compartilhamento social (Open Graph) |
+
+---
+
+## 9. Complete CSS Token Reference
+
+Todos os tokens são definidos como variáveis CSS em formato HSL (sem a função `hsl()`) e consumidos via `hsl(var(--token))` no Tailwind.
+
+| Tipo | Token | Valor (Light) | Descrição |
+|---|---|---|---|
+| Color | `--background` | `53 33% 95%` | Page background |
+| Color | `--foreground` | `222 47% 11%` | Main text |
+| Color | `--primary` | `152 68% 34%` | Green flag |
+| Color | `--primary-foreground` | `0 0% 100%` | Text on primary |
+| Color | `--primary-dark` | `163 94% 16%` | Dark sections |
+| Color | `--primary-medium` | `160 96% 30%` | Medium green |
+| Color | `--primary-light` | `149 80% 90%` | Soft background |
+| Color | `--secondary` | `55 40% 95%` | Alternating sections |
+| Color | `--muted` | `55 40% 95%` | Subtle elements |
+| Color | `--muted-foreground` | `220 9% 46%` | Secondary text |
+| Color | `--accent` | `149 80% 90%` | Mint highlight |
+| Color | `--destructive` | `0 84% 60%` | Errors and alerts |
+| Color | `--border` | `220 13% 91%` | Borders |
+| Color | `--ring` | `152 68% 34%` | Focus ring |
+| Layout | `--radius` | `1rem` | Base border radius |
+
+---
+
+*Suitee Design System v1.0 — Março 2026*

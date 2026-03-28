@@ -68,8 +68,8 @@ export function PreviewVariableForm({
       {/* Header */}
       <div className="px-5 py-4 border-b border-slate-100 bg-white">
         <div className="flex items-center gap-2.5 mb-1.5">
-          <div className="w-9 h-9 rounded-xl bg-indigo-50 flex items-center justify-center shrink-0">
-            <FileText className="w-5 h-5 text-indigo-600" />
+          <div className="w-9 h-9 rounded-xl bg-primary-50 flex items-center justify-center shrink-0">
+            <FileText className="w-5 h-5 text-primary-600" />
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Preencher Variáveis do Contrato</h3>
@@ -118,7 +118,7 @@ export function PreviewVariableForm({
                           value={currentValue}
                           onChange={(e) => handleChange(key, e.target.value)}
                           placeholder={isPlaceholder ? "Preencher valor..." : undefined}
-                          className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 ${
+                          className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
                             isPlaceholder
                               ? "border-amber-200 bg-amber-50 placeholder:text-amber-400 text-amber-900"
                               : "border-slate-200 bg-white text-slate-700"
@@ -149,7 +149,7 @@ export function PreviewVariableForm({
         </button>
         <button
           onClick={handleSubmit}
-          className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+          className="px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
         >
           Gerar Preview
         </button>

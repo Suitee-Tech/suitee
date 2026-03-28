@@ -58,15 +58,15 @@ export function CompanySelection() {
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: index * 0.1 }}
                 onClick={() => handleSelectCompany(company.id)}
-                className="w-full bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition-all flex items-center gap-5 group text-left relative overflow-hidden"
+                className="w-full bg-white p-5 rounded-2xl border border-slate-200 hover:border-primary-400 hover:shadow-md transition-all flex items-center gap-5 group text-left relative overflow-hidden"
               >
                 <div className="w-16 h-16 rounded-xl bg-slate-50 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center p-3">
                   <img src="/icon.png" alt="Company Logo Placeholder" className="w-full h-full object-contain opacity-40 grayscale" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">{company.name}</h3>
+                  <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-primary-600 transition-colors">{company.name}</h3>
                   <div className="flex items-center gap-3 mt-1">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-primary-50 text-primary-700">
                       {company.role || 'Membro'}
                     </span>
                     <span className="text-xs text-slate-500 font-medium">
@@ -74,7 +74,7 @@ export function CompanySelection() {
                     </span>
                   </div>
                 </div>
-                <div className="w-10 h-10 rounded-full bg-slate-50 group-hover:bg-indigo-50 flex items-center justify-center text-slate-400 group-hover:text-indigo-600 transition-colors shrink-0">
+                <div className="w-10 h-10 rounded-full bg-slate-50 group-hover:bg-primary-50 flex items-center justify-center text-slate-400 group-hover:text-primary-600 transition-colors shrink-0">
                   <ArrowRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
                 </div>
               </motion.button>
@@ -92,7 +92,7 @@ export function CompanySelection() {
 
           <button
             onClick={() => navigate("/onboarding")}
-            className="w-full py-4 border-2 border-dashed border-slate-300 rounded-2xl text-slate-600 font-bold hover:bg-slate-100 hover:border-indigo-300 hover:text-indigo-600 transition-all flex items-center justify-center gap-2"
+            className="w-full py-4 border-2 border-dashed border-slate-300 rounded-2xl text-slate-600 font-bold hover:bg-slate-100 hover:border-primary-300 hover:text-primary-600 transition-all flex items-center justify-center gap-2"
           >
             <Plus className="w-5 h-5" />
             Cadastrar Nova Empresa

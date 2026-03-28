@@ -1,40 +1,22 @@
 @theme {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-indigo-50: #f0f8ff;
-  --color-indigo-100: #dcf0ff;
-  --color-indigo-200: #9cd5ff;
-  --color-indigo-300: #8bbce0;
-  --color-indigo-400: #7aaace;
-  --color-indigo-500: #5583a2;
-  --color-indigo-600: #355872;
-  --color-indigo-700: #2a465b;
-  --color-indigo-800: #1c303e;
-  --color-indigo-900: #132029;
-  --color-indigo-950: #0a1116;
+  /* Primary Colors - Green Base */
+  --color-primary-50: #D1FAE5;
+  --color-primary-100: #A7F3D0;
+  --color-primary-200: #6EE7B7;
+  --color-primary-300: #34D399;
+  --color-primary-400: #10B981;
+  --color-primary-500: #059669;
+  --color-primary-600: #1C905B;
+  --color-primary-700: #047857;
+  --color-primary-800: #065F46;
+  --color-primary-900: #064E3B;
+  --color-primary-950: #022C22;
 
-  --color-primary-50: #f0f8ff;
-  --color-primary-100: #dcf0ff;
-  --color-primary-200: #9cd5ff;
-  --color-primary-300: #8bbce0;
-  --color-primary-400: #7aaace;
-  --color-primary-500: #5583a2;
-  --color-primary-600: #355872;
-  --color-primary-700: #2a465b;
-  --color-primary-800: #1c303e;
-  --color-primary-900: #132029;
-  --color-primary-950: #0a1116;
-
-  --color-slate-50: #f7f8f0;
-  --color-slate-100: #ecebe6;
-  --color-slate-200: #ebebeb;
-  --color-slate-300: #d2d2d2;
-  --color-slate-400: #a1a1a1;
-  --color-slate-500: #777777;
-  --color-slate-600: #555555;
-  --color-slate-700: #333333;
-  --color-slate-800: #222222;
-  --color-slate-900: #111111;
-  --color-slate-950: #080808;
+  /* AI Gradient Colors */
+  --color-ai-start: #00BABC;
+  --color-ai-mid: #1B8F5B;
+  --color-ai-end: #00E6C3;
 }

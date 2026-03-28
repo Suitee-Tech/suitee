@@ -25,14 +25,14 @@ import {
 const currentYear = new Date().getFullYear();
 
 const DEADLINE_STYLE: Record<FiscalDeadlineDTO["status"], { bg: string; badge: string; badgeText: string; icon: string }> = {
-  UPCOMING: { bg: "bg-indigo-50/50 border-indigo-100", badge: "bg-indigo-100 text-indigo-700", badgeText: "Futuro", icon: "text-indigo-500" },
+  UPCOMING: { bg: "bg-primary-50/50 border-primary-100", badge: "bg-primary-100 text-primary-700", badgeText: "Futuro", icon: "text-primary-500" },
   DUE_SOON: { bg: "bg-rose-50 border-rose-100", badge: "bg-rose-600 text-white", badgeText: "Próximo", icon: "text-rose-500" },
   OVERDUE: { bg: "bg-red-50 border-red-200", badge: "bg-red-600 text-white", badgeText: "Atrasado", icon: "text-red-600" },
   COMPLETED: { bg: "bg-emerald-50/50 border-emerald-100", badge: "bg-emerald-100 text-emerald-700", badgeText: "Concluído", icon: "text-emerald-500" },
 };
 
 const REPORT_TAG_COLORS: Record<string, string> = {
-  DIMOB: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  DIMOB: "bg-primary-50 text-primary-700 border-primary-200",
   NFSE: "bg-emerald-50 text-emerald-700 border-emerald-200",
   INFORME: "bg-amber-50 text-amber-700 border-amber-200",
 };
@@ -133,7 +133,7 @@ export function FiscalReports() {
           <div>
             <div className="flex items-center gap-3 mb-1">
               <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Fiscal</h1>
-              <span className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-xs font-bold rounded-full border border-indigo-100 dark:border-indigo-800">
+              <span className="px-2.5 py-1 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-xs font-bold rounded-full border border-primary-100 dark:border-primary-800">
                 Ano {currentYear}
               </span>
             </div>
@@ -156,7 +156,7 @@ export function FiscalReports() {
         {/* Loading State */}
         {loading && (
           <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+            <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
           </div>
         )}
 
@@ -175,11 +175,11 @@ export function FiscalReports() {
             {/* Action Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {/* DIMOB Card */}
-              <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col overflow-hidden hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors">
+              <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col overflow-hidden hover:border-primary-300 dark:hover:border-primary-600 transition-colors">
                 <div className="p-6 flex-1 flex flex-col">
                   <div className="flex justify-between items-start mb-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                      <div className="w-12 h-12 rounded-xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-400">
                         <FileText className="w-6 h-6" />
                       </div>
                       <div>
@@ -212,7 +212,7 @@ export function FiscalReports() {
                   <button
                     onClick={handleGenerateDimob}
                     disabled={generatingDimob}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-50"
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50"
                   >
                     {generatingDimob ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                     {generatingDimob ? "Gerando..." : "Gerar DIMOB"}
@@ -291,7 +291,7 @@ export function FiscalReports() {
               {/* Calendário Fiscal */}
               <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
                 <div className="flex items-center gap-3 mb-6">
-                  <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                  <Calendar className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                   <div>
                     <h2 className="text-lg font-bold text-slate-900 dark:text-white">Calendário Fiscal</h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Próximos prazos e vencimentos importantes</p>
@@ -336,7 +336,7 @@ export function FiscalReports() {
               <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
                 <div className="flex items-center justify-between mb-6">
                   <div className="flex items-center gap-3">
-                    <History className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                    <History className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                     <div>
                       <h2 className="text-lg font-bold text-slate-900 dark:text-white">Histórico de Relatórios</h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Últimos relatórios gerados</p>
@@ -355,7 +355,7 @@ export function FiscalReports() {
                             {REPORT_TAG_LABELS[item.type] || item.type}
                           </span>
                           <div>
-                            <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors cursor-pointer">
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors cursor-pointer">
                               {item.name}
                             </h4>
                             <p className="text-xs text-slate-500 dark:text-slate-400">{formatDate(item.generated_at)}</p>
@@ -365,7 +365,7 @@ export function FiscalReports() {
                           {item.status === "READY" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
                           <button
                             onClick={() => handleDownloadReport(item)}
-                            className="p-2 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg transition-colors"
+                            className="p-2 hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg transition-colors"
                             title="Baixar arquivo"
                           >
                             <Download className="w-4 h-4" />

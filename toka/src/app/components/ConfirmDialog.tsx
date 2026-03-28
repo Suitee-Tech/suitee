@@ -56,21 +56,21 @@ export function ConfirmDialog({
       ? "bg-rose-100"
       : variant === "warning"
         ? "bg-amber-100"
-        : "bg-indigo-100";
+        : "bg-primary-100";
 
   const iconColor =
     variant === "danger"
       ? "text-rose-600"
       : variant === "warning"
         ? "text-amber-600"
-        : "text-indigo-600";
+        : "text-primary-600";
 
   const confirmBg =
     variant === "danger"
       ? "bg-rose-600 hover:bg-rose-700"
       : variant === "warning"
         ? "bg-amber-600 hover:bg-amber-700"
-        : "bg-indigo-600 hover:bg-indigo-700";
+        : "bg-primary-600 hover:bg-primary-700";
 
   const Icon = variant === "danger" ? ShieldAlert : AlertTriangle;
 

@@ -60,8 +60,8 @@ export function ChartCard({
               className={clsx(
                 "p-1.5 rounded-lg transition-colors",
                 resolvedMode === "dark"
-                  ? "text-slate-400 hover:text-indigo-400 hover:bg-slate-700"
-                  : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+                  ? "text-slate-400 hover:text-primary-400 hover:bg-slate-700"
+                  : "text-slate-400 hover:text-primary-600 hover:bg-primary-50"
               )}
               title="Exportar dados"
             >

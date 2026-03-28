@@ -49,7 +49,7 @@ const FIELD_TYPE_META: Record<
   FieldType,
   { label: string; icon: React.ComponentType<any>; color: string }
 > = {
-  text: { label: "Texto Curto", icon: Type, color: "text-indigo-600 bg-indigo-50" },
+  text: { label: "Texto Curto", icon: Type, color: "text-primary-600 bg-primary-50" },
   textarea: { label: "Texto Longo", icon: AlignLeft, color: "text-violet-600 bg-violet-50" },
   select: { label: "Lista (Seleção Unica)", icon: List, color: "text-emerald-600 bg-emerald-50" },
   multiselect: { label: "Lista (Multipla Escolha)", icon: List, color: "text-teal-600 bg-teal-50" },
@@ -295,7 +295,7 @@ export function QualificationFormBuilder() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-2">
           <div>
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <ListPlus className="w-5 h-5 text-indigo-600" /> Formulario de Qualificacao
+              <ListPlus className="w-5 h-5 text-primary-600" /> Formulario de Qualificacao
             </h3>
             <p className="text-sm text-slate-500 mt-1">
               Defina campos obrigatorios que devem ser preenchidos antes do lead entrar na roleta.
@@ -308,7 +308,7 @@ export function QualificationFormBuilder() {
               className={clsx(
                 "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl transition-colors border",
                 previewMode
-                  ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                  ? "bg-primary-50 border-primary-200 text-primary-700"
                   : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
               )}
             >
@@ -350,9 +350,9 @@ export function QualificationFormBuilder() {
             className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6"
           >
             <div className="flex items-center gap-2 mb-6">
-              <FileText className="w-5 h-5 text-indigo-600" />
+              <FileText className="w-5 h-5 text-primary-600" />
               <h3 className="text-base font-bold text-slate-900">Preview do Formulario</h3>
-              <span className="text-xs bg-indigo-50 text-indigo-600 font-bold px-2 py-0.5 rounded-full border border-indigo-200">
+              <span className="text-xs bg-primary-50 text-primary-600 font-bold px-2 py-0.5 rounded-full border border-primary-200">
                 Como o recepcionista vera
               </span>
             </div>
@@ -378,7 +378,7 @@ export function QualificationFormBuilder() {
                         <p className="text-xs text-slate-400 mb-2">{field.helpText}</p>
                       )}
                       {field.type === "select" || field.type === "multiselect" ? (
-                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none">
+                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none">
                           <option value="">{field.placeholder || "Selecione..."}</option>
                           {field.options.map((opt, i) => (
                             <option key={i}>{opt}</option>
@@ -388,16 +388,16 @@ export function QualificationFormBuilder() {
                         <textarea
                           rows={3}
                           placeholder={field.placeholder}
-                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"
                         />
                       ) : field.type === "boolean" ? (
                         <div className="flex items-center gap-4">
                           <label className="flex items-center gap-2 cursor-pointer">
-                            <input type="radio" name={field.id} className="text-indigo-600" />
+                            <input type="radio" name={field.id} className="text-primary-600" />
                             <span className="text-sm text-slate-700">Sim</span>
                           </label>
                           <label className="flex items-center gap-2 cursor-pointer">
-                            <input type="radio" name={field.id} className="text-indigo-600" />
+                            <input type="radio" name={field.id} className="text-primary-600" />
                             <span className="text-sm text-slate-700">Nao</span>
                           </label>
                         </div>
@@ -415,7 +415,7 @@ export function QualificationFormBuilder() {
                                     : "text"
                           }
                           placeholder={field.placeholder}
-                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                         />
                       )}
                     </div>
@@ -449,7 +449,7 @@ export function QualificationFormBuilder() {
                   animate={{ opacity: field.active ? 1 : 0.55, y: 0 }}
                   className={clsx(
                     "bg-white rounded-2xl border shadow-sm overflow-hidden transition-colors",
-                    isExpanded ? "border-indigo-300 ring-2 ring-indigo-600/10" : "border-slate-200"
+                    isExpanded ? "border-primary-300 ring-2 ring-primary-600/10" : "border-slate-200"
                   )}
                 >
                   {/* Field Header Row */}
@@ -510,7 +510,7 @@ export function QualificationFormBuilder() {
                       </button>
                       <button
                         onClick={() => duplicateField(field.id)}
-                        className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
                         title="Duplicar campo"
                       >
                         <Copy className="w-4 h-4" />
@@ -526,7 +526,7 @@ export function QualificationFormBuilder() {
                         onClick={() => setExpandedId(isExpanded ? null : field.id)}
                         className={clsx(
                           "p-1.5 rounded-lg transition-colors",
-                          isExpanded ? "bg-indigo-50 text-indigo-600" : "text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                          isExpanded ? "bg-primary-50 text-primary-600" : "text-slate-400 hover:text-slate-600 hover:bg-slate-100"
                         )}
                       >
                         <Settings className="w-4 h-4" />
@@ -553,7 +553,7 @@ export function QualificationFormBuilder() {
                                 type="text"
                                 value={field.label}
                                 onChange={(e) => updateField(field.id, { label: e.target.value })}
-                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                               />
                             </div>
 
@@ -570,7 +570,7 @@ export function QualificationFormBuilder() {
                                   }
                                   updateField(field.id, patch);
                                 }}
-                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                               >
                                 {Object.entries(FIELD_TYPE_META).map(([key, val]) => (
                                   <option key={key} value={key}>
@@ -588,7 +588,7 @@ export function QualificationFormBuilder() {
                                 value={field.placeholder}
                                 onChange={(e) => updateField(field.id, { placeholder: e.target.value })}
                                 placeholder="Texto de exemplo..."
-                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                               />
                             </div>
 
@@ -600,7 +600,7 @@ export function QualificationFormBuilder() {
                                 value={field.helpText}
                                 onChange={(e) => updateField(field.id, { helpText: e.target.value })}
                                 placeholder="Dica para o preenchimento..."
-                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                               />
                             </div>
                           </div>
@@ -612,7 +612,7 @@ export function QualificationFormBuilder() {
                                 type="checkbox"
                                 checked={field.required}
                                 onChange={(e) => updateField(field.id, { required: e.target.checked })}
-                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                                className="rounded border-slate-300 text-primary-600 focus:ring-primary-600"
                               />
                               <span className="text-sm font-bold text-slate-700">Campo obrigatorio</span>
                             </label>
@@ -621,7 +621,7 @@ export function QualificationFormBuilder() {
                                 type="checkbox"
                                 checked={field.active}
                                 onChange={(e) => updateField(field.id, { active: e.target.checked })}
-                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                                className="rounded border-slate-300 text-primary-600 focus:ring-primary-600"
                               />
                               <span className="text-sm font-bold text-slate-700">Campo ativo</span>
                             </label>
@@ -641,7 +641,7 @@ export function QualificationFormBuilder() {
                                       type="text"
                                       value={opt}
                                       onChange={(e) => updateOption(field.id, oi, e.target.value)}
-                                      className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                                      className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                                     />
                                     <button
                                       onClick={() => removeOption(field.id, oi)}
@@ -654,7 +654,7 @@ export function QualificationFormBuilder() {
                                 ))}
                                 <button
                                   onClick={() => addOption(field.id)}
-                                  className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 mt-1"
+                                  className="flex items-center gap-1.5 text-xs font-bold text-primary-600 hover:text-primary-700 mt-1"
                                 >
                                   <Plus className="w-3.5 h-3.5" /> Adicionar opcao
                                 </button>
@@ -745,10 +745,10 @@ export function QualificationFormBuilder() {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5"
+                  className="bg-white rounded-2xl border-2 border-primary-200 shadow-sm p-5"
                 >
                   <h4 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <Plus className="w-4 h-4 text-indigo-600" /> Novo Campo
+                    <Plus className="w-4 h-4 text-primary-600" /> Novo Campo
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                     <div>
@@ -758,7 +758,7 @@ export function QualificationFormBuilder() {
                         value={newFieldLabel}
                         onChange={(e) => setNewFieldLabel(e.target.value)}
                         placeholder="Ex: Tem animal de estimacao?"
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                         autoFocus
                         onKeyDown={(e) => e.key === "Enter" && addField()}
                       />
@@ -768,7 +768,7 @@ export function QualificationFormBuilder() {
                       <select
                         value={newFieldType}
                         onChange={(e) => setNewFieldType(e.target.value as FieldType)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                       >
                         {Object.entries(FIELD_TYPE_META).map(([key, val]) => (
                           <option key={key} value={key}>
@@ -791,7 +791,7 @@ export function QualificationFormBuilder() {
                             className={clsx(
                               "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
                               newFieldType === key
-                                ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                                ? "border-primary-300 bg-primary-50 text-primary-700"
                                 : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
                             )}
                           >
@@ -814,7 +814,7 @@ export function QualificationFormBuilder() {
                     </button>
                     <button
                       onClick={addField}
-                      className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+                      className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
                     >
                       <Plus className="w-4 h-4" /> Adicionar
                     </button>
@@ -825,7 +825,7 @@ export function QualificationFormBuilder() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   onClick={() => setAddingField(true)}
-                  className="w-full py-4 border-2 border-dashed border-slate-200 rounded-2xl text-sm font-bold text-slate-500 hover:text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all flex items-center justify-center gap-2"
+                  className="w-full py-4 border-2 border-dashed border-slate-200 rounded-2xl text-sm font-bold text-slate-500 hover:text-primary-600 hover:border-primary-300 hover:bg-primary-50/50 transition-all flex items-center justify-center gap-2"
                 >
                   <Plus className="w-4 h-4" /> Adicionar Campo Personalizado
                 </motion.button>
@@ -848,7 +848,7 @@ export function QualificationFormBuilder() {
           className={clsx(
             "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm",
             dirty
-              ? "bg-indigo-600 text-white hover:bg-indigo-700"
+              ? "bg-primary-600 text-white hover:bg-primary-700"
               : "bg-slate-100 text-slate-400 border border-slate-200"
           )}
         >

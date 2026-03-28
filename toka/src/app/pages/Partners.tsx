@@ -98,14 +98,14 @@ export function Partners() {
               <input 
                 type="text" 
                 placeholder="Buscar parceiro..." 
-                className="w-full pl-9 pr-4 py-2 bg-slate-100 border-transparent rounded-lg text-sm focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition-all"
+                className="w-full pl-9 pr-4 py-2 bg-slate-100 border-transparent rounded-lg text-sm focus:bg-white focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
               />
             </div>
             
             <button className="flex items-center justify-center p-2 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors">
               <Filter className="w-4 h-4" />
             </button>
-            <button className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm whitespace-nowrap">
+            <button className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm whitespace-nowrap">
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Novo Parceiro</span>
             </button>
@@ -121,7 +121,7 @@ export function Partners() {
               className={clsx(
                 "px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors border",
                 activeTab === tab 
-                  ? "bg-indigo-50 text-indigo-700 border-indigo-200" 
+                  ? "bg-primary-50 text-primary-700 border-primary-200" 
                   : "bg-white text-slate-600 hover:bg-slate-50 border-slate-200"
               )}
             >
@@ -137,7 +137,7 @@ export function Partners() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
             <div className="flex items-center justify-between">
-              <div className="p-3 bg-indigo-100 text-indigo-600 rounded-xl">
+              <div className="p-3 bg-primary-100 text-primary-600 rounded-xl">
                 <Building2 className="w-6 h-6" />
               </div>
             </div>
@@ -192,7 +192,7 @@ export function Partners() {
                         className="w-14 h-14 rounded-xl object-cover border border-slate-100"
                         />
                         <div>
-                        <h3 className="text-lg font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                        <h3 className="text-lg font-bold text-slate-900 group-hover:text-primary-600 transition-colors">
                             {partner.name}
                         </h3>
                         <div className="flex items-center text-sm text-slate-500 mt-0.5">
@@ -208,7 +208,7 @@ export function Partners() {
                     <div className="flex flex-wrap gap-2 mb-6">
                     <span className={clsx(
                         "px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider",
-                        partner.type === 'franchise' ? "bg-purple-50 text-purple-700" : "bg-indigo-50 text-indigo-700"
+                        partner.type === 'franchise' ? "bg-purple-50 text-purple-700" : "bg-primary-50 text-primary-700"
                     )}>
                         {partner.type === 'franchise' ? 'Franquia' : 'Imobiliária Parceira'}
                     </span>
@@ -242,7 +242,7 @@ export function Partners() {
                     <button className="flex-1 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-100 transition-colors shadow-sm">
                     Ver Portfólio
                     </button>
-                    <button className="flex-1 px-4 py-2 bg-indigo-50 text-indigo-700 text-sm font-medium rounded-lg hover:bg-indigo-100 transition-colors">
+                    <button className="flex-1 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-100 transition-colors">
                     Gerenciar Acordo
                     </button>
                 </div>

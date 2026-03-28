@@ -73,7 +73,7 @@ const CHANNEL_TYPE_META: Record<ChannelType, { icon: typeof Hash; label: string;
   lead: { icon: UserCircle, label: "Lead", color: "text-amber-600 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400" },
   deal: { icon: Briefcase, label: "Negócio", color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 dark:text-emerald-400" },
   property: { icon: Building2, label: "Imóvel", color: "text-sky-600 bg-sky-50 dark:bg-sky-900/30 dark:text-sky-400" },
-  contract: { icon: FileText, label: "Contrato", color: "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/30 dark:text-indigo-400" },
+  contract: { icon: FileText, label: "Contrato", color: "text-primary-600 bg-primary-50 dark:bg-primary-900/30 dark:text-primary-400" },
   team: { icon: Hash, label: "Equipe", color: "text-teal-600 bg-teal-50 dark:bg-teal-900/30 dark:text-teal-400" },
   partner: { icon: Handshake, label: "Parceiro", color: "text-orange-600 bg-orange-50 dark:bg-orange-900/30 dark:text-orange-400" },
 };
@@ -149,7 +149,7 @@ function formatFileSize(bytes: number): string {
 }
 
 const AVATAR_COLORS = [
-  "bg-indigo-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500",
+  "bg-primary-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500",
   "bg-sky-500", "bg-violet-500", "bg-teal-500", "bg-orange-500",
   "bg-pink-500", "bg-cyan-500",
 ];
@@ -949,7 +949,7 @@ export function Messages() {
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-slate-900 dark:text-white">Mensagens</h1>
               {totalUnread > 0 && (
-                <span className="px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-bold rounded-full min-w-[20px] text-center">
+                <span className="px-2 py-0.5 bg-primary-600 text-white text-[10px] font-bold rounded-full min-w-[20px] text-center">
                   {totalUnread > 99 ? "99+" : totalUnread}
                 </span>
               )}
@@ -960,8 +960,8 @@ export function Messages() {
                 className={clsx(
                   "p-2 rounded-xl transition-colors",
                   showMetrics
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-600 hover:text-indigo-600"
+                    ? "bg-primary-600 text-white"
+                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-primary-50 dark:hover:bg-slate-600 hover:text-primary-600"
                 )}
                 title="Métricas (Admin)"
               >
@@ -972,8 +972,8 @@ export function Messages() {
                 className={clsx(
                   "p-2 rounded-xl transition-colors",
                   isCreating
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-600 hover:text-indigo-600"
+                    ? "bg-primary-600 text-white"
+                    : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-primary-50 dark:hover:bg-slate-600 hover:text-primary-600"
                 )}
                 title="Novo Canal"
               >
@@ -991,7 +991,7 @@ export function Messages() {
                 placeholder="Buscar conversas..."
                 value={channelSearch}
                 onChange={(e) => setChannelSearch(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                className="w-full pl-9 pr-4 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-primary-500 outline-none transition-all"
               />
             </div>
             <div className="relative">
@@ -1006,10 +1006,10 @@ export function Messages() {
                     handleSearchMessages(messageSearch);
                   }
                 }}
-                className="w-full pl-9 pr-8 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                className="w-full pl-9 pr-8 py-2 bg-slate-100 dark:bg-slate-700 border-0 rounded-xl text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-primary-500 outline-none transition-all"
               />
               {isSearchingMessages ? (
-                <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500 animate-spin" />
+                <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-primary-500 animate-spin" />
               ) : messageSearch ? (
                 <button
                   onClick={() => {
@@ -1045,7 +1045,7 @@ export function Messages() {
                 className={clsx(
                   "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border",
                   channelFilter === key
-                    ? "bg-indigo-600 text-white border-indigo-600"
+                    ? "bg-primary-600 text-white border-primary-600"
                     : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
                 )}
               >
@@ -1071,7 +1071,7 @@ export function Messages() {
                   placeholder="Nome do canal"
                   value={newChannelName}
                   onChange={(e) => setNewChannelName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary-500 outline-none"
                   autoFocus
                 />
                 <input
@@ -1079,7 +1079,7 @@ export function Messages() {
                   placeholder="Descrição (opcional)"
                   value={newChannelDescription}
                   onChange={(e) => setNewChannelDescription(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary-500 outline-none"
                 />
                 <div className="grid grid-cols-3 gap-1.5">
                   {(Object.entries(CHANNEL_TYPE_META) as [ChannelType, typeof CHANNEL_TYPE_META[ChannelType]][]).map(
@@ -1092,8 +1092,8 @@ export function Messages() {
                           className={clsx(
                             "flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors",
                             newChannelType === key
-                              ? "bg-indigo-600 text-white"
-                              : "bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-indigo-300"
+                              ? "bg-primary-600 text-white"
+                              : "bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-primary-300"
                           )}
                         >
                           <Icon className="w-3 h-3" />
@@ -1113,7 +1113,7 @@ export function Messages() {
                   <button
                     onClick={handleCreateChannel}
                     disabled={!newChannelName.trim()}
-                    className="flex-1 px-3 py-2 text-sm font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                    className="flex-1 px-3 py-2 text-sm font-bold text-white bg-primary-600 rounded-lg hover:bg-primary-700 disabled:opacity-50"
                   >
                     Criar Canal
                   </button>
@@ -1127,7 +1127,7 @@ export function Messages() {
         <div className="flex-1 overflow-y-auto">
           {isLoading && channels.length === 0 ? (
             <div className="flex items-center justify-center py-16">
-              <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
+              <Loader2 className="w-6 h-6 text-primary-500 animate-spin" />
             </div>
           ) : filteredChannels.length === 0 ? (
             <div className="p-8 text-center">
@@ -1153,7 +1153,7 @@ export function Messages() {
                   className={clsx(
                     "w-full text-left px-4 py-3.5 flex items-start gap-3 transition-all border-b border-slate-100 dark:border-slate-700/50",
                     isActive
-                      ? "bg-indigo-50 dark:bg-indigo-900/20 border-l-[3px] border-l-indigo-600"
+                      ? "bg-primary-50 dark:bg-primary-900/20 border-l-[3px] border-l-primary-600"
                       : "hover:bg-slate-50 dark:hover:bg-slate-700/50 border-l-[3px] border-l-transparent"
                   )}
                 >
@@ -1192,7 +1192,7 @@ export function Messages() {
                       <span
                         className={clsx(
                           "text-[11px] whitespace-nowrap ml-2 flex-shrink-0",
-                          hasUnread ? "text-indigo-600 dark:text-indigo-400 font-semibold" : "text-slate-400 dark:text-slate-500"
+                          hasUnread ? "text-primary-600 dark:text-primary-400 font-semibold" : "text-slate-400 dark:text-slate-500"
                         )}
                       >
                         {channel.last_message ? formatChannelTime(channel.last_message.sent_at) : ""}
@@ -1208,7 +1208,7 @@ export function Messages() {
                         {channel.last_message ? (
                           <>
                             {channel.last_message.sender_id === userId && (
-                              <CheckCheck className="w-3.5 h-3.5 inline mr-1 text-indigo-500" />
+                              <CheckCheck className="w-3.5 h-3.5 inline mr-1 text-primary-500" />
                             )}
                             {channel.last_message.content}
                           </>
@@ -1219,7 +1219,7 @@ export function Messages() {
                       <div className="flex items-center gap-1.5 flex-shrink-0">
                         {channel.is_muted && <BellOff className="w-3.5 h-3.5 text-slate-400" />}
                         {hasUnread && (
-                          <span className="px-1.5 py-0.5 bg-indigo-600 text-white text-[10px] font-bold rounded-full min-w-[18px] text-center">
+                          <span className="px-1.5 py-0.5 bg-primary-600 text-white text-[10px] font-bold rounded-full min-w-[18px] text-center">
                             {channel.unread_count! > 99 ? "99+" : channel.unread_count}
                           </span>
                         )}
@@ -1240,7 +1240,7 @@ export function Messages() {
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
           <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <ActivitySquare className="w-5 h-5 text-indigo-500" />
+              <ActivitySquare className="w-5 h-5 text-primary-500" />
               Painel Administrativo do Chat
             </h2>
             <button
@@ -1256,8 +1256,8 @@ export function Messages() {
               <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400">Total de Mensagens</h3>
-                  <div className="p-2 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg">
-                    <MessageSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg">
+                    <MessageSquare className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                   </div>
                 </div>
                 <div className="text-2xl font-bold text-slate-900 dark:text-white">
@@ -1348,7 +1348,7 @@ export function Messages() {
         <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-900 h-full overflow-y-auto">
           <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Search className="w-5 h-5 text-indigo-500" />
+              <Search className="w-5 h-5 text-primary-500" />
               Resultados da Busca
             </h2>
             <button
@@ -1364,13 +1364,13 @@ export function Messages() {
           <div className="p-6 max-w-3xl mx-auto w-full space-y-4">
             {isSearchingMessages ? (
               <div className="flex justify-center py-10">
-                <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+                <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
               </div>
             ) : searchResults.length === 0 ? (
               <div className="text-center py-10 text-slate-500">Nenhum resultado encontrado.</div>
             ) : (
               searchResults.map((msg) => (
-                <div key={msg.id} className="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 hover:shadow-md transition-all" onClick={() => {
+                <div key={msg.id} className="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-primary-300 hover:shadow-md transition-all" onClick={() => {
                   handleSelectChannel(msg.channel_id);
                   setMessageSearch("");
                   setSearchResults([]);
@@ -1438,7 +1438,7 @@ export function Messages() {
                       placeholder="Buscar por nome..."
                       value={participantSearch}
                       onChange={(e) => setParticipantSearch(e.target.value)}
-                      className="px-3 py-1.5 text-sm border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none w-52"
+                      className="px-3 py-1.5 text-sm border border-slate-200 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary-500 outline-none w-52"
                       autoFocus
                     />
                     {participantSearch.trim() && (
@@ -1482,16 +1482,16 @@ export function Messages() {
               ) : (
                 <button
                   onClick={() => setIsAddingParticipant(true)}
-                  className="p-2 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg transition-colors"
+                  className="p-2 text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors"
                   title="Adicionar Participante"
                 >
                   <UserPlus className="w-[18px] h-[18px]" />
                 </button>
               )}
-              <button className="p-2 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg transition-colors" title="Chamada de voz">
+              <button className="p-2 text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de voz">
                 <Phone className="w-[18px] h-[18px]" />
               </button>
-              <button className="p-2 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
+              <button className="p-2 text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
                 <Video className="w-[18px] h-[18px]" />
               </button>
               <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-0.5" />
@@ -1500,7 +1500,7 @@ export function Messages() {
                 className={clsx(
                   "p-2 rounded-lg transition-colors",
                   showDetails
-                    ? "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20"
+                    ? "text-primary-600 bg-primary-50 dark:bg-primary-900/20"
                     : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
                 )}
                 title="Detalhes do Canal"
@@ -1519,8 +1519,8 @@ export function Messages() {
           >
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-center">
-                <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center mb-4">
-                  <MessageSquare className="w-8 h-8 text-indigo-400" />
+                <div className="w-16 h-16 rounded-2xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mb-4">
+                  <MessageSquare className="w-8 h-8 text-primary-400" />
                 </div>
                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Nenhuma mensagem ainda</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[220px]">
@@ -1591,8 +1591,8 @@ export function Messages() {
                             className={clsx(
                               "mx-1 mb-[-4px] pt-2 pb-3 px-3 rounded-t-xl text-[11px] border-l-2",
                               isMe
-                                ? "bg-indigo-700/50 text-indigo-200 border-l-indigo-300"
-                                : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 border-l-indigo-400"
+                                ? "bg-primary-700/50 text-primary-200 border-l-primary-300"
+                                : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 border-l-primary-400"
                             )}
                           >
                             <span className="font-semibold">{msg.reply_to.sender_name}</span>
@@ -1605,13 +1605,13 @@ export function Messages() {
                           className={clsx(
                             "px-3.5 py-2 rounded-2xl text-[13.5px] leading-relaxed shadow-sm relative",
                             isMe
-                              ? "bg-indigo-600 text-white rounded-br-md"
+                              ? "bg-primary-600 text-white rounded-br-md"
                               : "bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-bl-md"
                           )}
                         >
                           {/* Sender name */}
                           {!isMe && (
-                            <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 mb-0.5 capitalize">
+                            <div className="text-[11px] font-bold text-primary-600 dark:text-primary-400 mb-0.5 capitalize">
                               {msg.sender_name || msg.sender_id || "Usuário"}
                             </div>
                           )}
@@ -1630,7 +1630,7 @@ export function Messages() {
                                     rel="noopener noreferrer"
                                     className={clsx(
                                       "flex items-center gap-2 px-3 py-2 rounded-lg text-xs",
-                                      isMe ? "bg-indigo-700/40" : "bg-slate-50 dark:bg-slate-700"
+                                      isMe ? "bg-primary-700/40" : "bg-slate-50 dark:bg-slate-700"
                                     )}
                                   >
                                     <FileIcon className="w-4 h-4 flex-shrink-0" />
@@ -1651,7 +1651,7 @@ export function Messages() {
                           <span
                             className={clsx(
                               "inline-flex items-center gap-1 ml-2 text-[10px] float-right mt-1.5 relative top-1",
-                              isMe ? "text-indigo-200" : "text-slate-400 dark:text-slate-500"
+                              isMe ? "text-primary-200" : "text-slate-400 dark:text-slate-500"
                             )}
                           >
                             {msg.is_edited && <span className="italic">editada</span>}
@@ -1676,7 +1676,7 @@ export function Messages() {
                                 className={clsx(
                                   "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border transition-colors",
                                   r.user_ids.includes(userId)
-                                    ? "bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400"
+                                    ? "bg-primary-50 dark:bg-primary-900/30 border-primary-200 dark:border-primary-700 text-primary-600 dark:text-primary-400"
                                     : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700"
                                 )}
                               >
@@ -1751,7 +1751,7 @@ export function Messages() {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.8 }}
                 onClick={scrollToBottom}
-                className="absolute bottom-24 right-6 p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full shadow-lg text-slate-500 hover:text-indigo-600 transition-colors z-20"
+                className="absolute bottom-24 right-6 p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full shadow-lg text-slate-500 hover:text-primary-600 transition-colors z-20"
               >
                 <ArrowDown className="w-5 h-5" />
               </motion.button>
@@ -1776,14 +1776,14 @@ export function Messages() {
                       exit={{ height: 0, opacity: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="flex items-center gap-3 px-3 py-2 mb-2 bg-slate-50 dark:bg-slate-700 rounded-lg border-l-[3px] border-l-indigo-500">
+                      <div className="flex items-center gap-3 px-3 py-2 mb-2 bg-slate-50 dark:bg-slate-700 rounded-lg border-l-[3px] border-l-primary-500">
                         {editingMessage ? (
-                          <Edit3 className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                          <Edit3 className="w-4 h-4 text-primary-500 flex-shrink-0" />
                         ) : (
-                          <Reply className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                          <Reply className="w-4 h-4 text-primary-500 flex-shrink-0" />
                         )}
                         <div className="flex-1 min-w-0">
-                          <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                          <div className="text-[11px] font-bold text-primary-600 dark:text-primary-400">
                             {editingMessage ? "Editando mensagem" : replyTo?.sender_name}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -1818,7 +1818,7 @@ export function Messages() {
                                 <img src={URL.createObjectURL(file)} alt="preview" className="w-full h-full object-cover" />
                               </div>
                             ) : (
-                              <FileIcon className="w-5 h-5 text-indigo-500 flex-shrink-0" />
+                              <FileIcon className="w-5 h-5 text-primary-500 flex-shrink-0" />
                             )}
                             <div className="min-w-0 flex-1">
                               <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate">{file.name}</p>
@@ -1838,12 +1838,12 @@ export function Messages() {
                 </AnimatePresence>
 
                 {/* Compose */}
-                <div className="flex items-end gap-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent transition-all">
+                <div className="flex items-end gap-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
                   {/* File upload */}
                   <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-2 text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex-shrink-0 transition-colors"
+                    className="p-2 text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
                     title="Anexar arquivo"
                   >
                     <Paperclip className="w-5 h-5" />
@@ -1869,7 +1869,7 @@ export function Messages() {
                             <li key={result.id}>
                               <button
                                 onClick={() => handleAutocompleteSelect(result.id, result.name)}
-                                className="w-full text-left px-3 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-700 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg flex items-center justify-between transition-colors"
+                                className="w-full text-left px-3 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-primary-50 dark:hover:bg-slate-700 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg flex items-center justify-between transition-colors"
                               >
                                 <span className="font-medium">
                                   {autocomplete.type === 'mention' ? '@' : autocomplete.type === 'hashtag' ? '#' : ''}
@@ -1914,7 +1914,7 @@ export function Messages() {
                       onClick={() => setShowTemplates(!showTemplates)}
                       className={clsx(
                         "p-2 flex-shrink-0 transition-colors rounded-lg",
-                        showTemplates ? "bg-indigo-50 text-indigo-600" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400"
+                        showTemplates ? "bg-primary-50 text-primary-600" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400"
                       )}
                       title="Templates de Mensagem"
                     >
@@ -1955,7 +1955,7 @@ export function Messages() {
                       onClick={(e) => { e.stopPropagation(); setShowEmojiPicker(!showEmojiPicker); }}
                       className={clsx(
                         "p-2 flex-shrink-0 transition-colors",
-                        showEmojiPicker ? "text-indigo-600" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400"
+                        showEmojiPicker ? "text-primary-600" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400"
                       )}
                     >
                       <Smile className="w-5 h-5" />
@@ -1979,7 +1979,7 @@ export function Messages() {
                                 className={clsx(
                                   "px-2.5 py-1.5 text-[11px] font-semibold rounded-t-lg transition-colors",
                                   emojiCategory === i
-                                    ? "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400"
+                                    ? "bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400"
                                     : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                                 )}
                               >
@@ -2013,7 +2013,7 @@ export function Messages() {
                     className={clsx(
                       "p-2.5 rounded-xl flex-shrink-0 shadow-sm transition-all",
                       messageText.trim()
-                        ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                        ? "bg-primary-600 text-white hover:bg-primary-700"
                         : "bg-slate-200 dark:bg-slate-600 text-slate-400 dark:text-slate-500"
                     )}
                   >
@@ -2034,8 +2034,8 @@ export function Messages() {
         /* Empty state — no channel selected */
         <div className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-900">
           <div className="text-center max-w-sm">
-            <div className="w-20 h-20 rounded-3xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center mx-auto mb-5">
-              <MessageSquare className="w-10 h-10 text-indigo-400" />
+            <div className="w-20 h-20 rounded-3xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mx-auto mb-5">
+              <MessageSquare className="w-10 h-10 text-primary-400" />
             </div>
             <h2 className="text-lg font-bold text-slate-800 dark:text-white mb-2">Central de Mensagens</h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 leading-relaxed">
@@ -2043,7 +2043,7 @@ export function Messages() {
             </p>
             <button
               onClick={() => setIsCreating(true)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
             >
               <Plus className="w-4 h-4" /> Iniciar Conversa
             </button>
@@ -2153,7 +2153,7 @@ export function Messages() {
                             <div className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">{pName}</div>
                             <div className="flex items-center gap-1.5">
                               {pRole === "admin" && (
-                                <span className="text-[9px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/30 px-1.5 py-0.5 rounded">Admin</span>
+                                <span className="text-[9px] font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded">Admin</span>
                               )}
                               {pEntityType && (
                                 <span className="text-[10px] text-slate-400 dark:text-slate-500 capitalize">{pEntityType}</span>

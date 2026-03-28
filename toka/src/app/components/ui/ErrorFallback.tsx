@@ -25,7 +25,7 @@ export function ErrorFallback({ error, resetError, variant = 'page', className =
         {resetError && (
           <button
             onClick={resetError}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
             Tentar novamente
@@ -64,7 +64,7 @@ export function ErrorFallback({ error, resetError, variant = 'page', className =
           {resetError && (
             <button
               onClick={resetError}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors shadow-sm"
             >
               <RefreshCw className="w-4 h-4" />
               Tentar novamente

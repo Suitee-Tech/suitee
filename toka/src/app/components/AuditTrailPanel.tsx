@@ -43,9 +43,9 @@ const ACTION_CONFIG: Record<
   edicao: {
     label: "Edicao",
     icon: Pencil,
-    color: "text-indigo-700",
-    bg: "bg-indigo-50",
-    border: "border-indigo-200",
+    color: "text-primary-700",
+    bg: "bg-primary-50",
+    border: "border-primary-200",
   },
   exclusao: {
     label: "Exclusao",
@@ -316,7 +316,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
                       className={clsx(
                         "w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors",
                         entityTypeFilter === t
-                          ? "font-bold text-indigo-600 bg-indigo-50"
+                          ? "font-bold text-primary-600 bg-primary-50"
                           : "text-slate-700"
                       )}
                     >
@@ -353,7 +353,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
                     className={clsx(
                       "w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors",
                       actionFilter === a
-                        ? "font-bold text-indigo-600 bg-indigo-50"
+                        ? "font-bold text-primary-600 bg-primary-50"
                         : "text-slate-700"
                     )}
                   >
@@ -373,14 +373,14 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
               className={clsx(
                 "flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 border rounded-lg transition-colors",
                 dateFrom || dateTo
-                  ? "text-indigo-700 bg-indigo-50 border-indigo-200"
+                  ? "text-primary-700 bg-primary-50 border-primary-200"
                   : "text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
               )}
             >
               <CalendarRange className="w-3.5 h-3.5" />
               {dateFrom || dateTo ? "Periodo" : "Periodo"}
               {(dateFrom || dateTo) && (
-                <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />
+                <span className="w-1.5 h-1.5 bg-primary-500 rounded-full" />
               )}
             </button>
             {showDateFilter && (
@@ -393,7 +393,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
                       type="date"
                       value={dateFrom}
                       onChange={(e) => setDateFrom(e.target.value)}
-                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                     />
                   </div>
                   <div>
@@ -402,7 +402,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
                       type="date"
                       value={dateTo}
                       onChange={(e) => setDateTo(e.target.value)}
-                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                     />
                   </div>
                   <div className="flex items-center justify-between pt-1">
@@ -414,7 +414,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
                     </button>
                     <button
                       onClick={() => setShowDateFilter(false)}
-                      className="text-xs font-bold text-indigo-600 hover:text-indigo-700 px-3 py-1 bg-indigo-50 rounded-lg transition-colors"
+                      className="text-xs font-bold text-primary-600 hover:text-primary-700 px-3 py-1 bg-primary-50 rounded-lg transition-colors"
                     >
                       Aplicar
                     </button>
@@ -438,7 +438,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
             placeholder="Buscar por usuario, ID, campo ou valor..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all placeholder:text-slate-400"
+            className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all placeholder:text-slate-400"
           />
           {searchTerm && (
             <button
@@ -495,7 +495,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
                           entry.action === "criacao"
                             ? "bg-emerald-500"
                             : entry.action === "edicao"
-                              ? "bg-indigo-500"
+                              ? "bg-primary-500"
                               : entry.action === "status_change"
                                 ? "bg-amber-500"
                                 : "bg-rose-500"

@@ -152,9 +152,9 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
           <div className="flex items-center gap-3">
             <div className={clsx(
               "p-2.5 rounded-xl",
-              mode === "cobranca" ? "bg-indigo-50" : "bg-emerald-50"
+              mode === "cobranca" ? "bg-primary-50" : "bg-emerald-50"
             )}>
-              <Pencil className={clsx("w-5 h-5", mode === "cobranca" ? "text-indigo-600" : "text-emerald-600")} />
+              <Pencil className={clsx("w-5 h-5", mode === "cobranca" ? "text-primary-600" : "text-emerald-600")} />
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900">
@@ -216,7 +216,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                 type="text"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
-                className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
               />
             </div>
 
@@ -233,7 +233,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         className={clsx(
                           "px-3 py-1.5 rounded-lg text-xs font-bold border transition-all",
                           category === cat
-                            ? "bg-indigo-50 border-indigo-300 text-indigo-700 ring-2 ring-indigo-600/20"
+                            ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
                             : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
                         )}
                       >
@@ -253,7 +253,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         type="number"
                         value={value}
                         onChange={e => setValue(e.target.value)}
-                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                       />
                     </div>
                   </div>
@@ -266,7 +266,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         value={dueDate}
                         onChange={e => setDueDate(e.target.value)}
                         placeholder="dd/mm/aaaa"
-                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                       />
                     </div>
                   </div>
@@ -279,7 +279,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                     type="date"
                     value={date}
                     onChange={e => setDate(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   />
                 </div>
 
@@ -299,7 +299,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         <select
                           value={paymentMethod}
                           onChange={e => setPaymentMethod(e.target.value)}
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                         >
                           <option value="">Selecione</option>
                           {PAYMENT_METHODS.map(m => (
@@ -314,7 +314,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                           value={paymentDate}
                           onChange={e => setPaymentDate(e.target.value)}
                           placeholder="dd/mm/aaaa"
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                         />
                       </div>
                     </div>
@@ -333,7 +333,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                     value={month}
                     onChange={e => setMonth(e.target.value)}
                     placeholder="Marco/2026"
-                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   />
                 </div>
 
@@ -358,7 +358,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         type="number"
                         value={adminFee}
                         onChange={e => setAdminFee(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       />
                     </div>
                     <div>
@@ -367,7 +367,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         type="number"
                         value={maintenanceDeductions}
                         onChange={e => setMaintenanceDeductions(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       />
                     </div>
                     <div>
@@ -376,7 +376,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         type="number"
                         value={utilityDeductions}
                         onChange={e => setUtilityDeductions(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       />
                     </div>
                   </div>
@@ -414,7 +414,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                     type="date"
                     value={date}
                     onChange={e => setDate(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   />
                 </div>
 
@@ -434,7 +434,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                         <select
                           value={paymentMethod}
                           onChange={e => setPaymentMethod(e.target.value)}
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                         >
                           <option value="">Selecione</option>
                           {PAYMENT_METHODS.map(m => (
@@ -449,7 +449,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                           value={paymentDate}
                           onChange={e => setPaymentDate(e.target.value)}
                           placeholder="dd/mm/aaaa"
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                         />
                       </div>
                     </div>
@@ -474,7 +474,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                 "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-all shadow-sm",
                 saving
                   ? "bg-slate-200 text-slate-400 cursor-wait"
-                  : "bg-indigo-600 text-white hover:bg-indigo-700"
+                  : "bg-primary-600 text-white hover:bg-primary-700"
               )}
             >
               <Save className="w-4 h-4" />

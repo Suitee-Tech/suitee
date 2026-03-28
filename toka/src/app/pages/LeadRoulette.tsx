@@ -170,7 +170,7 @@ export function LeadRoulette() {
             onClick={() => setIsRouletteEnabled(!isRouletteEnabled)}
             className={clsx(
               "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl transition-colors shadow-sm",
-              isRouletteEnabled ? "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50" : "bg-indigo-600 text-white hover:bg-indigo-700"
+              isRouletteEnabled ? "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50" : "bg-primary-600 text-white hover:bg-primary-700"
             )}
           >
             {isRouletteEnabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -193,7 +193,7 @@ export function LeadRoulette() {
             onClick={() => setActiveTab('geral')}
             className={clsx(
               "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
-              activeTab === 'geral' ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"
+              activeTab === 'geral' ? "border-primary-600 text-primary-600" : "border-transparent text-slate-500 hover:text-slate-700"
             )}
           >
             <Users className="w-4 h-4" /> Corretores & Fila
@@ -202,7 +202,7 @@ export function LeadRoulette() {
             onClick={() => setActiveTab('regras')}
             className={clsx(
               "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
-              activeTab === 'regras' ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"
+              activeTab === 'regras' ? "border-primary-600 text-primary-600" : "border-transparent text-slate-500 hover:text-slate-700"
             )}
           >
             <Sliders className="w-4 h-4" /> Regras e SLA
@@ -211,7 +211,7 @@ export function LeadRoulette() {
             onClick={() => setActiveTab('qualificacao')}
             className={clsx(
               "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
-              activeTab === 'qualificacao' ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"
+              activeTab === 'qualificacao' ? "border-primary-600 text-primary-600" : "border-transparent text-slate-500 hover:text-slate-700"
             )}
           >
             <ListPlus className="w-4 h-4" /> Qualificação (Forms)
@@ -220,7 +220,7 @@ export function LeadRoulette() {
             onClick={() => setActiveTab('historico')}
             className={clsx(
               "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
-              activeTab === 'historico' ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"
+              activeTab === 'historico' ? "border-primary-600 text-primary-600" : "border-transparent text-slate-500 hover:text-slate-700"
             )}
           >
             <History className="w-4 h-4" /> Histórico de Envios
@@ -240,21 +240,21 @@ export function LeadRoulette() {
                 <div className="lg:col-span-2 flex flex-col h-full bg-slate-50/50 overflow-hidden">
                   <div className="flex items-center justify-between mb-4 flex-none">
                     <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                      <RefreshCw className={clsx("w-5 h-5 text-indigo-600", isRouletteEnabled && "animate-spin")} /> 
+                      <RefreshCw className={clsx("w-5 h-5 text-primary-600", isRouletteEnabled && "animate-spin")} /> 
                       Roleta de Distribuição
                     </h3>
                     <div className="flex items-center gap-3">
                       <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 shadow-sm">
                         <button 
                           onClick={() => setLiveViewMode('cards')}
-                          className={clsx("p-1.5 rounded-md transition-colors", liveViewMode === 'cards' ? "bg-slate-100 text-indigo-600" : "text-slate-400 hover:text-slate-600")}
+                          className={clsx("p-1.5 rounded-md transition-colors", liveViewMode === 'cards' ? "bg-slate-100 text-primary-600" : "text-slate-400 hover:text-slate-600")}
                           title="Visualização em Cards"
                         >
                           <LayoutGrid className="w-4 h-4" />
                         </button>
                         <button 
                           onClick={() => setLiveViewMode('list')}
-                          className={clsx("p-1.5 rounded-md transition-colors", liveViewMode === 'list' ? "bg-slate-100 text-indigo-600" : "text-slate-400 hover:text-slate-600")}
+                          className={clsx("p-1.5 rounded-md transition-colors", liveViewMode === 'list' ? "bg-slate-100 text-primary-600" : "text-slate-400 hover:text-slate-600")}
                           title="Visualização em Lista"
                         >
                           <List className="w-4 h-4" />
@@ -280,7 +280,7 @@ export function LeadRoulette() {
                             ? "p-4 rounded-2xl flex-col sm:flex-row items-start sm:items-center justify-between gap-4" 
                             : "p-3 rounded-xl items-center justify-between gap-3",
                           index === 0 
-                            ? (liveViewMode === 'cards' ? "border-2 border-indigo-500 shadow-md ring-4 ring-indigo-500/10" : "border-l-4 border-indigo-500 shadow-sm border-t border-r border-b border-y-slate-200 border-r-slate-200") 
+                            ? (liveViewMode === 'cards' ? "border-2 border-primary-500 shadow-md ring-4 ring-primary-500/10" : "border-l-4 border-primary-500 shadow-sm border-t border-r border-b border-y-slate-200 border-r-slate-200") 
                             : "border border-slate-200 shadow-sm opacity-90"
                         )}
                       >
@@ -289,7 +289,7 @@ export function LeadRoulette() {
                           <div className={clsx(
                             "rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0",
                             liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8 text-xs",
-                            index === 0 ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-500"
+                            index === 0 ? "bg-primary-600 text-white" : "bg-slate-100 text-slate-500"
                           )}>
                             {index + 1}º
                           </div>
@@ -297,7 +297,7 @@ export function LeadRoulette() {
                           {/* Avatar & Name */}
                           <div className="flex items-center gap-3 min-w-0">
                             <div className={clsx(
-                              "rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold flex-shrink-0",
+                              "rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold flex-shrink-0",
                               liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8 text-xs"
                             )}>
                               {broker.name.split(' ').map(n => n[0]).join('')}
@@ -305,7 +305,7 @@ export function LeadRoulette() {
                             <div className="min-w-0">
                               <div className={clsx("font-bold text-slate-900 flex items-center gap-2 truncate", liveViewMode === 'list' && "text-sm")}>
                                 {broker.name}
-                                {index === 0 && <span className={clsx("bg-indigo-100 text-indigo-700 rounded-full uppercase tracking-wider font-bold", liveViewMode === 'cards' ? "px-2 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[9px]")}>Próximo</span>}
+                                {index === 0 && <span className={clsx("bg-primary-100 text-primary-700 rounded-full uppercase tracking-wider font-bold", liveViewMode === 'cards' ? "px-2 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[9px]")}>Próximo</span>}
                               </div>
                               <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-1">
                                 {broker.specialty.slice(0, liveViewMode === 'list' ? 1 : undefined).map(s => <span key={s} className="bg-slate-100 px-1.5 py-0.5 rounded text-[10px] truncate">{s}</span>)}
@@ -326,7 +326,7 @@ export function LeadRoulette() {
                           </div>
                           <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
                             <motion.div 
-                              className={clsx("h-full rounded-full", (broker.load / broker.maxLoad) > 0.8 ? "bg-amber-500" : "bg-indigo-500")}
+                              className={clsx("h-full rounded-full", (broker.load / broker.maxLoad) > 0.8 ? "bg-amber-500" : "bg-primary-500")}
                               initial={{ width: 0 }}
                               animate={{ width: `${(broker.load/broker.maxLoad)*100}%` }}
                               transition={{ duration: 0.5 }}
@@ -413,8 +413,8 @@ export function LeadRoulette() {
                 
                 <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center">
-                      <Zap className="w-4 h-4 text-indigo-600" />
+                    <div className="w-8 h-8 rounded-full bg-primary-50 flex items-center justify-center">
+                      <Zap className="w-4 h-4 text-primary-600" />
                     </div>
                     <span className="text-sm font-medium text-slate-600">Leads Hoje</span>
                   </div>
@@ -446,9 +446,9 @@ export function LeadRoulette() {
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <Users className="w-5 h-5 text-indigo-600" /> Fila e Balanceamento de Carga
+                    <Users className="w-5 h-5 text-primary-600" /> Fila e Balanceamento de Carga
                   </h3>
-                  <button className="text-sm font-bold text-indigo-600 hover:text-indigo-700">
+                  <button className="text-sm font-bold text-primary-600 hover:text-primary-700">
                     Adicionar Corretor à Roleta
                   </button>
                 </div>
@@ -469,7 +469,7 @@ export function LeadRoulette() {
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
                               <div className="relative">
-                                <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm">
+                                <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-sm">
                                   {broker.name.split(' ').map(n => n[0]).join('')}
                                 </div>
                                 <span className={clsx("absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white", getStatusColor(broker.status))}></span>
@@ -499,7 +499,7 @@ export function LeadRoulette() {
                             </div>
                             <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
                               <div 
-                                className={clsx("h-full rounded-full transition-all", (broker.load / broker.maxLoad) > 0.8 ? "bg-amber-500" : "bg-indigo-500")}
+                                className={clsx("h-full rounded-full transition-all", (broker.load / broker.maxLoad) > 0.8 ? "bg-amber-500" : "bg-primary-500")}
                                 style={{ width: `${(broker.load / broker.maxLoad) * 100}%` }}
                               ></div>
                             </div>
@@ -513,7 +513,7 @@ export function LeadRoulette() {
                               className={clsx(
                                 "px-3 py-1.5 text-xs font-bold border rounded-lg transition-colors",
                                 broker.status === 'paused' 
-                                  ? "bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100" 
+                                  ? "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100" 
                                   : "border-slate-200 text-slate-600 hover:bg-slate-50"
                               )}
                             >
@@ -549,7 +549,7 @@ export function LeadRoulette() {
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                 <div className="p-4 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <History className="w-5 h-5 text-indigo-600" /> Log de Distribuições Recentes
+                    <History className="w-5 h-5 text-primary-600" /> Log de Distribuições Recentes
                   </h3>
                   <button className="flex items-center gap-2 px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-slate-600 hover:bg-white transition-colors">
                     <Filter className="w-3.5 h-3.5" /> Filtrar

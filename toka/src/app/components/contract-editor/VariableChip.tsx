@@ -20,9 +20,9 @@ interface VariableChipProps {
 const statusConfig: Record<VariableChipStatus, { bg: string; text: string; border: string; hover: string; icon: React.ReactNode }> = {
   system: {
     bg: "bg-slate-50",
-    text: "text-indigo-700",
+    text: "text-primary-700",
     border: "border-slate-200",
-    hover: "hover:bg-indigo-50 hover:border-indigo-200",
+    hover: "hover:bg-primary-50 hover:border-primary-200",
     icon: null,
   },
   identified: {
@@ -98,7 +98,7 @@ export function VariableChip({
             "group inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition-all select-none",
             config.bg, config.text, config.border, config.hover,
             isDragging && "opacity-40 scale-95",
-            inDocument && status === "system" && "ring-1 ring-indigo-300 bg-indigo-50 border-indigo-200"
+            inDocument && status === "system" && "ring-1 ring-primary-300 bg-primary-50 border-primary-200"
           )}
         >
           <GripVertical className="w-3 h-3 opacity-25 group-hover:opacity-50 shrink-0 cursor-grab" />

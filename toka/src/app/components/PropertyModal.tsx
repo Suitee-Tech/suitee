@@ -106,7 +106,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           {/* Basic Info Section */}
           <div className="space-y-4">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-700 pb-2 mb-4 flex items-center gap-2">
-              <Home className="w-4 h-4 text-indigo-500 dark:text-indigo-400" /> Informações Básicas
+              <Home className="w-4 h-4 text-primary-500 dark:text-primary-400" /> Informações Básicas
             </h3>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -116,7 +116,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 </label>
                 <input 
                   {...register("title", { required: "Título é obrigatório" })}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                   placeholder="Ex: Cobertura Duplex no Leblon"
                 />
                 {errors.title && <span className="text-xs text-red-500 mt-1">{errors.title.message}</span>}
@@ -130,42 +130,42 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <div className="col-span-4">
                     <input
                       {...register("address.street", { required: "Rua é obrigatória" })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Rua / Avenida"
                     />
                   </div>
                   <div className="col-span-2">
                     <input
                       {...register("address.number", { required: "Número é obrigatório" })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Número"
                     />
                   </div>
                     <div className="col-span-3">
                       <input
                         {...register("address.complement")}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                         placeholder="Complemento (Apto, Bloco...)"
                       />
                     </div>
                     <div className="col-span-3">
                       <input
                         {...register("address.neighborhood", { required: "Bairro é obrigatório" })}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                         placeholder="Bairro"
                       />
                     </div>
                     <div className="col-span-3">
                       <input
                         {...register("address.city", { required: "Cidade é obrigatória" })}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                         placeholder="Cidade"
                       />
                     </div>
                     <div className="col-span-1">
                       <input
                         {...register("address.stateCode", { required: "UF é obrigatória" })}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium uppercase"
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium uppercase"
                         placeholder="UF"
                         maxLength={2}
                       />
@@ -173,7 +173,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <div className="col-span-2">
                       <input
                         {...register("address.postalCode", { required: "CEP é obrigatório" })}
-                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                        className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                         placeholder="CEP"
                       />
                     </div>
@@ -187,7 +187,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <input 
                     type="number"
                     {...register("price", { valueAsNumber: true, min: 0 })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                   />
                 </div>
 
@@ -197,7 +197,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   </label>
                   <select 
                     {...register("type")}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                   >
                     {PROPERTY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
@@ -209,7 +209,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   </label>
                   <select 
                     {...register("status")}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                   >
                     {PROPERTY_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
@@ -223,7 +223,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("beds", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                   <div>
@@ -233,7 +233,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("suites", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                   <div>
@@ -243,7 +243,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("baths", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                   <div>
@@ -253,7 +253,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("parkingSpaces", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                   <div>
@@ -263,7 +263,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("area", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                 </div>
@@ -276,7 +276,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("condominiumFee", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                   <div>
@@ -286,7 +286,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <input 
                       type="number"
                       {...register("propertyTax", { valueAsNumber: true, min: 0 })}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     />
                   </div>
                 </div>
@@ -297,7 +297,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   </label>
                   <textarea 
                     {...register("description")}
-                    className="w-full h-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium resize-none"
+                    className="w-full h-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium resize-none"
                     placeholder="Descrição detalhada do imóvel..."
                   />
                 </div>
@@ -312,7 +312,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       const val = e.target.value;
                       setValue("amenities", val.split(',').map(s => s.trim()).filter(Boolean), { shouldDirty: true });
                     }}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     placeholder="Ex: Piscina, Academia, Salão de Festas"
                   />
                 </div>
@@ -323,7 +323,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   </label>
                   <input 
                     {...register("image")}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     placeholder="https://..."
                   />
                 </div>
@@ -333,7 +333,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
             {/* Ownership & Business Section */}
             <div className="space-y-4">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-700 pb-2 mb-4 flex items-center gap-2">
-                <Briefcase className="w-4 h-4 text-indigo-500 dark:text-indigo-400" /> Negócio e Propriedade
+                <Briefcase className="w-4 h-4 text-primary-500 dark:text-primary-400" /> Negócio e Propriedade
               </h3>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -348,7 +348,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                         type="checkbox" 
                         value="sale"
                         {...register("availableFor")}
-                        className="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-indigo-600 focus:ring-indigo-500"
+                        className="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-primary-600 focus:ring-primary-500"
                       />
                       <span className="text-sm text-slate-700 dark:text-slate-300">Venda</span>
                     </label>
@@ -357,7 +357,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                         type="checkbox" 
                         value="rent"
                         {...register("availableFor")}
-                        className="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-indigo-600 focus:ring-indigo-500"
+                        className="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-primary-600 focus:ring-primary-500"
                       />
                       <span className="text-sm text-slate-700 dark:text-slate-300">Locação</span>
                     </label>
@@ -371,7 +371,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   </label>
                   <input 
                     {...register("intermediationContractId")}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                     placeholder="Ex: ADM-2024-001"
                   />
                 </div>
@@ -385,7 +385,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <button
                       type="button"
                       onClick={() => appendOwner({ id: "", percentage: 100 })}
-                      className="text-xs flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium"
+                      className="text-xs flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
                     >
                       <Plus className="w-3 h-3" /> Adicionar
                     </button>
@@ -405,7 +405,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
                             >
                               {selectedOwner ? (
                                 <span className="truncate">{selectedOwner.name} {selectedOwner.isClient ? '(Cliente)' : '(Lead)'}</span>
@@ -448,7 +448,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                           type="number"
                           placeholder="%"
                           {...register(`owners.${index}.percentage` as const, { valueAsNumber: true })}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                         />
                       </div>
                       <button
@@ -474,7 +474,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     <button
                       type="button"
                       onClick={() => appendBroker({ id: "", role: "captador" })}
-                      className="text-xs flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium"
+                      className="text-xs flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
                     >
                       <Plus className="w-3 h-3" /> Adicionar
                     </button>
@@ -494,7 +494,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
                             >
                               {selectedBroker ? (
                                 <div className="flex items-center gap-2 truncate">
@@ -544,7 +544,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       <div className="w-32">
                         <select
                           {...register(`capturingBrokers.${index}.role` as const)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                         >
                           <option value="captador">Captador</option>
                           <option value="co_captador">Co-Captador</option>
@@ -581,7 +581,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           <button 
             type="submit"
             form="property-form"
-            className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors shadow-sm"
+            className="px-5 py-2.5 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors shadow-sm"
           >
             {property ? 'Salvar Alterações' : 'Criar Imóvel'}
           </button>

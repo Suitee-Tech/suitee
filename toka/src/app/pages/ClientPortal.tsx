@@ -42,7 +42,7 @@ const ROLE_COLORS: Record<ClientRole, string> = {
   buyer: "bg-emerald-100 text-emerald-800",
   tenant: "bg-blue-100 text-blue-800",
   seller: "bg-purple-100 text-purple-800",
-  landlord: "bg-indigo-100 text-indigo-800",
+  landlord: "bg-primary-100 text-primary-800",
   guarantor: "bg-slate-100 text-slate-800",
 };
 
@@ -211,7 +211,7 @@ function LoginScreen({
   dealId: string;
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-slate-100 via-white to-indigo-50">
+    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-slate-100 via-white to-primary-50">
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">
@@ -226,12 +226,12 @@ function LoginScreen({
 
         {/* Card */}
         <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
-          <div className="bg-indigo-600 px-6 py-4 text-white">
+          <div className="bg-primary-600 px-6 py-4 text-white">
             <div className="flex items-center gap-3">
               <ShieldCheck className="w-6 h-6" />
               <div>
                 <h2 className="font-bold text-lg">Acesso Seguro</h2>
-                <p className="text-indigo-200 text-sm">
+                <p className="text-primary-200 text-sm">
                   {step === "identify" ? "Informe seus dados para receber o codigo" : "Digite o codigo de verificacao"}
                 </p>
               </div>
@@ -247,7 +247,7 @@ function LoginScreen({
                     onClick={() => setMethod("email")}
                     className={clsx(
                       "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all",
-                      method === "email" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600"
+                      method === "email" ? "bg-white text-primary-700 shadow-sm" : "text-slate-600"
                     )}
                   >
                     <Mail className="w-4 h-4" /> E-mail
@@ -256,7 +256,7 @@ function LoginScreen({
                     onClick={() => setMethod("sms")}
                     className={clsx(
                       "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all",
-                      method === "sms" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600"
+                      method === "sms" ? "bg-white text-primary-700 shadow-sm" : "text-slate-600"
                     )}
                   >
                     <Smartphone className="w-4 h-4" /> SMS / WhatsApp
@@ -273,7 +273,7 @@ function LoginScreen({
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
                     placeholder={method === "email" ? "Ex: carlos@email.com" : "Ex: (11) 98765-4321"}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all"
                     onKeyDown={(e) => e.key === "Enter" && onSendCode()}
                   />
                 </div>
@@ -281,7 +281,7 @@ function LoginScreen({
                 {/* Submit */}
                 <button
                   onClick={onSendCode}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
                 >
                   Enviar Codigo <ArrowRight className="w-4 h-4" />
                 </button>
@@ -308,14 +308,14 @@ function LoginScreen({
                       value={digit}
                       onChange={(e) => onCodeChange(i, e.target.value)}
                       onKeyDown={(e) => onCodeKeyDown(i, e)}
-                      className="w-12 h-14 text-center text-xl font-bold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+                      className="w-12 h-14 text-center text-xl font-bold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all"
                     />
                   ))}
                 </div>
 
                 <button
                   onClick={onSendCode}
-                  className="w-full text-sm text-indigo-600 font-medium hover:text-indigo-800 transition-colors"
+                  className="w-full text-sm text-primary-600 font-medium hover:text-primary-800 transition-colors"
                 >
                   Reenviar codigo
                 </button>
@@ -450,7 +450,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
         <div className="text-center space-y-4">
-          <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto" />
+          <div className="w-10 h-10 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin mx-auto" />
           <p className="text-sm text-slate-500 font-medium">Carregando dados do negocio...</p>
         </div>
       </div>
@@ -491,7 +491,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         {/* Summary bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-            <p className="text-2xl font-bold text-indigo-600">{currentStageName}</p>
+            <p className="text-2xl font-bold text-primary-600">{currentStageName}</p>
             <p className="text-xs text-slate-500 mt-1">Etapa Atual</p>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
@@ -511,7 +511,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         {/* ── Status do Processo (Timeline) ── */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5">
           <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <ChevronRight className="w-5 h-5 text-indigo-600" /> Status do Processo
+            <ChevronRight className="w-5 h-5 text-primary-600" /> Status do Processo
           </h2>
           <div className="flex items-center gap-0 overflow-x-auto pb-2">
             {DEAL_STAGES.map((stage, i) => {
@@ -524,14 +524,14 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
                     <div className={clsx(
                       "w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold border-2 transition-all",
                       isCompleted && "bg-emerald-500 border-emerald-500 text-white",
-                      isCurrent && "bg-indigo-600 border-indigo-600 text-white ring-4 ring-indigo-100",
+                      isCurrent && "bg-primary-600 border-primary-600 text-white ring-4 ring-primary-100",
                       isFuture && "bg-white border-slate-300 text-slate-400"
                     )}>
                       {isCompleted ? <CheckCircle className="w-5 h-5" /> : i + 1}
                     </div>
                     <span className={clsx(
                       "text-xs mt-2 font-medium whitespace-nowrap",
-                      isCurrent ? "text-indigo-700 font-bold" : isCompleted ? "text-emerald-700" : "text-slate-400"
+                      isCurrent ? "text-primary-700 font-bold" : isCompleted ? "text-emerald-700" : "text-slate-400"
                     )}>
                       {STAGE_LABELS[stage] || stage}
                     </span>
@@ -581,7 +581,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         <section className="bg-white rounded-2xl border border-slate-200 p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-bold text-slate-900 flex items-center gap-2">
-              <FileText className="w-5 h-5 text-indigo-600" /> Documentos
+              <FileText className="w-5 h-5 text-primary-600" /> Documentos
             </h2>
             <span className="text-xs text-slate-500 font-medium">{docsApproved}/{docsTotal} aprovados</span>
           </div>
@@ -605,7 +605,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
                 {doc.status === "pending" && (
                   <button
                     onClick={() => handleUpload(typeof doc.id === "string" ? doc.id : undefined)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-primary-600 bg-primary-50 rounded-lg hover:bg-primary-100 transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" /> Enviar
                   </button>
@@ -629,7 +629,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         {/* ── Termos e Aceites ── */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5">
           <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <ScrollText className="w-5 h-5 text-indigo-600" /> Termos e Aceites
+            <ScrollText className="w-5 h-5 text-primary-600" /> Termos e Aceites
           </h2>
           {terms.length === 0 ? (
             <div className="text-center py-4 text-sm text-slate-400">Nenhum termo pendente</div>
@@ -645,7 +645,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
                       checked={isChecked}
                       disabled={isOriginallyAccepted}
                       onChange={() => toggleTerm(term.id)}
-                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer disabled:cursor-default"
+                      className="w-4 h-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:cursor-default"
                     />
                     <div className="flex-1">
                       <p className={clsx("text-sm font-medium", isOriginallyAccepted ? "text-slate-500" : "text-slate-700")}>{term.title}</p>
@@ -662,7 +662,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
           {terms.some(t => !t.accepted) && (
             <button
               onClick={handleAcceptTerms}
-              className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-colors"
+              className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors"
             >
               <CheckCircle className="w-4 h-4" /> Aceitar Termos Pendentes
             </button>
@@ -672,7 +672,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         {/* ── KYC ── */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5">
           <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <UserCheck className="w-5 h-5 text-indigo-600" /> Verificacao de Identidade (KYC)
+            <UserCheck className="w-5 h-5 text-primary-600" /> Verificacao de Identidade (KYC)
           </h2>
 
           {kycStatus === "verified" ? (

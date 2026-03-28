@@ -142,8 +142,8 @@ export function Empresas() {
   const inputCls = clsx(
     "w-full px-4 py-3 border rounded-xl text-sm outline-none transition-all",
     dark
-      ? "bg-slate-700 border-slate-600 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-indigo-500/40 focus:bg-slate-600"
-      : "bg-slate-50 border-slate-200 text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500"
+      ? "bg-slate-700 border-slate-600 text-slate-100 placeholder:text-slate-500 focus:ring-2 focus:ring-primary-500/40 focus:bg-slate-600"
+      : "bg-slate-50 border-slate-200 text-slate-900 focus:bg-white focus:ring-2 focus:ring-primary-500"
   );
 
   const labelCls = clsx(
@@ -165,7 +165,7 @@ export function Empresas() {
         </div>
         <button
           onClick={openModal}
-          className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+          className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
         >
           <Plus className="w-4 h-4" />
           Nova Empresa
@@ -181,13 +181,13 @@ export function Empresas() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             className={clsx(
-              "mb-8 p-5 rounded-2xl border-2 border-indigo-500/30",
-              dark ? "bg-indigo-950/40" : "bg-indigo-50/60"
+              "mb-8 p-5 rounded-2xl border-2 border-primary-500/30",
+              dark ? "bg-primary-950/40" : "bg-primary-50/60"
             )}
           >
             <div className="flex items-center gap-2 mb-3">
-              <Shield className="w-4 h-4 text-indigo-500" />
-              <span className={clsx("text-xs font-bold uppercase tracking-wider", dark ? "text-indigo-400" : "text-indigo-600")}>
+              <Shield className="w-4 h-4 text-primary-500" />
+              <span className={clsx("text-xs font-bold uppercase tracking-wider", dark ? "text-primary-400" : "text-primary-600")}>
                 Workspace Ativo
               </span>
             </div>
@@ -240,8 +240,8 @@ export function Empresas() {
                 "p-5 rounded-2xl border transition-all group",
                 isActive
                   ? dark
-                    ? "bg-slate-800 border-indigo-500/40"
-                    : "bg-white border-indigo-300 shadow-sm"
+                    ? "bg-slate-800 border-primary-500/40"
+                    : "bg-white border-primary-300 shadow-sm"
                   : dark
                     ? "bg-slate-800 border-slate-700 hover:border-slate-600"
                     : "bg-white border-slate-200 hover:border-slate-300 hover:shadow-sm"
@@ -268,7 +268,7 @@ export function Empresas() {
                     {isActive && (
                       <span className={clsx(
                         "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider",
-                        dark ? "bg-indigo-900/50 text-indigo-400" : "bg-indigo-50 text-indigo-700"
+                        dark ? "bg-primary-900/50 text-primary-400" : "bg-primary-50 text-primary-700"
                       )}>
                         Ativo
                       </span>
@@ -320,12 +320,12 @@ export function Empresas() {
                     className={clsx(
                       "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all shrink-0",
                       dark
-                        ? "bg-slate-700 text-slate-300 hover:bg-indigo-900/50 hover:text-indigo-400"
-                        : "bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600"
+                        ? "bg-slate-700 text-slate-300 hover:bg-primary-900/50 hover:text-primary-400"
+                        : "bg-slate-100 text-slate-600 hover:bg-primary-50 hover:text-primary-600"
                     )}
                   >
                     {isSwitching === company.id ? (
-                      <div className="w-4 h-4 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin" />
+                      <div className="w-4 h-4 border-2 border-primary-400/30 border-t-primary-400 rounded-full animate-spin" />
                     ) : (
                       <>
                         <ArrowRight className="w-4 h-4" />
@@ -348,7 +348,7 @@ export function Empresas() {
             action={
               <button
                 onClick={openModal}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 Cadastrar Empresa
@@ -368,8 +368,8 @@ export function Empresas() {
             className={clsx(
               "p-5 rounded-2xl border-2 border-dashed transition-all flex items-center justify-center gap-2 font-bold text-sm",
               dark
-                ? "border-slate-700 text-slate-500 hover:border-indigo-500/40 hover:text-indigo-400 hover:bg-slate-800/50"
-                : "border-slate-300 text-slate-500 hover:border-indigo-300 hover:text-indigo-600 hover:bg-indigo-50/30"
+                ? "border-slate-700 text-slate-500 hover:border-primary-500/40 hover:text-primary-400 hover:bg-slate-800/50"
+                : "border-slate-300 text-slate-500 hover:border-primary-300 hover:text-primary-600 hover:bg-primary-50/30"
             )}
           >
             <Plus className="w-5 h-5" />
@@ -443,7 +443,7 @@ export function Empresas() {
                         className={clsx(
                           "flex-1 h-1.5 rounded-full transition-colors",
                           s <= step
-                            ? "bg-indigo-600"
+                            ? "bg-primary-600"
                             : dark ? "bg-slate-700" : "bg-slate-200"
                         )}
                       />
@@ -545,7 +545,7 @@ export function Empresas() {
                           <div className="text-center mb-6">
                             <div className={clsx(
                               "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
-                              dark ? "bg-indigo-900/60 text-indigo-400" : "bg-indigo-50 text-indigo-600"
+                              dark ? "bg-primary-900/60 text-primary-400" : "bg-primary-50 text-primary-600"
                             )}>
                               <MapPin className="w-7 h-7" />
                             </div>
@@ -639,7 +639,7 @@ export function Empresas() {
                           <div className="text-center mb-6">
                             <div className={clsx(
                               "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
-                              dark ? "bg-indigo-900/60 text-indigo-400" : "bg-indigo-50 text-indigo-600"
+                              dark ? "bg-primary-900/60 text-primary-400" : "bg-primary-50 text-primary-600"
                             )}>
                               <Users className="w-7 h-7" />
                             </div>
@@ -660,8 +660,8 @@ export function Empresas() {
                                   "py-4 rounded-xl border text-sm font-bold transition-all",
                                   formData.size === size
                                     ? dark
-                                      ? "bg-indigo-900/50 border-indigo-500 text-indigo-300"
-                                      : "bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm"
+                                      ? "bg-primary-900/50 border-primary-500 text-primary-300"
+                                      : "bg-primary-50 border-primary-600 text-primary-700 shadow-sm"
                                     : dark
                                       ? "bg-slate-700 border-slate-600 text-slate-400 hover:border-slate-500"
                                       : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
@@ -715,7 +715,7 @@ export function Empresas() {
                       else handleCreate();
                     }}
                     disabled={isLoading || (step === 1 && !formData.name)}
-                    className="flex-1 py-3 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-1 py-3 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isLoading ? (
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

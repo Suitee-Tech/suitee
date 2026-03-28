@@ -58,7 +58,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
       <PopoverTrigger asChild>
         <button
           onClick={handleOpen}
-          className="flex items-center gap-1.5 px-3 py-2 bg-white text-indigo-600 border border-indigo-200 rounded-lg text-sm font-medium hover:bg-indigo-50 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-2 bg-white text-primary-600 border border-primary-200 rounded-lg text-sm font-medium hover:bg-primary-50 transition-colors"
           title="Criar variável a partir da seleção de texto"
         >
           <Plus className="w-4 h-4" />
@@ -70,8 +70,8 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
         {mode === "choose" && (
           <div className="p-4 space-y-3">
             <div className="flex items-start gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0 mt-0.5">
-                <Type className="w-4 h-4 text-indigo-500" />
+              <div className="w-8 h-8 rounded-lg bg-primary-50 flex items-center justify-center shrink-0 mt-0.5">
+                <Type className="w-4 h-4 text-primary-500" />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-700">Texto selecionado</p>
@@ -113,7 +113,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
                   placeholder="Buscar variável..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-colors"
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 transition-colors"
                   autoFocus
                 />
               </div>
@@ -138,9 +138,9 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
                           <button
                             key={v.key}
                             onClick={() => handleSelectExisting(v.key)}
-                            className="w-full flex flex-col gap-0.5 px-4 py-2 hover:bg-indigo-50 transition-colors text-left"
+                            className="w-full flex flex-col gap-0.5 px-4 py-2 hover:bg-primary-50 transition-colors text-left"
                           >
-                            <span className="font-mono text-xs text-indigo-600 font-medium">{`{{${v.key}}}`}</span>
+                            <span className="font-mono text-xs text-primary-600 font-medium">{`{{${v.key}}}`}</span>
                             <span className="text-[11px] text-slate-500">{v.label}</span>
                           </button>
                         ))}
@@ -166,7 +166,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
               <label className="text-xs font-medium text-slate-600 mb-1.5 block">
                 Nome da variável
               </label>
-              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-indigo-100 focus-within:border-indigo-300 transition-colors">
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-primary-100 focus-within:border-primary-300 transition-colors">
                 <span className="text-xs text-slate-400 font-mono font-bold">{"{{"}</span>
                 <input
                   type="text"
@@ -188,7 +188,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
               </button>
               <button
                 onClick={handleCreateCustom}
-                className="flex-1 px-3 py-2 text-xs font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+                className="flex-1 px-3 py-2 text-xs font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
               >
                 Criar Variável
               </button>
