@@ -23,7 +23,7 @@ import { useEffect, useState } from "react";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
 import { brokerService } from "../services/broker.service";
-// removed tokaIcon
+// removed suiteeIcon
 
 export function Dashboard() {
   const navigate = useNavigate();

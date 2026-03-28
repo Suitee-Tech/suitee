@@ -229,7 +229,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
           <p style="font-size:12px;color:#64748b;margin:4px 0 0;">Gerado em ${dateStr} as ${timeStr} | ${filteredEntries.length} registro(s)${filterText ? ` | ${filterText}` : ""}</p>
         </div>
         <div style="text-align:right;">
-          <p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">Toka</p>
+          <p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">suitee</p>
           <p style="font-size:10px;color:#94a3b8;margin:2px 0 0;">Audit Trail</p>
         </div>
       </div>
@@ -247,7 +247,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
         <tbody>${tableRows}</tbody>
       </table>
       <div style="margin-top:24px;text-align:center;font-size:10px;color:#94a3b8;">
-        Documento gerado automaticamente pelo Toka - Audit Trail
+        Documento gerado automaticamente pelo suitee - Audit Trail
       </div>
     </body></html>`;
 

@@ -160,7 +160,7 @@ function generatePDFHTML(config: ExportConfig): string {
     <!-- Header -->
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid #4f46e5;">
       <div>
-        <div style="font-size:10px;font-weight:700;color:#4f46e5;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">Toka Imobiliario</div>
+        <div style="font-size:10px;font-weight:700;color:#4f46e5;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">suitee Imobiliario</div>
         <h1 style="font-size:22px;font-weight:800;color:#0f172a;margin-bottom:4px;">${config.title}</h1>
         ${config.subtitle ? `<p style="font-size:12px;color:#64748b;">${config.subtitle}</p>` : ""}
         ${config.filterDescription ? `<p style="font-size:11px;color:#94a3b8;margin-top:4px;">Filtros: ${config.filterDescription}</p>` : ""}
@@ -200,7 +200,7 @@ function generatePDFHTML(config: ExportConfig): string {
     <!-- Footer -->
     <div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
       <div style="font-size:10px;color:#94a3b8;">Total de registros: ${config.data.length}</div>
-      <div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo Toka - ${dateStr}</div>
+      <div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo suitee - ${dateStr}</div>
     </div>
 
     <!-- Print button (hidden on print) -->

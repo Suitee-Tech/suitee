@@ -28,7 +28,7 @@ import {
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
 import { Toaster } from "sonner";
-import tokaLogo from "../../assets/logo.png";
+import suiteeLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -138,7 +138,7 @@ export function Layout() {
             "flex items-center overflow-hidden transition-all duration-300 whitespace-nowrap",
             isExpanded ? "w-auto opacity-100" : "lg:w-0 lg:opacity-0"
           )}>
-            <img src={tokaLogo} alt="TOKA" className="h-8 w-auto object-contain shrink-0" />
+            <img src={suiteeLogo} alt="suitee" className="h-8 w-auto object-contain shrink-0" />
           </div>
 
           <button
@@ -223,7 +223,7 @@ export function Layout() {
                 {user?.fullname || user?.name || "Usuário"}
               </p>
               <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-slate-400" : "text-slate-500")}>
-                {user?.email || "usuario@toka.com"}
+                {user?.email || "usuario@suitee.com"}
               </p>
             </div>
             <button 

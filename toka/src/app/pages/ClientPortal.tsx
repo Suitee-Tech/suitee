@@ -217,9 +217,9 @@ function LoginScreen({
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center">
-              <img src="/icon.png" alt="Toka Logo" className="w-8 h-8 object-contain" />
+              <img src="/icon.png" alt="suitee Logo" className="w-8 h-8 object-contain" />
             </div>
-            <span className="text-2xl font-bold text-slate-800 tracking-tight">Toka</span>
+            <span className="text-2xl font-bold text-slate-800 tracking-tight">suitee</span>
           </div>
           <p className="text-sm text-slate-500">Portal Seguro do Cliente</p>
         </div>
@@ -464,7 +464,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center">
-              <img src="/icon.png" alt="Toka Logo" className="w-6 h-6 object-contain" />
+              <img src="/icon.png" alt="suitee Logo" className="w-6 h-6 object-contain" />
             </div>
             <div className="hidden sm:block">
               <p className="text-sm font-bold text-slate-900">{clientName}</p>
@@ -737,7 +737,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
 
         {/* Footer */}
         <footer className="text-center py-6 text-xs text-slate-400">
-          Portal Seguro · Toka · Seus dados estao protegidos
+          Portal Seguro · suitee · Seus dados estao protegidos
         </footer>
       </main>
     </div>

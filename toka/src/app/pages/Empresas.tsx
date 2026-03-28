@@ -24,7 +24,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
 import { useTheme } from "../context/ThemeContext";
-// removed tokaIcon
+// removed suiteeIcon
 
 const companySchema = z.object({
   name: z.string().min(2, "Nome da empresa é obrigatório"),

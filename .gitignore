@@ -143,7 +143,7 @@ coverage/
 .env.*.local
 .DS_Store
 Thumbs.db
-toka/pnpm-lock.yaml
+suitee/pnpm-lock.yaml
 
 # Terraform runtime files (infrastructure code is tracked)
 /terraform/.terraform/
@@ -153,4 +153,4 @@ toka/pnpm-lock.yaml
 /terraform/.terraform.lock.hcl
 AWS_ARCHITECTURE.md
 Makefile.aws
-toka/node_modules
+suitee/node_modules

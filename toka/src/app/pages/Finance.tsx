@@ -356,11 +356,11 @@ export function Finance() {
           { id: 1, role: 'Corretor Captador', name: 'João Corretor', percent: 20 },
           { id: 2, role: 'Corretor Atendente', name: 'Maria Silva', percent: 30 },
           { id: 3, role: 'Imobiliária Parceira', name: 'Nenhum', percent: 0 },
-          { id: 4, role: 'Imobiliária (Retenção)', name: 'Imobiliária TOKA', percent: 50 },
+          { id: 4, role: 'Imobiliária (Retenção)', name: 'Imobiliária suitee', percent: 50 },
         ]);
       } else {
         setParticipants([
-          { id: 1, role: 'Intermediação (1º Aluguel)', name: 'Imobiliária TOKA', percent: 80 },
+          { id: 1, role: 'Intermediação (1º Aluguel)', name: 'Imobiliária suitee', percent: 80 },
           { id: 2, role: 'Corretor Captador', name: 'João Corretor', percent: 10 },
           { id: 3, role: 'Corretor Atendente', name: 'Ana Souza', percent: 10 },
         ]);
@@ -1326,7 +1326,7 @@ export function Finance() {
             <button
               onClick={() => setExportConfig({
                 title: "Relatorio de Cobrancas e Transacoes",
-                subtitle: "Modulo Financeiro - Toka",
+                subtitle: "Modulo Financeiro - suitee",
                 filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutencoes'].filter(Boolean).join(' | ') || undefined,
                 columns: [
                   { key: 'id', label: 'ID' },
@@ -1657,7 +1657,7 @@ export function Finance() {
             <button
               onClick={() => setExportConfig({
                 title: "Relatorio de Repasses",
-                subtitle: "Repasses aos proprietarios - Toka",
+                subtitle: "Repasses aos proprietarios - suitee",
                 filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
                 columns: [
                   { key: 'id', label: 'Codigo' },
@@ -1979,7 +1979,7 @@ export function Finance() {
               });
               setExportConfig({
                 title: "Relatorio de Contas de Consumo",
-                subtitle: "Contas configuradas por imovel - Toka",
+                subtitle: "Contas configuradas por imovel - suitee",
                 filterDescription: contasSearch ? `Busca: "${contasSearch}"` : undefined,
                 columns: [
                   { key: 'imovel', label: 'Imovel' },
@@ -2174,7 +2174,7 @@ export function Finance() {
               });
               setExportConfig({
                 title: "Relatorio de Conciliacao Bancaria",
-                subtitle: "Movimentacoes conciliadas e pendentes - Toka",
+                subtitle: "Movimentacoes conciliadas e pendentes - suitee",
                 filterDescription: [conciliacaoSearch && `Busca: "${conciliacaoSearch}"`, conciliacaoStatusFilter !== 'Todos' && `Status: ${conciliacaoStatusFilter}`].filter(Boolean).join(' | ') || undefined,
                 columns: [
                   { key: 'data', label: 'Data' },

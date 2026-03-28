@@ -1,8 +1,8 @@
-# Especificação de Implementação Backend - Projeto Toka
+# Especificação de Implementação Backend - Projeto suitee
 
 ## 1. Visão Geral e Arquitetura
 
-Este documento detalha o plano de implementação para integrar o frontend `toka` com os microserviços `toca-*`, estabelecendo uma arquitetura robusta, escalável e orientada a eventos.
+Este documento detalha o plano de implementação para integrar o frontend `suitee` com os microserviços `toca-*`, estabelecendo uma arquitetura robusta, escalável e orientada a eventos.
 
 ### 1.1 Princípios Arquiteturais
 *   **API Gateway Pattern**: O serviço `gateway` atua como ponto único de entrada, gerenciando roteamento, rate limiting e autenticação preliminar.

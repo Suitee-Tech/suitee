@@ -6,7 +6,7 @@
 
 - **Backend (`toca-deal`)**: Substituição de strings mágicas (`"comprador"`, `"inquilino"`, etc.) por constantes tipadas (`SignatoryRole`). Isso garante maior segurança de tipo, padroniza as regras do negócio de ponta a ponta e previne erros de preenchimento. A validação das partes de acordo com o tipo de contrato (Venda vs Locação) foi centralizada e está protegida por testes unitários (`deal_test.go`).
 - **Backend (`toca-crm`)**: Atualização do endpoint de listagem de Leads (`GET /leads`) para aceitar novos parâmetros de filtro: `role` e `is_client`. Isso permite buscas direcionadas por perfil.
-- **Frontend (`Toka`)**: Na tela de Detalhes da Esteira (`EsteiraDealDetails.tsx`), a adição de novos assinantes agora conta com um **Sistema de Busca Inteligente**. Ao selecionar um papel (ex: Comprador), o sistema realiza um *debounce search* na base de leads e clientes filtrando exatamente por aquele papel. Os resultados exibem o nome, e-mail e um indicativo se o contato já é "Cliente" da imobiliária.
+- **Frontend (`suitee`)**: Na tela de Detalhes da Esteira (`EsteiraDealDetails.tsx`), a adição de novos assinantes agora conta com um **Sistema de Busca Inteligente**. Ao selecionar um papel (ex: Comprador), o sistema realiza um *debounce search* na base de leads e clientes filtrando exatamente por aquele papel. Os resultados exibem o nome, e-mail e um indicativo se o contato já é "Cliente" da imobiliária.
 
 ## 2. Otimização da Geração Financeira Automática
 

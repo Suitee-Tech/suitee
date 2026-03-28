@@ -40,10 +40,10 @@ const DEFAULT_THEME: ThemeSettings = {
   customDomain: "crm.suaimobiliaria.com.br",
   domainVerified: false,
   loginTagline: "Seu sistema imobiliário completo",
-  emailFooter: "Imobiliaria TOKA - Transformando o mercado imobiliario",
+  emailFooter: "Imobiliaria suitee - Transformando o mercado imobiliario",
 };
 
-const STORAGE_KEY = "toka-theme-settings";
+const STORAGE_KEY = "suitee-theme-settings";
 
 // ============================================================
 // COLOR UTILITIES

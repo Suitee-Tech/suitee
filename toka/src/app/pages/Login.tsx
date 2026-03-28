@@ -22,8 +22,8 @@ import { clsx } from "clsx";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
-import tokaLogo from "../../assets/logo.png";
-// removed tokaIcon
+import suiteeLogo from "../../assets/logo.png";
+// removed suiteeIcon
 
 // Schemas de Validação
 const loginSchema = z.object({
@@ -227,7 +227,7 @@ export function Login() {
         <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/60 to-transparent"></div>
         <div className="relative z-10 p-16 flex flex-col justify-end h-full">
           <div className="flex items-center text-white mb-8">
-            <img src={tokaLogo} alt="Toka Logo" className="h-10 object-contain" />
+            <img src={suiteeLogo} alt="suitee Logo" className="h-10 object-contain" />
           </div>
           <h2 className="text-4xl font-bold text-white leading-tight mb-4">
             {themeSettings.loginTagline || "A plataforma completa para a nova era do mercado imobiliario."}
@@ -243,7 +243,7 @@ export function Login() {
 
         {/* Mobile Header */}
         <div className="flex lg:hidden items-center justify-center mb-10 w-full">
-          <img src={tokaLogo} alt="Toka Logo" className="h-8 object-contain" />
+          <img src={suiteeLogo} alt="suitee Logo" className="h-8 object-contain" />
         </div>
 
         <div className="w-full max-w-md">
@@ -389,11 +389,11 @@ export function Login() {
 
                 <div className="mt-8 bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex gap-3">
                   <div className="mt-1 shrink-0">
-                    <img src="/icon.png" alt="Toka Icon" className="w-5 h-5 object-contain" />
+                    <img src="/icon.png" alt="suitee Icon" className="w-5 h-5 object-contain" />
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-indigo-900">Recebeu um convite?</h4>
-                    <p className="text-xs text-indigo-700 mt-0.5">Se a sua imobiliária já usa o Toka, peça o link de convite para ingressar no time.</p>
+                    <p className="text-xs text-indigo-700 mt-0.5">Se a sua imobiliária já usa o suitee, peça o link de convite para ingressar no time.</p>
                   </div>
                 </div>
               </motion.div>
