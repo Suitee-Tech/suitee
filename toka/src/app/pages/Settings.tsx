@@ -59,7 +59,7 @@ import {
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useTheme, type ThemeSettings } from "../context/ThemeContext";
+import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useEffect } from "react";
 // Remove suiteeIcon import
@@ -1144,10 +1144,28 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
     }, 2000);
   };
 
+  const resetAppearance = () => {
+    setSettings(DEFAULT_THEME);
+    // Also save directly to theme context
+    Object.entries(DEFAULT_THEME).forEach(([key, value]) => {
+      updateTheme(key as keyof ThemeSettings, value as any);
+    });
+    onChange();
+    toast.success("Configuracoes de aparencia restauradas para o padrao.");
+  };
+
   return (
     <div className="space-y-6">
       {/* Colors */}
       <SectionCard title="Paleta de Cores" subtitle="Personalize as cores do painel para combinar com sua marca">
+        <div className="flex justify-end mb-4">
+          <button
+            onClick={resetAppearance}
+            className="text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Restaurar Padrão
+          </button>
+        </div>
         <div className="space-y-6">
           {/* Primary Color */}
           <div>
@@ -1217,10 +1235,22 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
           <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
             <p className="text-xs font-bold text-slate-500 mb-3">Pre-visualizacao</p>
             <div className="flex flex-wrap items-center gap-3">
-              <button className="px-4 py-2 rounded-xl text-sm font-bold text-white" style={{ backgroundColor: settings.primaryColor }}>
+              <button 
+                className="px-4 py-2 rounded-xl text-sm font-bold" 
+                style={{ 
+                  backgroundColor: settings.primaryColor,
+                  color: getContrastYIQ(settings.primaryColor) === 'dark' ? '#1E293B' : '#FFFFFF' 
+                }}
+              >
                 Botao Primario
               </button>
-              <button className="px-4 py-2 rounded-xl text-sm font-bold text-white" style={{ backgroundColor: settings.accentColor }}>
+              <button 
+                className="px-4 py-2 rounded-xl text-sm font-bold" 
+                style={{ 
+                  backgroundColor: settings.accentColor,
+                  color: getContrastYIQ(settings.accentColor) === 'dark' ? '#1E293B' : '#FFFFFF'
+                }}
+              >
                 Botao Acento
               </button>
               <span className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ backgroundColor: settings.primaryColor + "15", color: settings.primaryColor }}>
