@@ -34,7 +34,24 @@ func NewFeedCacheRepository(db *mongo.Database) *FeedCacheRepository {
 
 func (r *FeedCacheRepository) Upsert(ctx context.Context, cache *FeedCache) error {
 	filter := bson.M{"tenant_id": cache.TenantID, "portal": cache.Portal}
-	update := bson.M{"$set": cache}
+
+	updateDoc := bson.M{
+		"tenant_id":      cache.TenantID,
+		"portal":         cache.Portal,
+		"integration_id": cache.IntegrationID,
+		"xml_content":    cache.XMLContent,
+		"generated_at":   cache.GeneratedAt,
+		"size_bytes":     cache.SizeBytes,
+	}
+
+	setOnInsert := bson.M{
+		"_id": cache.ID,
+	}
+
+	update := bson.M{
+		"$set":         updateDoc,
+		"$setOnInsert": setOnInsert,
+	}
 	opts := options.UpdateOne().SetUpsert(true)
 
 	_, err := r.collection.UpdateOne(ctx, filter, update, opts)
