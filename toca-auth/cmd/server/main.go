@@ -70,6 +70,7 @@ func main() {
 		{Collection: "invitations", Keys: bson.D{{Key: "token", Value: 1}}, Unique: true},
 		{Collection: "invitations", Keys: bson.D{{Key: "email", Value: 1}, {Key: "company_id", Value: 1}}},
 		{Collection: "password_resets", Keys: bson.D{{Key: "token", Value: 1}}, Unique: true},
+		{Collection: "user_preferences", Keys: bson.D{{Key: "account_id", Value: 1}}, Unique: true},
 	}
 	for _, idx := range indexes {
 		model := mongo.IndexModel{Keys: idx.Keys}

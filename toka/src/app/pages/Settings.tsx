@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useEffect } from "react";
+import React, { useState, useCallback, useMemo, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Building2,
@@ -66,48 +66,18 @@ import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } fr
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
 // Remove suiteeIcon import
 
 // ============================================================
 // TYPES
 // ============================================================
 
+export interface TabRef {
+  save: () => Promise<void>;
+}
+
 type SettingsTab = "profile" | "company" | "appearance" | "permissions" | "notifications" | "integrations" | "general";
-
-interface CompanySettings {
-  razaoSocial: string;
-  nomeFantasia: string;
-  cnpj: string;
-  creci: string;
-  email: string;
-  phone: string;
-  website: string;
-  endereco: string;
-  numero: string;
-  complemento: string;
-  bairro: string;
-  cidade: string;
-  estado: string;
-  cep: string;
-  horarioAbertura: string;
-  horarioFechamento: string;
-  diasOperacao: string[];
-  logoPreview: string | null;
-}
-
-interface AppearanceSettings {
-  primaryColor: string;
-  accentColor: string;
-  sidebarStyle: "default" | "compact" | "minimal";
-  theme: "light" | "dark" | "auto";
-  showLogoLogin: boolean;
-  darkModeEnabled: boolean;
-  customDomain: string;
-  domainVerified: boolean;
-  loginTagline: string;
-  emailFooter: string;
-  fontFamily: string;
-}
 
 interface PermissionRow {
   id: string;
@@ -117,31 +87,6 @@ interface PermissionRow {
   gerente: boolean;
   corretor: boolean;
   assistente: boolean;
-}
-
-interface CustomRole {
-  id: string;
-  name: string;
-  baseRole: string;
-  color: string;
-}
-
-interface NotificationChannel {
-  id: string;
-  label: string;
-  email: boolean;
-  whatsapp: boolean;
-  inApp: boolean;
-  category: string;
-}
-
-interface WebhookEndpoint {
-  id: string;
-  url: string;
-  events: string[];
-  active: boolean;
-  lastTriggered: string | null;
-  secret: string;
 }
 
 interface Integration {
@@ -300,16 +245,22 @@ export function Settings() {
     const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
     const [isSaving, setIsSaving] = useState(false);
     const [hasChanges, setHasChanges] = useState(false);
+    const tabRef = useRef<TabRef>(null);
 
   const markChanged = useCallback(() => setHasChanges(true), []);
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
+    if (!tabRef.current) return;
     setIsSaving(true);
-    setTimeout(() => {
-      setIsSaving(false);
+    try {
+      await tabRef.current.save();
       setHasChanges(false);
       toast.success("Configuracoes salvas com sucesso!");
-    }, 1200);
+    } catch (error: any) {
+      toast.error(error.message || "Erro ao salvar configuracoes");
+    } finally {
+      setIsSaving(false);
+    }
   }, []);
 
   return (
@@ -392,13 +343,13 @@ export function Settings() {
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.15 }}
                 >
-                  {activeTab === "profile" && <ProfileTab onChange={markChanged} />}
-                  {activeTab === "company" && <CompanyTab onChange={markChanged} />}
-                  {activeTab === "appearance" && <AppearanceTab onChange={markChanged} />}
-                  {activeTab === "permissions" && <PermissionsTab onChange={markChanged} />}
-                  {activeTab === "notifications" && <NotificationsTab onChange={markChanged} />}
-                  {activeTab === "integrations" && <IntegrationsTab onChange={markChanged} />}
-                  {activeTab === "general" && <GeneralTab onChange={markChanged} />}
+                  {activeTab === "profile" && <ProfileTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "company" && <CompanyTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "appearance" && <AppearanceTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "permissions" && <PermissionsTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "notifications" && <NotificationsTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "integrations" && <IntegrationsTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "general" && <GeneralTab ref={tabRef} onChange={markChanged} />}
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -535,7 +486,7 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
 // TAB 0 - PERFIL
 // ============================================================
 
-function ProfileTab({ onChange }: { onChange: () => void }) {
+const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user } = useAuth();
   const [profile, setProfile] = useState({
     name: user?.fullname || (user as any)?.name || "",
@@ -544,6 +495,19 @@ function ProfileTab({ onChange }: { onChange: () => void }) {
     bio: "",
     avatarPreview: null as string | null,
   });
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      const [firstname, ...lastnames] = profile.name.split(" ");
+      await settingsService.updateProfile({
+        firstname: firstname || "",
+        lastname: lastnames.join(" ") || "",
+        phone: profile.phone,
+        bio: profile.bio,
+        avatar_url: profile.avatarPreview || undefined,
+      });
+    }
+  }));
 
   // Atualiza o estado local quando os dados do user mudarem (ex: ao carregar)
   useEffect(() => {
@@ -627,13 +591,34 @@ function ProfileTab({ onChange }: { onChange: () => void }) {
       </SectionCard>
     </div>
   );
-}
+});
 
 // ============================================================
 // TAB 1 - EMPRESA E EQUIPE
 // ============================================================
 
-function CompanyTab({ onChange }: { onChange: () => void }) {
+interface CompanyFormState {
+  razaoSocial: string;
+  nomeFantasia: string;
+  cnpj: string;
+  creci: string;
+  email: string;
+  phone: string;
+  website: string;
+  endereco: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  estado: string;
+  cep: string;
+  horarioAbertura: string;
+  horarioFechamento: string;
+  diasOperacao: string[];
+  logoPreview: string | undefined;
+}
+
+const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, companies } = useAuth();
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -647,7 +632,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
     setInviteRole("corretor");
   };
   
-  const [company, setCompany] = useState<CompanySettings>({
+  const [company, setCompany] = useState<CompanyFormState>({
     razaoSocial: "",
     nomeFantasia: "",
     cnpj: "",
@@ -665,7 +650,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
     horarioAbertura: "08:00",
     horarioFechamento: "18:00",
     diasOperacao: ["Seg", "Ter", "Qua", "Qui", "Sex"],
-    logoPreview: null,
+    logoPreview: undefined,
   });
   
   useEffect(() => {
@@ -687,15 +672,64 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
           estado: currentCompany.address?.state || "",
           cep: currentCompany.address?.zip_code || "",
         }));
+
+        // Load extra settings
+        settingsService.getCompanySettings().then(settings => {
+          setCompany(prev => ({
+            ...prev,
+            creci: settings.creci || prev.creci,
+            website: settings.website || prev.website,
+            horarioAbertura: settings.horarioAbertura || prev.horarioAbertura,
+            horarioFechamento: settings.horarioFechamento || prev.horarioFechamento,
+            diasOperacao: settings.diasOperacao?.length ? settings.diasOperacao : prev.diasOperacao,
+            logoPreview: settings.logoPreview || prev.logoPreview,
+          }));
+        }).catch(err => console.error("Error loading company settings:", err));
       }
     }
   }, [user, companies]);
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+      if (!currentCompany) return;
+
+      // Update basic company data
+      await settingsService.updateCompanyAccount(currentCompany.id, {
+        name: company.nomeFantasia,
+        legal_name: company.razaoSocial,
+        tax_id: company.cnpj,
+        email: company.email,
+        phone: company.phone,
+        address: {
+          street: company.endereco,
+          number: company.numero,
+          complement: company.complemento,
+          district: company.bairro,
+          city: company.cidade,
+          state: company.estado,
+          zip_code: company.cep,
+          country: "BR"
+        }
+      });
+
+      // Update extra settings
+      await settingsService.updateCompanySettings({
+        creci: company.creci,
+        website: company.website,
+        horarioAbertura: company.horarioAbertura,
+        horarioFechamento: company.horarioFechamento,
+        diasOperacao: company.diasOperacao,
+        logoPreview: company.logoPreview || undefined,
+      });
+    }
+  }));
 
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [showAllErrors, setShowAllErrors] = useState(false);
 
   // Required fields definition
-  const REQUIRED_FIELDS: { key: keyof CompanySettings; label: string }[] = [
+  const REQUIRED_FIELDS: { key: keyof CompanyFormState; label: string }[] = [
     { key: "razaoSocial", label: "Razao Social" },
     { key: "nomeFantasia", label: "Nome Fantasia" },
     { key: "cnpj", label: "CNPJ" },
@@ -711,7 +745,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
   ];
 
   // Validation
-  const getFieldError = (key: keyof CompanySettings): string | undefined => {
+  const getFieldError = (key: keyof CompanyFormState): string | undefined => {
     const val = company[key];
     if (typeof val === "string" && val.trim() === "") {
       return "Campo obrigatorio";
@@ -731,16 +765,16 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
     return undefined;
   };
 
-  const shouldShowError = (key: keyof CompanySettings): string | undefined => {
+  const shouldShowError = (key: keyof CompanyFormState): string | undefined => {
     const isRequired = REQUIRED_FIELDS.some((f) => f.key === key);
-    if (!isRequired && !touched[key]) return undefined;
-    if (!touched[key] && !showAllErrors) return undefined;
+    if (!isRequired && !touched[key as keyof typeof touched]) return undefined;
+    if (!touched[key as keyof typeof touched] && !showAllErrors) return undefined;
     return getFieldError(key);
   };
 
   const hasAnyError = REQUIRED_FIELDS.some((f) => getFieldError(f.key));
 
-  const update = <K extends keyof CompanySettings>(key: K, value: CompanySettings[K]) => {
+  const update = <K extends keyof CompanyFormState>(key: K, value: CompanyFormState[K]) => {
     setCompany((prev) => ({ ...prev, [key]: value }));
     setTouched((prev) => ({ ...prev, [key]: true }));
     onChange();
@@ -832,7 +866,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
               </button>
               <p className="text-[11px] text-slate-500">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
               {company.logoPreview && (
-                <button onClick={() => update("logoPreview", null)} className="text-[11px] text-rose-600 hover:text-rose-700 font-bold">
+                <button onClick={() => update("logoPreview", undefined)} className="text-[11px] text-rose-600 hover:text-rose-700 font-bold">
                   Remover logo
                 </button>
               )}
@@ -1117,16 +1151,17 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
       </SectionCard>
     </div>
   );
-}
+});
 
 // ============================================================
 // TAB 2 - APARENCIA (WHITE-LABEL)
 // ============================================================
 
-function AppearanceTab({ onChange }: { onChange: () => void }) {
+const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { theme: themeCtx, updateTheme } = useTheme();
 
   const [settings, setSettings] = useState<AppearanceSettings>({
+    tenant_id: "",
     primaryColor: themeCtx.primaryColor,
     accentColor: themeCtx.accentColor,
     sidebarStyle: themeCtx.sidebarStyle,
@@ -1139,6 +1174,21 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
     emailFooter: themeCtx.emailFooter,
     fontFamily: themeCtx.fontFamily,
   });
+
+  useEffect(() => {
+    settingsService.getAppearance().then(apiSettings => {
+      setSettings(prev => ({
+        ...prev,
+        ...apiSettings
+      }));
+    }).catch(console.error);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      await settingsService.updateAppearance(settings);
+    }
+  }));
 
   const [verifyingDomain, setVerifyingDomain] = useState(false);
 
@@ -1171,7 +1221,7 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
   };
 
   const resetAppearance = () => {
-    setSettings(DEFAULT_THEME);
+    setSettings((prev) => ({ ...prev, ...DEFAULT_THEME }));
     // Also save directly to theme context
     Object.entries(DEFAULT_THEME).forEach(([key, value]) => {
       updateTheme(key as keyof ThemeSettings, value as any);
@@ -1411,13 +1461,13 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
       </SectionCard>
     </div>
   );
-}
+});
 
 // ============================================================
 // TAB 3 - PERMISSOES & ACESSOS
 // ============================================================
 
-function PermissionsTab({ onChange }: { onChange: () => void }) {
+const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [permissions, setPermissions] = useState<PermissionRow[]>(INITIAL_PERMISSIONS);
   const [defaultRole, setDefaultRole] = useState("corretor");
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([
@@ -1428,6 +1478,44 @@ function PermissionsTab({ onChange }: { onChange: () => void }) {
   const [newRoleBase, setNewRoleBase] = useState("corretor");
   const [expandedModule, setExpandedModule] = useState<string | null>(null);
   const [deleteRole, setDeleteRole] = useState<CustomRole | null>(null);
+
+  useEffect(() => {
+    settingsService.getPermissions().then(apiSettings => {
+      if (apiSettings.permissions && apiSettings.permissions.length > 0) {
+        setPermissions(apiSettings.permissions.map(p => ({
+          id: p.id,
+          label: p.label,
+          module: p.module,
+          admin: p.roles?.admin || false,
+          gerente: p.roles?.gerente || false,
+          corretor: p.roles?.corretor || false,
+          assistente: p.roles?.assistente || false,
+        })));
+      }
+      if (apiSettings.customRoles) {
+        setCustomRoles(apiSettings.customRoles);
+      }
+    }).catch(console.error);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      await settingsService.updatePermissions({
+        permissions: permissions.map(p => ({
+          id: p.id,
+          label: p.label,
+          module: p.module,
+          roles: {
+            admin: p.admin,
+            gerente: p.gerente,
+            corretor: p.corretor,
+            assistente: p.assistente
+          }
+        })),
+        customRoles: customRoles
+      });
+    }
+  }));
 
   const modules = useMemo(() => [...new Set(permissions.map((p) => p.module))], [permissions]);
 
@@ -1655,13 +1743,13 @@ function PermissionsTab({ onChange }: { onChange: () => void }) {
       />
     </div>
   );
-}
+});
 
 // ============================================================
-// TAB 4 - NOTIFICACOES
+// TAB 4 - NOTIFICACOES E ALERTAS
 // ============================================================
 
-function NotificationsTab({ onChange }: { onChange: () => void }) {
+const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [channels, setChannels] = useState<NotificationChannel[]>(INITIAL_NOTIFICATIONS);
   const [globalEmail, setGlobalEmail] = useState(true);
   const [globalWhatsapp, setGlobalWhatsapp] = useState(true);
@@ -1671,6 +1759,31 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
   const [quietEnd, setQuietEnd] = useState("07:00");
   const [digestFrequency, setDigestFrequency] = useState("realtime");
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+
+  useEffect(() => {
+    settingsService.getNotifications().then(apiSettings => {
+      if (apiSettings.channels && apiSettings.channels.length > 0) {
+        setChannels(apiSettings.channels);
+      }
+      if (apiSettings.deliveryFreq) setDigestFrequency(apiSettings.deliveryFreq);
+      if (apiSettings.quietHoursStart) setQuietStart(apiSettings.quietHoursStart);
+      if (apiSettings.quietHoursEnd) setQuietEnd(apiSettings.quietHoursEnd);
+      if (apiSettings.quietHoursStart || apiSettings.quietHoursEnd) {
+        setQuietHoursEnabled(true);
+      }
+    }).catch(console.error);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      await settingsService.updateNotifications({
+        channels: channels,
+        deliveryFreq: digestFrequency,
+        quietHoursStart: quietHoursEnabled ? quietStart : "",
+        quietHoursEnd: quietHoursEnabled ? quietEnd : ""
+      });
+    }
+  }));
 
   const categories = useMemo(() => [...new Set(channels.map((c) => c.category))], [channels]);
 
@@ -1861,18 +1974,18 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
       </SectionCard>
     </div>
   );
-}
+});
 
 // ============================================================
 // TAB 5 - INTEGRACOES & APIS
 // ============================================================
 
-function IntegrationsTab({ onChange }: { onChange: () => void }) {
+const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
   const [portalIntegrations, setPortalIntegrations] = useState<any[]>([]);
-  const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>(INITIAL_WEBHOOKS);
+  const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>([]);
   const [showApiKey, setShowApiKey] = useState(false);
-  const [apiKey] = useState("tk_live_a4f2e8b1c7d9e3f5a6b8c1d2e4f6a8b0");
+  const [apiKeys, setApiKeys] = useState<any[]>([]);
   const [showNewWebhook, setShowNewWebhook] = useState(false);
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
   const [newWebhookEvents, setNewWebhookEvents] = useState<string[]>([]);
@@ -1897,7 +2010,16 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
       }
     };
     loadPortalIntegrations();
+    
+    settingsService.listWebhooks().then(setWebhooks).catch(console.error);
+    settingsService.listAPIKeys().then(setApiKeys).catch(console.error);
   }, []);
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      // API Keys and Webhooks are saved individually via their own buttons
+    }
+  }));
 
   // Merge portal integrations from backend with portal definitions
   const allIntegrations = useMemo(() => {
@@ -2009,46 +2131,69 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
   };
 
   const handleCopyApiKey = () => {
-    navigator.clipboard.writeText(apiKey).catch(() => {});
+    navigator.clipboard.writeText(apiKeys[0]?.keyPrefix || "").catch(() => {});
     toast.success("Chave API copiada!");
   };
 
-  const handleRegenerateKey = () => {
-    toast.success("Nova chave API gerada! Atualize suas integracoes.");
-    onChange();
+  const handleRegenerateKey = async () => {
+    try {
+      if (apiKeys.length > 0 && apiKeys[0].id) {
+        await settingsService.revokeAPIKey(apiKeys[0].id);
+      }
+      const newKey = await settingsService.createAPIKey({ name: "Default Key", scopes: ["all"] } as any);
+      const updatedKeys = await settingsService.listAPIKeys();
+      setApiKeys(updatedKeys);
+      toast.success("Nova chave API gerada: " + newKey.raw_key);
+      onChange();
+    } catch (e: any) {
+      toast.error("Erro ao gerar chave API: " + e.message);
+    }
   };
 
-  const handleAddWebhook = () => {
+  const handleAddWebhook = async () => {
     if (!newWebhookUrl.trim() || newWebhookEvents.length === 0) return;
-    const wh: WebhookEndpoint = {
-      id: `wh-${Date.now()}`,
-      url: newWebhookUrl.trim(),
-      events: newWebhookEvents,
-      active: true,
-      lastTriggered: null,
-      secret: `whsec_${Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')}...`,
-    };
-    setWebhooks((prev) => [...prev, wh]);
-    setNewWebhookUrl("");
-    setNewWebhookEvents([]);
-    setShowNewWebhook(false);
-    onChange();
-    toast.success("Webhook adicionado!");
+    try {
+      const wh = await settingsService.createWebhook({
+        url: newWebhookUrl.trim(),
+        events: newWebhookEvents,
+        active: true
+      });
+      setWebhooks((prev) => [...prev, wh]);
+      setNewWebhookUrl("");
+      setNewWebhookEvents([]);
+      setShowNewWebhook(false);
+      onChange();
+      toast.success("Webhook adicionado!");
+    } catch (e: any) {
+      toast.error("Erro ao criar webhook: " + e.message);
+    }
   };
 
-  const handleDeleteWebhook = () => {
-    if (!deleteWebhook) return;
-    setWebhooks((prev) => prev.filter((w) => w.id !== deleteWebhook.id));
-    setDeleteWebhook(null);
-    onChange();
-    toast.success("Webhook removido.");
+  const handleDeleteWebhook = async () => {
+    if (!deleteWebhook || !deleteWebhook.id) return;
+    try {
+      await settingsService.deleteWebhook(deleteWebhook.id);
+      setWebhooks((prev) => prev.filter((w) => w.id !== deleteWebhook.id));
+      setDeleteWebhook(null);
+      onChange();
+      toast.success("Webhook removido.");
+    } catch (e: any) {
+      toast.error("Erro ao remover webhook: " + e.message);
+    }
   };
 
-  const toggleWebhookActive = (id: string) => {
-    setWebhooks((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, active: !w.active } : w))
-    );
-    onChange();
+  const toggleWebhookActive = async (id: string) => {
+    const wh = webhooks.find((w) => w.id === id);
+    if (!wh) return;
+    try {
+      await settingsService.updateWebhook(id, { active: !wh.active });
+      setWebhooks((prev) =>
+        prev.map((w) => (w.id === id ? { ...w, active: !w.active } : w))
+      );
+      onChange();
+    } catch (e: any) {
+      toast.error("Erro ao atualizar webhook: " + e.message);
+    }
   };
 
   const toggleWebhookEvent = (event: string) => {
@@ -2088,7 +2233,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
             <div className="flex-1 relative">
               <input
                 type={showApiKey ? "text" : "password"}
-                value={apiKey}
+                value={apiKeys.length > 0 ? (apiKeys[0]?.keyPrefix + "********************") : "Nenhuma chave ativa"}
                 readOnly
                 className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-700 pr-20"
               />
@@ -2222,7 +2367,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                   <code className="text-xs font-mono text-slate-700 truncate">{wh.url}</code>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <Toggle checked={wh.active} onChange={() => toggleWebhookActive(wh.id)} size="sm" />
+                  <Toggle checked={wh.active} onChange={() => wh.id && toggleWebhookActive(wh.id)} size="sm" />
                   <button
                     onClick={() => setDeleteWebhook(wh)}
                     className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
@@ -2336,7 +2481,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
       </AnimatePresence>
     </div>
   );
-}
+});
 
 // ============================================================
 // PORTAL CONFIG MODAL
@@ -2923,7 +3068,7 @@ function PortalConfigModal({
 // TAB 6 - GERAL & SISTEMA
 // ============================================================
 
-function GeneralTab({ onChange }: { onChange: () => void }) {
+const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [settings, setSettings] = useState<GeneralSettings>({
     timezone: "America/Sao_Paulo",
     dateFormat: "dd/MM/yyyy",
@@ -2936,6 +3081,44 @@ function GeneralTab({ onChange }: { onChange: () => void }) {
   });
 
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      settingsService.getPreferences(),
+      settingsService.getCompanySettings()
+    ]).then(([userPrefs, companySettings]) => {
+      setSettings(prev => ({
+        ...prev,
+        timezone: userPrefs.timezone || prev.timezone,
+        dateFormat: userPrefs.date_format || prev.dateFormat,
+        language: userPrefs.language || prev.language,
+        sessionTimeout: userPrefs.session_timeout || prev.sessionTimeout,
+        twoFactorEnabled: userPrefs.two_factor_enabled || prev.twoFactorEnabled,
+        currency: companySettings.currency || prev.currency,
+        autoSave: companySettings.autoSave ?? prev.autoSave,
+        compactTables: companySettings.compactTables ?? prev.compactTables,
+      }));
+    }).catch(console.error);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    save: async () => {
+      await Promise.all([
+        settingsService.updatePreferences({
+          timezone: settings.timezone,
+          date_format: settings.dateFormat,
+          language: settings.language,
+          session_timeout: settings.sessionTimeout,
+          two_factor_enabled: settings.twoFactorEnabled,
+        }),
+        settingsService.updateCompanySettings({
+          currency: settings.currency,
+          autoSave: settings.autoSave,
+          compactTables: settings.compactTables,
+        })
+      ]);
+    }
+  }));
 
   const update = <K extends keyof GeneralSettings>(key: K, value: GeneralSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -3128,4 +3311,4 @@ function GeneralTab({ onChange }: { onChange: () => void }) {
       />
     </div>
   );
-}
+});

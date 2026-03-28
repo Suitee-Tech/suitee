@@ -1,4 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import { useAuth } from "./AuthContext";
+import { settingsService } from "../services/settings.service";
 
 // ============================================================
 // TYPES
@@ -151,6 +153,7 @@ const ThemeContext = createContext<ThemeContextType>({
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<ThemeSettings>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -162,6 +165,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
     return DEFAULT_THEME;
   });
+
+  // Fetch appearance from API on auth
+  useEffect(() => {
+    if (user) {
+      settingsService.getAppearance()
+        .then(apiSettings => {
+          if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
+            setSettings(prev => ({
+              ...prev,
+              ...apiSettings
+            }));
+          }
+        })
+        .catch(console.error);
+    }
+  }, [user]);
 
   // Resolve auto theme
   const resolvedMode: "light" | "dark" = (() => {

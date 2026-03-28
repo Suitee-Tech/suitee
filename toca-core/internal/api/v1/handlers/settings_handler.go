@@ -1,0 +1,213 @@
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-core/internal/domain/core/settings"
+	"github.com/oginoino/toca-core/internal/service"
+)
+
+type SettingsHandler struct {
+	settingsService *service.SettingsService
+}
+
+func NewSettingsHandler(settingsService *service.SettingsService) *SettingsHandler {
+	return &SettingsHandler{
+		settingsService: settingsService,
+	}
+}
+
+// Helper to get tenantID
+func getTenantID(c *gin.Context) string {
+	return c.GetString("tenant_id")
+}
+
+// Company Settings
+func (h *SettingsHandler) GetCompanySettings(c *gin.Context) {
+	tenantID := getTenantID(c)
+	res, err := h.settingsService.GetCompanySettings(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.CompanySettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.settingsService.UpdateCompanySettings(c.Request.Context(), tenantID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "company settings updated"})
+}
+
+// Appearance
+func (h *SettingsHandler) GetAppearance(c *gin.Context) {
+	tenantID := getTenantID(c)
+	res, err := h.settingsService.GetAppearance(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *SettingsHandler) UpdateAppearance(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.AppearanceSettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.settingsService.UpdateAppearance(c.Request.Context(), tenantID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "appearance updated"})
+}
+
+// Permissions
+func (h *SettingsHandler) GetPermissions(c *gin.Context) {
+	tenantID := getTenantID(c)
+	res, err := h.settingsService.GetPermissions(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *SettingsHandler) UpdatePermissions(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.RolePermissions
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.settingsService.UpdatePermissions(c.Request.Context(), tenantID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "permissions updated"})
+}
+
+// Notifications
+func (h *SettingsHandler) GetNotifications(c *gin.Context) {
+	tenantID := getTenantID(c)
+	res, err := h.settingsService.GetNotificationSettings(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *SettingsHandler) UpdateNotifications(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.NotificationSettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.settingsService.UpdateNotificationSettings(c.Request.Context(), tenantID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "notification settings updated"})
+}
+
+// Webhooks
+func (h *SettingsHandler) CreateWebhook(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.WebhookEndpoint
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.settingsService.CreateWebhook(c.Request.Context(), tenantID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, req)
+}
+
+func (h *SettingsHandler) ListWebhooks(c *gin.Context) {
+	tenantID := getTenantID(c)
+	res, err := h.settingsService.ListWebhooks(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *SettingsHandler) UpdateWebhook(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.WebhookEndpoint
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req.ID = c.Param("id")
+	if err := h.settingsService.UpdateWebhook(c.Request.Context(), tenantID, &req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "webhook updated"})
+}
+
+func (h *SettingsHandler) DeleteWebhook(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.settingsService.DeleteWebhook(c.Request.Context(), id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "webhook deleted"})
+}
+
+// API Keys
+func (h *SettingsHandler) CreateAPIKey(c *gin.Context) {
+	tenantID := getTenantID(c)
+	var req settings.APIKey
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	
+	rawKey, err := h.settingsService.GenerateAPIKey(c.Request.Context(), tenantID, &req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	
+	c.JSON(http.StatusCreated, gin.H{
+		"api_key": req,
+		"raw_key": rawKey, // only returned once
+	})
+}
+
+func (h *SettingsHandler) ListAPIKeys(c *gin.Context) {
+	tenantID := getTenantID(c)
+	res, err := h.settingsService.ListAPIKeys(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *SettingsHandler) RevokeAPIKey(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.settingsService.RevokeAPIKey(c.Request.Context(), id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "api key revoked"})
+}
