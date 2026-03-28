@@ -55,9 +55,14 @@ import {
   AtSign,
   MessageSquare,
   Image,
+  User,
+  History,
+  Filter,
+  Link as LinkIcon,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } from "../services/portal.service";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -257,6 +262,23 @@ const PORTAL_DEFINITIONS: { portal: 'zap_imoveis' | 'olx_grupo_zap' | 'vivareal'
   { portal: "vivareal", name: "VivaReal", description: "Integracao com o portal VivaReal para anuncios.", icon: "home" },
 ];
 
+const PORTAL_PROPERTY_STATUSES = [
+  { value: "available", label: "Disponivel" },
+  { value: "reserved", label: "Reservado" },
+  { value: "sold", label: "Vendido" },
+  { value: "rented", label: "Alugado" },
+];
+const PORTAL_PROPERTY_TYPES = [
+  { value: "apartment", label: "Apartamento" },
+  { value: "house", label: "Casa" },
+  { value: "land", label: "Terreno" },
+  { value: "commercial", label: "Comercial" },
+];
+const PORTAL_LISTING_TYPES = [
+  { value: "sale", label: "Venda" },
+  { value: "rent", label: "Aluguel" },
+];
+
 const INITIAL_WEBHOOKS: WebhookEndpoint[] = [
   { id: "wh-1", url: "https://api.suaimobiliaria.com/webhooks/leads", events: ["lead.created", "lead.updated"], active: true, lastTriggered: "12/03/2026 14:22", secret: "whsec_abc123...xyz" },
   { id: "wh-2", url: "https://n8n.suaimobiliaria.com/webhook/deals", events: ["deal.stage_changed", "deal.won"], active: true, lastTriggered: "11/03/2026 18:45", secret: "whsec_def456...uvw" },
@@ -430,7 +452,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
       <input
         type={type}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
         className={clsx(
@@ -516,7 +538,7 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
 function ProfileTab({ onChange }: { onChange: () => void }) {
   const { user } = useAuth();
   const [profile, setProfile] = useState({
-    name: user?.fullname || user?.name || "",
+    name: user?.fullname || (user as any)?.name || "",
     email: user?.email || "",
     phone: "",
     bio: "",
@@ -528,7 +550,7 @@ function ProfileTab({ onChange }: { onChange: () => void }) {
     if (user) {
       setProfile(prev => ({
         ...prev,
-        name: user.fullname || user.name || prev.name,
+        name: user.fullname || (user as any).name || prev.name,
         email: user.email || prev.email,
       }));
     }
@@ -979,10 +1001,10 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
-                        {(user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'}
+                        {(user?.fullname || (user as any)?.name) ? ((user?.fullname || (user as any)?.name) as string).charAt(0).toUpperCase() : 'U'}
                       </div>
                       <div>
-                        <p className="font-bold text-slate-900">{user?.fullname || user?.name} (Você)</p>
+                        <p className="font-bold text-slate-900">{user?.fullname || (user as any)?.name} (Você)</p>
                         <p className="text-xs text-slate-500">{user?.email}</p>
                       </div>
                     </div>
@@ -1857,6 +1879,10 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
   const [deleteWebhook, setDeleteWebhook] = useState<WebhookEndpoint | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [configPortal, setConfigPortal] = useState<{
+    portalDef: typeof PORTAL_DEFINITIONS[0];
+    backendData: PortalIntegration | null;
+  } | null>(null);
 
   // Load portal integrations from backend
   useEffect(() => {
@@ -1905,13 +1931,19 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
   }, [portalIntegrations, integrations]);
 
   const handleToggleIntegration = async (id: string) => {
-    setConnectingId(id);
-
     const safePortalIntegrations = Array.isArray(portalIntegrations) ? portalIntegrations : [];
 
     // Check if this is a portal integration
     const portalDef = PORTAL_DEFINITIONS.find((def) => id === `portal-${def.portal}`);
     const existingPortal = safePortalIntegrations.find((bi: any) => bi.id === id);
+
+    // Open config modal for new portal connections (no API call needed)
+    if (portalDef && !existingPortal) {
+      setConfigPortal({ portalDef, backendData: null });
+      return;
+    }
+
+    setConnectingId(id);
 
     try {
       const { portalService } = await import("../services/portal.service");
@@ -1921,18 +1953,6 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
         await portalService.deleteIntegration(existingPortal.id);
         setPortalIntegrations((prev) => Array.isArray(prev) ? prev.filter((p: any) => p.id !== existingPortal.id) : []);
         toast.success(`${PORTAL_DEFINITIONS.find((d) => d.portal === existingPortal.portal)?.name || "Portal"} desconectado.`);
-      } else if (portalDef) {
-        // Connect: create integration with default values
-        const newInteg = await portalService.createIntegration({
-          portal: portalDef.portal,
-          contact_name: "Administrador",
-          contact_email: "contato@imobiliaria.com.br",
-          contact_phone: "11-99999-9999",
-          sync_frequency: "12h",
-          publication_type: "STANDARD",
-        });
-        setPortalIntegrations((prev) => Array.isArray(prev) ? [...prev, newInteg] : [newInteg]);
-        toast.success(`${portalDef.name} conectado com sucesso!`);
       } else {
         // Static integrations: toggle locally
         setIntegrations((prev) =>
@@ -1977,6 +1997,15 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
     } finally {
       setSyncingId(null);
     }
+  };
+
+  const handleOpenPortalConfig = (integrationId: string) => {
+    const safePortalIntegrations = Array.isArray(portalIntegrations) ? portalIntegrations : [];
+    const backendData = safePortalIntegrations.find((bi: any) => bi.id === integrationId);
+    if (!backendData) return;
+    const portalDef = PORTAL_DEFINITIONS.find((d) => d.portal === backendData.portal);
+    if (!portalDef) return;
+    setConfigPortal({ portalDef, backendData });
   };
 
   const handleCopyApiKey = () => {
@@ -2138,14 +2167,23 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                       )}
                     </button>
                     {int.status === "connected" && int.category === "Portais" && (
-                      <button
-                        onClick={() => handleTriggerSync(int.id)}
-                        disabled={syncingId === int.id}
-                        className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors"
-                        title="Sincronizar agora"
-                      >
-                        <RefreshCw className={clsx("w-4 h-4", syncingId === int.id && "animate-spin")} />
-                      </button>
+                      <>
+                        <button
+                          onClick={() => handleTriggerSync(int.id)}
+                          disabled={syncingId === int.id}
+                          className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors"
+                          title="Sincronizar agora"
+                        >
+                          <RefreshCw className={clsx("w-4 h-4", syncingId === int.id && "animate-spin")} />
+                        </button>
+                        <button
+                          onClick={() => handleOpenPortalConfig(int.id)}
+                          className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors"
+                          title="Configurar portal"
+                        >
+                          <Settings2 className="w-4 h-4" />
+                        </button>
+                      </>
                     )}
                     {int.status === "connected" && int.category !== "Portais" && (
                       <button className="px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors">
@@ -2272,6 +2310,611 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
         onConfirm={handleDeleteWebhook}
         onCancel={() => setDeleteWebhook(null)}
       />
+
+      <AnimatePresence>
+        {configPortal && (
+          <PortalConfigModal
+            portalDef={configPortal.portalDef}
+            backendData={configPortal.backendData}
+            onClose={() => setConfigPortal(null)}
+            onSaved={(integration) => {
+              setPortalIntegrations((prev) => {
+                const arr = Array.isArray(prev) ? prev : [];
+                const idx = arr.findIndex((p: any) => p.id === integration.id);
+                if (idx >= 0) {
+                  const updated = [...arr];
+                  updated[idx] = integration;
+                  return updated;
+                }
+                return [...arr, integration];
+              });
+              setConfigPortal(null);
+              onChange();
+            }}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ============================================================
+// PORTAL CONFIG MODAL
+// ============================================================
+
+function PortalConfigModal({
+  portalDef,
+  backendData,
+  onClose,
+  onSaved,
+}: {
+  portalDef: typeof PORTAL_DEFINITIONS[0];
+  backendData: PortalIntegration | null;
+  onClose: () => void;
+  onSaved: (integration: PortalIntegration) => void;
+}) {
+  const isEditing = !!backendData;
+  const [activeTab, setActiveTab] = useState<"config" | "syncs" | "leads">("config");
+  const [saving, setSaving] = useState(false);
+
+  // Form fields
+  const [contactName, setContactName] = useState(backendData?.contact_name || "");
+  const [contactEmail, setContactEmail] = useState(backendData?.contact_email || "");
+  const [contactPhone, setContactPhone] = useState(backendData?.contact_phone || "");
+  const [syncFrequency, setSyncFrequency] = useState(backendData?.sync_frequency || "12h");
+  const [publicationType, setPublicationType] = useState(backendData?.publication_type || "STANDARD");
+
+  // Property filter fields
+  const [filterStatuses, setFilterStatuses] = useState<string[]>(backendData?.property_filter?.statuses || []);
+  const [filterPropertyTypes, setFilterPropertyTypes] = useState<string[]>(backendData?.property_filter?.property_types || []);
+  const [filterListingTypes, setFilterListingTypes] = useState<string[]>(backendData?.property_filter?.listing_types || []);
+  const [minPrice, setMinPrice] = useState(backendData?.property_filter?.min_price?.toString() || "");
+  const [maxPrice, setMaxPrice] = useState(backendData?.property_filter?.max_price?.toString() || "");
+
+  // Sync history & leads (lazy loaded)
+  const [syncHistory, setSyncHistory] = useState<PortalSync[]>([]);
+  const [syncHistoryTotal, setSyncHistoryTotal] = useState(0);
+  const [leads, setLeads] = useState<PortalLead[]>([]);
+  const [leadsTotal, setLeadsTotal] = useState(0);
+  const [loadingSyncs, setLoadingSyncs] = useState(false);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+
+  useEffect(() => {
+    if (!backendData) return;
+    if (activeTab === "syncs" && syncHistory.length === 0 && !loadingSyncs) {
+      loadSyncHistory();
+    } else if (activeTab === "leads" && leads.length === 0 && !loadingLeads) {
+      loadLeads();
+    }
+  }, [activeTab]);
+
+  const loadSyncHistory = async () => {
+    if (!backendData) return;
+    setLoadingSyncs(true);
+    try {
+      const { portalService } = await import("../services/portal.service");
+      const result = await portalService.getSyncHistory(backendData.id, 10, 0);
+      setSyncHistory(result.data || []);
+      setSyncHistoryTotal(result.total || 0);
+    } catch {
+      toast.error("Erro ao carregar historico de sincronizacao.");
+    } finally {
+      setLoadingSyncs(false);
+    }
+  };
+
+  const loadLeads = async () => {
+    if (!backendData) return;
+    setLoadingLeads(true);
+    try {
+      const { portalService } = await import("../services/portal.service");
+      const result = await portalService.getLeadsByIntegration(backendData.id, 10, 0);
+      setLeads(result.data || []);
+      setLeadsTotal(result.total || 0);
+    } catch {
+      toast.error("Erro ao carregar leads.");
+    } finally {
+      setLoadingLeads(false);
+    }
+  };
+
+  const toggleChip = (arr: string[], setArr: React.Dispatch<React.SetStateAction<string[]>>, value: string) => {
+    setArr((prev) => prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]);
+  };
+
+  const handleSave = async () => {
+    if (!contactName.trim() || !contactEmail.trim() || !contactPhone.trim()) {
+      toast.error("Preencha todos os campos de contato.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+      toast.error("Informe um e-mail valido.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { portalService } = await import("../services/portal.service");
+      const propertyFilter: FeedPropertyFilter = {};
+      if (filterStatuses.length > 0) propertyFilter.statuses = filterStatuses;
+      if (filterPropertyTypes.length > 0) propertyFilter.property_types = filterPropertyTypes;
+      if (filterListingTypes.length > 0) propertyFilter.listing_types = filterListingTypes;
+      if (minPrice) propertyFilter.min_price = Number(minPrice);
+      if (maxPrice) propertyFilter.max_price = Number(maxPrice);
+
+      let result: PortalIntegration;
+      if (isEditing) {
+        result = await portalService.updateIntegration(backendData.id, {
+          contact_name: contactName,
+          contact_email: contactEmail,
+          contact_phone: contactPhone,
+          sync_frequency: syncFrequency,
+          publication_type: publicationType,
+          property_filter: propertyFilter,
+        });
+        toast.success("Configuracao atualizada!");
+      } else {
+        result = await portalService.createIntegration({
+          portal: portalDef.portal,
+          contact_name: contactName,
+          contact_email: contactEmail,
+          contact_phone: contactPhone,
+          sync_frequency: syncFrequency,
+          publication_type: publicationType,
+          property_filter: propertyFilter,
+        });
+        toast.success(`${portalDef.name} conectado com sucesso!`);
+      }
+      onSaved(result);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Erro ao salvar configuracao.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopyUrl = (url: string, label: string) => {
+    navigator.clipboard.writeText(url).catch(() => {});
+    toast.success(`${label} copiada!`);
+  };
+
+  const syncStatusLabel = (status: string) => {
+    switch (status) {
+      case "completed": return "Concluido";
+      case "failed": return "Falhou";
+      case "in_progress": return "Em andamento";
+      case "pending": return "Pendente";
+      default: return status;
+    }
+  };
+
+  const syncStatusVariant = (status: string): "success" | "danger" | "warning" | "info" | "default" => {
+    switch (status) {
+      case "completed": return "success";
+      case "failed": return "danger";
+      case "in_progress": return "info";
+      case "pending": return "warning";
+      default: return "default";
+    }
+  };
+
+  const leadStatusLabel = (status: string) => {
+    switch (status) {
+      case "processed": return "Processado";
+      case "received": return "Recebido";
+      case "failed": return "Falhou";
+      case "duplicate": return "Duplicado";
+      default: return status;
+    }
+  };
+
+  const leadStatusVariant = (status: string): "success" | "danger" | "warning" | "info" | "default" => {
+    switch (status) {
+      case "processed": return "success";
+      case "received": return "info";
+      case "failed": return "danger";
+      case "duplicate": return "warning";
+      default: return "default";
+    }
+  };
+
+  const formatDate = (dateStr: string | null) => {
+    if (!dateStr) return "-";
+    return new Date(dateStr).toLocaleString("pt-BR");
+  };
+
+  const getPortalIcon = (icon: string) => {
+    switch (icon) {
+      case "zap": return Zap;
+      case "globe": return Globe;
+      case "home": return Building2;
+      default: return LinkIcon;
+    }
+  };
+
+  const PortalIcon = getPortalIcon(portalDef.icon);
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 10 }}
+        className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center">
+              <PortalIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">{portalDef.name}</h3>
+              <p className="text-xs text-slate-500">{isEditing ? "Configuracao da integracao" : "Nova integracao"}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tabs (only in edit mode) */}
+        {isEditing && (
+          <div className="flex gap-1 px-6 pt-3 border-b border-slate-200">
+            {([
+              { key: "config" as const, label: "Configuracao", icon: Settings2 },
+              { key: "syncs" as const, label: "Historico", icon: History },
+              { key: "leads" as const, label: "Leads", icon: User },
+            ]).map(({ key, label, icon: TabIcon }) => (
+              <button
+                key={key}
+                onClick={() => setActiveTab(key)}
+                className={clsx(
+                  "flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold rounded-t-xl transition-colors -mb-px border-b-2",
+                  activeTab === key
+                    ? "border-primary-600 text-primary-700 bg-primary-50/50"
+                    : "border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50"
+                )}
+              >
+                <TabIcon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {activeTab === "config" && (
+            <div className="space-y-6">
+              {/* Error state */}
+              {backendData?.status === "error" && (
+                <div className="flex items-start gap-2 bg-rose-50 text-rose-800 p-3 rounded-xl border border-rose-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold">Erro na integracao ({backendData.consecutive_fails} falha{backendData.consecutive_fails !== 1 ? "s" : ""} consecutiva{backendData.consecutive_fails !== 1 ? "s" : ""})</p>
+                    {backendData.error_message && <p className="text-xs mt-1">{backendData.error_message}</p>}
+                  </div>
+                </div>
+              )}
+
+              {/* Contact info */}
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5" />
+                  Dados de Contato
+                </h4>
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Nome do contato</label>
+                    <SettingsInput value={contactName} onChange={setContactName} placeholder="Nome completo" icon={<User className="w-4 h-4" />} />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">E-mail</label>
+                      <SettingsInput value={contactEmail} onChange={setContactEmail} placeholder="contato@empresa.com" type="email" icon={<Mail className="w-4 h-4" />} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">Telefone</label>
+                      <SettingsInput value={contactPhone} onChange={setContactPhone} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sync & Publication */}
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Sincronizacao & Publicacao
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Frequencia de sincronizacao</label>
+                    <SettingsSelect
+                      value={syncFrequency}
+                      onChange={setSyncFrequency}
+                      options={[
+                        { value: "6h", label: "A cada 6 horas" },
+                        { value: "12h", label: "A cada 12 horas" },
+                        { value: "24h", label: "A cada 24 horas" },
+                      ]}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Tipo de publicacao</label>
+                    <SettingsSelect
+                      value={publicationType}
+                      onChange={setPublicationType}
+                      options={[
+                        { value: "STANDARD", label: "Padrao" },
+                        { value: "PREMIUM", label: "Premium" },
+                        { value: "SUPER_PREMIUM", label: "Super Premium" },
+                      ]}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Property Filter */}
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <Filter className="w-3.5 h-3.5" />
+                  Filtro de Imoveis
+                </h4>
+
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-700">Status do imovel</label>
+                    <div className="flex flex-wrap gap-2">
+                      {PORTAL_PROPERTY_STATUSES.map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => toggleChip(filterStatuses, setFilterStatuses, opt.value)}
+                          className={clsx(
+                            "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                            filterStatuses.includes(opt.value)
+                              ? "bg-primary-600 text-white border-primary-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-700">Tipo de imovel</label>
+                    <div className="flex flex-wrap gap-2">
+                      {PORTAL_PROPERTY_TYPES.map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => toggleChip(filterPropertyTypes, setFilterPropertyTypes, opt.value)}
+                          className={clsx(
+                            "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                            filterPropertyTypes.includes(opt.value)
+                              ? "bg-primary-600 text-white border-primary-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-700">Tipo de transacao</label>
+                    <div className="flex flex-wrap gap-2">
+                      {PORTAL_LISTING_TYPES.map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => toggleChip(filterListingTypes, setFilterListingTypes, opt.value)}
+                          className={clsx(
+                            "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                            filterListingTypes.includes(opt.value)
+                              ? "bg-primary-600 text-white border-primary-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">Preco minimo (R$)</label>
+                      <SettingsInput value={minPrice} onChange={setMinPrice} placeholder="0" type="number" icon={<span className="text-xs font-bold">R$</span>} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">Preco maximo (R$)</label>
+                      <SettingsInput value={maxPrice} onChange={setMaxPrice} placeholder="Sem limite" type="number" icon={<span className="text-xs font-bold">R$</span>} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* URLs (edit mode only) */}
+              {backendData && (
+                <div className="space-y-4">
+                  <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                    <LinkIcon className="w-3.5 h-3.5" />
+                    URLs de Integracao
+                  </h4>
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">URL do Feed XML</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          readOnly
+                          value={backendData.feed_url}
+                          className="flex-1 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-600 truncate"
+                        />
+                        <button
+                          onClick={() => handleCopyUrl(backendData.feed_url, "URL do feed")}
+                          className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-primary-600 transition-colors shrink-0"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">URL do Webhook</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          readOnly
+                          value={backendData.webhook_url}
+                          className="flex-1 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-600 truncate"
+                        />
+                        <button
+                          onClick={() => handleCopyUrl(backendData.webhook_url, "URL do webhook")}
+                          className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-primary-600 transition-colors shrink-0"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Sync History Tab */}
+          {activeTab === "syncs" && (
+            <div className="space-y-4">
+              {loadingSyncs ? (
+                <div className="flex items-center justify-center py-12">
+                  <span className="w-6 h-6 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
+                </div>
+              ) : syncHistory.length === 0 ? (
+                <div className="text-center py-12">
+                  <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  <p className="text-sm text-slate-500">Nenhuma sincronizacao realizada.</p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-500">{syncHistoryTotal} sincronizacao{syncHistoryTotal !== 1 ? "es" : ""} no total</p>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-slate-50 text-left">
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Status</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Iniciado em</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Concluido em</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase text-right">Sincronizados</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase text-right">Falhas</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {syncHistory.map((sync) => (
+                          <tr key={sync.id} className="border-t border-slate-100">
+                            <td className="px-4 py-2.5">
+                              <Badge text={syncStatusLabel(sync.status)} variant={syncStatusVariant(sync.status)} />
+                            </td>
+                            <td className="px-4 py-2.5 text-xs text-slate-600">{formatDate(sync.started_at)}</td>
+                            <td className="px-4 py-2.5 text-xs text-slate-600">{formatDate(sync.completed_at)}</td>
+                            <td className="px-4 py-2.5 text-xs text-slate-700 font-bold text-right">{sync.properties_synced}</td>
+                            <td className="px-4 py-2.5 text-xs text-right">
+                              <span className={sync.properties_failed > 0 ? "text-rose-600 font-bold" : "text-slate-500"}>
+                                {sync.properties_failed}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Leads Tab */}
+          {activeTab === "leads" && (
+            <div className="space-y-4">
+              {loadingLeads ? (
+                <div className="flex items-center justify-center py-12">
+                  <span className="w-6 h-6 border-2 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
+                </div>
+              ) : leads.length === 0 ? (
+                <div className="text-center py-12">
+                  <User className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  <p className="text-sm text-slate-500">Nenhum lead recebido deste portal.</p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-500">{leadsTotal} lead{leadsTotal !== 1 ? "s" : ""} no total</p>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-slate-50 text-left">
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Nome</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">E-mail</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Telefone</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Status</th>
+                          <th className="px-4 py-2.5 text-[11px] font-bold text-slate-500 uppercase">Recebido em</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leads.map((lead) => (
+                          <tr key={lead.id} className="border-t border-slate-100">
+                            <td className="px-4 py-2.5 text-xs text-slate-700 font-bold">{lead.name}</td>
+                            <td className="px-4 py-2.5 text-xs text-slate-600">{lead.email}</td>
+                            <td className="px-4 py-2.5 text-xs text-slate-600">{lead.phone}</td>
+                            <td className="px-4 py-2.5">
+                              <Badge text={leadStatusLabel(lead.status)} variant={leadStatusVariant(lead.status)} />
+                            </td>
+                            <td className="px-4 py-2.5 text-xs text-slate-600">{formatDate(lead.received_at)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-200 bg-slate-50/50">
+          <button
+            onClick={onClose}
+            className="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors"
+          >
+            Cancelar
+          </button>
+          {activeTab === "config" && (
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
+            >
+              {saving ? (
+                <>
+                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  {isEditing ? "Salvar Alteracoes" : "Conectar Portal"}
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </motion.div>
     </div>
   );
 }
