@@ -129,6 +129,15 @@ export const settingsService = {
     await api.put('/settings/profile', data);
   },
 
+  uploadAvatar: async (file: File): Promise<{ avatar_url: string }> => {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const res = await api.post('/settings/profile/avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return unwrapApiData(res);
+  },
+
   changePassword: async (data: ChangePasswordDTO): Promise<void> => {
     await api.post('/settings/change-password', data);
   },
@@ -146,6 +155,10 @@ export const settingsService = {
   // Company Information (Basic)
   updateCompanyAccount: async (companyId: string, data: any): Promise<void> => {
     await api.put(`/companies/${companyId}`, data);
+  },
+
+  createInvitation: async (companyId: string, email: string, role: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/invite`, { email, role });
   },
 
   // Company Settings

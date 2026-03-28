@@ -496,6 +496,45 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     avatarPreview: null as string | null,
   });
 
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [passwordData, setPasswordData] = useState({ current: "", new: "", confirm: "" });
+  const [passwordError, setPasswordError] = useState("");
+
+  const handleChangePassword = async () => {
+    if (!passwordData.new || passwordData.new !== passwordData.confirm) {
+      setPasswordError("As novas senhas não coincidem.");
+      return;
+    }
+    try {
+      await settingsService.changePassword({
+        current_password: passwordData.current,
+        new_password: passwordData.new,
+      });
+      toast.success("Senha alterada com sucesso!");
+      setShowPasswordModal(false);
+      setPasswordData({ current: "", new: "", confirm: "" });
+      setPasswordError("");
+    } catch (e: any) {
+      setPasswordError(e.message || "Erro ao alterar a senha.");
+    }
+  };
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const result = await settingsService.uploadAvatar(file);
+      setProfile(prev => ({ ...prev, avatarPreview: result.avatar_url }));
+      toast.success("Foto de perfil atualizada!");
+      onChange();
+    } catch (error: any) {
+      toast.error(error.message || "Erro ao fazer upload da foto.");
+    }
+  };
+
   useImperativeHandle(ref, () => ({
     save: async () => {
       const [firstname, ...lastnames] = profile.name.split(" ");
@@ -538,7 +577,17 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               )}
             </div>
             <div className="space-y-2">
-              <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+              <input 
+                type="file" 
+                ref={fileInputRef} 
+                className="hidden" 
+                accept="image/png, image/jpeg, image/jpg" 
+                onChange={handleAvatarChange} 
+              />
+              <button 
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
                 <Upload className="w-4 h-4" />
                 Trocar Foto
               </button>
@@ -584,11 +633,96 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             <p className="text-sm font-bold text-slate-800">Senha de Acesso</p>
             <p className="text-xs text-slate-500 mt-0.5">Última alteração: há 30 dias</p>
           </div>
-          <button className="px-4 py-2 bg-slate-100 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-200 transition-colors flex items-center gap-2">
+          <button 
+            onClick={() => setShowPasswordModal(true)}
+            className="px-4 py-2 bg-slate-100 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-200 transition-colors flex items-center gap-2"
+          >
             <Key className="w-4 h-4" /> Alterar Senha
           </button>
         </div>
       </SectionCard>
+
+      <AnimatePresence>
+        {showPasswordModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden"
+            >
+              <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">Alterar Senha</h3>
+                  <p className="text-sm text-slate-500 mt-1">Insira sua senha atual e a nova senha</p>
+                </div>
+                <button
+                  onClick={() => { setShowPasswordModal(false); setPasswordError(""); }}
+                  className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                {passwordError && (
+                  <div className="p-3 bg-rose-50 text-rose-600 text-sm font-medium rounded-xl border border-rose-100">
+                    {passwordError}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Senha Atual</label>
+                  <input
+                    type="password"
+                    value={passwordData.current}
+                    onChange={(e) => setPasswordData(prev => ({ ...prev, current: e.target.value }))}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Nova Senha</label>
+                  <input
+                    type="password"
+                    value={passwordData.new}
+                    onChange={(e) => setPasswordData(prev => ({ ...prev, new: e.target.value }))}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">Confirmar Nova Senha</label>
+                  <input
+                    type="password"
+                    value={passwordData.confirm}
+                    onChange={(e) => setPasswordData(prev => ({ ...prev, confirm: e.target.value }))}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="p-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+                <button
+                  onClick={() => { setShowPasswordModal(false); setPasswordError(""); }}
+                  className="px-4 py-2 text-sm font-bold text-slate-600 hover:text-slate-800 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={handleChangePassword}
+                  disabled={!passwordData.current || !passwordData.new || !passwordData.confirm}
+                  className="px-6 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Salvar Nova Senha
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 });
@@ -624,12 +758,22 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
 
-  const handleInviteUser = () => {
+  const handleInviteUser = async () => {
     if (!inviteEmail) return;
-    toast.success(`Convite enviado para ${inviteEmail}`);
-    setShowInviteModal(false);
-    setInviteEmail("");
-    setInviteRole("corretor");
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (!currentCompany) {
+      toast.error("Empresa não encontrada.");
+      return;
+    }
+    try {
+      await settingsService.createInvitation(currentCompany.id, inviteEmail, inviteRole);
+      toast.success(`Convite enviado para ${inviteEmail}`);
+      setShowInviteModal(false);
+      setInviteEmail("");
+      setInviteRole("corretor");
+    } catch (error: any) {
+      toast.error(error.message || "Erro ao enviar convite");
+    }
   };
   
   const [company, setCompany] = useState<CompanyFormState>({
@@ -780,9 +924,18 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     onChange();
   };
 
-  const handleLogoUpload = () => {
-    update("logoPreview", "uploaded");
-    toast.success("Logo carregado com sucesso!");
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      update("logoPreview", reader.result as string);
+      toast.success("Logo carregado com sucesso!");
+    };
+    reader.readAsDataURL(file);
   };
 
   const toggleDia = (dia: string) => {
@@ -860,7 +1013,17 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               )}
             </div>
             <div className="space-y-2">
-              <button onClick={handleLogoUpload} className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+              <input
+                type="file"
+                ref={logoInputRef}
+                className="hidden"
+                accept="image/png, image/jpeg, image/svg+xml"
+                onChange={handleLogoUpload}
+              />
+              <button 
+                onClick={() => logoInputRef.current?.click()} 
+                className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
                 <Upload className="w-4 h-4" />
                 {company.logoPreview ? "Trocar Logo" : "Enviar Logo"}
               </button>
