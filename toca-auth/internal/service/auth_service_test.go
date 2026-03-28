@@ -166,7 +166,7 @@ func TestAuthService_Register(t *testing.T) {
 			Expiration: time.Hour,
 		},
 	}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	req := &auth.RegisterRequest{
 		Email:           "test@example.com",
@@ -214,7 +214,7 @@ func TestAuthService_Login(t *testing.T) {
 			Expiration: time.Hour,
 		},
 	}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	password := "password123"
 	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -253,7 +253,7 @@ func TestAuthService_CreateCompany(t *testing.T) {
 	mockInviteRepo := new(MockInvitationRepo)
 	mockPwdResetRepo := new(MockPasswordResetRepo)
 	cfg := &app.Config{}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	userID := "user-123"
 	req := &auth.CreateCompanyRequest{
@@ -312,7 +312,7 @@ func TestAuthService_CreateCompany_Duplicate(t *testing.T) {
 	mockInviteRepo := new(MockInvitationRepo)
 	mockPwdResetRepo := new(MockPasswordResetRepo)
 	cfg := &app.Config{}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	userID := "user-123"
 	req := &auth.CreateCompanyRequest{
@@ -366,7 +366,7 @@ func TestAuthService_CreateInvitation(t *testing.T) {
 	mockInviteRepo := new(MockInvitationRepo)
 	mockPwdResetRepo := new(MockPasswordResetRepo)
 	cfg := &app.Config{}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	requestorID := "user-123"
 	companyID := "comp-123"
@@ -401,7 +401,7 @@ func TestAuthService_AcceptInvitation(t *testing.T) {
 	mockInviteRepo := new(MockInvitationRepo)
 	mockPwdResetRepo := new(MockPasswordResetRepo)
 	cfg := &app.Config{}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	userID := "user-456"
 	token := "valid-token"
@@ -455,7 +455,7 @@ func TestAuthService_SwitchContext(t *testing.T) {
 			Expiration: time.Hour,
 		},
 	}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	userID := "user-123"
 	companyID := "comp-123"
@@ -486,7 +486,7 @@ func TestAuthService_GetUserInfo(t *testing.T) {
 	mockInviteRepo := new(MockInvitationRepo)
 	mockPwdResetRepo := new(MockPasswordResetRepo)
 	cfg := &app.Config{}
-	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, cfg)
+	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
 
 	userID := "user-123"
 	userAcc := &account.Account{

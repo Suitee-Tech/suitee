@@ -20,7 +20,7 @@ func NewSettingsHandler(authService *service.AuthService) *SettingsHandler {
 }
 
 func (h *SettingsHandler) UpdateProfile(c *gin.Context) {
-	accountID := c.GetString("userID")
+	accountID := c.GetString("user_id")
 	if accountID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
@@ -46,7 +46,7 @@ type changePasswordReq struct {
 }
 
 func (h *SettingsHandler) ChangePassword(c *gin.Context) {
-	accountID := c.GetString("userID")
+	accountID := c.GetString("user_id")
 	if accountID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
@@ -67,7 +67,7 @@ func (h *SettingsHandler) ChangePassword(c *gin.Context) {
 }
 
 func (h *SettingsHandler) GetPreferences(c *gin.Context) {
-	accountID := c.GetString("userID")
+	accountID := c.GetString("user_id")
 	if accountID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
@@ -83,7 +83,7 @@ func (h *SettingsHandler) GetPreferences(c *gin.Context) {
 }
 
 func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
-	accountID := c.GetString("userID")
+	accountID := c.GetString("user_id")
 	if accountID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
