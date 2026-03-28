@@ -101,7 +101,7 @@ export function Leads() {
                   className={clsx(
                     "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
                     viewMode === "list"
-                      ? "bg-white text-indigo-700 shadow-sm"
+                      ? "bg-white text-primary-700 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   )}
                 >
@@ -113,7 +113,7 @@ export function Leads() {
                   className={clsx(
                     "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
                     viewMode === "board"
-                      ? "bg-white text-indigo-700 shadow-sm"
+                      ? "bg-white text-primary-700 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   )}
                 >
@@ -133,7 +133,7 @@ export function Leads() {
               </button>
               <button
                 onClick={() => setIsNewLeadModalOpen(true)}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
               >
                 <Plus className="w-4 h-4" />
                 Novo Lead
@@ -157,7 +157,7 @@ export function Leads() {
                 placeholder="Buscar por nome, email, telefone ou imóvel..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-md text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all text-slate-900 placeholder:text-slate-400"
+                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-md text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all text-slate-900 placeholder:text-slate-400"
               />
             </div>
 
@@ -166,7 +166,7 @@ export function Leads() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Todos os Status</option>
                 <option value="Novo">Novo</option>
@@ -181,7 +181,7 @@ export function Leads() {
               <select
                 value={leadTypeFilter}
                 onChange={(e) => setLeadTypeFilter(e.target.value as any)}
-                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Tipo de Lead</option>
                 <option value="captacao">Captacao</option>
@@ -191,7 +191,7 @@ export function Leads() {
               <select
                 value={isClientFilter as any}
                 onChange={(e) => setIsClientFilter(e.target.value === "Todos" ? "Todos" : e.target.value === "true")}
-                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Leads e Clientes</option>
                 <option value="false">Leads</option>
@@ -212,7 +212,7 @@ export function Leads() {
                 action={
                   <button
                     onClick={() => setIsNewLeadModalOpen(true)}
-                    className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
+                    className="text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
                   >
                     <Plus className="w-4 h-4" />
                     Adicionar Novo Lead
@@ -234,7 +234,7 @@ export function Leads() {
                       setIsClientFilter("Todos");
                       setLeadTypeFilter("Todos");
                     }}
-                    className="text-sm font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-6 py-2.5 rounded-lg transition-colors"
+                    className="text-sm font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-6 py-2.5 rounded-lg transition-colors"
                   >
                     Limpar Filtros
                   </button>
@@ -343,7 +343,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-indigo-600" />
+            <Users className="w-5 h-5 text-primary-600" />
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">Roleta de Leads</h2>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors p-1">
@@ -361,7 +361,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
               onClick={() => setIsRouletteEnabled(!isRouletteEnabled)}
               className={clsx(
                 "p-1 rounded-full transition-colors",
-                isRouletteEnabled ? "text-indigo-600" : "text-slate-400"
+                isRouletteEnabled ? "text-primary-600" : "text-slate-400"
               )}
             >
               {isRouletteEnabled ? <ToggleRight className="w-8 h-8" /> : <ToggleLeft className="w-8 h-8" />}
@@ -379,7 +379,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
                     onClick={() => toggleAgent(agent.id)}
                     className={clsx(
                       "flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all",
-                      isActive ? "bg-indigo-50/50 border-indigo-200" : "bg-white border-slate-200 hover:border-indigo-200"
+                      isActive ? "bg-primary-50/50 border-primary-200" : "bg-white border-slate-200 hover:border-primary-200"
                     )}
                   >
                     <div className="flex items-center gap-3">
@@ -393,7 +393,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
                     </div>
                     <div className={clsx(
                       "w-5 h-5 rounded-md flex items-center justify-center border",
-                      isActive ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-300"
+                      isActive ? "bg-primary-600 border-primary-600 text-white" : "bg-white border-slate-300"
                     )}>
                       {isActive && <Check className="w-3 h-3" />}
                     </div>
@@ -407,7 +407,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
         <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+            className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
           >
             Concluir
           </button>
@@ -513,9 +513,9 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 key={option.value}
                 type="button"
                 onClick={() => setSelectedLeadType(option.value)}
-                className="w-full flex items-start gap-4 p-4 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all text-left group"
+                className="w-full flex items-start gap-4 p-4 rounded-xl border border-slate-200 hover:border-primary-300 hover:bg-primary-50/50 transition-all text-left group"
               >
-                <div className="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center flex-shrink-0 group-hover:bg-indigo-200 transition-colors">
+                <div className="w-10 h-10 rounded-lg bg-primary-100 text-primary-600 flex items-center justify-center flex-shrink-0 group-hover:bg-primary-200 transition-colors">
                   <Icon className="w-5 h-5" />
                 </div>
                 <div>
@@ -534,7 +534,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
               <button
                 type="button"
                 onClick={() => setSelectedLeadType(null)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-primary-100 text-primary-700 hover:bg-primary-200 transition-colors"
               >
                 {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5" />; })()}
                 {leadTypeOptions.find(o => o.value === selectedLeadType)?.label}
@@ -557,7 +557,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 type="text"
                 className={clsx(
                   "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                  errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
                 )}
                 placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietaria)" : "Ex: Joao Silva"}
               />
@@ -570,7 +570,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 type="email"
                 className={clsx(
                   "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                  errors.email ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  errors.email ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
                 )}
                 placeholder="Ex: joao@email.com"
               />
@@ -584,7 +584,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 onChange={handlePhoneChange}
                 className={clsx(
                   "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                  errors.phone ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  errors.phone ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
                 )}
                 placeholder="Ex: (11) 99999-9999"
               />
@@ -597,7 +597,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
                   >
                     {selectedBroker ? (
                       <div className="flex items-center gap-2">
@@ -659,7 +659,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
               <label className="block text-sm font-medium text-slate-700 mb-1">Origem do Lead *</label>
               <select
                 {...register("source")}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none text-slate-900"
               >
                 <option value="Manual">Manual</option>
                 <option value="Site">Site</option>
@@ -675,7 +675,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-50 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
                   >
                     {selectedProperty ? (
                       <span className="truncate">{selectedProperty.title} (ID: {selectedProperty.displayId || selectedProperty.id})</span>
@@ -733,7 +733,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                   type="number"
                   className={clsx(
                     "w-full px-3 py-2 bg-white border rounded-md outline-none transition-all text-slate-900",
-                    errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-slate-200 focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
                   )}
                   placeholder={selectedLeadType === "locacao" ? "Ex: 3000" : "Ex: 500000"}
                 />
@@ -743,7 +743,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
                 <label className="block text-sm font-medium text-slate-700 mb-1">Status Inicial</label>
                 <select
                   {...register("status")}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-slate-900"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-md focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none text-slate-900"
                 >
                   <option value="Novo">Novo</option>
                   <option value="Em Atendimento">Em Atendimento</option>
@@ -763,7 +763,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+              className="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
             >
               Criar Lead
             </button>

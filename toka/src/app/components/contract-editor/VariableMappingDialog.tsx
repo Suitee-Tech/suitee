@@ -64,7 +64,7 @@ export function VariableMappingDialog({
               placeholder="Buscar variável..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-colors"
+              className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 transition-colors"
               autoFocus
             />
           </div>
@@ -92,10 +92,10 @@ export function VariableMappingDialog({
                       <button
                         key={v.key}
                         onClick={() => handleSelect(v.key)}
-                        className="w-full flex items-center justify-between px-5 py-2 hover:bg-indigo-50 transition-colors text-left"
+                        className="w-full flex items-center justify-between px-5 py-2 hover:bg-primary-50 transition-colors text-left"
                       >
                         <div className="flex flex-col gap-0.5 min-w-0">
-                          <span className="font-mono text-xs text-indigo-600 font-medium">{`{{${v.key}}}`}</span>
+                          <span className="font-mono text-xs text-primary-600 font-medium">{`{{${v.key}}}`}</span>
                           <span className="text-[11px] text-slate-500 truncate">{v.label}</span>
                         </div>
                         {v.key === variableKey && (

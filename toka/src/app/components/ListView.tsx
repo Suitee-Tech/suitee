@@ -66,7 +66,7 @@ export function ListView({ leads }: ListViewProps) {
                         className="w-10 h-10 rounded-full object-cover border border-slate-200"
                       />
                       <div>
-                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+                        <div className="font-semibold text-slate-900 group-hover:text-primary-600 transition-colors flex items-center gap-2">
                           {lead.name}
                           {(() => {
                             const { label, icon: Icon, color } = getLeadTypeDetails(lead.leadType);
@@ -85,7 +85,7 @@ export function ListView({ leads }: ListViewProps) {
                   <td className="px-6 py-4 whitespace-nowrap">
                     {assignedAgent ? (
                       <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-indigo-100 flex items-center justify-center text-xs font-bold text-indigo-700">
+                        <div className="w-6 h-6 rounded-full bg-primary-100 flex items-center justify-center text-xs font-bold text-primary-700">
                           {assignedAgent.name.charAt(0)}
                         </div>
                         <span className="text-sm text-slate-700 font-medium">{assignedAgent.name}</span>
@@ -96,11 +96,11 @@ export function ListView({ leads }: ListViewProps) {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center text-sm text-slate-600 hover:text-indigo-600 cursor-pointer">
+                      <div className="flex items-center text-sm text-slate-600 hover:text-primary-600 cursor-pointer">
                         <Mail className="w-3.5 h-3.5 mr-2 text-slate-400" />
                         {lead.email}
                       </div>
-                      <div className="flex items-center text-sm text-slate-600 hover:text-indigo-600 cursor-pointer">
+                      <div className="flex items-center text-sm text-slate-600 hover:text-primary-600 cursor-pointer">
                         <Phone className="w-3.5 h-3.5 mr-2 text-slate-400" />
                         {lead.phone}
                       </div>
@@ -109,7 +109,7 @@ export function ListView({ leads }: ListViewProps) {
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center text-sm text-slate-800 font-medium">
                       {lead.property}
-                      <ExternalLink className="w-3.5 h-3.5 ml-2 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:text-indigo-600" />
+                      <ExternalLink className="w-3.5 h-3.5 ml-2 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:text-primary-600" />
                     </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
@@ -119,8 +119,8 @@ export function ListView({ leads }: ListViewProps) {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium border
-                      ${lead.status === 'Novo' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                        lead.status === 'Em Atendimento' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
+                      ${lead.status === 'Novo' ? 'bg-primary-50 text-primary-700 border-primary-200' :
+                        lead.status === 'Em Atendimento' ? 'bg-primary-50 text-primary-700 border-primary-200' :
                         lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
                         lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700 border-purple-200' :
                         lead.status === 'Em Negociação' ? 'bg-amber-50 text-amber-700 border-amber-200' :
@@ -130,8 +130,8 @@ export function ListView({ leads }: ListViewProps) {
                       }
                     `}>
                       <span className={`w-1.5 h-1.5 rounded-full mr-1.5
-                        ${lead.status === 'Novo' ? 'bg-indigo-500' :
-                          lead.status === 'Em Atendimento' ? 'bg-indigo-500' :
+                        ${lead.status === 'Novo' ? 'bg-primary-500' :
+                          lead.status === 'Em Atendimento' ? 'bg-primary-500' :
                           lead.status === 'Qualificado' ? 'bg-cyan-500' :
                           lead.status === 'Visita Agendada' ? 'bg-purple-500' :
                           lead.status === 'Em Negociação' ? 'bg-amber-500' :

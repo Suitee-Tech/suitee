@@ -112,7 +112,7 @@ export function ReportFilters({
           <Filter className="w-4 h-4 text-slate-400" />
           Filtros Interativos
           {activeCount > 0 && (
-            <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-full">
+            <span className="px-2 py-0.5 bg-primary-100 text-primary-700 text-[10px] font-bold rounded-full">
               {activeCount} ativo{activeCount > 1 ? "s" : ""}
             </span>
           )}
@@ -153,7 +153,7 @@ export function ReportFilters({
                   className={clsx(
                     "w-full flex items-center justify-between gap-2 px-3 py-2 border rounded-lg text-sm transition-colors",
                     filters.agentIds.length > 0
-                      ? "border-indigo-300 bg-indigo-50/50 text-indigo-700"
+                      ? "border-primary-300 bg-primary-50/50 text-primary-700"
                       : isDark
                         ? "border-slate-600 bg-slate-700 text-slate-200 hover:border-slate-500"
                         : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
@@ -185,14 +185,14 @@ export function ReportFilters({
                           className={clsx(
                             "w-full px-3 py-2 text-left text-sm flex items-center gap-2 hover:bg-slate-50 transition-colors",
                             filters.agentIds.includes(agent.id) &&
-                              "bg-indigo-50/50 text-indigo-700 font-bold"
+                              "bg-primary-50/50 text-primary-700 font-bold"
                           )}
                         >
                           <div
                             className={clsx(
                               "w-4 h-4 rounded border flex items-center justify-center transition-colors",
                               filters.agentIds.includes(agent.id)
-                                ? "bg-indigo-600 border-indigo-600 text-white"
+                                ? "bg-primary-600 border-primary-600 text-white"
                                 : "border-slate-300"
                             )}
                           >
@@ -223,7 +223,7 @@ export function ReportFilters({
                   className={clsx(
                     "w-full flex items-center justify-between gap-2 px-3 py-2 border rounded-lg text-sm transition-colors",
                     filters.propertyTypes.length > 0
-                      ? "border-indigo-300 bg-indigo-50/50 text-indigo-700"
+                      ? "border-primary-300 bg-primary-50/50 text-primary-700"
                       : isDark
                         ? "border-slate-600 bg-slate-700 text-slate-200 hover:border-slate-500"
                         : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
@@ -255,14 +255,14 @@ export function ReportFilters({
                           className={clsx(
                             "w-full px-3 py-2 text-left text-sm flex items-center gap-2 hover:bg-slate-50 transition-colors",
                             filters.propertyTypes.includes(t) &&
-                              "bg-indigo-50/50 text-indigo-700 font-bold"
+                              "bg-primary-50/50 text-primary-700 font-bold"
                           )}
                         >
                           <div
                             className={clsx(
                               "w-4 h-4 rounded border flex items-center justify-center transition-colors",
                               filters.propertyTypes.includes(t)
-                                ? "bg-indigo-600 border-indigo-600 text-white"
+                                ? "bg-primary-600 border-primary-600 text-white"
                                 : "border-slate-300"
                             )}
                           >
@@ -297,7 +297,7 @@ export function ReportFilters({
                       className={clsx(
                         "pl-8 pr-3 py-2 border rounded-lg text-sm w-[150px] transition-colors",
                         filters.dateFrom
-                          ? "border-indigo-300 bg-indigo-50/50 text-indigo-700"
+                          ? "border-primary-300 bg-primary-50/50 text-primary-700"
                           : "border-slate-200 text-slate-700 hover:border-slate-300"
                       )}
                     />
@@ -318,7 +318,7 @@ export function ReportFilters({
                       className={clsx(
                         "pl-8 pr-3 py-2 border rounded-lg text-sm w-[150px] transition-colors",
                         filters.dateTo
-                          ? "border-indigo-300 bg-indigo-50/50 text-indigo-700"
+                          ? "border-primary-300 bg-primary-50/50 text-primary-700"
                           : "border-slate-200 text-slate-700 hover:border-slate-300"
                       )}
                     />
@@ -350,7 +350,7 @@ export function ReportFilters({
                     return (
                       <span
                         key={id}
-                        className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-50 text-indigo-700 text-[11px] font-bold rounded-lg border border-indigo-100"
+                        className="inline-flex items-center gap-1 px-2 py-1 bg-primary-50 text-primary-700 text-[11px] font-bold rounded-lg border border-primary-100"
                       >
                         <User className="w-3 h-3" />
                         {agent?.name.split(" ")[0] || id}

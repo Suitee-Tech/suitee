@@ -61,7 +61,7 @@ export function VariableSidebar({
             onClick={onTriggerScan}
             className={cn(
               "p-1.5 rounded-md hover:bg-slate-100 transition-colors text-slate-400 hover:text-slate-600",
-              detection.isScanning && "animate-spin text-indigo-500"
+              detection.isScanning && "animate-spin text-primary-500"
             )}
             title="Re-scan variáveis"
           >
@@ -96,7 +96,7 @@ export function VariableSidebar({
             placeholder="Buscar variável..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-colors"
+            className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 transition-colors"
           />
         </div>
 
@@ -127,7 +127,7 @@ export function VariableSidebar({
               <span className={cn(
                 "text-[10px] font-bold min-w-[18px] h-[18px] rounded-full inline-flex items-center justify-center",
                 activeTab === "documento"
-                  ? "bg-indigo-100 text-indigo-700"
+                  ? "bg-primary-100 text-primary-700"
                   : "bg-slate-200 text-slate-600"
               )}>
                 {detection.allFoundKeys.length}

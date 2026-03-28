@@ -80,7 +80,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
               <label className="block text-sm font-medium text-slate-700 mb-1">Cliente / Lead</label>
               <select
                 {...register("client", { required: "Nome do cliente é obrigatório" })}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-transparent text-sm"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
               >
                 <option value="">Selecione um cliente</option>
                 {leads.map((lead) => (
@@ -96,7 +96,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
               <label className="block text-sm font-medium text-slate-700 mb-1">Imóvel</label>
               <select
                 {...register("property", { required: "Imóvel é obrigatório" })}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-transparent text-sm"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
               >
                 <option value="">Selecione um imóvel</option>
                 {properties.map((property) => (
@@ -113,7 +113,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
                 <label className="block text-sm font-medium text-slate-700 mb-1">Tipo</label>
                 <select
                   {...register("type")}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-transparent text-sm"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
                 >
                   <option value="Venda">Venda</option>
                   <option value="Locação">Locação</option>
@@ -125,7 +125,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
                 <input
                   type="number"
                   {...register("value", { required: true, valueAsNumber: true, min: 0 })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-transparent text-sm"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
                 />
               </div>
             </div>
@@ -134,7 +134,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
               <label className="block text-sm font-medium text-slate-700 mb-1">Estágio</label>
               <select
                 {...register("stage")}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:border-transparent text-sm"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
               >
                 <option value="Em Negociação">Em Negociação</option>
                 <option value="Proposta">Proposta</option>
@@ -155,7 +155,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+              className="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
             >
               {dealToEdit ? 'Salvar Alterações' : 'Criar Negócio'}
             </button>

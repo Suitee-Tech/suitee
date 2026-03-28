@@ -292,7 +292,7 @@ export function Rentals() {
         renderHeader={({ expandButton, closeButton }) => (
           <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between z-10 flex-shrink-0">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-indigo-50 text-indigo-700 rounded-lg">
+              <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
                 {activeModal === 'cobrancas' ? <Settings className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
               </div>
               <div>
@@ -334,20 +334,20 @@ export function Rentals() {
                       <section>
                         <h3 className="text-sm font-bold text-slate-900 mb-4">Valores e Vencimento</h3>
                         <div className="grid grid-cols-2 gap-4">
-                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Valor do Aluguel (R$)</label><input type="text" defaultValue={selectedContract.value} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /></div>
-                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Dia de Vencimento</label><input type="number" defaultValue="5" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /></div>
-                          <div className="col-span-2"><label className="block text-xs font-medium text-slate-700 mb-1">Emitir cobranca com antecedencia (dias)</label><input type="number" defaultValue="5" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Quantos dias antes do vencimento a cobranca sera emitida</p></div>
+                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Valor do Aluguel (R$)</label><input type="text" defaultValue={selectedContract.value} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /></div>
+                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Dia de Vencimento</label><input type="number" defaultValue="5" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /></div>
+                          <div className="col-span-2"><label className="block text-xs font-medium text-slate-700 mb-1">Emitir cobranca com antecedencia (dias)</label><input type="number" defaultValue="5" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Quantos dias antes do vencimento a cobranca sera emitida</p></div>
                         </div>
                       </section>
                       <section>
                         <h3 className="text-sm font-bold text-slate-900 mb-4">Taxas e Encargos</h3>
                         <div className="grid grid-cols-2 gap-4">
-                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Taxa de Administracao (%)</label><input type="number" defaultValue="8" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Percentual cobrado pela gestao do contrato</p></div>
-                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Multa por Atraso (%)</label><input type="number" defaultValue="2" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Percentual aplicado sobre o valor em atraso</p></div>
-                          <div className="col-span-2"><label className="block text-xs font-medium text-slate-700 mb-1">Juros por Atraso (% ao mes)</label><input type="number" defaultValue="1" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Juros mensais aplicados sobre o valor em atraso</p></div>
+                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Taxa de Administracao (%)</label><input type="number" defaultValue="8" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Percentual cobrado pela gestao do contrato</p></div>
+                          <div><label className="block text-xs font-medium text-slate-700 mb-1">Multa por Atraso (%)</label><input type="number" defaultValue="2" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Percentual aplicado sobre o valor em atraso</p></div>
+                          <div className="col-span-2"><label className="block text-xs font-medium text-slate-700 mb-1">Juros por Atraso (% ao mes)</label><input type="number" defaultValue="1" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /><p className="text-[10px] text-slate-400 mt-1">Juros mensais aplicados sobre o valor em atraso</p></div>
                         </div>
                       </section>
-                      <div className="flex justify-end pt-4"><button className="px-6 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">Salvar Configuracoes</button></div>
+                      <div className="flex justify-end pt-4"><button className="px-6 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm">Salvar Configuracoes</button></div>
                     </div>
                   )}
                   {settingsTab === 'pagamento' && (
@@ -359,14 +359,14 @@ export function Rentals() {
                           <button className="px-4 py-2 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 flex items-center gap-2 transition-colors"><Settings className="w-4 h-4" /> Configurar Pagamento</button>
                         </div>
                       ))}
-                      <div className="bg-indigo-50 border border-indigo-100 p-4 rounded-xl mt-6"><h4 className="text-sm font-bold text-indigo-600 flex items-center gap-2 mb-1"><Zap className="w-4 h-4" /> Como funciona o pagamento automatico?</h4><p className="text-xs text-indigo-700 leading-relaxed">As contas serao pagas automaticamente pela conta vinculada na data de vencimento. Voce recebera notificacoes sobre cada pagamento realizado.</p></div>
+                      <div className="bg-primary-50 border border-primary-100 p-4 rounded-xl mt-6"><h4 className="text-sm font-bold text-primary-600 flex items-center gap-2 mb-1"><Zap className="w-4 h-4" /> Como funciona o pagamento automatico?</h4><p className="text-xs text-primary-700 leading-relaxed">As contas serao pagas automaticamente pela conta vinculada na data de vencimento. Voce recebera notificacoes sobre cada pagamento realizado.</p></div>
                     </div>
                   )}
                   {settingsTab === 'regua' && (
                     <div className="space-y-4">
                       <div className="flex items-center justify-between mb-6">
                         <p className="text-sm text-slate-500">Configure quando e como os inquilinos serao notificados sobre suas cobrancas.</p>
-                        <button className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2"><Plus className="w-4 h-4" /> Nova Regra</button>
+                        <button className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors flex items-center gap-2"><Plus className="w-4 h-4" /> Nova Regra</button>
                       </div>
                       {[
                         { title: '1 dia de atraso', badge: 'Apos o vencimento', days: '1 dia', desc: 'Ola {tenant_name}, sua cobranca de {amount} venceu ontem ({due_date}). Multa e juros foram aplicados. Valor atualizado: {total_amount}.' },
@@ -386,7 +386,7 @@ export function Rentals() {
                             <p className="text-xs text-slate-500 leading-relaxed pr-8">{rule.desc}</p>
                           </div>
                           <div className="flex flex-col items-end justify-between border-l border-slate-100 pl-4">
-                            <div className="w-10 h-6 bg-indigo-600 rounded-full relative cursor-pointer shadow-inner"><div className="absolute right-1 top-1 w-4 h-4 bg-white rounded-full shadow"></div></div>
+                            <div className="w-10 h-6 bg-primary-600 rounded-full relative cursor-pointer shadow-inner"><div className="absolute right-1 top-1 w-4 h-4 bg-white rounded-full shadow"></div></div>
                             <div className="flex items-center gap-2 mt-4">
                               <button className="p-1.5 text-slate-400 hover:text-slate-600"><Bell className="w-4 h-4" /></button>
                               <button className="p-1.5 text-red-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
@@ -402,19 +402,19 @@ export function Rentals() {
                   <div className="grid grid-cols-2 gap-6 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                     <div><p className="text-xs text-slate-500 mb-1">Valor Atual:</p><p className="text-lg font-bold text-slate-900">{formatCurrency(selectedContract.value)}</p></div>
                     <div className="text-right"><p className="text-xs text-slate-500 mb-1">Indice:</p><p className="text-lg font-bold text-slate-900">{selectedContract.index}</p></div>
-                    <div className="col-span-2 pt-4 border-t border-slate-100 flex justify-between items-center"><span className="font-bold text-indigo-600">Novo Valor:</span><span className="text-2xl font-bold text-indigo-600">R$ 0,00</span></div>
+                    <div className="col-span-2 pt-4 border-t border-slate-100 flex justify-between items-center"><span className="font-bold text-primary-600">Novo Valor:</span><span className="text-2xl font-bold text-primary-600">R$ 0,00</span></div>
                   </div>
                   <div className="space-y-4">
-                    <div><label className="block text-sm font-medium text-slate-900 mb-1">Indice de Reajuste *</label><div className="relative"><select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none transition-all"><option>{selectedContract.index}</option><option>IPCA</option><option>INPC</option></select><ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" /></div></div>
+                    <div><label className="block text-sm font-medium text-slate-900 mb-1">Indice de Reajuste *</label><div className="relative"><select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none transition-all"><option>{selectedContract.index}</option><option>IPCA</option><option>INPC</option></select><ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" /></div></div>
                     <div className="grid grid-cols-2 gap-4">
-                      <div><label className="block text-sm font-medium text-slate-900 mb-1">Percentual do Indice *</label><input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /></div>
-                      <div><label className="block text-sm font-medium text-slate-900 mb-1">Data Base *</label><div className="relative"><input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all" /><Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" /></div></div>
+                      <div><label className="block text-sm font-medium text-slate-900 mb-1">Percentual do Indice *</label><input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /></div>
+                      <div><label className="block text-sm font-medium text-slate-900 mb-1">Data Base *</label><div className="relative"><input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /><Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" /></div></div>
                     </div>
-                    <div><label className="block text-sm font-medium text-slate-900 mb-1">Observacoes</label><textarea rows={4} placeholder="Informacoes adicionais sobre o reajuste..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none transition-all"></textarea></div>
+                    <div><label className="block text-sm font-medium text-slate-900 mb-1">Observacoes</label><textarea rows={4} placeholder="Informacoes adicionais sobre o reajuste..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none transition-all"></textarea></div>
                   </div>
                   <div className="flex gap-4 pt-4">
                     <button onClick={() => setActiveModal('none')} className="flex-1 py-3 bg-white border border-slate-200 text-slate-700 font-bold rounded-xl hover:bg-slate-50 transition-colors">Cancelar</button>
-                    <button className="flex-1 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md">Aplicar Reajuste</button>
+                    <button className="flex-1 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md">Aplicar Reajuste</button>
                   </div>
                 </div>
               )}
@@ -428,14 +428,14 @@ export function Rentals() {
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Building2 className="w-5 h-5 text-indigo-600" /> Informacoes do Imovel</h3>
+          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Building2 className="w-5 h-5 text-primary-600" /> Informacoes do Imovel</h3>
           <div className="space-y-4">
             <div className="flex items-start gap-3"><MapPin className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500 mb-1">Endereco</p><p className="text-sm font-bold text-slate-900">{selectedContract.property_title}</p></div></div>
             <div className="flex items-start gap-3"><DollarSign className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500 mb-1">Valor Mensal</p><p className="text-sm font-bold text-slate-900">{formatCurrency(selectedContract.value)}</p></div></div>
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Calendar className="w-5 h-5 text-indigo-600" /> Periodo do Contrato</h3>
+          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Calendar className="w-5 h-5 text-primary-600" /> Periodo do Contrato</h3>
           <div className="grid grid-cols-2 gap-6 mb-6">
             <div><p className="text-xs text-slate-500 mb-1">Inicio</p><p className="text-sm font-bold text-slate-900">{selectedContract.start_date ? new Date(selectedContract.start_date).toLocaleDateString('pt-BR') : 'N/A'}</p></div>
             <div><p className="text-xs text-slate-500 mb-1">Termino</p><p className="text-sm font-bold text-slate-900">{selectedContract.end_date ? new Date(selectedContract.end_date).toLocaleDateString('pt-BR') : 'N/A'}</p></div>
@@ -446,7 +446,7 @@ export function Rentals() {
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><User className="w-5 h-5 text-indigo-600" /> Inquilino</h3>
+          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><User className="w-5 h-5 text-primary-600" /> Inquilino</h3>
           <div className="space-y-4">
             <div><p className="text-xs text-slate-500 mb-1">Nome</p><p className="text-sm font-bold text-slate-900">{selectedContract.client}</p></div>
             <div className="flex items-center gap-2 text-sm text-slate-600"><Mail className="w-4 h-4 text-slate-400" /> {selectedContract.client_email || 'Não informado'}</div>
@@ -455,7 +455,7 @@ export function Rentals() {
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Crown className="w-5 h-5 text-indigo-600" /> Proprietario</h3>
+          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><Crown className="w-5 h-5 text-primary-600" /> Proprietario</h3>
           <div className="space-y-4">
             <div><p className="text-xs text-slate-500 mb-1">Nome</p><p className="text-sm font-bold text-slate-900">{selectedContract.owner_name || 'Não informado'}</p></div>
             <div className="flex items-center gap-2 text-sm text-slate-600"><Mail className="w-4 h-4 text-slate-400" /> {selectedContract.owner_email || 'Não informado'}</div>
@@ -465,7 +465,7 @@ export function Rentals() {
         </div>
         {/* Garantia */}
         <div className="md:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><ShieldCheck className="w-5 h-5 text-indigo-600" /> Garantia Locaticia</h3>
+          <h3 className="text-base font-bold text-slate-900 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100"><ShieldCheck className="w-5 h-5 text-primary-600" /> Garantia Locaticia</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             <div><p className="text-xs text-slate-500 mb-1">Tipo de Garantia</p><p className="text-sm font-bold text-slate-900">{selectedContract.guarantee_type || 'Não informada'}</p></div>
             <div><p className="text-xs text-slate-500 mb-1">Valor Depositado</p><p className="text-sm font-bold text-slate-900">{selectedContract.guarantee_value ? formatCurrency(selectedContract.guarantee_value) : 'N/A'}</p></div>
@@ -489,7 +489,7 @@ export function Rentals() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
           <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600"><DollarSign className="w-5 h-5" /></div>
+            <div className="p-2 rounded-lg bg-primary-50 text-primary-600"><DollarSign className="w-5 h-5" /></div>
             <h3 className="text-sm font-medium text-slate-500">Aluguel Vigente</h3>
           </div>
           <p className="text-2xl font-bold text-slate-900">{formatCurrency(selectedContract.value)}</p>
@@ -520,7 +520,7 @@ export function Rentals() {
       {/* Chart */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex items-center justify-between mb-6">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2"><BarChart3 className="w-5 h-5 text-indigo-600" /> Fluxo Financeiro - Ultimos 6 meses</h3>
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2"><BarChart3 className="w-5 h-5 text-primary-600" /> Fluxo Financeiro - Ultimos 6 meses</h3>
           <button className="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Exportar</button>
         </div>
         <RC height={280}>
@@ -540,7 +540,7 @@ export function Rentals() {
       {/* Recent Transactions */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-6 border-b border-slate-200 bg-slate-50/50">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2"><Wallet className="w-5 h-5 text-indigo-600" /> Resumo de Pagamentos Recentes</h3>
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2"><Wallet className="w-5 h-5 text-primary-600" /> Resumo de Pagamentos Recentes</h3>
         </div>
         <div className="divide-y divide-slate-100">
           {charges.filter(c => c.status === 'Pago').slice(0, 5).map(charge => (
@@ -569,7 +569,7 @@ export function Rentals() {
           <h3 className="text-base font-bold text-slate-900">Contas de Consumo Vinculadas</h3>
           <p className="text-sm text-slate-500 mt-1">Gerencie todas as contas de consumo associadas a este contrato</p>
         </div>
-        <button className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Vincular Conta</button>
+        <button className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Vincular Conta</button>
       </div>
 
       {/* Summary Cards */}
@@ -594,12 +594,12 @@ export function Rentals() {
       {/* Account Cards */}
       <div className="space-y-3">
         {MOCK_UTILITY_ACCOUNTS.map(account => (
-          <div key={account.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:border-indigo-200 transition-colors">
+          <div key={account.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:border-primary-200 transition-colors">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-4">
                 <div className={clsx(
                   "w-11 h-11 rounded-xl flex items-center justify-center shrink-0",
-                  account.status === 'Pendente' ? "bg-red-50 text-red-600" : "bg-indigo-50 text-indigo-600"
+                  account.status === 'Pendente' ? "bg-red-50 text-red-600" : "bg-primary-50 text-primary-600"
                 )}>
                   {UTILITY_ICONS[account.icon]}
                 </div>
@@ -623,8 +623,8 @@ export function Rentals() {
                 <p className="text-lg font-bold text-slate-900">{formatCurrency(account.value)}</p>
                 <p className="text-[10px] text-slate-400 mt-1">Prox. Venc: {account.nextDue}</p>
                 <div className="flex items-center gap-1.5 mt-2 justify-end">
-                  <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"><Eye className="w-3.5 h-3.5" /></button>
-                  <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"><Settings className="w-3.5 h-3.5" /></button>
+                  <button className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"><Eye className="w-3.5 h-3.5" /></button>
+                  <button className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"><Settings className="w-3.5 h-3.5" /></button>
                   <button className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               </div>
@@ -646,7 +646,7 @@ export function Rentals() {
         </div>
         <div className="flex items-center gap-3">
           <button className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2"><Send className="w-4 h-4" /> Enviar Lembrete</button>
-          <button onClick={() => setActiveModal('novaCobranca')} className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Nova Cobranca</button>
+          <button onClick={() => setActiveModal('novaCobranca')} className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Nova Cobranca</button>
         </div>
       </div>
 
@@ -675,7 +675,7 @@ export function Rentals() {
         {['Todos', 'Pago', 'A Vencer', 'Em Atraso'].map(filter => (
           <button key={filter} onClick={() => setChargeFilter(filter)} className={clsx(
             "px-3 py-1.5 text-xs font-bold rounded-lg transition-all border",
-            chargeFilter === filter ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            chargeFilter === filter ? "bg-primary-600 text-white border-primary-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
           )}>
             {filter} {filter !== 'Todos' && `(${charges.filter(c => c.status === filter).length})`}
           </button>
@@ -721,7 +721,7 @@ export function Rentals() {
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
                       {charge.status === 'Pago' ? (
-                        <button className="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded hover:bg-indigo-50 transition-colors">Ver Recibo</button>
+                        <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Ver Recibo</button>
                       ) : charge.status === 'Em Atraso' ? (
                         <>
                           <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-emerald-600 hover:text-emerald-800 px-2 py-1 rounded hover:bg-emerald-50 transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
@@ -729,7 +729,7 @@ export function Rentals() {
                         </>
                       ) : (
                         <>
-                          <button className="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded hover:bg-indigo-50 transition-colors">Gerar Boleto</button>
+                          <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Gerar Boleto</button>
                           <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-emerald-600 hover:text-emerald-800 px-2 py-1 rounded hover:bg-emerald-50 transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
                         </>
                       )}
@@ -764,24 +764,24 @@ export function Rentals() {
           </div>
           <div className="flex items-center gap-3">
             <button className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors shadow-sm flex items-center gap-2"><Download className="w-4 h-4" /> Exportar Extrato</button>
-            <button onClick={() => setActiveModal('novoRepasse')} className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Novo Repasse</button>
+            <button onClick={() => setActiveModal('novoRepasse')} className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Novo Repasse</button>
           </div>
         </div>
 
         {/* Next Repasse Card */}
         {nextRepasse && (
-          <div className="bg-gradient-to-r from-indigo-600 to-indigo-700 rounded-2xl p-6 text-white shadow-lg">
+          <div className="bg-gradient-to-r from-primary-600 to-primary-700 rounded-2xl p-6 text-white shadow-lg">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
-                <p className="text-indigo-200 text-xs font-medium mb-1">Proximo Repasse - {nextRepasse.month}</p>
+                <p className="text-primary-200 text-xs font-medium mb-1">Proximo Repasse - {nextRepasse.month}</p>
                 <p className="text-3xl font-bold">{formatCurrency(nextRepasse.netRepasse)}</p>
-                <div className="flex flex-wrap gap-4 mt-3 text-xs text-indigo-200">
+                <div className="flex flex-wrap gap-4 mt-3 text-xs text-primary-200">
                   <span>Aluguel Bruto: {formatCurrency(nextRepasse.grossRent)}</span>
                   <span>Taxa Admin: -{formatCurrency(nextRepasse.adminFee)}</span>
                   <span>Deducoes: -{formatCurrency(nextRepasse.utilityDeductions + nextRepasse.maintenanceDeductions)}</span>
                 </div>
               </div>
-              <button onClick={() => handleProcessRepasse(nextRepasse.id)} className="px-6 py-3 bg-white text-indigo-700 font-bold rounded-xl hover:bg-indigo-50 transition-colors shadow-md flex items-center gap-2">
+              <button onClick={() => handleProcessRepasse(nextRepasse.id)} className="px-6 py-3 bg-white text-primary-700 font-bold rounded-xl hover:bg-primary-50 transition-colors shadow-md flex items-center gap-2">
                 <Banknote className="w-5 h-5" /> Processar Repasse
               </button>
             </div>
@@ -790,7 +790,7 @@ export function Rentals() {
 
         {/* Repasse Breakdown (Demonstrativo) */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-          <h4 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2"><Receipt className="w-4 h-4 text-indigo-600" /> Demonstrativo de Repasse - {nextRepasse?.month || 'Mensal'}</h4>
+          <h4 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2"><Receipt className="w-4 h-4 text-primary-600" /> Demonstrativo de Repasse - {nextRepasse?.month || 'Mensal'}</h4>
           <div className="space-y-3">
             <div className="flex justify-between items-center py-2"><span className="text-sm text-slate-600">Aluguel Bruto</span><span className="text-sm font-bold text-slate-900">{formatCurrency(nextRepasse?.grossRent || selectedContract?.value || 0)}</span></div>
             <div className="flex justify-between items-center py-2 text-red-600"><span className="text-sm">(-) Taxa de Administracao (8%)</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.adminFee || 0)}</span></div>
@@ -806,7 +806,7 @@ export function Rentals() {
         {/* History Table */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-200 bg-slate-50/50">
-            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2"><Wallet className="w-4 h-4 text-indigo-600" /> Historico de Repasses</h4>
+            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2"><Wallet className="w-4 h-4 text-primary-600" /> Historico de Repasses</h4>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm whitespace-nowrap">
@@ -841,7 +841,7 @@ export function Rentals() {
                     <td className="px-6 py-4 text-right">
                       {rep.status === 'Processado' ? (
                         <div className="flex items-center justify-end gap-1.5">
-                          <button className="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded hover:bg-indigo-50 transition-colors">Comprovante</button>
+                          <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Comprovante</button>
                           <button className="text-xs font-bold text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-50 transition-colors flex items-center gap-1"><Download className="w-3 h-3" /> PDF</button>
                         </div>
                       ) : (
@@ -887,7 +887,7 @@ export function Rentals() {
               className="px-4 py-2 border border-slate-200 text-slate-700 bg-white text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2"
             ><History className="w-4 h-4" /> Historico</button>
             <button className="px-4 py-2 border border-red-200 text-red-600 bg-red-50 text-sm font-bold rounded-lg hover:bg-red-100 transition-colors flex items-center gap-2"><X className="w-4 h-4" /> Encerrar</button>
-            <button className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> Editar</button>
+            <button className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> Editar</button>
           </div>
         </div>
 
@@ -954,7 +954,7 @@ export function Rentals() {
               <div className="flex flex-wrap items-center gap-3">
                 <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"><Droplet className="w-4 h-4" /> Registrar Conta</button>
                 <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"><FileText className="w-4 h-4" /> Gerar Repasse</button>
-                <button className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> Novo Contrato</button>
+                <button className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> Novo Contrato</button>
               </div>
             </div>
           </div>
@@ -962,15 +962,15 @@ export function Rentals() {
           <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
             {/* KPIs */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-indigo-200 transition-colors">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
                 <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><Calendar className="w-6 h-6 text-slate-500" /></div>
                 <div><p className="text-sm font-medium text-slate-500 mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-slate-900">68</h2></div>
               </div>
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-indigo-200 transition-colors">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
                 <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><DollarSign className="w-6 h-6 text-slate-500" /></div>
                 <div><p className="text-sm font-medium text-slate-500 mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-slate-900">R$ 287,5K</h2><span className="text-xs font-bold text-emerald-600 flex items-center"><TrendingUp className="w-3 h-3 mr-0.5" /> 12,3%</span></div></div>
               </div>
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-indigo-200 transition-colors">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
                 <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><Clock className="w-6 h-6 text-slate-500" /></div>
                 <div><p className="text-sm font-medium text-slate-500 mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-slate-900">12</h2></div>
               </div>
@@ -984,7 +984,7 @@ export function Rentals() {
                 <div className="p-4 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between bg-slate-50/50">
                   <div className="relative flex-1 min-w-[280px] max-w-md">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input type="text" placeholder="Buscar por inquilino ou imovel..." className="w-full pl-9 pr-4 py-2 bg-slate-100 border-transparent rounded-xl text-sm focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 outline-none transition-all" />
+                    <input type="text" placeholder="Buscar por inquilino ou imovel..." className="w-full pl-9 pr-4 py-2 bg-slate-100 border-transparent rounded-xl text-sm focus:bg-white focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 outline-none transition-all" />
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="flex items-center gap-2">
@@ -1032,7 +1032,7 @@ export function Rentals() {
                           <td className="px-6 py-4">
                             <div className={clsx(
                               "w-8 h-8 rounded-lg flex items-center justify-center",
-                              contract.type === 'venda' ? "bg-emerald-50 text-emerald-700" : "bg-indigo-50 text-indigo-700"
+                              contract.type === 'venda' ? "bg-emerald-50 text-emerald-700" : "bg-primary-50 text-primary-700"
                             )}>
                               {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
                             </div>
@@ -1056,18 +1056,18 @@ export function Rentals() {
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-1.5">
                               <span className="text-xs font-bold text-slate-700">{contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
-                              {contract.autoIndex && <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">Auto</span>}
+                              {contract.autoIndex && <span className="text-[10px] font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
                             </div>
                           </td>
                           <td className="px-6 py-4"><span className="text-sm text-slate-600">{contract.nextAdjustment || '-'}</span></td>
                           <td className="px-6 py-4"><span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold uppercase tracking-wider rounded-md border border-emerald-100">{contract.status}</span></td>
                           <td className="px-6 py-4">
                             <div className="flex items-center justify-end gap-2">
-                              <button onClick={() => openModal('cobrancas', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><Settings className="w-3.5 h-3.5" /> Cobrancas</button>
+                              <button onClick={() => openModal('cobrancas', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><Settings className="w-3.5 h-3.5" /> Cobrancas</button>
                               {contract.type === 'locacao' && (
-                                <button onClick={() => openModal('reajuste', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</button>
+                                <button onClick={() => openModal('reajuste', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</button>
                               )}
-                              <button onClick={() => viewDetail(contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors"><Eye className="w-3.5 h-3.5" /> Ver</button>
+                              <button onClick={() => viewDetail(contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><Eye className="w-3.5 h-3.5" /> Ver</button>
                             </div>
                           </td>
                         </tr>

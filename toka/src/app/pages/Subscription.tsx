@@ -136,14 +136,14 @@ export function Subscription() {
       current: leads.length, 
       limit: currentPlan.limits.leads, 
       percent: Math.min(100, (leads.length / currentPlan.limits.leads) * 100),
-      color: "bg-indigo-600"
+      color: "bg-primary-600"
     },
     { 
       label: "Imóveis Cadastrados", 
       current: properties.length, 
       limit: currentPlan.limits.properties, 
       percent: Math.min(100, (properties.length / currentPlan.limits.properties) * 100),
-      color: "bg-indigo-500"
+      color: "bg-primary-500"
     },
     { 
       label: "Usuários Ativos", 
@@ -164,7 +164,7 @@ export function Subscription() {
             <h1 className="text-3xl font-bold tracking-tight text-slate-900">Assinatura e Consumo</h1>
             <p className="text-slate-500 mt-1">Gerencie seu plano atual, acompanhe o uso dos recursos e visualize faturas.</p>
           </div>
-          <div className="flex items-center gap-2 bg-indigo-50 text-indigo-700 px-4 py-2 rounded-lg border border-indigo-100">
+          <div className="flex items-center gap-2 bg-primary-50 text-primary-700 px-4 py-2 rounded-lg border border-primary-100">
             <Crown className="w-5 h-5" />
             <span className="font-semibold">Plano Atual: {currentPlan.name}</span>
           </div>
@@ -181,7 +181,7 @@ export function Subscription() {
           >
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Zap className="w-5 h-5 text-indigo-600" />
+                <Zap className="w-5 h-5 text-primary-600" />
                 Consumo do Mês
               </h2>
               <span className="text-sm text-slate-500">Renova em 1 de Julho</span>
@@ -220,26 +220,26 @@ export function Subscription() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            className="bg-indigo-900 rounded-xl border border-indigo-800 p-6 shadow-sm text-white flex flex-col justify-between"
+            className="bg-primary-900 rounded-xl border border-primary-800 p-6 shadow-sm text-white flex flex-col justify-between"
           >
             <div>
-              <div className="flex items-center gap-2 text-indigo-200 mb-4">
+              <div className="flex items-center gap-2 text-primary-200 mb-4">
                 <CreditCard className="w-5 h-5" />
                 <h2 className="text-lg font-medium">Próxima Fatura</h2>
               </div>
               <div className="text-4xl font-bold mb-1">R$ 499,00</div>
-              <p className="text-indigo-200 text-sm">Vencimento: 01/07/2023</p>
+              <p className="text-primary-200 text-sm">Vencimento: 01/07/2023</p>
             </div>
             
             <div className="mt-8 space-y-4">
-              <div className="bg-indigo-800/50 rounded-lg p-3 flex items-start gap-3">
-                <div className="mt-0.5"><CheckCircle2 className="w-4 h-4 text-indigo-300" /></div>
+              <div className="bg-primary-800/50 rounded-lg p-3 flex items-start gap-3">
+                <div className="mt-0.5"><CheckCircle2 className="w-4 h-4 text-primary-300" /></div>
                 <div>
                   <p className="text-sm font-medium">Cartão Final 4092</p>
-                  <p className="text-xs text-indigo-300">Mastercard</p>
+                  <p className="text-xs text-primary-300">Mastercard</p>
                 </div>
               </div>
-              <button className="w-full py-2 bg-white text-indigo-900 rounded-lg font-medium hover:bg-indigo-50 transition-colors text-sm">
+              <button className="w-full py-2 bg-white text-primary-900 rounded-lg font-medium hover:bg-primary-50 transition-colors text-sm">
                 Alterar Método de Pagamento
               </button>
             </div>
@@ -256,7 +256,7 @@ export function Subscription() {
         >
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-lg font-semibold flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-indigo-600" />
+              <TrendingUp className="w-5 h-5 text-primary-600" />
               Evolução de Consumo
             </h2>
           </div>
@@ -318,10 +318,10 @@ export function Subscription() {
             {PLANS.map((plan, idx) => (
               <div 
                 key={plan.id} 
-                className={`relative flex flex-col bg-white rounded-2xl border ${plan.recommended ? 'border-indigo-600 shadow-md ring-1 ring-indigo-600' : 'border-slate-200'} p-6 transition-transform hover:-translate-y-1 duration-300`}
+                className={`relative flex flex-col bg-white rounded-2xl border ${plan.recommended ? 'border-primary-600 shadow-md ring-1 ring-primary-600' : 'border-slate-200'} p-6 transition-transform hover:-translate-y-1 duration-300`}
               >
                 {plan.recommended && (
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-indigo-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-primary-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
                     Mais Popular
                   </div>
                 )}
@@ -352,7 +352,7 @@ export function Subscription() {
                 <ul className="space-y-3 mb-8 flex-1">
                   {plan.features.map((feature, fIdx) => (
                     <li key={fIdx} className="flex items-start gap-3 text-sm text-slate-700">
-                      <Check className="w-5 h-5 text-indigo-600 shrink-0" />
+                      <Check className="w-5 h-5 text-primary-600 shrink-0" />
                       <span>{feature}</span>
                     </li>
                   ))}
@@ -363,7 +363,7 @@ export function Subscription() {
                     plan.current 
                       ? 'bg-slate-100 text-slate-500 cursor-not-allowed' 
                       : plan.recommended 
-                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm' 
+                        ? 'bg-primary-600 hover:bg-primary-700 text-white shadow-sm' 
                         : 'bg-white border border-slate-200 hover:border-slate-300 text-slate-900 hover:bg-slate-50'
                   }`}
                   disabled={plan.current}
@@ -384,10 +384,10 @@ export function Subscription() {
         >
           <div className="p-6 border-b border-slate-200 flex items-center justify-between">
             <h2 className="text-lg font-semibold flex items-center gap-2">
-              <FileText className="w-5 h-5 text-indigo-600" />
+              <FileText className="w-5 h-5 text-primary-600" />
               Histórico de Faturas
             </h2>
-            <button className="text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors">
+            <button className="text-sm font-medium text-primary-600 hover:text-primary-800 transition-colors">
               Ver todas
             </button>
           </div>
@@ -415,7 +415,7 @@ export function Subscription() {
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <a href={inv.pdf} className="text-indigo-600 hover:text-indigo-800 font-medium">Download PDF</a>
+                      <a href={inv.pdf} className="text-primary-600 hover:text-primary-800 font-medium">Download PDF</a>
                     </td>
                   </tr>
                 ))}

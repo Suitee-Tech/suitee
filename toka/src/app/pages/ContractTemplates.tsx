@@ -460,7 +460,7 @@ export function ContractTemplates() {
                 <div className="h-5 w-px bg-slate-200" />
                 <button
                   onClick={handleSaveTemplate}
-                  className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center gap-1.5 shadow-sm"
+                  className="px-4 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 transition-colors flex items-center gap-1.5 shadow-sm"
                 >
                   <Save className="w-4 h-4" /> Salvar
                 </button>
@@ -490,7 +490,7 @@ export function ContractTemplates() {
                 <div className="flex justify-center min-h-full py-6 px-4">
                   <div className={`w-full max-w-[850px] bg-white rounded-lg shadow-md min-h-full transition-all duration-150 ${
                     isDraggingOverEditor
-                      ? "ring-2 ring-indigo-400 ring-offset-2 border border-indigo-300 shadow-lg shadow-indigo-100"
+                      ? "ring-2 ring-primary-400 ring-offset-2 border border-primary-300 shadow-lg shadow-primary-100"
                       : "border border-slate-200"
                   }`}>
                     <SuperDocEditor
@@ -527,7 +527,7 @@ export function ContractTemplates() {
         </div>
         <button
           onClick={handleCreateNew}
-          className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+          className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
         >
           <Plus className="w-4 h-4" /> Novo Modelo
         </button>
@@ -543,7 +543,7 @@ export function ContractTemplates() {
           action={
             <button
                 onClick={handleCreateNew}
-                className="px-4 py-2 bg-indigo-50 text-indigo-700 font-medium text-sm rounded-lg hover:bg-indigo-100 transition-colors"
+                className="px-4 py-2 bg-primary-50 text-primary-700 font-medium text-sm rounded-lg hover:bg-primary-100 transition-colors"
             >
                 Criar Modelo
             </button>
@@ -555,11 +555,11 @@ export function ContractTemplates() {
           {(templates || []).map(tpl => (
             <div key={tpl.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 flex flex-col hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between mb-4">
-                <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                   <FileText className="w-6 h-6" />
                 </div>
                 <div className="flex gap-1">
-                  <button onClick={() => handleDuplicate(tpl)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Duplicar">
+                  <button onClick={() => handleDuplicate(tpl)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Duplicar">
                     <Copy className="w-4 h-4" />
                   </button>
                   <button onClick={() => handleEdit(tpl)} className="p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors" title="Editar">

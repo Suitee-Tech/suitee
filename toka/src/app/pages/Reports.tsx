@@ -82,7 +82,7 @@ const PERIODS = [
 ];
 
 const COLORS = {
-  indigo: "#6366f1",
+  primary: "#6366f1",
   emerald: "#10b981",
   amber: "#f59e0b",
   rose: "#f43f5e",
@@ -94,7 +94,7 @@ const COLORS = {
   pink: "#ec4899",
 };
 
-const PIE_COLORS = [COLORS.indigo, COLORS.emerald, COLORS.amber, COLORS.rose, COLORS.sky, COLORS.violet, COLORS.teal, COLORS.orange];
+const PIE_COLORS = [COLORS.primary, COLORS.emerald, COLORS.amber, COLORS.rose, COLORS.sky, COLORS.violet, COLORS.teal, COLORS.orange];
 
 function currency(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 });
@@ -445,7 +445,7 @@ export function Reports() {
 
   const leadFunnelData = useMemo(() => {
     const stages = [
-      { name: "Novo", value: analytics.leadsByStatus["Novo"] || 0, fill: COLORS.indigo },
+      { name: "Novo", value: analytics.leadsByStatus["Novo"] || 0, fill: COLORS.primary },
       { name: "Em Atendimento", value: analytics.leadsByStatus["Em Atendimento"] || 0, fill: COLORS.sky },
       { name: "Qualificado", value: analytics.leadsByStatus["Qualificado"] || 0, fill: COLORS.teal },
       { name: "Visita Agendada", value: analytics.leadsByStatus["Visita Agendada"] || 0, fill: COLORS.emerald },
@@ -571,7 +571,7 @@ export function Reports() {
           sublabel: l.property,
           value: currency(l.budget),
           status: l.status,
-          statusColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
+          statusColor: "bg-primary-50 text-primary-700 border-primary-200",
         })),
       });
     },
@@ -746,7 +746,7 @@ export function Reports() {
           <div>
             <div className="flex items-center gap-3 mb-1">
               <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Relatorios</h1>
-              <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full border border-indigo-100">
+              <span className="px-2.5 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-full border border-primary-100">
                 2026
               </span>
             </div>
@@ -795,7 +795,7 @@ export function Reports() {
                         onClick={() => { setPeriod(p.value); setShowPeriod(false); }}
                         className={clsx(
                           "w-full px-4 py-2 text-left text-sm hover:bg-slate-50 transition-colors",
-                          period === p.value ? "text-indigo-600 font-bold bg-indigo-50/50" : "text-slate-700"
+                          period === p.value ? "text-primary-600 font-bold bg-primary-50/50" : "text-slate-700"
                         )}
                       >
                         {p.label}
@@ -814,7 +814,7 @@ export function Reports() {
                 else if (activeTab === "performance") handleExportAgents();
                 else toast.info("Exportacao disponivel nas demais abas");
               }}
-              className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+              className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
             >
               <Download className="w-4 h-4" />
               <span className="hidden sm:inline">Exportar</span>
@@ -834,7 +834,7 @@ export function Reports() {
                 className={clsx(
                   "flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-t-xl border border-b-0 whitespace-nowrap transition-colors",
                   active
-                    ? "bg-white text-indigo-600 border-slate-200"
+                    ? "bg-white text-primary-600 border-slate-200"
                     : "bg-transparent text-slate-500 border-transparent hover:text-slate-700 hover:bg-slate-50"
                 )}
               >
@@ -946,8 +946,8 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
           change={compChange(analytics.portfolioValue, prevAnalytics.portfolioValue)}
           changeLabel="vs. periodo anterior"
           icon={Building2}
-          iconBg="bg-indigo-50"
-          iconColor="text-indigo-600"
+          iconBg="bg-primary-50"
+          iconColor="text-primary-600"
           delay={0}
           sparkData={[45, 52, 48, 61, 55, 70, 68, 82]}
         />
@@ -1014,7 +1014,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
                 formatter={(value: number) => currency(value)}
               />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="receita" name="Receita" fill={COLORS.indigo} radius={[4, 4, 0, 0]} className="cursor-pointer" />
+              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer" />
               <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer" />
             </BarChart>
           </RC>
@@ -1066,7 +1066,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
                 formatter={(value: number, name: string) => [name === "valor" ? currency(value) : value, name === "valor" ? "Valor" : "Quantidade"]}
               />
-              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.indigo} radius={[0, 4, 4, 0]} />
+              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1099,7 +1099,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {[
-          { label: "Imoveis", value: analytics.totalProperties, icon: Building2, color: "text-indigo-600", bg: "bg-indigo-50" },
+          { label: "Imoveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
           { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50" },
           { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-sky-600", bg: "bg-sky-50" },
           { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-amber-600", bg: "bg-amber-50" },
@@ -1135,7 +1135,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ReportKPICard label="Total Vendas" value={currency(analytics.totalSalesValue)} change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)} icon={Home} iconBg="bg-indigo-50" iconColor="text-indigo-600" delay={0} sparkData={[20, 35, 28, 42, 55, 60, 72, 80]} />
+        <ReportKPICard label="Total Vendas" value={currency(analytics.totalSalesValue)} change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)} icon={Home} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[20, 35, 28, 42, 55, 60, 72, 80]} />
         <ReportKPICard label="Total Locacoes (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
         <ReportKPICard label="Contratos de Venda" value={String(analytics.salesContracts)} change={10} icon={FileText} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
         <ReportKPICard label="Contratos de Locacao" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-sky-600" delay={0.15} />
@@ -1160,8 +1160,8 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
             <AreaChart data={monthlySalesData}>
               <defs>
                 <linearGradient id="gradVendas" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={COLORS.indigo} stopOpacity={0.3} />
-                  <stop offset="100%" stopColor={COLORS.indigo} stopOpacity={0} />
+                  <stop offset="0%" stopColor={COLORS.primary} stopOpacity={0.3} />
+                  <stop offset="100%" stopColor={COLORS.primary} stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="gradLocacoes" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={COLORS.emerald} stopOpacity={0.3} />
@@ -1173,7 +1173,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.indigo} fill="url(#gradVendas)" strokeWidth={2} />
+              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} />
               <Area type="monotone" dataKey="locacoes" name="Locacoes" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} />
             </AreaChart>
           </RC>
@@ -1202,7 +1202,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v: number) => currency(v)} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.indigo} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} />
             <Bar dataKey="valorLocacoes" name="Volume Locacoes" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
           </BarChart>
         </RC>
@@ -1221,7 +1221,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
         </div>
         <p className="text-3xl font-bold text-slate-900">{currency(analytics.totalCommissions)}</p>
         <div className="mt-3 h-2 bg-slate-100 rounded-full overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-violet-500 to-indigo-500 rounded-full" style={{ width: "72%" }} />
+          <div className="h-full bg-gradient-to-r from-violet-500 to-primary-500 rounded-full" style={{ width: "72%" }} />
         </div>
         <p className="text-xs text-slate-500 mt-2">72% da meta trimestral atingida</p>
       </div>
@@ -1238,7 +1238,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ReportKPICard label="Total de Leads" value={String(analytics.totalLeads)} change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)} icon={Users} iconBg="bg-indigo-50" iconColor="text-indigo-600" delay={0} sparkData={[5, 8, 6, 10, 9, 12, 11, 14]} />
+        <ReportKPICard label="Total de Leads" value={String(analytics.totalLeads)} change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)} icon={Users} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[5, 8, 6, 10, 9, 12, 11, 14]} />
         <ReportKPICard label="Taxa de Conversao" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
         <ReportKPICard label="Leads Convertidos" value={String(analytics.convertedLeads)} change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)} icon={CheckCircle2} iconBg="bg-teal-50" iconColor="text-teal-600" delay={0.1} />
         <ReportKPICard label="Leads Perdidos" value={String(analytics.lostLeads)} change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)} icon={XCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
@@ -1314,7 +1314,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
             <YAxis dataKey="stage" type="category" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={110} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v: number, name: string) => [name === "valor" ? currency(v) : v, name === "valor" ? "Valor" : "Quantidade"]} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.indigo} radius={[0, 4, 4, 0]} />
+            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
             <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]} />
           </BarChart>
         </RC>
@@ -1345,7 +1345,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
                     <td className="px-5 py-3 text-right text-slate-700">{pctVal.toFixed(1)}%</td>
                     <td className="px-5 py-3">
                       <div className="h-2 bg-slate-100 rounded-full overflow-hidden max-w-[200px]">
-                        <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${pctVal}%` }} />
+                        <div className="h-full bg-primary-500 rounded-full" style={{ width: `${pctVal}%` }} />
                       </div>
                     </td>
                   </tr>
@@ -1409,7 +1409,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} />
               <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} />
-              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.indigo} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.indigo }} />
+              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }} />
             </AreaChart>
           </RC>
         </ChartCard>
@@ -1449,7 +1449,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }} />
             <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.indigo} strokeWidth={2.5} dot={{ r: 3 }} />
+            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }} />
           </LineChart>
         </RC>
       </ChartCard>
@@ -1498,7 +1498,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
             className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5"
           >
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm">
+              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm">
                 {agent.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2)}
               </div>
               <div>
@@ -1542,7 +1542,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
 
             <div className="mt-3 h-1.5 bg-slate-100 rounded-full overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500"
+                className="h-full rounded-full bg-gradient-to-r from-primary-500 to-emerald-500"
                 style={{ width: `${Math.min(agent.conversionRate * 4, 100)}%` }}
               />
             </div>
@@ -1559,7 +1559,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
               <PolarAngleAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
               <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Radar name="Negocios" dataKey="negocios" stroke={COLORS.indigo} fill={COLORS.indigo} fillOpacity={0.15} strokeWidth={2} />
+              <Radar name="Negocios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
               <Radar name="Leads" dataKey="leads" stroke={COLORS.emerald} fill={COLORS.emerald} fillOpacity={0.1} strokeWidth={2} />
               <Radar name="Conversao" dataKey="conversao" stroke={COLORS.amber} fill={COLORS.amber} fillOpacity={0.1} strokeWidth={2} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -1574,7 +1574,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
               <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v: number) => currency(v)} />
-              <Bar dataKey="valor" name="Valor" fill={COLORS.indigo} radius={[6, 6, 0, 0]}>
+              <Bar dataKey="valor" name="Valor" fill={COLORS.primary} radius={[6, 6, 0, 0]}>
                 {analytics.agentPerformance.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}

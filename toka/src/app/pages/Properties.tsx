@@ -21,8 +21,8 @@ import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 const getStatusColor = (status: PropertyStatus) => {
   switch (status) {
     case 'Em Captação': return 'bg-purple-500 text-white';
-    case 'Em Portfólio': return 'bg-indigo-500 text-white';
-    case 'Anunciado': return 'bg-indigo-500 text-white';
+    case 'Em Portfólio': return 'bg-primary-500 text-white';
+    case 'Anunciado': return 'bg-primary-500 text-white';
     case 'Em Atendimento': return 'bg-cyan-500 text-white';
     case 'Em Negociação': return 'bg-amber-500 text-white';
     case 'Em Proposta': return 'bg-orange-500 text-white';
@@ -106,7 +106,7 @@ export function Properties() {
                 placeholder="Buscar por ID, bairro ou título..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2.5 bg-slate-100 border border-transparent rounded-xl text-sm focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition-all placeholder:text-slate-400 font-medium"
+                className="w-full pl-9 pr-4 py-2.5 bg-slate-100 border border-transparent rounded-xl text-sm focus:bg-white focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all placeholder:text-slate-400 font-medium"
               />
             </div>
 
@@ -115,13 +115,13 @@ export function Properties() {
               className={clsx(
                 "relative flex items-center justify-center p-2.5 rounded-xl border transition-colors",
                 showFilters || activeFiltersCount > 0
-                  ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                  ? "bg-primary-50 border-primary-200 text-primary-700"
                   : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
               )}
             >
               <SlidersHorizontal className="w-4 h-4" />
               {activeFiltersCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center rounded-full border-2 border-white">
+                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-primary-600 text-white text-[10px] font-bold flex items-center justify-center rounded-full border-2 border-white">
                   {activeFiltersCount}
                 </span>
               )}
@@ -165,8 +165,8 @@ export function Properties() {
 
           {properties.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center py-20 px-4">
-              <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mb-4">
-                <Building2 className="w-8 h-8 text-indigo-400 dark:text-indigo-500" />
+              <div className="w-16 h-16 bg-primary-50 dark:bg-primary-900/20 rounded-full flex items-center justify-center mb-4">
+                <Building2 className="w-8 h-8 text-primary-400 dark:text-primary-500" />
               </div>
               <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">Seu portfólio está vazio</h4>
               <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-[320px] leading-relaxed">
@@ -174,7 +174,7 @@ export function Properties() {
               </p>
               <button
                 onClick={() => setIsModalOpen(true)}
-                className="text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
+                className="text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" />
                 Adicionar Novo Imóvel
@@ -199,7 +199,7 @@ export function Properties() {
                       exit={{ opacity: 0, scale: 0.9 }}
                       transition={{ duration: 0.2 }}
                       onClick={() => navigate(`/imoveis/${property.id}`)}
-                      className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden group hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col cursor-pointer hover:border-indigo-300 duration-300"
+                      className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden group hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col cursor-pointer hover:border-primary-300 duration-300"
                     >
                       <div className="relative h-56 overflow-hidden bg-slate-100">
                         <img
@@ -235,7 +235,7 @@ export function Properties() {
 
                       <div className="p-5 flex flex-col flex-1">
                         <div className="mb-4">
-                          <h3 className="text-lg font-bold text-slate-900 line-clamp-1 group-hover:text-indigo-600 transition-colors mb-1">
+                          <h3 className="text-lg font-bold text-slate-900 line-clamp-1 group-hover:text-primary-600 transition-colors mb-1">
                             {property.title}
                           </h3>
                           <div className="flex items-start text-sm text-slate-500">
@@ -247,17 +247,17 @@ export function Properties() {
                         <div className="mt-auto">
                           <div className="flex items-center gap-4 text-slate-600 mb-4 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
                             <div className="flex items-center gap-1.5" title="Quartos">
-                              <Bed className="w-4 h-4 text-indigo-400" />
+                              <Bed className="w-4 h-4 text-primary-400" />
                               <span className="text-sm font-bold">{property.beds}</span>
                             </div>
                             <div className="w-px h-4 bg-slate-200"></div>
                             <div className="flex items-center gap-1.5" title="Banheiros">
-                              <Bath className="w-4 h-4 text-indigo-400" />
+                              <Bath className="w-4 h-4 text-primary-400" />
                               <span className="text-sm font-bold">{property.baths}</span>
                             </div>
                             <div className="w-px h-4 bg-slate-200"></div>
                             <div className="flex items-center gap-1.5" title="Área">
-                              <Square className="w-4 h-4 text-indigo-400" />
+                              <Square className="w-4 h-4 text-primary-400" />
                               <span className="text-sm font-bold">{property.area}m²</span>
                             </div>
                           </div>
@@ -289,7 +289,7 @@ export function Properties() {
                       setPriceRange("Todos");
                       setBedsFilter("Todos");
                     }}
-                    className="text-sm font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-6 py-2.5 rounded-lg transition-colors"
+                    className="text-sm font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-6 py-2.5 rounded-lg transition-colors"
                   >
                     Limpar Filtros
                   </button>
@@ -304,7 +304,7 @@ export function Properties() {
           <div className="w-80 border-l border-slate-200 bg-white flex flex-col z-10 shrink-0 shadow-[-10px_0_15px_-5px_rgba(0,0,0,0.05)]">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <Filter className="w-4 h-4 text-indigo-500" /> Filtros Avançados
+                <Filter className="w-4 h-4 text-primary-500" /> Filtros Avançados
               </h3>
               <button
                 onClick={() => setShowFilters(false)}
@@ -350,8 +350,8 @@ export function Properties() {
                           onChange={() => setPriceRange(p)}
                           className="peer sr-only"
                         />
-                        <div className="w-4 h-4 rounded-full border-2 border-slate-300 peer-checked:border-indigo-600 peer-checked:bg-white transition-colors"></div>
-                        <div className="absolute w-2 h-2 rounded-full bg-indigo-600 opacity-0 peer-checked:opacity-100 transition-opacity"></div>
+                        <div className="w-4 h-4 rounded-full border-2 border-slate-300 peer-checked:border-primary-600 peer-checked:bg-white transition-colors"></div>
+                        <div className="absolute w-2 h-2 rounded-full bg-primary-600 opacity-0 peer-checked:opacity-100 transition-opacity"></div>
                       </div>
                       <span className="text-sm font-medium text-slate-700 group-hover:text-slate-900">{p}</span>
                     </label>
@@ -370,7 +370,7 @@ export function Properties() {
                       className={clsx(
                         "flex-1 py-1.5 text-sm font-bold rounded-md transition-all",
                         bedsFilter === b
-                          ? "bg-white text-indigo-700 shadow-sm"
+                          ? "bg-white text-primary-700 shadow-sm"
                           : "text-slate-500 hover:text-slate-700"
                       )}
                     >
@@ -407,7 +407,7 @@ export function Properties() {
         renderHeader={({ expandButton, closeButton }) => (
           <div className="flex-none px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/50">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center">
+              <div className="w-10 h-10 bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl flex items-center justify-center">
                 <Building2 className="w-5 h-5" />
               </div>
               <div>

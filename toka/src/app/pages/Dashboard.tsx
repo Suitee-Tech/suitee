@@ -78,7 +78,7 @@ export function Dashboard() {
 
   if (isLoading) {
     return <div className="flex h-full items-center justify-center bg-slate-50 dark:bg-slate-900">
-      <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+      <div className="w-8 h-8 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
     </div>;
   }
 
@@ -172,7 +172,7 @@ export function Dashboard() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate('/leads')}
-              className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+              className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
             >
               <Users className="w-4 h-4" />
               <span>Atender Novo Lead</span>
@@ -185,12 +185,12 @@ export function Dashboard() {
 
         {/* Top KPIs (Resumo do Dia) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition-all">
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
             <div>
               <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Leads Ativos</p>
               <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{activeLeadsCount}</h2>
             </div>
-            <div className="p-3 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 rounded-xl group-hover:bg-indigo-100 dark:group-hover:bg-indigo-900/60 transition-colors">
+            <div className="p-3 bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl group-hover:bg-primary-100 dark:group-hover:bg-primary-900/60 transition-colors">
               <Users className="w-6 h-6" />
             </div>
           </div>
@@ -231,11 +231,11 @@ export function Dashboard() {
           <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col">
             <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-indigo-500 dark:text-indigo-400" /> Agenda do Dia
+                <Calendar className="w-5 h-5 text-primary-500 dark:text-primary-400" /> Agenda do Dia
               </h3>
               <button
                 onClick={() => navigate('/agenda')}
-                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+                className="text-xs font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300"
               >
                 Ver todas
               </button>
@@ -247,9 +247,9 @@ export function Dashboard() {
                     <div key={task.id} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
                       <div className={clsx(
                         "flex items-center justify-center w-5 h-5 rounded-full border-2 bg-white dark:bg-slate-800 shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10",
-                        task.status === 'completed' ? "border-emerald-500 text-emerald-500" : "border-indigo-500 text-indigo-500"
+                        task.status === 'completed' ? "border-emerald-500 text-emerald-500" : "border-primary-500 text-primary-500"
                       )}>
-                        {task.status === 'completed' ? <CheckCircle2 className="w-3 h-3" /> : <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full" />}
+                        {task.status === 'completed' ? <CheckCircle2 className="w-3 h-3" /> : <div className="w-1.5 h-1.5 bg-primary-500 rounded-full" />}
                       </div>
                       <div className="w-[calc(100%-2rem)] md:w-[calc(50%-1.5rem)] p-3 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm bg-slate-50/50 dark:bg-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">
                         <div className="flex items-center justify-between mb-1">
@@ -275,7 +275,7 @@ export function Dashboard() {
                     action={
                       <button
                         onClick={() => navigate('/agenda')}
-                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                        className="text-xs font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-5 py-2.5 rounded-lg transition-colors"
                       >
                         Agendar Compromisso
                       </button>
@@ -334,7 +334,7 @@ export function Dashboard() {
                     </p> */}
                   </div>
                   <div className="flex gap-2">
-                    <button className="flex-1 py-1.5 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-xs font-medium rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors flex items-center justify-center gap-1">
+                    <button className="flex-1 py-1.5 bg-primary-50 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 text-xs font-medium rounded-lg hover:bg-primary-100 dark:hover:bg-primary-900/60 transition-colors flex items-center justify-center gap-1">
                       <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                     </button>
                     <button
@@ -354,7 +354,7 @@ export function Dashboard() {
                     action={
                       <button
                         onClick={() => navigate('/leads')}
-                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                        className="text-xs font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-5 py-2.5 rounded-lg transition-colors"
                       >
                         Adicionar Novo Lead
                       </button>
@@ -367,7 +367,7 @@ export function Dashboard() {
             <div className="p-4 border-t border-slate-100 dark:border-slate-700">
               <button
                 onClick={() => navigate('/leads')}
-                className="w-full text-center text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
+                className="w-full text-center text-sm font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition-colors"
               >
                 Ver todos os leads ativos
               </button>
@@ -400,7 +400,7 @@ export function Dashboard() {
                     <span className="font-bold text-slate-900 dark:text-slate-100">{leadStats?.conversion_rate || 0}%</span>
                   </div>
                   {/* <div className="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-indigo-500 rounded-full" style={{ width: '90%' }}></div>
+                    <div className="h-full bg-primary-500 rounded-full" style={{ width: '90%' }}></div>
                   </div> */}
                 </div>
               </div>
@@ -410,7 +410,7 @@ export function Dashboard() {
             <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col flex-1">
               <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
                 <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <TrendingUp className="w-5 h-5 text-indigo-500 dark:text-indigo-400" /> Negociações Ativas
+                  <TrendingUp className="w-5 h-5 text-primary-500 dark:text-primary-400" /> Negociações Ativas
                 </h3>
               </div>
               <div className="p-5 space-y-4">
@@ -419,8 +419,8 @@ export function Dashboard() {
                     <img src={neg.image} alt={neg.property} className="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between mb-1">
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">{neg.client}</h4>
-                        <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/40 px-1.5 py-0.5 rounded whitespace-nowrap">
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">{neg.client}</h4>
+                        <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/40 px-1.5 py-0.5 rounded whitespace-nowrap">
                           {neg.stage}
                         </span>
                       </div>
@@ -443,7 +443,7 @@ export function Dashboard() {
                       action={
                         <button
                           onClick={() => navigate('/esteira')}
-                          className="text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-5 py-2.5 rounded-lg transition-colors"
+                          className="text-xs font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-5 py-2.5 rounded-lg transition-colors"
                         >
                           Acessar Esteira Digital
                         </button>
@@ -456,7 +456,7 @@ export function Dashboard() {
               <div className="p-4 border-t border-slate-100 dark:border-slate-700 mt-auto">
                 <button
                   onClick={() => navigate('/esteira')}
-                  className="w-full text-center text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
+                  className="w-full text-center text-sm font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition-colors"
                 >
                   Ir para Esteira Digital
                 </button>

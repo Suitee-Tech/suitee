@@ -85,7 +85,7 @@ export function ReportKPICard({
                       ? "bg-emerald-400"
                       : trend === "down"
                         ? "bg-rose-400"
-                        : "bg-indigo-400"
+                        : "bg-primary-400"
                     : isDark
                       ? "bg-slate-600"
                       : "bg-slate-200"

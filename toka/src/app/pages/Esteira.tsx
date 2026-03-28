@@ -42,7 +42,7 @@ import { Badge } from "../components/ui/badge";
 
 const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[] = [
   { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-slate-500', bgClass: 'bg-slate-100' },
-  { id: 'Proposta', label: 'Proposta', icon: FileCheck, colorClass: 'text-indigo-500', bgClass: 'bg-indigo-50' },
+  { id: 'Proposta', label: 'Proposta', icon: FileCheck, colorClass: 'text-primary-500', bgClass: 'bg-primary-50' },
   { id: 'Análise', label: 'Análise (Doc)', icon: UploadCloud, colorClass: 'text-amber-500', bgClass: 'bg-amber-50' },
   { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-purple-500', bgClass: 'bg-purple-50' },
   { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-emerald-500', bgClass: 'bg-emerald-50' }
@@ -118,14 +118,14 @@ function EsteiraBoard() {
             <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 shadow-sm">
               <button 
                 onClick={() => setViewMode('kanban')}
-                className={clsx("p-1.5 rounded-md transition-colors", viewMode === 'kanban' ? "bg-slate-100 text-indigo-600" : "text-slate-400 hover:text-slate-600")}
+                className={clsx("p-1.5 rounded-md transition-colors", viewMode === 'kanban' ? "bg-slate-100 text-primary-600" : "text-slate-400 hover:text-slate-600")}
                 title="Visualização em Kanban"
               >
                 <LayoutGrid className="w-4 h-4" />
               </button>
               <button 
                 onClick={() => setViewMode('list')}
-                className={clsx("p-1.5 rounded-md transition-colors", viewMode === 'list' ? "bg-slate-100 text-indigo-600" : "text-slate-400 hover:text-slate-600")}
+                className={clsx("p-1.5 rounded-md transition-colors", viewMode === 'list' ? "bg-slate-100 text-primary-600" : "text-slate-400 hover:text-slate-600")}
                 title="Visualização em Lista"
               >
                 <List className="w-4 h-4" />
@@ -139,7 +139,7 @@ function EsteiraBoard() {
                 placeholder="Buscar negócio..." 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-slate-100 border-transparent rounded-lg text-sm focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition-all"
+                className="w-full pl-9 pr-4 py-2 bg-slate-100 border-transparent rounded-lg text-sm focus:bg-white focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
               />
             </div>
             
@@ -163,20 +163,20 @@ function EsteiraBoard() {
               className={clsx(
                 "flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded-lg border transition-colors shadow-sm whitespace-nowrap w-full sm:w-auto relative",
                 showFilters || dateFilter !== 'all' || sortBy !== 'recent'
-                  ? "bg-indigo-50 text-indigo-700 border-indigo-200" 
+                  ? "bg-primary-50 text-primary-700 border-primary-200" 
                   : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
               )}
             >
               <Filter className="w-4 h-4" />
               <span className="hidden sm:inline">Filtros</span>
               {(dateFilter !== 'all' || sortBy !== 'recent') && (
-                <span className="absolute -top-1 -right-1 w-3 h-3 bg-indigo-600 rounded-full border-2 border-white"></span>
+                <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-600 rounded-full border-2 border-white"></span>
               )}
             </button>
 
             <button 
               onClick={handleCreateNew}
-              className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors shadow-sm whitespace-nowrap w-full sm:w-auto"
+              className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm whitespace-nowrap w-full sm:w-auto"
             >
               <Plus className="w-4 h-4" /> 
               <span className="hidden sm:inline">Nova Proposta</span>
@@ -210,7 +210,7 @@ function EsteiraBoard() {
                         className={clsx(
                           "px-3 py-1.5 text-xs font-medium rounded-lg border transition-all",
                           dateFilter === opt.id 
-                            ? "bg-indigo-50 border-indigo-200 text-indigo-700 shadow-sm" 
+                            ? "bg-primary-50 border-primary-200 text-primary-700 shadow-sm" 
                             : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         )}
                       >
@@ -236,7 +236,7 @@ function EsteiraBoard() {
                         className={clsx(
                           "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-all",
                           sortBy === opt.id 
-                            ? "bg-indigo-50 border-indigo-200 text-indigo-700 shadow-sm" 
+                            ? "bg-primary-50 border-primary-200 text-primary-700 shadow-sm" 
                             : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         )}
                       >
@@ -259,7 +259,7 @@ function EsteiraBoard() {
             onClick={() => setActiveTab('Consolidada')}
             className={clsx(
               "py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-              activeTab === 'Consolidada' ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
+              activeTab === 'Consolidada' ? "border-primary-600 text-primary-600" : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
             )}
           >
             Visão Consolidada
@@ -270,14 +270,14 @@ function EsteiraBoard() {
               onClick={() => setActiveTab(stage.id)}
               className={clsx(
                 "py-3 text-sm font-medium flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap",
-                activeTab === stage.id ? "border-indigo-600 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
+                activeTab === stage.id ? "border-primary-600 text-primary-600" : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
               )}
             >
               {stage.icon && <stage.icon className="w-4 h-4" />}
               {stage.label}
               <span className={clsx(
                 "px-2 py-0.5 rounded-full text-[10px]",
-                activeTab === stage.id ? "bg-indigo-100 text-indigo-700" : "bg-slate-100 text-slate-600"
+                activeTab === stage.id ? "bg-primary-100 text-primary-700" : "bg-slate-100 text-slate-600"
               )}>
                 {filteredDeals.filter(c => c.stage === stage.id).length}
               </span>
@@ -362,7 +362,7 @@ function EsteiraBoard() {
                                   </span>
                                   <span className={clsx(
                                     "text-[10px] font-bold px-1.5 py-0.5 rounded",
-                                    deal.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                                    deal.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-primary-100 text-primary-700"
                                   )}>
                                     {deal.type}
                                   </span>
@@ -394,7 +394,7 @@ function EsteiraBoard() {
                             <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                               <button 
                                 onClick={() => handleOpenEdit(deal)}
-                                className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" 
+                                className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" 
                                 title="Editar Negócio"
                               >
                                 <PenTool className="w-4 h-4" />
@@ -507,7 +507,7 @@ function KanbanColumn({
       ref={dropRef as any}
       className={clsx(
         "flex flex-col bg-slate-100/50 rounded-2xl border w-80 flex-shrink-0 h-full max-h-full transition-colors",
-        isOver ? "border-indigo-400 bg-indigo-50/30" : "border-slate-200",
+        isOver ? "border-primary-400 bg-primary-50/30" : "border-slate-200",
         stage?.id === 'Perdido' ? "opacity-70" : ""
       )}
     >
@@ -575,42 +575,42 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
     switch(stage) {
       case 'Em Negociação':
         return [
-          { label: 'Editar Negócio', icon: PenTool, color: 'text-indigo-600', action: onEdit },
+          { label: 'Editar Negócio', icon: PenTool, color: 'text-primary-600', action: onEdit },
           { label: 'Avançar para Proposta', icon: FileCheck, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Proposta') },
           { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Proposta':
         return [
-          { label: 'Editar Proposta', icon: PenTool, color: 'text-indigo-600', action: onEdit },
+          { label: 'Editar Proposta', icon: PenTool, color: 'text-primary-600', action: onEdit },
           { label: 'Avançar para Análise', icon: UploadCloud, color: 'text-amber-600', action: () => moveDeal(deal.id, 'Análise') },
           { label: 'Voltar para Negociação', icon: ArrowRightLeft, color: 'text-slate-600', action: () => moveDeal(deal.id, 'Em Negociação') },
           { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Análise':
         return [
-          { label: 'Editar Análise', icon: PenTool, color: 'text-indigo-600', action: onEdit },
+          { label: 'Editar Análise', icon: PenTool, color: 'text-primary-600', action: onEdit },
           { label: 'Avançar para Contrato', icon: PenTool, color: 'text-purple-600', action: () => moveDeal(deal.id, 'Contrato') },
           { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Contrato':
         return [
-          { label: 'Editar Contrato', icon: PenTool, color: 'text-indigo-600', action: onEdit },
+          { label: 'Editar Contrato', icon: PenTool, color: 'text-primary-600', action: onEdit },
           { label: 'Concluir Negócio', icon: CheckCircle2, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Concluído') },
           { label: 'Cancelar (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
         ];
       case 'Concluído':
         return [
-          { label: 'Editar Registro', icon: PenTool, color: 'text-indigo-600', action: onEdit },
+          { label: 'Editar Registro', icon: PenTool, color: 'text-primary-600', action: onEdit },
           { label: 'Arquivar Negócio', icon: FolderArchive, color: 'text-slate-600', action: onDelete },
         ];
       case 'Perdido':
         return [
-          { label: 'Reativar Negócio', icon: ArrowRightLeft, color: 'text-indigo-600', action: () => moveDeal(deal.id, 'Em Negociação') },
+          { label: 'Reativar Negócio', icon: ArrowRightLeft, color: 'text-primary-600', action: () => moveDeal(deal.id, 'Em Negociação') },
           { label: 'Excluir Definitivamente', icon: XCircle, color: 'text-rose-600', action: onDelete },
         ];
       default:
         return [
-          { label: 'Editar', icon: PenTool, color: 'text-indigo-600', action: onEdit },
+          { label: 'Editar', icon: PenTool, color: 'text-primary-600', action: onEdit },
           { label: 'Excluir', icon: XCircle, color: 'text-rose-600', action: onDelete },
         ];
     }
@@ -711,7 +711,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
         <div>
           <span className={clsx(
             "text-[10px] font-bold px-2 py-0.5 rounded-full",
-            deal.type === 'Venda' ? "bg-indigo-50 text-indigo-700" : "bg-emerald-50 text-emerald-700"
+            deal.type === 'Venda' ? "bg-primary-50 text-primary-700" : "bg-emerald-50 text-emerald-700"
           )}>
             {deal.type}
           </span>

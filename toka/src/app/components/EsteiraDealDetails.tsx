@@ -128,7 +128,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   </span>
                   <span className={clsx(
                     "text-[10px] font-bold px-2 py-0.5 rounded",
-                    contract.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                    contract.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-primary-100 text-primary-700"
                   )}>
                     {contract.type}
                   </span>
@@ -159,7 +159,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                 className={clsx(
                   "flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-lg transition-all",
                   activeTab === tab.id
-                    ? "bg-white text-indigo-600 shadow-sm border border-slate-200"
+                    ? "bg-white text-primary-600 shadow-sm border border-slate-200"
                     : "text-slate-500 hover:text-slate-700 hover:bg-slate-50"
                 )}
               >
@@ -227,7 +227,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
         <div className="col-span-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <FileCheck className="w-5 h-5 text-indigo-600" />
+              <FileCheck className="w-5 h-5 text-primary-600" />
               Proposta Atual
             </h3>
             {latestProposal && (
@@ -258,7 +258,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
           <div className="mt-4 flex gap-2">
             <button
               onClick={() => setIsAdding(!isAdding)}
-              className="flex-1 bg-indigo-600 text-white text-sm font-bold py-2 rounded-lg hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
+              className="flex-1 bg-primary-600 text-white text-sm font-bold py-2 rounded-lg hover:bg-primary-700 transition-colors flex items-center justify-center gap-2"
             >
               <Plus className="w-4 h-4" /> Nova Proposta
             </button>
@@ -277,7 +277,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
                     type="number"
                     value={newValue}
                     onChange={e => setNewValue(Number(e.target.value))}
-                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 </div>
                 <div>
@@ -285,7 +285,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
                   <select
                     value={paymentMethod}
                     onChange={e => setPaymentMethod(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                   >
                     <option value="À Vista">À Vista</option>
                     <option value="Financiamento">Financiamento</option>
@@ -297,7 +297,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
                   <textarea
                     value={notes}
                     onChange={e => setNotes(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                     rows={2}
                   />
                 </div>
@@ -316,7 +316,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
           <Lock className="w-8 h-8 text-emerald-500 mb-2 relative z-10" />
           <h4 className="font-bold text-slate-900 relative z-10">Imóvel Bloqueado</h4>
           <p className="text-xs text-slate-500 mt-1 relative z-10">Não visível no site durante a negociação.</p>
-          <button className="mt-3 text-xs font-bold text-indigo-600 hover:text-indigo-700">Configurar Duração</button>
+          <button className="mt-3 text-xs font-bold text-primary-600 hover:text-primary-700">Configurar Duração</button>
         </div>
       </div>
 
@@ -329,8 +329,8 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
             {/* Simple visualization of proposals */}
             {proposals.map((p, i) => (
               <div key={i} className="flex items-center gap-4 relative z-10">
-                <div className="w-12 h-12 rounded-full bg-indigo-100 border-4 border-white shadow-sm flex items-center justify-center flex-shrink-0">
-                  <FileText className="w-6 h-6 text-indigo-600" />
+                <div className="w-12 h-12 rounded-full bg-primary-100 border-4 border-white shadow-sm flex items-center justify-center flex-shrink-0">
+                  <FileText className="w-6 h-6 text-primary-600" />
                 </div>
                 <div className="flex-1 bg-slate-50 border border-slate-100 rounded-xl p-3">
                   <div className="flex justify-between items-center">
@@ -425,7 +425,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   return (
     <div className="space-y-6">
       {/* Portal Cliente */}
-      <div className="bg-indigo-600 rounded-2xl overflow-hidden shadow-md">
+      <div className="bg-primary-600 rounded-2xl overflow-hidden shadow-md">
         <div className="p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
@@ -433,7 +433,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             </div>
             <div>
               <h3 className="font-bold text-lg">Portal Seguro do Cliente</h3>
-              <p className="text-indigo-100 text-sm">Link individual e seguro para o cliente.</p>
+              <p className="text-primary-100 text-sm">Link individual e seguro para o cliente.</p>
             </div>
           </div>
           <button
@@ -441,7 +441,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             disabled={!portalLink}
             className={clsx(
               "px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap",
-              copied ? "bg-emerald-500 text-white" : "bg-white text-indigo-600 hover:bg-indigo-50",
+              copied ? "bg-emerald-500 text-white" : "bg-white text-primary-600 hover:bg-primary-50",
               !portalLink && "opacity-50 cursor-not-allowed"
             )}
           >
@@ -451,7 +451,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
         </div>
         <div className="px-5 pb-4 flex flex-wrap gap-2">
           {portalFeatures.map((feat, i) => (
-            <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white/10 rounded-lg text-xs text-indigo-100 font-medium">
+            <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white/10 rounded-lg text-xs text-primary-100 font-medium">
               <feat.icon className="w-3.5 h-3.5" />
               {feat.label}
             </span>
@@ -460,7 +460,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
         {portalLink && (
           <div className="px-5 pb-5">
             <div className="flex items-center gap-2 bg-white/10 rounded-lg p-2 backdrop-blur-sm">
-              <input type="text" readOnly value={portalLink} className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-indigo-200 select-all min-w-0" onClick={(e) => (e.target as HTMLInputElement).select()} />
+              <input type="text" readOnly value={portalLink} className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-primary-200 select-all min-w-0" onClick={(e) => (e.target as HTMLInputElement).select()} />
               <button onClick={handleCopyLink} className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded transition-colors flex-shrink-0" title="Copiar link">
                 {copied ? <ClipboardCheck className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
               </button>
@@ -482,16 +482,16 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                 <button
                   key={tpl.id}
                   onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
-                  className="w-full text-left px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl hover:bg-indigo-50 hover:border-indigo-200 transition-colors group"
+                  className="w-full text-left px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl hover:bg-primary-50 hover:border-primary-200 transition-colors group"
                 >
-                  <span className="text-sm font-bold text-slate-700 group-hover:text-indigo-700">{tpl.label}</span>
+                  <span className="text-sm font-bold text-slate-700 group-hover:text-primary-700">{tpl.label}</span>
                   <span className="text-xs text-slate-400 ml-2">({tpl.items.length} docs)</span>
                 </button>
               ))}
             </div>
             <button
               onClick={() => setIsAddingItem(true)}
-              className="mt-4 text-sm text-indigo-600 font-medium hover:text-indigo-700"
+              className="mt-4 text-sm text-primary-600 font-medium hover:text-primary-700"
             >
               ou crie um checklist personalizado
             </button>
@@ -510,7 +510,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                 </span>
                 <button
                   onClick={() => dealId && solicitAllPending(dealId)}
-                  className="text-xs bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg font-bold border border-indigo-100 hover:bg-indigo-100 transition-colors flex items-center gap-1"
+                  className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1"
                 >
                   <Send className="w-3 h-3" /> Solicitar Todos
                 </button>
@@ -532,26 +532,26 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                     value={newItemName}
                     onChange={e => setNewItemName(e.target.value)}
                     placeholder="Nome do documento"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                   <div className="flex gap-3">
                     <select
                       value={newItemCategory}
                       onChange={e => setNewItemCategory(e.target.value as ChecklistItemCategory)}
-                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                     >
                       {(Object.entries(CHECKLIST_CATEGORY_LABELS) as [ChecklistItemCategory, string][]).map(([k, v]) => (
                         <option key={k} value={k}>{v}</option>
                       ))}
                     </select>
                     <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                      <input type="checkbox" checked={newItemRequired} onChange={e => setNewItemRequired(e.target.checked)} className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                      <input type="checkbox" checked={newItemRequired} onChange={e => setNewItemRequired(e.target.checked)} className="rounded border-slate-300 text-primary-600 focus:ring-primary-500" />
                       Obrigatório
                     </label>
                   </div>
                   <div className="flex gap-2 pt-1">
                     <button onClick={() => setIsAddingItem(false)} className="flex-1 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg">Adicionar</button>
+                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg">Adicionar</button>
                   </div>
                 </div>
               </div>
@@ -571,8 +571,8 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
                         {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
-                        {item.ocrValidated && <span className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded font-bold border border-indigo-100">OCR</span>}
-                        {item.solicited && <span className="text-[10px] text-indigo-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
+                        {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
+                        {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
                         {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
                         {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
                       </div>
@@ -603,7 +603,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                     {(item.status === 'pending' || item.status === 'rejected') && (
                       <button
                         onClick={() => solicitChecklistItem(dealId, item.id)}
-                        className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+                        className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
                         title="Solicitar ao cliente"
                       >
                         <Send className="w-4 h-4" />
@@ -674,12 +674,12 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-indigo-600" />
+              <UserCheck className="w-5 h-5 text-primary-600" />
               Consulta CPF/CNPJ
             </h3>
             <button
               onClick={handleUpdateDD}
-              className="text-xs text-indigo-600 font-bold bg-indigo-50 px-2 py-1 rounded hover:bg-indigo-100"
+              className="text-xs text-primary-600 font-bold bg-primary-50 px-2 py-1 rounded hover:bg-primary-100"
             >
               {dd ? 'Revalidar' : 'Executar Análise'}
             </button>
@@ -704,7 +704,7 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-indigo-600" />
+              <Briefcase className="w-5 h-5 text-primary-600" />
               Certidões (Despachante)
             </h3>
             <span className={clsx("text-xs px-2 py-1 rounded font-bold", dd?.cnd_status === 'OK' ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700")}>
@@ -727,7 +727,7 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
       <div className="bg-slate-900 p-5 rounded-2xl shadow-sm text-white">
         <div className="flex justify-between items-center mb-3">
           <h3 className="font-bold flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-indigo-400" />
+            <ShieldCheck className="w-5 h-5 text-primary-400" />
             Parecer Jurídico
           </h3>
           <span className={clsx("text-xs px-2 py-1 rounded font-bold border", dd?.status === 'APPROVED' ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : "bg-slate-700 text-slate-400 border-slate-600")}>
@@ -1110,8 +1110,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         /* No contract yet — show generation UI */
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex items-start gap-4 mb-5">
-            <div className="w-14 h-14 bg-indigo-50 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileText className="w-7 h-7 text-indigo-600" />
+            <div className="w-14 h-14 bg-primary-50 rounded-2xl flex items-center justify-center flex-shrink-0">
+              <FileText className="w-7 h-7 text-primary-600" />
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-lg">Gerar Contrato</h3>
@@ -1137,7 +1137,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                     className={clsx(
                       "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
                       selectedTemplateId === t.id
-                        ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                        ? "border-primary-500 bg-primary-50 text-primary-700"
                         : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                     )}
                   >
@@ -1235,7 +1235,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
               <button
                 onClick={handlePreviewContract}
                 disabled={templates.length === 0 || signers.length === 0}
-                className="flex-1 py-3 rounded-xl font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 flex items-center justify-center gap-2 hover:bg-indigo-100 transition-all disabled:opacity-50"
+                className="flex-1 py-3 rounded-xl font-bold text-primary-600 bg-primary-50 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary-100 transition-all disabled:opacity-50"
               >
                 <Eye className="w-4 h-4" /> Pré-visualizar Contrato
               </button>
@@ -1246,8 +1246,8 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                 className={clsx(
                   "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
                   generating
-                    ? "bg-indigo-400 cursor-not-allowed"
-                    : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98]"
+                    ? "bg-primary-400 cursor-not-allowed"
+                    : "bg-primary-600 hover:bg-primary-700 active:scale-[0.98]"
                 )}
               >
                 {generating ? (
@@ -1287,7 +1287,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                       setShowPreview(false);
                     }
                   }}
-                  className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg hover:bg-indigo-100 flex items-center gap-1.5"
+                  className="text-xs font-bold text-primary-600 bg-primary-50 px-3 py-1.5 rounded-lg hover:bg-primary-100 flex items-center gap-1.5"
                 >
                   <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
                 </button>
@@ -1380,7 +1380,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="bg-slate-50 border-b border-slate-200 p-4 flex justify-between items-center">
           <h3 className="font-bold text-slate-900 flex items-center gap-2">
-            <FileSignature className="w-5 h-5 text-indigo-600" />
+            <FileSignature className="w-5 h-5 text-primary-600" />
             Assinatura Eletrônica
           </h3>
           <button
@@ -1413,7 +1413,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                       <button
                         role="combobox"
                         aria-expanded={leadComboOpen}
-                        className="flex-1 flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[38px]"
+                        className="flex-1 flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-[38px]"
                       >
                         {selectedLead ? (
                           <div className="flex items-center gap-2 truncate">
@@ -1444,7 +1444,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                         <CommandList>
                           {searchingLeads && (
                             <div className="flex items-center justify-center py-4">
-                              <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+                              <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
                             </div>
                           )}
                           {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && (
@@ -1463,7 +1463,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                                   className="flex items-center justify-between cursor-pointer"
                                 >
                                   <div className="flex items-center gap-2 truncate">
-                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
                                     <div className="truncate">
                                       <p className="font-medium text-slate-900 truncate text-sm">{lead.name}</p>
                                       <p className="text-xs text-slate-500 truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
@@ -1487,7 +1487,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                           <CommandGroup>
                             <CommandItem
                               onSelect={handleEnterManualMode}
-                              className="cursor-pointer text-indigo-600"
+                              className="cursor-pointer text-primary-600"
                             >
                               <UserPlus className="w-4 h-4 mr-2" />
                               <span className="font-medium">Destinatário não cadastrado</span>
@@ -1525,14 +1525,14 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                       placeholder="Nome do destinatário"
                       value={name}
                       onChange={e => setName(e.target.value)}
-                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                     />
                     <input
                       type="email"
                       placeholder="Email"
                       value={email}
                       onChange={e => setEmail(e.target.value)}
-                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                     />
                   </div>
                 </div>
@@ -1547,7 +1547,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
               <select
                 value={role}
                 onChange={e => setRole(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
               >
                 {dealDetails?.type === 'SALE' ? (
                   <>
@@ -1571,10 +1571,10 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
             {/* Selected lead info summary */}
             {selectedLead && !manualEntryMode && (
-              <div className="mb-4 px-3 py-2.5 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-slate-700">
+              <div className="mb-4 px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-lg text-sm text-slate-700">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 text-indigo-600" />
+                  <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4 text-primary-600" />
                   </div>
                   <div className="truncate">
                     <p className="font-medium text-slate-900">{selectedLead.name}</p>
@@ -1586,7 +1586,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
             <div className="flex gap-2 pt-1 justify-end">
               <button onClick={() => { setIsAdding(false); setManualEntryMode(false); setSelectedLead(null); setSuggestedLeads([]); }} className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-              <button onClick={handleAddSigner} disabled={!name || !email} className={clsx("px-3 py-1.5 text-xs font-bold text-white rounded-lg", name && email ? "bg-indigo-600 hover:bg-indigo-700" : "bg-slate-300 cursor-not-allowed")}>Adicionar</button>
+              <button onClick={handleAddSigner} disabled={!name || !email} className={clsx("px-3 py-1.5 text-xs font-bold text-white rounded-lg", name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-slate-300 cursor-not-allowed")}>Adicionar</button>
             </div>
           </div>
         )}
@@ -1611,7 +1611,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                   <div className="text-sm text-slate-500">{signer.name} ({signer.email})</div>
                   {signer.status === 'PENDING' && (
                     <div className="mt-2">
-                      <button className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-1 rounded hover:bg-indigo-100">Reenviar link</button>
+                      <button className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded hover:bg-primary-100">Reenviar link</button>
                     </div>
                   )}
                 </div>
@@ -1629,7 +1629,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center gap-4">
           <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center">
-            <Lock className="w-6 h-6 text-indigo-300" />
+            <Lock className="w-6 h-6 text-primary-300" />
           </div>
           <div>
             <h4 className="font-bold">Cofre Digital</h4>

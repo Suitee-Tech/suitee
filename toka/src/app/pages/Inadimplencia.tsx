@@ -207,7 +207,7 @@ export function Inadimplencia() {
 
   const getStatusStyle = (status: string) => {
     switch(status) {
-      case 'Em Cobrança': return 'bg-indigo-100 text-indigo-800';
+      case 'Em Cobrança': return 'bg-primary-100 text-primary-800';
       case 'Garantia Acionada': return 'bg-amber-100 text-amber-800 border border-amber-200';
       case 'Judicial': return 'bg-rose-600 text-white';
       case 'Negociado': return 'bg-slate-100 text-slate-600 border border-slate-200';
@@ -234,7 +234,7 @@ export function Inadimplencia() {
   const renderModalHeader = (title: string, icon: React.ReactNode) => (
     <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between bg-white z-10">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center text-indigo-600">
+        <div className="w-10 h-10 rounded-full bg-primary-50 flex items-center justify-center text-primary-600">
           {icon}
         </div>
         <div>
@@ -248,7 +248,7 @@ export function Inadimplencia() {
           className={clsx(
             "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
             isExpanded
-              ? "text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+              ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
               : "text-slate-500 bg-white border-slate-200 hover:bg-slate-50 hover:text-slate-700 shadow-sm"
           )}
           title={isExpanded ? "Recolher painel" : "Expandir painel"}
@@ -283,7 +283,7 @@ export function Inadimplencia() {
             disabled={isProcessing}
             className={clsx(
               "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-lg shadow-sm transition-colors",
-              isProcessing ? "bg-slate-100 text-slate-400 cursor-not-allowed" : "bg-indigo-600 text-white hover:bg-indigo-700"
+              isProcessing ? "bg-slate-100 text-slate-400 cursor-not-allowed" : "bg-primary-600 text-white hover:bg-primary-700"
             )}
           >
             {isProcessing ? "Processando..." : "Processar Inadimplência"}
@@ -360,7 +360,7 @@ export function Inadimplencia() {
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar por inquilino, contrato ou imóvel..." 
-                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
               />
             </div>
           </div>
@@ -397,19 +397,19 @@ export function Inadimplencia() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <button onClick={() => openModal('procedimento', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Procedimento de Cobrança">
+                        <button onClick={() => openModal('procedimento', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Procedimento de Cobrança">
                           <Phone className="w-4 h-4" />
                         </button>
-                        <button onClick={() => openModal('negociacao', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Negociação de Dívida">
+                        <button onClick={() => openModal('negociacao', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Negociação de Dívida">
                           <DollarSign className="w-4 h-4" />
                         </button>
-                        <button onClick={() => openModal('garantia', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Acionamento de Garantia">
+                        <button onClick={() => openModal('garantia', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Acionamento de Garantia">
                           <Shield className="w-4 h-4" />
                         </button>
-                        <button onClick={() => openModal('rescisao', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Rescisão de Contrato">
+                        <button onClick={() => openModal('rescisao', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Rescisão de Contrato">
                           <FileText className="w-4 h-4" />
                         </button>
-                        <button onClick={() => openModal('judicial', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Processo Judicial">
+                        <button onClick={() => openModal('judicial', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Processo Judicial">
                           <Gavel className="w-4 h-4" />
                         </button>
                       </div>
@@ -454,7 +454,7 @@ export function Inadimplencia() {
                         <select 
                           value={actionType}
                           onChange={(e) => setActionType(e.target.value)}
-                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none"
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none"
                         >
                           <option>Ligação Telefônica</option>
                           <option>Mensagem WhatsApp</option>
@@ -469,13 +469,13 @@ export function Inadimplencia() {
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data do Contato *</label>
                         <div className="relative">
-                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Pessoa Contatada *</label>
-                        <input type="text" placeholder="Nome da pessoa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="Nome da pessoa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                     </div>
 
@@ -486,19 +486,19 @@ export function Inadimplencia() {
                         value={actionDesc}
                         onChange={(e) => setActionDesc(e.target.value)}
                         placeholder="Descreva o retorno obtido no contato..." 
-                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"
+                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"
                       ></textarea>
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Próxima Ação</label>
-                      <textarea rows={3} placeholder="Descreva a próxima ação a ser tomada..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea rows={3} placeholder="Descreva a próxima ação a ser tomada..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Data da Próxima Ação</label>
                       <div className="relative max-w-[50%]">
-                        <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                         <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     </div>
@@ -511,7 +511,7 @@ export function Inadimplencia() {
                       onClick={handleRegisterAction}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -538,7 +538,7 @@ export function Inadimplencia() {
                       <div className="h-px bg-slate-200 w-full my-2"></div>
                       <div className="flex justify-between items-center">
                         <span className="font-bold text-slate-900">Valor Negociado:</span>
-                        <span className="text-xl font-bold text-indigo-600">{negotiatedValue ? formatCurrency(parseFloat(negotiatedValue)) : 'R$ 0,00'}</span>
+                        <span className="text-xl font-bold text-primary-600">{negotiatedValue ? formatCurrency(parseFloat(negotiatedValue)) : 'R$ 0,00'}</span>
                       </div>
                     </div>
 
@@ -554,17 +554,17 @@ export function Inadimplencia() {
                           value={negotiatedValue}
                           onChange={(e) => setNegotiatedValue(e.target.value)}
                           placeholder="0,00" 
-                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" 
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" 
                         />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Número de Parcelas *</label>
-                        <input type="number" defaultValue="1" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="number" defaultValue="1" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Primeiro Vencimento *</label>
                         <div className="relative">
-                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
@@ -572,7 +572,7 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Plano de Pagamento</label>
-                      <textarea rows={3} placeholder="Descreva os detalhes do plano de pagamento..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea rows={3} placeholder="Descreva os detalhes do plano de pagamento..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
 
                     <div>
@@ -582,7 +582,7 @@ export function Inadimplencia() {
                         value={negotiationNotes}
                         onChange={(e) => setNegotiationNotes(e.target.value)}
                         placeholder="Informações adicionais sobre a negociação..." 
-                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"
+                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"
                       ></textarea>
                     </div>
                   </div>
@@ -594,7 +594,7 @@ export function Inadimplencia() {
                       onClick={handleNegotiation}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -612,7 +612,7 @@ export function Inadimplencia() {
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Tipo de Garantia *</label>
                       <div className="relative">
-                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none">
+                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none">
                           <option>Depósito Caução</option>
                           <option>Fiador</option>
                           <option>Seguro Fiança</option>
@@ -625,12 +625,12 @@ export function Inadimplencia() {
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Valor a Acionar *</label>
-                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data do Acionamento *</label>
                         <div className="relative">
-                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
@@ -638,12 +638,12 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Motivo do Acionamento *</label>
-                      <textarea rows={4} placeholder="Descreva o motivo do acionamento da garantia..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea rows={4} placeholder="Descreva o motivo do acionamento da garantia..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Observações</label>
-                      <textarea rows={3} placeholder="Informações adicionais..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea rows={3} placeholder="Informações adicionais..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
                   </div>
                   <div className="px-6 py-4 border-t border-slate-200 flex gap-3 bg-slate-50">
@@ -654,7 +654,7 @@ export function Inadimplencia() {
                       onClick={handleGarantia}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -672,7 +672,7 @@ export function Inadimplencia() {
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Tipo de Processo *</label>
                       <div className="relative">
-                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none">
+                        <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none">
                           <option>Ação de Despejo</option>
                           <option>Ação de Cobrança</option>
                           <option>Execução de Título Extrajudicial</option>
@@ -684,35 +684,35 @@ export function Inadimplencia() {
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Número do Processo</label>
-                        <input type="text" placeholder="0000000-00.0000.0.00.0000" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="0000000-00.0000.0.00.0000" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data de Ajuizamento *</label>
                         <div className="relative">
-                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
                       <div className="col-span-2">
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Vara/Comarca *</label>
-                        <input type="text" placeholder="Ex: 1ª Vara Cível de São Paulo" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="Ex: 1ª Vara Cível de São Paulo" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Nome do Advogado *</label>
-                        <input type="text" placeholder="Nome completo" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="Nome completo" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Contato do Advogado</label>
-                        <input type="text" placeholder="Telefone ou e-mail" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="Telefone ou e-mail" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Valor da Causa</label>
-                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data da Audiência</label>
                         <div className="relative">
-                          <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
@@ -720,7 +720,7 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Observações</label>
-                      <textarea rows={4} placeholder="Informações adicionais sobre o processo..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea rows={4} placeholder="Informações adicionais sobre o processo..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
                   </div>
                   <div className="px-6 py-4 border-t border-slate-200 flex gap-3 bg-slate-50">
@@ -731,7 +731,7 @@ export function Inadimplencia() {
                       onClick={handleJudicial}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md",
+                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -748,28 +748,28 @@ export function Inadimplencia() {
                   <div className="flex-1 overflow-y-auto p-6 space-y-6">
                     
                     {/* Resumo do Encerramento */}
-                    <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-5 space-y-3">
-                      <div className="flex items-center gap-2 text-indigo-800 font-bold mb-2">
+                    <div className="bg-primary-50 border border-primary-100 rounded-xl p-5 space-y-3">
+                      <div className="flex items-center gap-2 text-primary-800 font-bold mb-2">
                         <Info className="w-4 h-4" /> Resumo do Encerramento
                       </div>
-                      <div className="flex justify-between items-center text-sm text-indigo-700">
+                      <div className="flex justify-between items-center text-sm text-primary-700">
                         <span>Cobranças a liquidar:</span>
                         <span className="font-bold">2</span>
                       </div>
-                      <div className="flex justify-between items-center text-sm text-indigo-700">
+                      <div className="flex justify-between items-center text-sm text-primary-700">
                         <span>Valor total proporcional:</span>
                         <span className="font-bold">R$ 1.639,78</span>
                       </div>
-                      <div className="h-px bg-indigo-200/60 w-full my-1"></div>
-                      <div className="flex justify-between items-center text-sm text-indigo-700">
+                      <div className="h-px bg-primary-200/60 w-full my-1"></div>
+                      <div className="flex justify-between items-center text-sm text-primary-700">
                         <span>Cobranças futuras a cancelar:</span>
                         <span className="font-bold">3</span>
                       </div>
-                      <div className="flex justify-between items-center text-sm text-indigo-700">
+                      <div className="flex justify-between items-center text-sm text-primary-700">
                         <span>Pagamentos de contas a cancelar:</span>
                         <span className="font-bold">2</span>
                       </div>
-                      <div className="flex justify-between items-center text-sm text-indigo-700">
+                      <div className="flex justify-between items-center text-sm text-primary-700">
                         <span>Repasses a cancelar:</span>
                         <span className="font-bold">1</span>
                       </div>
@@ -824,7 +824,7 @@ export function Inadimplencia() {
                       <div className="col-span-2">
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Tipo de Rescisão *</label>
                         <div className="relative">
-                          <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none">
+                          <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none">
                             <option>Quebra de Contrato</option>
                             <option>Fim de Contrato</option>
                             <option>Acordo Mútuo</option>
@@ -835,37 +835,37 @@ export function Inadimplencia() {
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data da Rescisão *</label>
                         <div className="relative">
-                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data da Notificação</label>
                         <div className="relative">
-                          <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
                       <div className="col-span-2">
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Motivo da Rescisão *</label>
-                        <textarea rows={2} placeholder="Descreva o motivo da rescisão do contrato..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                        <textarea rows={2} placeholder="Descreva o motivo da rescisão do contrato..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Saldo Devedor</label>
-                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Devolução de Caução</label>
-                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                        <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                       </div>
                       <div className="col-span-2">
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Estado do Imóvel</label>
-                        <textarea rows={2} placeholder="Descreva o estado em que o imóvel foi entregue..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                        <textarea rows={2} placeholder="Descreva o estado em que o imóvel foi entregue..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                       </div>
                       
                       <div className="col-span-2">
                         <label className="flex items-center gap-2 cursor-pointer">
-                          <input type="checkbox" className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-600" />
+                          <input type="checkbox" className="w-4 h-4 text-primary-600 rounded border-slate-300 focus:ring-primary-600" />
                           <span className="text-sm font-bold text-slate-700">Chaves devolvidas</span>
                         </label>
                       </div>
@@ -876,7 +876,7 @@ export function Inadimplencia() {
                         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                           <label className="flex items-start gap-3 cursor-pointer">
                             <div className="mt-0.5">
-                              <input type="checkbox" defaultChecked className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-600" />
+                              <input type="checkbox" defaultChecked className="w-4 h-4 text-primary-600 rounded border-slate-300 focus:ring-primary-600" />
                             </div>
                             <div>
                               <span className="block text-sm font-bold text-slate-900">Gerar cobrança automática do saldo devedor</span>
@@ -898,7 +898,7 @@ export function Inadimplencia() {
 
                       <div className="col-span-2 mt-2">
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Observações</label>
-                        <textarea rows={3} placeholder="Informações adicionais..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                        <textarea rows={3} placeholder="Informações adicionais..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                       </div>
                     </div>
                   </div>

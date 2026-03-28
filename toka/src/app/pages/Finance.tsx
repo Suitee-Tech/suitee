@@ -70,7 +70,7 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
         {status}
       </span>
       {isVia && (
-        <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
+        <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-100">
           <CreditCard className="w-3 h-3 mr-1" />
           {isVia}
         </span>
@@ -415,7 +415,7 @@ export function Finance() {
               type="number"
               value={percent}
               onChange={(e) => handleParticipantPercentChange(id, e.target.value)}
-              className="w-full pl-2 pr-6 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-center font-medium focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+              className="w-full pl-2 pr-6 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-center font-medium focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
             />
             <span className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-medium">%</span>
           </div>
@@ -465,7 +465,7 @@ export function Finance() {
 
     const summaryStats = [
       { label: "Receitas Lancadas", value: formatCurrency(totalReceitas), icon: DollarSign, iconBg: "bg-emerald-100", iconColor: "text-emerald-600" },
-      { label: "Comissoes Geradas", value: formatCurrency(totalComissoes), icon: TrendingDown, iconBg: "bg-indigo-100", iconColor: "text-indigo-600" },
+      { label: "Comissoes Geradas", value: formatCurrency(totalComissoes), icon: TrendingDown, iconBg: "bg-primary-100", iconColor: "text-primary-600" },
       { label: "Pendentes", value: String(totalPendentes), icon: Clock, iconBg: "bg-amber-100", iconColor: "text-amber-600" },
       { label: "Contratos Ativos", value: String(contracts.length), icon: FileText, iconBg: "bg-slate-100", iconColor: "text-slate-600" },
     ];
@@ -508,8 +508,8 @@ export function Finance() {
           {/* Form Header */}
           <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-indigo-50 rounded-xl">
-                {lancamentoTipo === 'recebimento' ? <DollarSign className="w-5 h-5 text-indigo-600" /> : <TrendingDown className="w-5 h-5 text-indigo-600" />}
+              <div className="p-2 bg-primary-50 rounded-xl">
+                {lancamentoTipo === 'recebimento' ? <DollarSign className="w-5 h-5 text-primary-600" /> : <TrendingDown className="w-5 h-5 text-primary-600" />}
               </div>
               <div>
                 <h3 className="font-bold text-slate-900">
@@ -527,7 +527,7 @@ export function Finance() {
                 onClick={() => { setLancamentoTipo('recebimento'); setShowPreview(false); }}
                 className={clsx(
                   "px-4 py-2 text-xs font-bold rounded-lg transition-all",
-                  lancamentoTipo === 'recebimento' ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  lancamentoTipo === 'recebimento' ? "bg-white text-primary-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
                 )}
               >
                 Recebimento
@@ -536,7 +536,7 @@ export function Finance() {
                 onClick={() => { setLancamentoTipo('comissao'); setShowPreview(false); }}
                 className={clsx(
                   "px-4 py-2 text-xs font-bold rounded-lg transition-all",
-                  lancamentoTipo === 'comissao' ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  lancamentoTipo === 'comissao' ? "bg-white text-primary-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
                 )}
               >
                 Comissao
@@ -553,7 +553,7 @@ export function Finance() {
                   onClick={() => handleOrigemChange('venda')}
                   className={clsx(
                     "flex-1 py-2.5 rounded-xl text-sm font-bold transition-all border",
-                    lancamentoOrigem === 'venda' ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                    lancamentoOrigem === 'venda' ? "bg-primary-50 border-primary-200 text-primary-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                   )}
                 >
                   Venda de Imovel
@@ -562,7 +562,7 @@ export function Finance() {
                   onClick={() => handleOrigemChange('locacao')}
                   className={clsx(
                     "flex-1 py-2.5 rounded-xl text-sm font-bold transition-all border",
-                    lancamentoOrigem === 'locacao' ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                    lancamentoOrigem === 'locacao' ? "bg-primary-50 border-primary-200 text-primary-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                   )}
                 >
                   Locacao
@@ -592,7 +592,7 @@ export function Finance() {
                           "w-full px-3 py-2.5 bg-white border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                           formTouched.contractId && formErrors.contractId
                             ? "border-rose-300 focus:ring-rose-600/20 focus:border-rose-600"
-                            : "border-slate-200 focus:ring-indigo-600/20 focus:border-indigo-600"
+                            : "border-slate-200 focus:ring-primary-600/20 focus:border-primary-600"
                         )}
                       >
                         <option value="">Selecione o contrato ou negócio</option>
@@ -633,7 +633,7 @@ export function Finance() {
                           "w-full px-3 py-2.5 bg-white border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                           formTouched.baseValue && formErrors.baseValue
                             ? "border-rose-300 focus:ring-rose-600/20 focus:border-rose-600"
-                            : "border-slate-200 focus:ring-indigo-600/20 focus:border-indigo-600"
+                            : "border-slate-200 focus:ring-primary-600/20 focus:border-primary-600"
                         )}
                       />
                       {formTouched.baseValue && formErrors.baseValue && (
@@ -646,7 +646,7 @@ export function Finance() {
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">
                         {lancamentoOrigem === 'venda' ? 'Parcelas' : 'Recorrencia'}
                       </label>
-                      <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all">
+                      <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
                         {lancamentoOrigem === 'venda' ? (
                           <>
                             <option>A vista (1x)</option>
@@ -663,13 +663,13 @@ export function Finance() {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">1o Vencimento</label>
-                      <input type="date" className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all" />
+                      <input type="date" className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all" />
                     </div>
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Categoria / Conta</label>
-                    <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all">
+                    <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
                       <option>Receitas com Vendas</option>
                       <option>Receitas com Locacao</option>
                       <option>Taxas Administrativas</option>
@@ -684,8 +684,8 @@ export function Finance() {
                     className="w-full flex items-center justify-between px-5 py-4 hover:bg-slate-100/50 transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="p-2 bg-indigo-100 rounded-lg">
-                        <Users className="w-4 h-4 text-indigo-600" />
+                      <div className="p-2 bg-primary-100 rounded-lg">
+                        <Users className="w-4 h-4 text-primary-600" />
                       </div>
                       <div className="text-left">
                         <p className="text-sm font-bold text-slate-900">Distribuir Comissionamentos</p>
@@ -694,7 +694,7 @@ export function Finance() {
                     </div>
                     <div className={clsx(
                       "w-10 h-6 rounded-full transition-colors relative cursor-pointer flex-shrink-0",
-                      distributeCommission ? "bg-indigo-600" : "bg-slate-300"
+                      distributeCommission ? "bg-primary-600" : "bg-slate-300"
                     )}>
                       <div className={clsx(
                         "absolute top-[2px] w-5 h-5 bg-white rounded-full shadow-sm transition-transform",
@@ -720,14 +720,14 @@ export function Finance() {
                                   type="number"
                                   value={commissionPercent}
                                   onChange={(e) => setCommissionPercent(Number(e.target.value) || 0)}
-                                  className="w-full pl-3 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                                  className="w-full pl-3 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                                 />
                                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-medium">%</span>
                               </div>
                             </div>
                             <div>
                               <label className="block text-xs font-medium text-slate-500 mb-1.5">Valor a Distribuir</label>
-                              <div className="w-full px-3 py-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-sm font-bold text-indigo-900 text-right">
+                              <div className="w-full px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-xl text-sm font-bold text-primary-900 text-right">
                                 {formatCurrency(totalCommissionValue)}
                               </div>
                             </div>
@@ -756,7 +756,7 @@ export function Finance() {
                               </div>
                               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                                 <div
-                                  className={clsx("h-full rounded-full transition-all", totalDistribuido === 100 ? "bg-emerald-500" : totalDistribuido > 100 ? "bg-rose-500" : "bg-indigo-500")}
+                                  className={clsx("h-full rounded-full transition-all", totalDistribuido === 100 ? "bg-emerald-500" : totalDistribuido > 100 ? "bg-rose-500" : "bg-primary-500")}
                                   style={{ width: `${Math.min(totalDistribuido, 100)}%` }}
                                 />
                               </div>
@@ -769,7 +769,7 @@ export function Finance() {
                             </div>
                           )}
 
-                          <button onClick={handleAddParticipant} className="flex items-center justify-center w-full gap-2 text-sm font-bold text-indigo-600 hover:text-indigo-700 bg-white border border-indigo-100 hover:bg-indigo-50 hover:border-indigo-200 px-4 py-2.5 rounded-xl transition-colors">
+                          <button onClick={handleAddParticipant} className="flex items-center justify-center w-full gap-2 text-sm font-bold text-primary-600 hover:text-primary-700 bg-white border border-primary-100 hover:bg-primary-50 hover:border-primary-200 px-4 py-2.5 rounded-xl transition-colors">
                             <Plus className="w-4 h-4" /> Adicionar Parte
                           </button>
                         </div>
@@ -798,7 +798,7 @@ export function Finance() {
                         "w-full px-3 py-2.5 bg-white border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                         formTouched.contractId && formErrors.contractId
                           ? "border-rose-300 focus:ring-rose-600/20 focus:border-rose-600"
-                          : "border-slate-200 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          : "border-slate-200 focus:ring-primary-600/20 focus:border-primary-600"
                       )}
                     >
                       <option value="">Selecione o contrato ou negócio</option>
@@ -816,7 +816,7 @@ export function Finance() {
                   </motion.div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Corretor / Parceiro</label>
-                    <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all">
+                    <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
                       <option>Selecione o beneficiario</option>
                       {participants.length > 0 ? (
                         participants.map(p => (
@@ -851,7 +851,7 @@ export function Finance() {
                         "w-full px-3 py-2.5 bg-white border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                         formTouched.baseValue && formErrors.baseValue
                           ? "border-rose-300 focus:ring-rose-600/20 focus:border-rose-600"
-                          : "border-slate-200 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          : "border-slate-200 focus:ring-primary-600/20 focus:border-primary-600"
                       )}
                     />
                     {formTouched.baseValue && formErrors.baseValue && (
@@ -867,7 +867,7 @@ export function Finance() {
                         type="number"
                         value={commissionPercent}
                         onChange={(e) => setCommissionPercent(Number(e.target.value) || 0)}
-                        className="w-full pl-3 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                        className="w-full pl-3 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-medium">%</span>
                     </div>
@@ -881,11 +881,11 @@ export function Finance() {
                 </div>
 
                 {lancamentoOrigem === 'locacao' && (
-                  <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100 flex items-start gap-3">
-                    <Info className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                  <div className="bg-primary-50 p-4 rounded-xl border border-primary-100 flex items-start gap-3">
+                    <Info className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" />
                     <div className="text-xs">
-                      <p className="font-bold text-indigo-900">Regra de Locacao</p>
-                      <p className="text-indigo-700 mt-0.5">Normalmente a comissao de locacao equivale a 1 ou mais alugueis, ou porcentagem da taxa de administracao mensal.</p>
+                      <p className="font-bold text-primary-900">Regra de Locacao</p>
+                      <p className="text-primary-700 mt-0.5">Normalmente a comissao de locacao equivale a 1 ou mais alugueis, ou porcentagem da taxa de administracao mensal.</p>
                     </div>
                   </div>
                 )}
@@ -893,14 +893,14 @@ export function Finance() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Condicao de Pagamento</label>
-                    <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all">
+                    <select className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
                       <option>A vista (Ato do recebimento)</option>
                       <option>Parcelado (Conforme cliente pagar)</option>
                     </select>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Data Prevista de Pgto</label>
-                    <input type="date" className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all" />
+                    <input type="date" className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all" />
                   </div>
                 </div>
               </div>
@@ -936,7 +936,7 @@ export function Finance() {
                   }
                   setShowPreview(true);
                 }}
-                className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white font-bold text-sm rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+                className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 text-white font-bold text-sm rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
               >
                 <Eye className="w-4 h-4" /> Revisar Lancamento
               </button>
@@ -952,11 +952,11 @@ export function Finance() {
                   transition={{ duration: 0.25 }}
                   className="overflow-hidden"
                 >
-                  <div className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-5 space-y-4">
+                  <div className="bg-primary-50/50 border border-primary-200 rounded-xl p-5 space-y-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <div className="p-1.5 bg-indigo-100 rounded-lg">
-                          <FileText className="w-4 h-4 text-indigo-600" />
+                        <div className="p-1.5 bg-primary-100 rounded-lg">
+                          <FileText className="w-4 h-4 text-primary-600" />
                         </div>
                         <h4 className="font-bold text-slate-900">Resumo do Lancamento</h4>
                       </div>
@@ -1112,7 +1112,7 @@ export function Finance() {
                           setFormTouched({});
                           setShowPreview(false);
                         }}
-                        className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white font-bold text-sm rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+                        className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 text-white font-bold text-sm rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
                       >
                         <Check className="w-4 h-4" /> Confirmar e Gerar
                       </button>
@@ -1139,7 +1139,7 @@ export function Finance() {
                   type="date"
                   value={lancDateFrom}
                   onChange={e => setLancDateFrom(e.target.value)}
-                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                   placeholder="De"
                 />
                 <span className="text-xs text-slate-400">ate</span>
@@ -1147,7 +1147,7 @@ export function Finance() {
                   type="date"
                   value={lancDateTo}
                   onChange={e => setLancDateTo(e.target.value)}
-                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                   placeholder="Ate"
                 />
               </div>
@@ -1161,7 +1161,7 @@ export function Finance() {
               )}
               <button
                 onClick={() => setActiveModule('cobrancas')}
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 transition-colors"
+                className="text-xs font-bold text-primary-600 hover:text-primary-700 transition-colors"
               >
                 Ver todos
               </button>
@@ -1373,7 +1373,7 @@ export function Finance() {
             </button>
             <button
               onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
-              className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md"
+              className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
             >
               <Plus className="w-4 h-4" /> Nova Cobrança
             </button>
@@ -1382,7 +1382,7 @@ export function Finance() {
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
           {dynamicStats.map((stat, idx) => (
-            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-indigo-200 transition-colors">
+            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
               <div className={`w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100 ${stat.iconBg}`}>
                 <stat.icon className={`w-6 h-6 ${stat.iconColor}`} />
               </div>
@@ -1413,7 +1413,7 @@ export function Finance() {
                         <button
                           key={s}
                           onClick={() => { setCobrancaStatusFilter(s); setCobrancaStatusOpen(false); }}
-                          className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", cobrancaStatusFilter === s ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}
+                          className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}
                         >
                           {s}
                         </button>
@@ -1432,7 +1432,7 @@ export function Finance() {
                   value={cobrancaSearch}
                   onChange={e => setCobrancaSearch(e.target.value)}
                   placeholder="Buscar pessoa, imovel, descricao..."
-                  className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                 />
               </div>
               <span className="text-xs text-slate-500">{filteredList.length} de {transactionsList.length} movimentacao(oes)</span>
@@ -1440,9 +1440,9 @@ export function Finance() {
           </div>
 
           <div className="p-5">
-            <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-3 flex items-center gap-3 mb-5">
-              <Info className="w-5 h-5 text-indigo-600" />
-              <p className="text-sm font-medium text-indigo-700">
+            <div className="bg-primary-50 border border-primary-100 rounded-xl p-3 flex items-center gap-3 mb-5">
+              <Info className="w-5 h-5 text-primary-600" />
+              <p className="text-sm font-medium text-primary-700">
                 As cobranças geradas nas <strong>Manutenções e Vistorias</strong> já estão refletidas aqui de forma unificada.
               </p>
             </div>
@@ -1476,7 +1476,7 @@ export function Finance() {
                       <td className="py-4 px-4 text-slate-500">{tx.imovel}</td>
                       <td className="py-4 px-4">
                         <div className="flex flex-col gap-1">
-                          <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-slate-100 text-slate-600 border-slate-200')}>
+                          <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-slate-100 text-slate-600 border-slate-200')}>
                             <Zap className="w-3 h-3" /> {tx.categoria}
                           </span>
                           <span className="text-xs text-slate-500 truncate max-w-[200px]" title={tx.desc}>{tx.desc}</span>
@@ -1496,7 +1496,7 @@ export function Finance() {
                               href={tx._paymentUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
                               title="Pagar / Ver Link"
                             >
                               <Wallet className="w-4 h-4" />
@@ -1544,12 +1544,12 @@ export function Finance() {
                                 const originalTx = transactions.find(t => t.id === tx.id);
                                 if (originalTx) { setEditingTransaction(originalTx); setEditMode('cobranca'); }
                               }}
-                              className="flex items-center gap-1 text-slate-500 hover:text-indigo-600 font-bold text-xs px-2 py-1.5 rounded-xl hover:bg-indigo-50 transition-colors"
+                              className="flex items-center gap-1 text-slate-500 hover:text-primary-600 font-bold text-xs px-2 py-1.5 rounded-xl hover:bg-primary-50 transition-colors"
                             >
                               <Pencil className="w-3.5 h-3.5" /> Editar
                             </button>
                           )}
-                          <button onClick={() => setSelectedTransaction(tx)} className="flex items-center gap-1.5 text-slate-600 hover:text-indigo-600 font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-indigo-50 transition-colors">
+                          <button onClick={() => setSelectedTransaction(tx)} className="flex items-center gap-1.5 text-slate-600 hover:text-primary-600 font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-primary-50 transition-colors">
                             <Eye className="w-4 h-4" /> Detalhes
                           </button>
                           <button
@@ -1719,7 +1719,7 @@ export function Finance() {
             </button>
             <button
               onClick={() => { setNovoRepasseForm({}); setShowNovoRepasse(true); }}
-              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+              className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
             >
               <Plus className="w-4 h-4" /> Novo Repasse
             </button>
@@ -1735,7 +1735,7 @@ export function Finance() {
                 value={repasseSearch}
                 onChange={e => setRepasseSearch(e.target.value)}
                 placeholder="Buscar por codigo, proprietario ou imovel..."
-                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
               />
             </div>
             <div className="relative">
@@ -1751,7 +1751,7 @@ export function Finance() {
                     <button
                       key={s}
                       onClick={() => { setRepasseStatusFilter(s); setRepasseStatusOpen(false); }}
-                      className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", repasseStatusFilter === s ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}
+                      className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}
                     >
                       {s}
                     </button>
@@ -1791,7 +1791,7 @@ export function Finance() {
                     <td className="px-6 py-4">
                       <span className={clsx(
                         "px-2.5 py-1 text-[11px] font-bold rounded-full",
-                        item.status === 'Concluído' ? "bg-indigo-900 text-white" :
+                        item.status === 'Concluído' ? "bg-primary-900 text-white" :
                           item.status === 'Aprovado' ? "bg-emerald-100 text-emerald-700" :
                             "bg-amber-100 text-amber-700"
                       )}>
@@ -1819,7 +1819,7 @@ export function Finance() {
                                 },
                               });
                             }}
-                            className="text-xs font-bold text-indigo-600 hover:text-indigo-700 transition-colors px-2 py-1 rounded-lg hover:bg-indigo-50"
+                            className="text-xs font-bold text-primary-600 hover:text-primary-700 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50"
                           >
                             Aprovar
                           </button>
@@ -1887,14 +1887,14 @@ export function Finance() {
                               const originalTx = transactions.find(t => t.id === item.id);
                               if (originalTx) { setEditingTransaction(originalTx); setEditMode('repasse'); }
                             }}
-                            className="text-xs font-bold text-slate-500 hover:text-indigo-600 transition-colors px-2 py-1 rounded-lg hover:bg-indigo-50 flex items-center gap-1"
+                            className="text-xs font-bold text-slate-500 hover:text-primary-600 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50 flex items-center gap-1"
                           >
                             <Pencil className="w-3 h-3" /> Editar
                           </button>
                         )}
                         <button
                           onClick={() => setSelectedTransaction(item)}
-                          className="text-xs font-bold text-slate-600 hover:text-indigo-600 transition-colors px-2 py-1 rounded-lg hover:bg-indigo-50"
+                          className="text-xs font-bold text-slate-600 hover:text-primary-600 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50"
                         >
                           Detalhes
                         </button>
@@ -1954,8 +1954,8 @@ export function Finance() {
     const valorAutomatico = dynamicContas.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
 
     const dynamicStatsContas = [
-      { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-indigo-600", bgClass: "bg-indigo-50" },
-      { label: "Automáticas", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-indigo-600", bgClass: "bg-indigo-50" },
+      { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
+      { label: "Automáticas", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
       { label: "Manuais", value: countManuais.toString(), icon: Hand, colorClass: "text-slate-600", bgClass: "bg-slate-50" },
       { label: "Valor Automático", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-emerald-600", bgClass: "bg-emerald-50" },
     ];
@@ -2009,7 +2009,7 @@ export function Finance() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {dynamicStatsContas.map((stat, idx) => (
-            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4 hover:border-indigo-200 transition-colors">
+            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
               <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100", stat.bgClass)}>
                 <stat.icon className={clsx("w-6 h-6", stat.colorClass)} />
               </div>
@@ -2031,14 +2031,14 @@ export function Finance() {
                 value={contasSearch}
                 onChange={e => setContasSearch(e.target.value)}
                 placeholder="Buscar por imovel, inquilino ou tipo..."
-                className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 bg-slate-50/50"
+                className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-slate-50/50"
               />
             </div>
           </div>
 
           <div className="flex bg-slate-50 border-b border-slate-200">
             <button className="flex-1 py-3 text-sm font-medium text-slate-500 hover:text-slate-900 border-b-2 border-transparent">Todas ({dynamicContas.length})</button>
-            <button className="flex-1 py-3 text-sm font-bold text-indigo-600 border-b-2 border-indigo-600">Automaticas ({countAutomaticas})</button>
+            <button className="flex-1 py-3 text-sm font-bold text-primary-600 border-b-2 border-primary-600">Automaticas ({countAutomaticas})</button>
             <button className="flex-1 py-3 text-sm font-medium text-slate-500 hover:text-slate-900 border-b-2 border-transparent">Manuais ({countManuais})</button>
           </div>
 
@@ -2065,9 +2065,9 @@ export function Finance() {
                     <td className="px-6 py-4">
                       <span className={clsx(
                         "px-2.5 py-1 text-xs font-medium rounded-full border",
-                        item.tipo === 'Água' ? "bg-indigo-50 text-indigo-600 border-indigo-100" :
+                        item.tipo === 'Água' ? "bg-primary-50 text-primary-600 border-primary-100" :
                           item.tipo === 'Luz' ? "bg-amber-50 text-amber-600 border-amber-100" :
-                            item.tipo === 'Internet' ? "bg-indigo-50 text-indigo-600 border-indigo-100" :
+                            item.tipo === 'Internet' ? "bg-primary-50 text-primary-600 border-primary-100" :
                               item.tipo === 'Condomínio' ? "bg-emerald-50 text-emerald-600 border-emerald-100" :
                                 "bg-rose-50 text-rose-600 border-rose-100"
                       )}>
@@ -2078,10 +2078,10 @@ export function Finance() {
                     <td className="px-6 py-4">
                       {item.status === 'Automático' ? (
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
                             <Zap className="w-3.5 h-3.5" /> Pagamento Automático
                           </span>
-                          <span className="inline-flex items-center px-2 py-1 text-[10px] font-bold text-white bg-indigo-500 rounded-md">
+                          <span className="inline-flex items-center px-2 py-1 text-[10px] font-bold text-white bg-primary-500 rounded-md">
                             Automático
                           </span>
                         </div>
@@ -2230,7 +2230,7 @@ export function Finance() {
                   value={conciliacaoSearch}
                   onChange={e => setConciliacaoSearch(e.target.value)}
                   placeholder="Buscar descricao, contrato..."
-                  className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 bg-slate-50/50"
+                  className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-slate-50/50"
                 />
               </div>
               <div className="flex items-center gap-3 relative">
@@ -2246,7 +2246,7 @@ export function Finance() {
                       <button
                         key={s}
                         onClick={() => { setConciliacaoStatusFilter(s); setConciliacaoStatusOpen(false); }}
-                        className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", conciliacaoStatusFilter === s ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}
+                        className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", conciliacaoStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}
                       >
                         {s}
                       </button>
@@ -2350,7 +2350,7 @@ export function Finance() {
                               },
                             });
                           }}
-                          className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors flex items-center gap-1.5 ml-auto"
+                          className="text-sm font-bold text-slate-600 hover:text-primary-600 transition-colors flex items-center gap-1.5 ml-auto"
                         >
                           <CheckCircle2 className="w-4 h-4" /> Conciliar
                         </button>
@@ -2411,7 +2411,7 @@ export function Finance() {
                 className={clsx(
                   "px-5 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",
                   activeModule === tab.id
-                    ? "bg-white text-indigo-700 shadow-sm"
+                    ? "bg-white text-primary-700 shadow-sm"
                     : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
                 )}
               >
@@ -2454,7 +2454,7 @@ export function Finance() {
               <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-indigo-600" />
+                    <FileText className="w-5 h-5 text-primary-600" />
                     Detalhes da Cobrança
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">Código: 8df9c0e0-6a32-424e-8f8b-3e6b41ff0589</p>
@@ -2465,7 +2465,7 @@ export function Finance() {
                     className={clsx(
                       "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
                       isExpanded
-                        ? "text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+                        ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
                         : "text-slate-500 bg-white border-slate-200 hover:bg-slate-50 hover:text-slate-700 shadow-sm"
                     )}
                     title={isExpanded ? "Recolher painel" : "Expandir painel"}
@@ -2497,13 +2497,13 @@ export function Finance() {
                   <div>
                     <p className="text-xs font-bold text-slate-500 mb-1">Tipo de Cobrança / Transação</p>
                     <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
-                      <FileText className="w-4 h-4 text-indigo-600" /> {selectedTransaction.categoria || (selectedTransaction.type === 'despesa' ? 'Despesa' : 'Receita')}
+                      <FileText className="w-4 h-4 text-primary-600" /> {selectedTransaction.categoria || (selectedTransaction.type === 'despesa' ? 'Despesa' : 'Receita')}
                     </div>
                   </div>
                   <div>
                     <p className="text-xs font-bold text-slate-500 mb-1">Contrato</p>
                     <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
-                      <FileText className="w-4 h-4 text-indigo-600" /> {selectedTransaction.contractId || 'Avulso'}
+                      <FileText className="w-4 h-4 text-primary-600" /> {selectedTransaction.contractId || 'Avulso'}
                     </div>
                   </div>
                   <div>
@@ -2522,7 +2522,7 @@ export function Finance() {
                   <div className="h-px bg-slate-200 w-full" />
                   <div className="flex justify-between items-center">
                     <span className="font-bold text-slate-900 text-base">Valor Total</span>
-                    <span className="font-bold text-indigo-600 text-xl">{formatCurrency(selectedTransaction.valor || selectedTransaction.value)}</span>
+                    <span className="font-bold text-primary-600 text-xl">{formatCurrency(selectedTransaction.valor || selectedTransaction.value)}</span>
                   </div>
                 </div>
 
@@ -2571,7 +2571,7 @@ export function Finance() {
                         },
                       });
                     }}
-                    className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md"
+                    className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
                   >
                     <DollarSign className="w-4 h-4" /> Registrar Pagamento
                   </button>

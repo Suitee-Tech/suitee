@@ -303,7 +303,7 @@ export function Settings() {
                 className={clsx(
                   "flex items-center gap-2 px-5 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm min-w-[160px] justify-center",
                   hasChanges
-                    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                    ? "bg-primary-600 hover:bg-primary-700 text-white"
                     : "bg-slate-100 text-slate-400 cursor-not-allowed"
                 )}
               >
@@ -336,7 +336,7 @@ export function Settings() {
                     className={clsx(
                       "flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-colors text-left w-full",
                       active
-                        ? "bg-indigo-50 text-indigo-700"
+                        ? "bg-primary-50 text-primary-700"
                         : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                     )}
                   >
@@ -424,7 +424,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
           "w-full px-3 py-2.5 bg-white border rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors disabled:bg-slate-50 disabled:text-slate-400",
           error
             ? "border-rose-400 focus:ring-rose-500/20 focus:border-rose-500 bg-rose-50/30"
-            : "border-slate-200 focus:ring-indigo-500/20 focus:border-indigo-400",
+            : "border-slate-200 focus:ring-primary-500/20 focus:border-primary-400",
           icon && "pl-9",
           mono && "font-mono text-xs",
           className
@@ -453,7 +453,7 @@ function Toggle({ checked, onChange, size = "md" }: { checked: boolean; onChange
       className={clsx(
         "relative inline-flex shrink-0 rounded-full transition-colors duration-200 ease-in-out cursor-pointer",
         w, h,
-        checked ? "bg-indigo-600" : "bg-slate-200"
+        checked ? "bg-primary-600" : "bg-slate-200"
       )}
     >
       <span
@@ -472,7 +472,7 @@ function SettingsSelect({ value, onChange, options }: { value: string; onChange:
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"
+      className="px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"
     >
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -487,7 +487,7 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
     success: "bg-emerald-50 text-emerald-700 border-emerald-200",
     warning: "bg-amber-50 text-amber-700 border-amber-200",
     danger: "bg-rose-50 text-rose-700 border-rose-200",
-    info: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    info: "bg-primary-50 text-primary-700 border-primary-200",
   };
   return (
     <span className={clsx("inline-flex items-center px-2.5 py-1 text-[11px] font-bold rounded-lg border", colors[variant])}>
@@ -571,7 +571,7 @@ function ProfileTab({ onChange }: { onChange: () => void }) {
               <textarea 
                 value={profile.bio}
                 onChange={(e) => update("bio", e.target.value)}
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 min-h-[80px]"
+                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 min-h-[80px]"
                 placeholder="Um pouco sobre você..."
               />
             </div>
@@ -917,7 +917,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                   className={clsx(
                     "w-12 h-10 rounded-xl text-xs font-bold transition-colors border",
                     company.diasOperacao.includes(dia)
-                      ? "bg-indigo-600 text-white border-indigo-600"
+                      ? "bg-primary-600 text-white border-primary-600"
                       : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
                   )}
                 >
@@ -945,7 +945,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
             <p className="text-sm text-slate-600">
                Convide corretores, gerentes e assistentes para colaborar.
              </p>
-             <button onClick={() => setShowInviteModal(true)} className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 text-sm font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors">
+             <button onClick={() => setShowInviteModal(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors">
                <UserPlus className="w-4 h-4" />
                Convidar Membro
              </button>
@@ -965,7 +965,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                 <tr className="bg-white">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs">
+                      <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
                         {(user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'}
                       </div>
                       <div>
@@ -985,7 +985,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button className="p-1.5 text-slate-400 hover:text-indigo-600 transition-colors" disabled title="Não é possível remover a si mesmo">
+                    <button className="p-1.5 text-slate-400 hover:text-primary-600 transition-colors" disabled title="Não é possível remover a si mesmo">
                       <Settings2 className="w-4 h-4" />
                     </button>
                   </td>
@@ -1014,7 +1014,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right flex justify-end gap-1">
-                    <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors" title="Editar">
+                    <button className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded transition-colors" title="Editar">
                       <Settings2 className="w-4 h-4" />
                     </button>
                     <button className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" title="Remover">
@@ -1071,7 +1071,7 @@ function CompanyTab({ onChange }: { onChange: () => void }) {
                   <button onClick={() => setShowInviteModal(false)} className="px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">
                     Cancelar
                   </button>
-                  <button onClick={handleInviteUser} disabled={!inviteEmail} className="px-4 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                  <button onClick={handleInviteUser} disabled={!inviteEmail} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
                     <Send className="w-4 h-4" /> Enviar Convite
                   </button>
                 </div>
@@ -1149,7 +1149,7 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
                   className={clsx(
                     "group flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all",
                     settings.primaryColor === c.value
-                      ? "border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-200"
+                      ? "border-primary-400 bg-primary-50 text-primary-700 ring-2 ring-primary-200"
                       : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                   )}
                 >
@@ -1224,12 +1224,12 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
                   className={clsx(
                     "flex-1 flex flex-col items-center gap-2 p-4 rounded-2xl border transition-all text-center",
                     settings.sidebarStyle === opt.value
-                      ? "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200"
+                      ? "border-primary-400 bg-primary-50 ring-2 ring-primary-200"
                       : "border-slate-200 bg-white hover:border-slate-300"
                   )}
                 >
-                  <opt.icon className={clsx("w-5 h-5", settings.sidebarStyle === opt.value ? "text-indigo-600" : "text-slate-400")} />
-                  <span className={clsx("text-xs font-bold", settings.sidebarStyle === opt.value ? "text-indigo-700" : "text-slate-600")}>{opt.label}</span>
+                  <opt.icon className={clsx("w-5 h-5", settings.sidebarStyle === opt.value ? "text-primary-600" : "text-slate-400")} />
+                  <span className={clsx("text-xs font-bold", settings.sidebarStyle === opt.value ? "text-primary-700" : "text-slate-600")}>{opt.label}</span>
                   <span className="text-[10px] text-slate-500">{opt.desc}</span>
                 </button>
               ))}
@@ -1249,7 +1249,7 @@ function AppearanceTab({ onChange }: { onChange: () => void }) {
                     onClick={() => update("theme", value)}
                     className={clsx(
                       "p-2 rounded-lg transition-colors",
-                      settings.theme === value ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
+                      settings.theme === value ? "bg-white shadow-sm text-primary-600" : "text-slate-400 hover:text-slate-600"
                     )}
                   >
                     <Icon className="w-4 h-4" />
@@ -1470,7 +1470,7 @@ function PermissionsTab({ onChange }: { onChange: () => void }) {
         actions={
           <button
             onClick={() => setShowAddRole(true)}
-            className="flex items-center gap-2 px-3 py-2 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 bg-primary-50 text-primary-700 text-xs font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Novo Perfil
@@ -1488,7 +1488,7 @@ function PermissionsTab({ onChange }: { onChange: () => void }) {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
+                <button className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors">
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
@@ -1514,8 +1514,8 @@ function PermissionsTab({ onChange }: { onChange: () => void }) {
               exit={{ height: 0, opacity: 0 }}
               className="overflow-hidden"
             >
-              <div className="mt-4 p-4 bg-indigo-50 rounded-xl border border-indigo-200 space-y-4">
-                <p className="text-sm font-bold text-indigo-900">Novo Perfil Personalizado</p>
+              <div className="mt-4 p-4 bg-primary-50 rounded-xl border border-primary-200 space-y-4">
+                <p className="text-sm font-bold text-primary-900">Novo Perfil Personalizado</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <SettingsInput value={newRoleName} onChange={setNewRoleName} placeholder="Nome do perfil" />
                   <SettingsSelect
@@ -1533,7 +1533,7 @@ function PermissionsTab({ onChange }: { onChange: () => void }) {
                   <button
                     onClick={handleAddRole}
                     disabled={!newRoleName.trim()}
-                    className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                    className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
                   >
                     Criar Perfil
                   </button>
@@ -1614,12 +1614,12 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
               key={channel}
               className={clsx(
                 "p-4 rounded-2xl border transition-colors",
-                enabled ? "bg-white border-indigo-200" : "bg-slate-50 border-slate-200"
+                enabled ? "bg-white border-primary-200" : "bg-slate-50 border-slate-200"
               )}
             >
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Icon className={clsx("w-4.5 h-4.5", enabled ? "text-indigo-600" : "text-slate-400")} />
+                  <Icon className={clsx("w-4.5 h-4.5", enabled ? "text-primary-600" : "text-slate-400")} />
                   <span className="text-sm font-bold text-slate-900">{label}</span>
                 </div>
                 <Toggle checked={enabled} onChange={(v) => toggleGlobal(channel, v)} size="sm" />
@@ -1636,7 +1636,7 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
           </div>
           <button
             onClick={handleTestNotification}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 text-sm font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors"
           >
             <Send className="w-3.5 h-3.5" />
             Testar
@@ -1696,7 +1696,7 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
                                     <div className={clsx(
                                       "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
                                       ch[channel]
-                                        ? "bg-indigo-500 text-white"
+                                        ? "bg-primary-500 text-white"
                                         : "bg-slate-100 text-slate-300 hover:bg-slate-200"
                                     )}>
                                       {ch[channel] && <Check className="w-3 h-3" />}
@@ -1749,14 +1749,14 @@ function NotificationsTab({ onChange }: { onChange: () => void }) {
                     type="time"
                     value={quietStart}
                     onChange={(e) => { setQuietStart(e.target.value); onChange(); }}
-                    className="px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    className="px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                   />
                   <span className="text-xs text-slate-500">ate</span>
                   <input
                     type="time"
                     value={quietEnd}
                     onChange={(e) => { setQuietEnd(e.target.value); onChange(); }}
-                    className="px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    className="px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                   />
                   <Volume2 className="w-4 h-4 text-slate-400" />
                 </div>
@@ -1902,7 +1902,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                 {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            <button onClick={handleCopyApiKey} className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition-colors" title="Copiar">
+            <button onClick={handleCopyApiKey} className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-primary-600 transition-colors" title="Copiar">
               <Copy className="w-4 h-4" />
             </button>
             <button onClick={handleRegenerateKey} className="p-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-amber-600 transition-colors" title="Regenerar chave">
@@ -1929,7 +1929,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                     <div className="flex items-center gap-3">
                       <div className={clsx(
                         "w-10 h-10 rounded-xl flex items-center justify-center",
-                        int.status === "connected" ? "bg-indigo-50 text-indigo-600" : "bg-slate-200 text-slate-500"
+                        int.status === "connected" ? "bg-primary-50 text-primary-600" : "bg-slate-200 text-slate-500"
                       )}>
                         <Icon className="w-5 h-5" />
                       </div>
@@ -1958,7 +1958,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                         "flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-colors",
                         int.status === "connected"
                           ? "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-                          : "bg-indigo-600 text-white hover:bg-indigo-700"
+                          : "bg-primary-600 text-white hover:bg-primary-700"
                       )}
                     >
                       {connecting ? (
@@ -1990,7 +1990,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
         actions={
           <button
             onClick={() => setShowNewWebhook(true)}
-            className="flex items-center gap-2 px-3 py-2 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 hover:bg-indigo-100 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 bg-primary-50 text-primary-700 text-xs font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Endpoint
@@ -2002,7 +2002,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
             <div key={wh.id} className="flex flex-col gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <Webhook className={clsx("w-4 h-4 shrink-0", wh.active ? "text-indigo-600" : "text-slate-400")} />
+                  <Webhook className={clsx("w-4 h-4 shrink-0", wh.active ? "text-primary-600" : "text-slate-400")} />
                   <code className="text-xs font-mono text-slate-700 truncate">{wh.url}</code>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -2039,14 +2039,14 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
               exit={{ height: 0, opacity: 0 }}
               className="overflow-hidden"
             >
-              <div className="mt-4 p-5 bg-indigo-50 rounded-xl border border-indigo-200 space-y-4">
-                <p className="text-sm font-bold text-indigo-900">Novo Webhook Endpoint</p>
+              <div className="mt-4 p-5 bg-primary-50 rounded-xl border border-primary-200 space-y-4">
+                <p className="text-sm font-bold text-primary-900">Novo Webhook Endpoint</p>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-indigo-800">URL de Destino</label>
+                  <label className="text-xs font-bold text-primary-800">URL de Destino</label>
                   <SettingsInput value={newWebhookUrl} onChange={setNewWebhookUrl} placeholder="https://api.seusite.com/webhook" icon={<Globe className="w-4 h-4" />} />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-indigo-800">Eventos (selecione ao menos 1)</label>
+                  <label className="text-xs font-bold text-primary-800">Eventos (selecione ao menos 1)</label>
                   <div className="flex flex-wrap gap-2">
                     {WEBHOOK_EVENT_OPTIONS.map((event) => (
                       <button
@@ -2055,7 +2055,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                         className={clsx(
                           "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
                           newWebhookEvents.includes(event)
-                            ? "bg-indigo-600 text-white border-indigo-600"
+                            ? "bg-primary-600 text-white border-primary-600"
                             : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
                         )}
                       >
@@ -2068,7 +2068,7 @@ function IntegrationsTab({ onChange }: { onChange: () => void }) {
                   <button
                     onClick={handleAddWebhook}
                     disabled={!newWebhookUrl.trim() || newWebhookEvents.length === 0}
-                    className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                    className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
                   >
                     Criar Webhook
                   </button>
@@ -2212,7 +2212,7 @@ function GeneralTab({ onChange }: { onChange: () => void }) {
                 step={5}
                 value={settings.sessionTimeout}
                 onChange={(e) => update("sessionTimeout", Number(e.target.value))}
-                className="w-32 accent-indigo-600"
+                className="w-32 accent-primary-600"
               />
               <span className="text-sm font-bold text-slate-700 w-12 text-right">{settings.sessionTimeout}min</span>
             </div>
@@ -2257,9 +2257,9 @@ function GeneralTab({ onChange }: { onChange: () => void }) {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <button
             onClick={handleExportData}
-            className="flex flex-col items-center gap-3 p-5 bg-white border border-slate-200 rounded-2xl hover:border-indigo-300 hover:bg-indigo-50/30 transition-colors group"
+            className="flex flex-col items-center gap-3 p-5 bg-white border border-slate-200 rounded-2xl hover:border-primary-300 hover:bg-primary-50/30 transition-colors group"
           >
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
+            <div className="w-12 h-12 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center group-hover:bg-primary-100 transition-colors">
               <FileDown className="w-6 h-6" />
             </div>
             <div className="text-center">

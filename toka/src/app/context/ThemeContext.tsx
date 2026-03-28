@@ -124,7 +124,6 @@ function applyThemeToDOM(settings: ThemeSettings, resolvedMode: "light" | "dark"
   // 1. Generate & apply primary color palette
   const primaryPalette = generatePalette(settings.primaryColor);
   for (const [shade, color] of Object.entries(primaryPalette)) {
-    root.style.setProperty(`--color-indigo-${shade}`, color);
     root.style.setProperty(`--color-primary-${shade}`, color);
   }
 

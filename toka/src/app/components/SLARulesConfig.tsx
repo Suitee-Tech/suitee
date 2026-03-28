@@ -41,7 +41,7 @@ const DEFAULT_SLA_TIERS: SLATier[] = [
   {
     id: "sla-standard",
     name: "Padrao",
-    color: "indigo",
+    color: "primary",
     timeLimitMin: 5,
     maxRetries: 2,
     actions: {
@@ -123,7 +123,7 @@ const DIST_METHODS: { value: DistMethod; label: string; desc: string }[] = [
 ];
 
 const COLOR_MAP: Record<string, { bg: string; text: string; border: string; badge: string }> = {
-  indigo: { bg: "bg-indigo-50", text: "text-indigo-700", border: "border-indigo-200", badge: "bg-indigo-100" },
+  primary: { bg: "bg-primary-50", text: "text-primary-700", border: "border-primary-200", badge: "bg-primary-100" },
   amber: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", badge: "bg-amber-100" },
   rose: { bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200", badge: "bg-rose-100" },
   emerald: { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200", badge: "bg-emerald-100" },
@@ -337,7 +337,7 @@ export function SLARulesConfig() {
       {/* ─── Section 1: Distribution Method ─── */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
         <h3 className="text-lg font-bold text-slate-900 mb-1 flex items-center gap-2">
-          <RefreshCw className="w-5 h-5 text-indigo-600" /> Metodo de Distribuicao
+          <RefreshCw className="w-5 h-5 text-primary-600" /> Metodo de Distribuicao
         </h3>
         <p className="text-sm text-slate-500 mb-5">
           Escolha como os leads serao distribuidos entre os corretores da roleta.
@@ -349,8 +349,8 @@ export function SLARulesConfig() {
               className={clsx(
                 "flex items-start gap-4 p-4 border rounded-xl cursor-pointer transition-colors",
                 distMethod === dm.value
-                  ? "border-indigo-600 bg-indigo-50/50 ring-1 ring-indigo-600/20"
-                  : "border-slate-200 hover:border-indigo-300"
+                  ? "border-primary-600 bg-primary-50/50 ring-1 ring-primary-600/20"
+                  : "border-slate-200 hover:border-primary-300"
               )}
               onClick={() => { setDistMethod(dm.value); markDirty(); }}
             >
@@ -359,7 +359,7 @@ export function SLARulesConfig() {
                 name="dist_method"
                 checked={distMethod === dm.value}
                 onChange={() => { setDistMethod(dm.value); markDirty(); }}
-                className="mt-1 text-indigo-600 focus:ring-indigo-600 border-slate-300"
+                className="mt-1 text-primary-600 focus:ring-primary-600 border-slate-300"
               />
               <div>
                 <span className="block text-sm font-bold text-slate-900">{dm.label}</span>
@@ -373,7 +373,7 @@ export function SLARulesConfig() {
       {/* ─── Section 2: Filters & Specialty ─── */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
         <h3 className="text-lg font-bold text-slate-900 mb-1 flex items-center gap-2">
-          <Filter className="w-5 h-5 text-indigo-600" /> Filtros e Especialidades
+          <Filter className="w-5 h-5 text-primary-600" /> Filtros e Especialidades
         </h3>
         <p className="text-sm text-slate-500 mb-5">
           Configure como os filtros de especialidade e regiao afetam a distribuicao.
@@ -409,14 +409,14 @@ export function SLARulesConfig() {
               key={i}
               className={clsx(
                 "flex items-start gap-3 p-4 border rounded-xl cursor-pointer transition-colors",
-                item.checked ? "bg-indigo-50/30 border-indigo-200" : "bg-slate-50 border-slate-200"
+                item.checked ? "bg-primary-50/30 border-primary-200" : "bg-slate-50 border-slate-200"
               )}
             >
               <input
                 type="checkbox"
                 checked={item.checked}
                 onChange={(e) => item.onChange(e.target.checked)}
-                className="mt-0.5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-600"
+                className="mt-0.5 text-primary-600 rounded border-slate-300 focus:ring-primary-600"
               />
               <div>
                 <span className="block text-sm font-bold text-slate-700">{item.label}</span>
@@ -431,11 +431,11 @@ export function SLARulesConfig() {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
         <div className="flex items-center justify-between mb-1">
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Clock className="w-5 h-5 text-indigo-600" /> Niveis de SLA
+            <Clock className="w-5 h-5 text-primary-600" /> Niveis de SLA
           </h3>
           <button
             onClick={() => setShowAddTier(true)}
-            className="flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700 transition-colors"
+            className="flex items-center gap-1.5 text-sm font-bold text-primary-600 hover:text-primary-700 transition-colors"
           >
             <Plus className="w-4 h-4" /> Novo Nivel
           </button>
@@ -446,7 +446,7 @@ export function SLARulesConfig() {
 
         <div className="space-y-4">
           {slaTiers.map((tier) => {
-            const colors = COLOR_MAP[tier.color] || COLOR_MAP.indigo;
+            const colors = COLOR_MAP[tier.color] || COLOR_MAP.primary;
             const isExpanded = expandedTier === tier.id;
 
             return (
@@ -528,7 +528,7 @@ export function SLARulesConfig() {
                               max={60}
                               value={tier.timeLimitMin}
                               onChange={(e) => updateTier(tier.id, { timeLimitMin: Math.max(1, parseInt(e.target.value) || 1) })}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                             />
                             <p className="text-[10px] text-slate-400 mt-1">
                               Corretor tem {tier.timeLimitMin} min para aceitar o lead
@@ -542,7 +542,7 @@ export function SLARulesConfig() {
                               max={10}
                               value={tier.maxRetries}
                               onChange={(e) => updateTier(tier.id, { maxRetries: Math.max(1, parseInt(e.target.value) || 1) })}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                             />
                             <p className="text-[10px] text-slate-400 mt-1">
                               Quantos corretores tentar antes de escalar
@@ -554,7 +554,7 @@ export function SLARulesConfig() {
                               type="text"
                               value={tier.name}
                               onChange={(e) => updateTier(tier.id, { name: e.target.value })}
-                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                             />
                           </div>
                         </div>
@@ -629,11 +629,11 @@ export function SLARulesConfig() {
                               onChange={(e) => setTagInput((prev) => ({ ...prev, [tier.id]: e.target.value }))}
                               onKeyDown={(e) => e.key === "Enter" && addTag(tier.id)}
                               placeholder="Adicionar tag..."
-                              className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                              className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                             />
                             <button
                               onClick={() => addTag(tier.id)}
-                              className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                              className="p-1.5 text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
                             >
                               <Plus className="w-4 h-4" />
                             </button>
@@ -654,10 +654,10 @@ export function SLARulesConfig() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                className="border-2 border-dashed border-indigo-200 rounded-2xl p-5 bg-indigo-50/30"
+                className="border-2 border-dashed border-primary-200 rounded-2xl p-5 bg-primary-50/30"
               >
                 <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-indigo-600" /> Novo Nivel SLA
+                  <Plus className="w-4 h-4 text-primary-600" /> Novo Nivel SLA
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div>
@@ -667,7 +667,7 @@ export function SLARulesConfig() {
                       value={newTierName}
                       onChange={(e) => setNewTierName(e.target.value)}
                       placeholder="Ex: Corporativo"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                       autoFocus
                       onKeyDown={(e) => e.key === "Enter" && addTier()}
                     />
@@ -698,7 +698,7 @@ export function SLARulesConfig() {
                   </button>
                   <button
                     onClick={addTier}
-                    className="flex items-center gap-2 px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+                    className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
                   >
                     <Plus className="w-4 h-4" /> Criar Nivel
                   </button>
@@ -716,7 +716,7 @@ export function SLARulesConfig() {
           onClick={() => setShowEscalation(!showEscalation)}
         >
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-indigo-600" /> Cadeia de Escalacao
+            <TrendingUp className="w-5 h-5 text-primary-600" /> Cadeia de Escalacao
           </h3>
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-500 font-medium">{escalation.length} passos</span>
@@ -743,7 +743,7 @@ export function SLARulesConfig() {
                       <div className={clsx(
                         "w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border-2",
                         index === 0
-                          ? "bg-indigo-600 text-white border-indigo-600"
+                          ? "bg-primary-600 text-white border-primary-600"
                           : "bg-white text-slate-600 border-slate-300"
                       )}>
                         {index + 1}
@@ -762,7 +762,7 @@ export function SLARulesConfig() {
                           min={1}
                           value={step.afterMinutes}
                           onChange={(e) => updateEscalation(step.id, { afterMinutes: parseInt(e.target.value) || 1 })}
-                          className="w-16 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs text-center focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                          className="w-16 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs text-center focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                         />
                         <label className="text-[10px] font-bold text-slate-500">min</label>
                       </div>
@@ -771,13 +771,13 @@ export function SLARulesConfig() {
                           type="text"
                           value={step.label}
                           onChange={(e) => updateEscalation(step.id, { label: e.target.value })}
-                          className="w-full px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                          className="w-full px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                         />
                       </div>
                       <select
                         value={step.action}
                         onChange={(e) => updateEscalation(step.id, { action: e.target.value as any })}
-                        className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-[10px] font-bold focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                        className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-[10px] font-bold focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                       >
                         <option value="notify_manager">Notificar Gerente</option>
                         <option value="redirect_team">Redirecionar Equipe</option>
@@ -796,7 +796,7 @@ export function SLARulesConfig() {
 
                 <button
                   onClick={addEscalationStep}
-                  className="flex items-center gap-2 ml-12 text-xs font-bold text-indigo-600 hover:text-indigo-700 mt-2 transition-colors"
+                  className="flex items-center gap-2 ml-12 text-xs font-bold text-primary-600 hover:text-primary-700 mt-2 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" /> Adicionar passo de escalacao
                 </button>
@@ -809,7 +809,7 @@ export function SLARulesConfig() {
       {/* ─── Section 5: Notification Channels ─── */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
         <h3 className="text-lg font-bold text-slate-900 mb-1 flex items-center gap-2">
-          <Zap className="w-5 h-5 text-indigo-600" /> Canais de Notificacao Imediata
+          <Zap className="w-5 h-5 text-primary-600" /> Canais de Notificacao Imediata
         </h3>
         <p className="text-sm text-slate-500 mb-5">
           Configure como os corretores serao notificados quando receberem um lead.
@@ -878,7 +878,7 @@ export function SLARulesConfig() {
           className={clsx(
             "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm",
             dirty
-              ? "bg-indigo-600 text-white hover:bg-indigo-700"
+              ? "bg-primary-600 text-white hover:bg-primary-700"
               : "bg-slate-100 text-slate-400 border border-slate-200"
           )}
         >

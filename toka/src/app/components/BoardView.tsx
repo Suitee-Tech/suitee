@@ -38,8 +38,8 @@ const ItemTypes = {
 };
 
 const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; bg: string }[] = [
-  { id: "Novo", label: "Novo Lead", color: "text-indigo-700", bg: "bg-indigo-100", border: "border-indigo-200" },
-  { id: "Em Atendimento", label: "Em Atendimento", color: "text-indigo-700", bg: "bg-indigo-100", border: "border-indigo-200" },
+  { id: "Novo", label: "Novo Lead", color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200" },
+  { id: "Em Atendimento", label: "Em Atendimento", color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200" },
   { id: "Qualificado", label: "Qualificado", color: "text-cyan-700", bg: "bg-cyan-100", border: "border-cyan-200" },
   { id: "Visita Agendada", label: "Visita Agendada", color: "text-purple-700", bg: "bg-purple-100", border: "border-purple-200" },
   { id: "Em Negociação", label: "Em Negociação", color: "text-amber-700", bg: "bg-amber-100", border: "border-amber-200" },
@@ -83,7 +83,7 @@ function Column({ column, leads, onDropCard }: any) {
     <div 
       ref={dropRef as unknown as React.Ref<HTMLDivElement>}
       className={`flex flex-col flex-shrink-0 w-80 bg-slate-100/50 rounded-xl border-2 border-dashed transition-colors
-        ${isOver ? "border-indigo-400 bg-indigo-50/50" : "border-slate-200 bg-slate-100/50"}`}
+        ${isOver ? "border-primary-400 bg-primary-50/50" : "border-slate-200 bg-slate-100/50"}`}
     >
       <div className={`flex items-center justify-between p-4 border-b border-slate-200/60 rounded-t-xl bg-slate-50`}>
         <div className="flex items-center gap-2">
@@ -158,7 +158,7 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
             className="w-10 h-10 rounded-full object-cover border border-slate-200"
           />
           <div>
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-primary-600 transition-colors flex items-center gap-2">
               {lead.name}
             </h4>
             <div className="flex items-center text-xs text-slate-500 mt-0.5 gap-2">
@@ -178,13 +178,13 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
             <span className="truncate">{lead.property}</span>
           </div>
           {assignedAgent && (
-            <div className="flex items-center justify-center shrink-0 w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold text-[10px]" title={`Atribuído a ${assignedAgent.name}`}>
+            <div className="flex items-center justify-center shrink-0 w-6 h-6 rounded-full bg-primary-100 text-primary-700 font-bold text-[10px]" title={`Atribuído a ${assignedAgent.name}`}>
               {assignedAgent.name.charAt(0)}
             </div>
           )}
         </div>
         <div className="flex items-center text-sm font-medium text-slate-800">
-          <Wallet className="w-4 h-4 mr-2 text-indigo-400" />
+          <Wallet className="w-4 h-4 mr-2 text-primary-400" />
           <span>{formattedValue}</span>
         </div>
       </div>
@@ -207,14 +207,14 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
           <button 
             title="Enviar E-mail"
             onClick={(e) => { e.stopPropagation(); window.location.href = `mailto:${lead.email}`; }}
-            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+            className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"
           >
             <Mail className="w-4 h-4" />
           </button>
           <button 
             title="Editar Lead"
             onClick={(e) => { e.stopPropagation(); navigate(`/leads/${lead.id}`); }}
-            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+            className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"
           >
             <Edit2 className="w-4 h-4" />
           </button>

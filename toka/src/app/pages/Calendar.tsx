@@ -67,8 +67,8 @@ type ViewMode = "mes" | "semana" | "dia" | "lista";
 
 const TYPE_CONFIG: Record<AppointmentType, { color: string; bg: string; border: string; icon: any; label: string }> = {
   Visita: { color: "text-purple-700", bg: "bg-purple-100", border: "border-purple-200", icon: Home, label: "Visita" },
-  Reuniao: { color: "text-indigo-700", bg: "bg-indigo-100", border: "border-indigo-200", icon: Video, label: "Reuniao" },
-  Reunião: { color: "text-indigo-700", bg: "bg-indigo-100", border: "border-indigo-200", icon: Video, label: "Reunião" },
+  Reuniao: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reuniao" },
+  Reunião: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reunião" },
   Ligacao: { color: "text-amber-700", bg: "bg-amber-100", border: "border-amber-200", icon: Phone, label: "Ligacao" },
   Assinatura: { color: "text-emerald-700", bg: "bg-emerald-100", border: "border-emerald-200", icon: FileText, label: "Assinatura" },
   Vistoria: { color: "text-cyan-700", bg: "bg-cyan-100", border: "border-cyan-200", icon: ClipboardCheck, label: "Vistoria" },
@@ -269,7 +269,7 @@ export function Calendar() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar evento..."
-                  className="pl-9 pr-4 py-2 w-52 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                  className="pl-9 pr-4 py-2 w-52 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                 />
               </div>
 
@@ -278,7 +278,7 @@ export function Calendar() {
                 onClick={() => setShowFilters(!showFilters)}
                 className={clsx(
                   "flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm transition-all",
-                  showFilters ? "bg-indigo-50 border-indigo-300 text-indigo-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                  showFilters ? "bg-primary-50 border-primary-300 text-primary-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                 )}
               >
                 <Filter className="w-4 h-4" />
@@ -288,7 +288,7 @@ export function Calendar() {
               {/* New Event */}
               <button
                 onClick={() => openCreate()}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm"
+                className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
               >
                 <Plus className="w-4 h-4" />
                 <span className="hidden sm:inline">Novo Evento</span>
@@ -485,7 +485,7 @@ export function Calendar() {
         renderHeader={({ expandButton, closeButton }) => (
           <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-indigo-50 text-indigo-700 rounded-lg">
+              <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
                 {editMode ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
               </div>
               <div>
@@ -506,7 +506,7 @@ export function Calendar() {
           <button onClick={() => setShowCreatePanel(false)} className="px-5 py-2.5 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
             Cancelar
           </button>
-          <button onClick={handleSave} className="px-6 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2">
+          <button onClick={handleSave} className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2">
             {editMode ? <Edit3 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             {editMode ? "Salvar Alteracoes" : "Criar Evento"}
           </button>
@@ -560,15 +560,15 @@ function MonthView({ days, currentDate, selectedDate, onSelectDate, getAppointme
               className={clsx(
                 "border-b border-r border-slate-200 p-1.5 cursor-pointer transition-colors min-h-[90px] group",
                 !isCurrentMonth && "bg-slate-50/50",
-                isSel && "bg-indigo-50/60",
+                isSel && "bg-primary-50/60",
                 "hover:bg-slate-50"
               )}
             >
               <div className="flex items-center justify-between mb-1">
                 <span className={clsx(
                   "w-7 h-7 flex items-center justify-center rounded-full text-xs font-bold transition-colors",
-                  _isToday ? "bg-indigo-600 text-white" :
-                    isSel ? "bg-indigo-100 text-indigo-700" :
+                  _isToday ? "bg-primary-600 text-white" :
+                    isSel ? "bg-primary-100 text-primary-700" :
                       isCurrentMonth ? "text-slate-700" : "text-slate-400"
                 )}>
                   {format(day, "d")}
@@ -650,8 +650,8 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
               onClick={() => onSelectDate(day)}
               className={clsx(
                 "px-2 py-3 text-center border-r border-slate-200 transition-colors",
-                _isToday && "bg-indigo-50/50",
-                isSel && "bg-indigo-50"
+                _isToday && "bg-primary-50/50",
+                isSel && "bg-primary-50"
               )}
             >
               <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -659,7 +659,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
               </div>
               <div className={clsx(
                 "mt-1 w-8 h-8 mx-auto flex items-center justify-center rounded-full text-sm font-bold",
-                _isToday ? "bg-indigo-600 text-white" : isSel ? "bg-indigo-100 text-indigo-700" : "text-slate-900"
+                _isToday ? "bg-primary-600 text-white" : isSel ? "bg-primary-100 text-primary-700" : "text-slate-900"
               )}>
                 {format(day, "d")}
               </div>
@@ -689,7 +689,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
             const _isToday = isToday(day);
 
             return (
-              <div key={di} className={clsx("relative border-r border-slate-200", _isToday && "bg-indigo-50/20")}>
+              <div key={di} className={clsx("relative border-r border-slate-200", _isToday && "bg-primary-50/20")}>
                 {/* Hour lines */}
                 {HOURS.map(h => (
                   <div
@@ -829,7 +829,7 @@ function DayView({ date, appointments, onClickEvent, onClickEmpty }: {
           </div>
 
           {/* Content area */}
-          <div className={clsx("relative", _isToday && "bg-indigo-50/10")}>
+          <div className={clsx("relative", _isToday && "bg-primary-50/10")}>
             {HOURS.map(h => (
               <div key={h} className="h-20 border-b border-slate-100 hover:bg-slate-50/50 transition-colors cursor-pointer" onClick={onClickEmpty} />
             ))}
@@ -925,7 +925,7 @@ function ListView({ appointments, onClickEvent }: { appointments: Appointment[];
             <div className="flex items-center gap-3 mb-3">
               <div className={clsx(
                 "px-3 py-1 rounded-lg text-xs font-bold",
-                _isToday ? "bg-indigo-600 text-white" : isPast ? "bg-slate-200 text-slate-600" : "bg-slate-100 text-slate-700"
+                _isToday ? "bg-primary-600 text-white" : isPast ? "bg-slate-200 text-slate-600" : "bg-slate-100 text-slate-700"
               )}>
                 {_isToday ? "Hoje" : format(date, "EEE, d MMM", { locale: ptBR })}
               </div>
@@ -1129,7 +1129,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
         <button onClick={onDelete} className="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-red-200 text-red-600 text-sm font-bold rounded-xl hover:bg-red-50 transition-colors">
           <Trash2 className="w-4 h-4" />
         </button>
-        <button onClick={onEdit} className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm">
+        <button onClick={onEdit} className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm">
           <Edit3 className="w-4 h-4" /> Editar
         </button>
       </div>
@@ -1368,7 +1368,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           type="text" value={form.title}
           onChange={e => updateField("title", e.target.value)}
           placeholder="Ex: Visita ao imovel, Reuniao de proposta..."
-          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
         />
       </div>
 
@@ -1388,7 +1388,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                 <button
                   role="combobox"
                   aria-expanded={leadComboOpen}
-                  className="flex-1 flex items-center justify-between px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 min-h-[42px] transition-all"
+                  className="flex-1 flex items-center justify-between px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 min-h-[42px] transition-all"
                 >
                   <span className="text-slate-400">Buscar lead ou cliente...</span>
                   <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
@@ -1403,7 +1403,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                   <CommandList>
                     {searchingLeads && (
                       <div className="flex items-center justify-center py-4">
-                        <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+                        <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
                       </div>
                     )}
                     {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && (
@@ -1422,7 +1422,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                             className="flex items-center justify-between cursor-pointer"
                           >
                             <div className="flex items-center gap-2 truncate">
-                              <Check className={clsx("w-4 h-4 shrink-0", selectedLead && (selectedLead as any).id === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                              <Check className={clsx("w-4 h-4 shrink-0", selectedLead && (selectedLead as any).id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
                               <div className="truncate">
                                 <p className="font-medium text-slate-900 truncate text-sm">{lead.name}</p>
                                 <p className="text-xs text-slate-500 truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
@@ -1446,7 +1446,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                     <CommandGroup>
                       <CommandItem
                         onSelect={handleEnterManualMode}
-                        className="cursor-pointer text-indigo-600"
+                        className="cursor-pointer text-primary-600"
                       >
                         <UserPlus className="w-4 h-4 mr-2" />
                         <span className="font-medium">Participante não cadastrado</span>
@@ -1473,10 +1473,10 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
             )}
 
             {selectedLead && !manualEntryMode && (
-              <div className="flex items-center justify-between px-3 py-2.5 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-slate-700">
+              <div className="flex items-center justify-between px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-lg text-sm text-slate-700">
                 <div className="flex items-center gap-3 truncate">
-                  <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 text-indigo-600" />
+                  <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4 text-primary-600" />
                   </div>
                   <div className="truncate">
                     <p className="font-medium text-slate-900 truncate">{selectedLead.name}</p>
@@ -1503,7 +1503,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                 type="text" value={form.client}
                 onChange={e => updateField("client", e.target.value)}
                 placeholder="Nome do cliente ou participante"
-                className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
               />
             )}
           </div>
@@ -1517,7 +1517,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           <input
             type="date" value={form.date}
             onChange={e => updateField("date", e.target.value)}
-            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
           />
         </div>
         <div>
@@ -1526,7 +1526,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
             type="time" value={form.time}
             onChange={e => updateField("time", e.target.value)}
             disabled={form.isAllDay}
-            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all disabled:opacity-50"
+            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all disabled:opacity-50"
           />
         </div>
         <div>
@@ -1535,7 +1535,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
             type="time" value={form.endTime}
             onChange={e => updateField("endTime", e.target.value)}
             disabled={form.isAllDay}
-            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all disabled:opacity-50"
+            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all disabled:opacity-50"
           />
         </div>
       </div>
@@ -1547,7 +1547,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           onClick={() => updateField("isAllDay", !form.isAllDay)}
           className={clsx(
             "w-10 h-6 rounded-full relative transition-colors",
-            form.isAllDay ? "bg-indigo-600" : "bg-slate-200"
+            form.isAllDay ? "bg-primary-600" : "bg-slate-200"
           )}
         >
           <div className={clsx(
@@ -1567,7 +1567,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
             type="text" value={form.location}
             onChange={e => updateField("location", e.target.value)}
             placeholder="Endereco ou link da reuniao"
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+            className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
           />
         </div>
       </div>
@@ -1600,7 +1600,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
             <select
               value={form.status}
               onChange={e => updateField("status", e.target.value)}
-              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
             >
               <option value="Agendado">Agendado</option>
               <option value="Pendente">Pendente</option>
@@ -1621,7 +1621,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           <select
             value={form.agentId}
             onChange={e => updateField("agentId", e.target.value)}
-            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
           >
             <option value="">Nenhum</option>
             {agents.map(a => <option key={a.id} value={a.id}>{a.name} - {a.role}</option>)}
@@ -1638,7 +1638,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           <select
             value={form.reminder}
             onChange={e => updateField("reminder", Number(e.target.value))}
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+            className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
           >
             <option value={0}>Sem lembrete</option>
             <option value={10}>10 minutos antes</option>
@@ -1660,7 +1660,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           onChange={e => updateField("description", e.target.value)}
           rows={3}
           placeholder="Detalhes do evento..."
-          className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 resize-none transition-all"
+          className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 resize-none transition-all"
         />
       </div>
 
@@ -1674,7 +1674,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
           onChange={e => updateField("notes", e.target.value)}
           rows={2}
           placeholder="Observacoes internas que nao serao compartilhadas..."
-          className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 resize-none transition-all"
+          className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 resize-none transition-all"
         />
       </div>
 
@@ -1693,7 +1693,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                   <button
                     role="combobox"
                     aria-expanded={dealComboOpen}
-                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   >
                     <span className="text-slate-400 truncate">Vincular negócio...</span>
                     <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
@@ -1704,7 +1704,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                     <CommandInput placeholder="Buscar negócio..." onValueChange={setSearchDealTerm} className="text-xs" />
                     <CommandList>
                       {searchingDeals && (
-                        <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /></div>
+                        <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-primary-500 animate-spin" /></div>
                       )}
                       {!searchingDeals && suggestedDeals.length === 0 && searchDealTerm.length > 1 && (
                         <CommandEmpty className="text-xs">Nenhum negócio encontrado.</CommandEmpty>
@@ -1734,9 +1734,9 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                 </PopoverContent>
               </Popover>
             ) : (
-              <div className="flex items-center justify-between px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-slate-700">
+              <div className="flex items-center justify-between px-3 py-2 bg-primary-50 border border-primary-200 rounded-lg text-xs text-slate-700">
                 <div className="truncate">
-                  <span className="font-bold text-indigo-700 mr-1">{selectedDeal.display_id || 'DL-XXXX'}</span>
+                  <span className="font-bold text-primary-700 mr-1">{selectedDeal.display_id || 'DL-XXXX'}</span>
                   <span className="truncate">{selectedDeal.type}</span>
                 </div>
                 <button onClick={handleClearDeal} className="text-slate-400 hover:text-slate-600 shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>
@@ -1754,7 +1754,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                   <button
                     role="combobox"
                     aria-expanded={propertyComboOpen}
-                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                    className="w-full flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   >
                     <span className="text-slate-400 truncate">Vincular imóvel...</span>
                     <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
@@ -1765,7 +1765,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                     <CommandInput placeholder="Buscar imóvel..." onValueChange={setSearchPropertyTerm} className="text-xs" />
                     <CommandList>
                       {searchingProperties && (
-                        <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-indigo-500 animate-spin" /></div>
+                        <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-primary-500 animate-spin" /></div>
                       )}
                       {!searchingProperties && suggestedProperties.length === 0 && searchPropertyTerm.length > 1 && (
                         <CommandEmpty className="text-xs">Nenhum imóvel encontrado.</CommandEmpty>
@@ -1795,9 +1795,9 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
                 </PopoverContent>
               </Popover>
             ) : (
-              <div className="flex items-center justify-between px-3 py-2 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-slate-700">
+              <div className="flex items-center justify-between px-3 py-2 bg-primary-50 border border-primary-200 rounded-lg text-xs text-slate-700">
                 <div className="truncate">
-                  <span className="font-bold text-indigo-700 mr-1">{selectedProperty.display_id || 'PR-XXXX'}</span>
+                  <span className="font-bold text-primary-700 mr-1">{selectedProperty.display_id || 'PR-XXXX'}</span>
                   <span className="truncate">{selectedProperty.title}</span>
                 </div>
                 <button onClick={handleClearProperty} className="text-slate-400 hover:text-slate-600 shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>

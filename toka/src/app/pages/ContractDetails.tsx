@@ -168,7 +168,7 @@ export function ContractDetails() {
   if (loading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 bg-slate-50">
-        <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-4"></div>
+        <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-4"></div>
         <p className="text-slate-500">Carregando contrato...</p>
       </div>
     );
@@ -182,7 +182,7 @@ export function ContractDetails() {
         <p className="mb-6">O contrato que você está procurando não existe ou foi removido.</p>
         <button
           onClick={() => navigate(-1)}
-          className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
+          className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           Voltar
@@ -237,7 +237,7 @@ export function ContractDetails() {
           <div className="flex items-start gap-4">
             <button
               onClick={() => navigate(-1)}
-              className="mt-1 p-2 bg-white border border-slate-200 rounded-lg text-slate-500 hover:text-indigo-600 hover:border-indigo-200 hover:bg-indigo-50 transition-colors"
+              className="mt-1 p-2 bg-white border border-slate-200 rounded-lg text-slate-500 hover:text-primary-600 hover:border-primary-200 hover:bg-primary-50 transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -270,7 +270,7 @@ export function ContractDetails() {
                     toast.error("Erro ao enviar contrato.");
                   }
                 }}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2"
+                className="px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-colors flex items-center gap-2"
               >
                 <PenTool className="w-4 h-4" />
                 Enviar para Assinatura
@@ -280,7 +280,7 @@ export function ContractDetails() {
               <button
                 onClick={handleSign}
                 disabled={signing}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
+                className="px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-colors flex items-center gap-2 disabled:opacity-50"
               >
                 <PenTool className="w-4 h-4" />
                 {signing ? "Assinando..." : "Assinar Contrato"}
@@ -293,7 +293,7 @@ export function ContractDetails() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
             <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+              <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
                 <DollarSign className="w-5 h-5" />
               </div>
               <h3 className="text-sm font-medium text-slate-500">Valor do Negócio</h3>
@@ -342,7 +342,7 @@ export function ContractDetails() {
               className={clsx(
                 "py-3 font-medium text-sm flex items-center gap-2 border-b-2 transition-colors",
                 activeTab === tab.id
-                  ? "border-indigo-600 text-indigo-600"
+                  ? "border-primary-600 text-primary-600"
                   : "border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300"
               )}
             >
@@ -364,7 +364,7 @@ export function ContractDetails() {
               <div className="lg:col-span-2 space-y-6">
                 <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
                   <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-indigo-600" />
+                    <FileText className="w-5 h-5 text-primary-600" />
                     Conteúdo do Contrato
                   </h3>
                   <div className="prose prose-sm max-w-none text-slate-600 bg-slate-50 p-4 rounded-lg border border-slate-200">
@@ -374,13 +374,13 @@ export function ContractDetails() {
 
                 <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
                   <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <User className="w-5 h-5 text-indigo-600" />
+                    <User className="w-5 h-5 text-primary-600" />
                     Partes Envolvidas (Signatários)
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {contract.signatories.map((sig) => (
                       <div key={sig.id} className="p-4 border border-slate-100 rounded-lg bg-slate-50">
-                        <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-1 rounded uppercase tracking-wider mb-2 inline-block">{sig.role}</span>
+                        <span className="text-xs font-semibold text-primary-600 bg-primary-50 px-2 py-1 rounded uppercase tracking-wider mb-2 inline-block">{sig.role}</span>
                         <p className="font-bold text-slate-900 text-lg">{sig.name}</p>
                         <p className="text-sm text-slate-500">Email: {sig.email}</p>
                         <div className="mt-3 pt-3 border-t border-slate-200">
@@ -406,13 +406,13 @@ export function ContractDetails() {
               <div className="lg:col-span-1">
                 <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm sticky top-6">
                   <h3 className="text-lg font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <History className="w-5 h-5 text-indigo-600" />
+                    <History className="w-5 h-5 text-primary-600" />
                     Histórico do Contrato
                   </h3>
                   <div className="space-y-6">
                     {/* Real history would come from backend audit logs */}
                     <div className="relative pl-6 border-l-2 border-slate-100 last:border-transparent">
-                      <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-white bg-indigo-500" />
+                      <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-white bg-primary-500" />
                       <div className="-mt-1.5">
                         <p className="text-sm font-medium text-slate-900">Contrato Criado</p>
                         <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
@@ -448,7 +448,7 @@ export function ContractDetails() {
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-slate-200 bg-slate-50">
                   <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <DollarSign className="w-5 h-5 text-indigo-600" />
+                    <DollarSign className="w-5 h-5 text-primary-600" />
                     Condições de Pagamento
                   </h3>
                 </div>
@@ -493,9 +493,9 @@ export function ContractDetails() {
                             </td>
                             <td className="px-6 py-4 text-right">
                               {inv.status === 'PAID' ? (
-                                <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Ver Recibo</button>
+                                <button className="text-primary-600 hover:text-primary-800 font-medium text-xs">Ver Recibo</button>
                               ) : (
-                                <button className="text-indigo-600 hover:text-indigo-800 font-medium text-xs">Gerar Boleto</button>
+                                <button className="text-primary-600 hover:text-primary-800 font-medium text-xs">Gerar Boleto</button>
                               )}
                             </td>
                           </tr>
@@ -517,13 +517,13 @@ export function ContractDetails() {
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-indigo-600" />
+                    <FileText className="w-5 h-5 text-primary-600" />
                     Documentação Anexada
                     <span className="text-sm font-normal text-slate-400">({documents.length})</span>
                   </h3>
                   <button
                     onClick={() => setShowAddDoc(true)}
-                    className="bg-indigo-50 text-indigo-600 px-4 py-2 rounded-lg font-medium hover:bg-indigo-100 transition-colors text-sm flex items-center gap-2 justify-center"
+                    className="bg-primary-50 text-primary-600 px-4 py-2 rounded-lg font-medium hover:bg-primary-100 transition-colors text-sm flex items-center gap-2 justify-center"
                   >
                     <Plus className="w-4 h-4" />
                     Adicionar Documento
@@ -542,8 +542,8 @@ export function ContractDetails() {
                     {documents.map((doc) => {
                       const sc = STATUS_COLORS[doc.status] || STATUS_COLORS.pendente;
                       return (
-                        <div key={doc.id} className="flex items-center p-4 border border-slate-200 rounded-lg hover:border-indigo-300 transition-colors group bg-slate-50 hover:bg-white">
-                          <div className="w-10 h-10 rounded bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                        <div key={doc.id} className="flex items-center p-4 border border-slate-200 rounded-lg hover:border-primary-300 transition-colors group bg-slate-50 hover:bg-white">
+                          <div className="w-10 h-10 rounded bg-primary-100 text-primary-600 flex items-center justify-center shrink-0">
                             <FileText className="w-5 h-5" />
                           </div>
                           <div className="ml-4 flex-1 min-w-0">
@@ -561,7 +561,7 @@ export function ContractDetails() {
                             </div>
                           </div>
                           <div className="ml-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button className="p-2 text-slate-400 hover:text-indigo-600 bg-white rounded-full shadow-sm border border-slate-200">
+                            <button className="p-2 text-slate-400 hover:text-primary-600 bg-white rounded-full shadow-sm border border-slate-200">
                               <Eye className="w-4 h-4" />
                             </button>
                             <button
@@ -587,7 +587,7 @@ export function ContractDetails() {
                       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
                           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                            <Upload className="w-5 h-5 text-indigo-600" />
+                            <Upload className="w-5 h-5 text-primary-600" />
                             Novo Documento
                           </h3>
                           <button onClick={() => setShowAddDoc(false)} className="p-1 text-slate-400 hover:text-slate-600 rounded">
@@ -602,7 +602,7 @@ export function ContractDetails() {
                               value={newDoc.name}
                               onChange={e => setNewDoc(prev => ({ ...prev, name: e.target.value }))}
                               placeholder="Ex: Contrato_Locacao.pdf"
-                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none"
                             />
                           </div>
                           <div className="grid grid-cols-2 gap-4">
@@ -611,7 +611,7 @@ export function ContractDetails() {
                               <select
                                 value={newDoc.category}
                                 onChange={e => setNewDoc(prev => ({ ...prev, category: e.target.value as DocumentCategory }))}
-                                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none appearance-none"
+                                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
                               >
                                 <option value="contrato">Contrato</option>
                                 <option value="vistoria">Vistoria</option>
@@ -625,7 +625,7 @@ export function ContractDetails() {
                               <select
                                 value={newDoc.file_type}
                                 onChange={e => setNewDoc(prev => ({ ...prev, file_type: e.target.value }))}
-                                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none appearance-none"
+                                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
                               >
                                 <option value="application/pdf">PDF</option>
                                 <option value="image/jpeg">JPEG</option>
@@ -642,7 +642,7 @@ export function ContractDetails() {
                               value={newDoc.notes || ''}
                               onChange={e => setNewDoc(prev => ({ ...prev, notes: e.target.value }))}
                               placeholder="Opcional"
-                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-primary-500 outline-none"
                             />
                           </div>
                         </div>
@@ -653,7 +653,7 @@ export function ContractDetails() {
                           <button
                             onClick={handleAddDocument}
                             disabled={addingDoc || !newDoc.name}
-                            className="px-5 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+                            className="px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 flex items-center gap-2"
                           >
                             {addingDoc ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Plus className="w-4 h-4" />}
                             Adicionar

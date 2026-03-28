@@ -127,8 +127,8 @@ export function LeadDetails() {
           desc: h.details || '',
           date: new Date(h.timestamp).toLocaleString('pt-BR'),
           icon: h.action === 'NOTE' ? FileText : CheckCircle2,
-          color: h.action === 'NOTE' ? 'text-indigo-600' : 'text-slate-600',
-          bg: h.action === 'NOTE' ? 'bg-indigo-100' : 'bg-slate-100'
+          color: h.action === 'NOTE' ? 'text-primary-600' : 'text-slate-600',
+          bg: h.action === 'NOTE' ? 'bg-primary-100' : 'bg-slate-100'
         })).reverse();
         setHistory(mappedHistory);
       }
@@ -271,7 +271,7 @@ export function LeadDetails() {
       <div className="flex-1 flex flex-col items-center justify-center bg-slate-50 p-8">
         <AlertCircle className="w-12 h-12 text-slate-300 mb-4" />
         <h2 className="text-xl font-bold text-slate-800">Lead nao encontrado</h2>
-        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg">Voltar</button>
+        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
       </div>
     );
   }
@@ -299,7 +299,7 @@ export function LeadDetails() {
                     type="text"
                     value={lead.name}
                     onChange={(e) => setLead({ ...lead, name: e.target.value })}
-                    className="text-2xl font-bold text-slate-900 leading-tight bg-slate-50 border border-slate-200 rounded px-2 py-0.5 outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="text-2xl font-bold text-slate-900 leading-tight bg-slate-50 border border-slate-200 rounded px-2 py-0.5 outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 ) : (
                   <h1 className="text-2xl font-bold text-slate-900 leading-tight">{lead.name}</h1>
@@ -341,7 +341,7 @@ export function LeadDetails() {
                   <button onClick={handleCancel} className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
                     <X className="w-4 h-4" /> Cancelar
                   </button>
-                  <button onClick={handleSave} className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
+                  <button onClick={handleSave} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
                     <Save className="w-4 h-4" /> Salvar
                   </button>
                 </>
@@ -396,14 +396,14 @@ export function LeadDetails() {
                 >
                   <div className={clsx(
                     "w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border-4 transition-colors",
-                    isCompleted ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-200 text-slate-400",
-                    isCurrent && "ring-4 ring-indigo-100 border-indigo-600 bg-white text-indigo-600"
+                    isCompleted ? "bg-primary-600 border-primary-600 text-white" : "bg-white border-slate-200 text-slate-400",
+                    isCurrent && "ring-4 ring-primary-100 border-primary-600 bg-white text-primary-600"
                   )}>
                     {isCompleted && !isCurrent ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
                   </div>
                   <span className={clsx(
                     "text-[10px] font-bold uppercase tracking-wider absolute -bottom-6 whitespace-nowrap",
-                    isCurrent ? "text-indigo-700" : isCompleted ? "text-slate-700" : "text-slate-400"
+                    isCurrent ? "text-primary-700" : isCompleted ? "text-slate-700" : "text-slate-400"
                   )}>
                     {stage}
                   </span>
@@ -427,7 +427,7 @@ export function LeadDetails() {
               className={clsx(
                 "flex items-center gap-2 px-4 py-2.5 text-sm font-bold transition-colors border-b-2 -mb-[2px]",
                 activeTab === tab.key
-                  ? "text-indigo-700 border-indigo-600"
+                  ? "text-primary-700 border-primary-600"
                   : "text-slate-500 border-transparent hover:text-slate-700 hover:border-slate-300"
               )}
             >
@@ -447,7 +447,7 @@ export function LeadDetails() {
               <div className="lg:col-span-1 space-y-6">
 
                 {/* Broker Assignment */}
-                <Card title="Corretor Responsavel" icon={<Users className="w-5 h-5 text-indigo-500" />}>
+                <Card title="Corretor Responsavel" icon={<Users className="w-5 h-5 text-primary-500" />}>
                   <div>
                     <Label>Atribuido para</Label>
                     {isEditing ? (
@@ -455,11 +455,11 @@ export function LeadDetails() {
                         <PopoverTrigger asChild>
                           <button
                             type="button"
-                            className="w-full flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-100 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all"
+                            className="w-full flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-sm text-slate-700 hover:bg-slate-100 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
                           >
                             {lead.agentId ? (
                               <div className="flex items-center gap-2">
-                                <div className="w-5 h-5 rounded-full bg-indigo-100 flex items-center justify-center text-[10px] font-bold text-indigo-700 shrink-0">
+                                <div className="w-5 h-5 rounded-full bg-primary-100 flex items-center justify-center text-[10px] font-bold text-primary-700 shrink-0">
                                   {agents.find(a => a.id === lead.agentId)?.name.charAt(0) || "U"}
                                 </div>
                                 <span className="truncate">{agents.find(a => a.id === lead.agentId)?.name || "Corretor desconhecido"}</span>
@@ -518,13 +518,13 @@ export function LeadDetails() {
                 </Card>
 
                 {/* Contact Info */}
-                <Card title="Informacoes de Contato" icon={<Mail className="w-5 h-5 text-indigo-500" />}>
+                <Card title="Informacoes de Contato" icon={<Mail className="w-5 h-5 text-primary-500" />}>
                   <div className="space-y-4">
                     <div>
                       <Label>E-mail Principal</Label>
                       {isEditing ? (
                         <input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })}
-                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                       ) : (
                         <p className="text-sm font-bold text-slate-900">{lead.email}</p>
                       )}
@@ -541,7 +541,7 @@ export function LeadDetails() {
                             else if (value.length > 2) value = value.replace(/^(\d{2})(\d{0,5})/, "($1) $2");
                             setLead({ ...lead, phone: value });
                           }}
-                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                       ) : (
                         <p className="text-sm font-bold text-slate-900">{lead.phone}</p>
                       )}
@@ -550,7 +550,7 @@ export function LeadDetails() {
                       <Label>Fonte / Origem</Label>
                       {isEditing ? (
                         <select value={lead.source || ''} onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
-                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500">
+                          className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
                           <option value="">Selecione</option>
                           {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                         </select>
@@ -711,7 +711,7 @@ export function LeadDetails() {
                             <input type="text" value={editInterest.preferred_location || ''}
                               onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
                               placeholder="Ex: Rua das Flores, 123 - Centro"
-                              className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                              className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                           ) : (
                             <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
                               <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
@@ -736,7 +736,7 @@ export function LeadDetails() {
                           <div>
                             <Label>Lead do Proprietario Vinculado</Label>
                             <Link to={`/leads/${apiLead.owner_lead_id}`}
-                              className="flex items-center gap-2 text-sm font-bold text-indigo-600 hover:text-indigo-700">
+                              className="flex items-center gap-2 text-sm font-bold text-primary-600 hover:text-primary-700">
                               <User className="w-4 h-4" /> Ver Proprietario <ChevronRight className="w-3 h-3" />
                             </Link>
                           </div>
@@ -749,7 +749,7 @@ export function LeadDetails() {
                             <textarea value={editInterest.notes || ''}
                               onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
                               rows={3} placeholder="Ex: Proprietario tem pressa, aceita negociar valor..."
-                              className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                              className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 resize-none" />
                           ) : editInterest.notes ? (
                             <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
                           ) : (
@@ -771,7 +771,7 @@ export function LeadDetails() {
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
                             placeholder="Ex: Centro, Zona Sul, Bairro X..."
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                         ) : (
                           <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
                             <MapPin className="w-4 h-4 text-slate-400" />
@@ -784,7 +784,7 @@ export function LeadDetails() {
                         <Label>Tipo de Imovel Desejado</Label>
                         {isEditing ? (
                           <select value={editInterest.type || ''} onChange={(e) => setEditInterest({ ...editInterest, type: e.target.value })}
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500">
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
                             <option value="">Qualquer</option>
                             <option value="apartment">Apartamento</option>
                             <option value="house">Casa</option>
@@ -855,7 +855,7 @@ export function LeadDetails() {
                           <textarea value={editInterest.notes || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
                             rows={3} placeholder="Ex: Vai financiar pela Caixa, tem FGTS, urgencia para mudar..."
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 resize-none" />
                         ) : editInterest.notes ? (
                           <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
                         ) : (
@@ -898,7 +898,7 @@ export function LeadDetails() {
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
                             placeholder="Ex: Proximo ao metro, Zona Sul..."
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                         ) : (
                           <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
                             <MapPin className="w-4 h-4 text-slate-400" />
@@ -911,7 +911,7 @@ export function LeadDetails() {
                         <Label>Tipo de Imovel</Label>
                         {isEditing ? (
                           <select value={editInterest.type || ''} onChange={(e) => setEditInterest({ ...editInterest, type: e.target.value })}
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500">
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
                             <option value="">Qualquer</option>
                             <option value="apartment">Apartamento</option>
                             <option value="house">Casa</option>
@@ -981,7 +981,7 @@ export function LeadDetails() {
                           <textarea value={editInterest.notes || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
                             rows={3} placeholder="Ex: Tem fiador, aceita seguro fianca, urgencia, aceita pet..."
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 resize-none" />
                         ) : editInterest.notes ? (
                           <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
                         ) : (
@@ -1030,7 +1030,7 @@ export function LeadDetails() {
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
                             placeholder="Ex: Centro, Zona Sul..."
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500" />
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                         ) : (
                           <p className="text-sm font-bold text-slate-900">{editInterest.preferred_location || lead.property || 'Nao informado'}</p>
                         )}
@@ -1056,7 +1056,7 @@ export function LeadDetails() {
                           <textarea value={editInterest.notes || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
                             rows={3} placeholder="Observacoes gerais..."
-                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 resize-none" />
+                            className="w-full text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 resize-none" />
                         ) : editInterest.notes ? (
                           <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">{editInterest.notes}</p>
                         ) : (
@@ -1080,7 +1080,7 @@ export function LeadDetails() {
                       {apiLead?.contract_id && (
                         <div>
                           <Label>Contrato Vinculado</Label>
-                          <p className="text-sm font-bold text-indigo-600">{apiLead.contract_id}</p>
+                          <p className="text-sm font-bold text-primary-600">{apiLead.contract_id}</p>
                         </div>
                       )}
                       {apiLead?.last_interaction && (
@@ -1106,12 +1106,12 @@ export function LeadDetails() {
                         value={noteText}
                         onChange={(e) => setNoteText(e.target.value)}
                         placeholder="Registre uma anotacao, ligacao ou visita..."
-                        className="w-full h-24 text-sm text-slate-700 bg-white border border-slate-200 rounded-xl p-4 pr-32 focus:ring-2 focus:ring-indigo-500 outline-none resize-none shadow-inner"
+                        className="w-full h-24 text-sm text-slate-700 bg-white border border-slate-200 rounded-xl p-4 pr-32 focus:ring-2 focus:ring-primary-500 outline-none resize-none shadow-inner"
                       />
                       <button
                         disabled={!noteText.trim() || isSubmittingNote}
                         onClick={handleAddNote}
-                        className="absolute bottom-3 right-3 px-4 py-1.5 bg-indigo-600 text-white text-sm font-bold rounded-lg disabled:opacity-50 hover:bg-indigo-700 transition-colors"
+                        className="absolute bottom-3 right-3 px-4 py-1.5 bg-primary-600 text-white text-sm font-bold rounded-lg disabled:opacity-50 hover:bg-primary-700 transition-colors"
                       >
                         {isSubmittingNote ? 'Salvando...' : 'Salvar Nota'}
                       </button>
@@ -1119,7 +1119,7 @@ export function LeadDetails() {
                   </div>
 
                   <div className="flex-1 p-6 relative bg-white min-h-[300px]">
-                    <div className="absolute left-8 top-6 bottom-6 w-0.5 bg-gradient-to-b from-indigo-100 via-slate-100 to-transparent z-0"></div>
+                    <div className="absolute left-8 top-6 bottom-6 w-0.5 bg-gradient-to-b from-primary-100 via-slate-100 to-transparent z-0"></div>
                     <div className="space-y-8 relative z-10">
                       {history.length > 0 ? (
                         history.map((event) => (
@@ -1161,7 +1161,7 @@ export function LeadDetails() {
                 <h3 className="text-lg font-bold text-slate-900">Negocios do Lead</h3>
                 {isClient && (
                   <button onClick={() => setIsCreatingDeal(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-colors shadow-sm">
+                    className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
                     <Briefcase className="w-4 h-4" /> Novo Negocio
                   </button>
                 )}
@@ -1180,7 +1180,7 @@ export function LeadDetails() {
               {relatedContracts.length > 0 && (
                 <div className="mt-8">
                   <h4 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-indigo-500" /> Contratos
+                    <FileText className="w-5 h-5 text-primary-500" /> Contratos
                   </h4>
                   <div className="space-y-3">
                     {relatedContracts.map(c => (
@@ -1221,7 +1221,7 @@ export function LeadDetails() {
                         "w-12 h-12 rounded-xl flex items-center justify-center shrink-0",
                         apt.status === 'Concluido' ? "bg-emerald-100 text-emerald-600" :
                           apt.status === 'Cancelado' ? "bg-rose-100 text-rose-600" :
-                            "bg-indigo-100 text-indigo-600"
+                            "bg-primary-100 text-primary-600"
                       )}>
                         <Calendar className="w-5 h-5" />
                       </div>
@@ -1236,7 +1236,7 @@ export function LeadDetails() {
                         "px-3 py-1 text-xs font-bold rounded-full shrink-0",
                         apt.status === 'Concluido' ? "bg-emerald-50 text-emerald-700" :
                           apt.status === 'Cancelado' ? "bg-rose-50 text-rose-700" :
-                            "bg-indigo-50 text-indigo-700"
+                            "bg-primary-50 text-primary-700"
                       )}>
                         {apt.status}
                       </span>
@@ -1328,7 +1328,7 @@ export function LeadDetails() {
 function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 relative overflow-hidden">
-      <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-indigo-50 to-transparent rounded-bl-full -z-0"></div>
+      <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-primary-50 to-transparent rounded-bl-full -z-0"></div>
       <h3 className="text-base font-bold text-slate-900 mb-6 relative z-10 flex items-center gap-2">
         {icon} {title}
       </h3>
@@ -1346,7 +1346,7 @@ function AgentDisplay({ agentId, agents }: { agentId?: string; agents: { id: str
   if (!agent) return <div className="text-sm font-medium text-slate-500 italic">Nao atribuido</div>;
   return (
     <div className="flex items-center gap-3">
-      <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-sm font-bold text-indigo-700">
+      <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center text-sm font-bold text-primary-700">
         {agent.name.charAt(0)}
       </div>
       <div>
@@ -1382,12 +1382,12 @@ function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: s
     'Em Negociacao': 'bg-blue-50 text-blue-700',
     'Proposta': 'bg-amber-50 text-amber-700',
     'Analise': 'bg-purple-50 text-purple-700',
-    'Contrato': 'bg-indigo-50 text-indigo-700',
+    'Contrato': 'bg-primary-50 text-primary-700',
     'Concluido': 'bg-emerald-50 text-emerald-700',
     'Perdido': 'bg-rose-50 text-rose-700',
   };
   return (
-    <Link to="/esteira" className="bg-white rounded-xl border border-slate-200 p-4 hover:border-indigo-300 hover:shadow-md transition-all group block">
+    <Link to="/esteira" className="bg-white rounded-xl border border-slate-200 p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
       <div className="flex items-start gap-3">
         {property && (
           <div className="w-14 h-14 rounded-lg bg-slate-100 overflow-hidden shrink-0">
@@ -1396,7 +1396,7 @@ function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: s
         )}
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between mb-1">
-            <p className="text-sm font-bold text-slate-900 truncate group-hover:text-indigo-700">{deal.property}</p>
+            <p className="text-sm font-bold text-slate-900 truncate group-hover:text-primary-700">{deal.property}</p>
             <span className={clsx("px-2 py-0.5 text-[10px] font-bold rounded-full uppercase shrink-0", stageColors[deal.stage] || 'bg-slate-100 text-slate-600')}>
               {deal.stage}
             </span>

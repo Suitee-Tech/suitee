@@ -87,9 +87,9 @@ export function Maintenance() {
   const getStatusStyle = (status: string) => {
     switch(status) {
       case 'Em Análise': return 'bg-amber-100 text-amber-800 border border-amber-200';
-      case 'Agendado': return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
+      case 'Agendado': return 'bg-primary-100 text-primary-800 border border-primary-200';
       case 'Aguardando Aprovação': return 'bg-rose-100 text-rose-800 border border-rose-200';
-      case 'Orçamento Aprovado': return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
+      case 'Orçamento Aprovado': return 'bg-primary-100 text-primary-800 border border-primary-200';
       case 'Concluído': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
       default: return 'bg-slate-100 text-slate-600 border border-slate-200';
     }
@@ -107,7 +107,7 @@ export function Maintenance() {
   const renderModalHeader = (title: string, icon: React.ReactNode) => (
     <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between bg-white z-10">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center text-indigo-600">
+        <div className="w-10 h-10 rounded-full bg-primary-50 flex items-center justify-center text-primary-600">
           {icon}
         </div>
         <div>
@@ -123,7 +123,7 @@ export function Maintenance() {
           className={clsx(
             "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
             isExpanded
-              ? "text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+              ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
               : "text-slate-500 bg-white border-slate-200 hover:bg-slate-50 hover:text-slate-700 shadow-sm"
           )}
           title={isExpanded ? "Recolher painel" : "Expandir painel"}
@@ -178,7 +178,7 @@ export function Maintenance() {
           </button>
           <button 
             onClick={() => openModal('nova')}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
+            className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
           >
             <Plus className="w-4 h-4" /> Nova Solicitação
           </button>
@@ -270,7 +270,7 @@ export function Maintenance() {
                 placeholder="Buscar por ID, imóvel ou solicitante..." 
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
               />
             </div>
           </div>
@@ -306,7 +306,7 @@ export function Maintenance() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="text-sm font-medium text-slate-700 truncate max-w-[200px]" title={item.property_title}>{item.property_title}</div>
-                      <div className="text-xs text-indigo-600 font-bold mt-0.5">{item.contract_id}</div>
+                      <div className="text-xs text-primary-600 font-bold mt-0.5">{item.contract_id}</div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="text-sm font-bold text-slate-700">{item.requester}</div>
@@ -319,10 +319,10 @@ export function Maintenance() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <button onClick={() => openModal('chat', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Atendimento / Mensagens">
+                        <button onClick={() => openModal('chat', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Atendimento / Mensagens">
                           <MessageSquare className="w-4 h-4" />
                         </button>
-                        <button onClick={() => openModal('agendamento', item)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Gestão da Locação / Agendar">
+                        <button onClick={() => openModal('agendamento', item)} className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Gestão da Locação / Agendar">
                           <Calendar className="w-4 h-4" />
                         </button>
                         <button onClick={() => openModal('cobranca', item)} className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all" title="Financeiro / Gerar Cobrança">
@@ -412,7 +412,7 @@ export function Maintenance() {
                 >
                   <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between bg-white z-10">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center text-indigo-600">
+                      <div className="w-10 h-10 rounded-full bg-primary-50 flex items-center justify-center text-primary-600">
                         <Plus className="w-5 h-5" />
                       </div>
                       <div>
@@ -429,14 +429,14 @@ export function Maintenance() {
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Tipo *</label>
-                        <select name="type" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none" required>
+                        <select name="type" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
                           <option value="Manutenção">Manutenção</option>
                           <option value="Vistoria">Vistoria</option>
                         </select>
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Prioridade *</label>
-                        <select name="priority" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none" required>
+                        <select name="priority" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
                           <option value="Baixa">Baixa</option>
                           <option value="Média">Média</option>
                           <option value="Alta">Alta</option>
@@ -446,7 +446,7 @@ export function Maintenance() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Categoria / Serviço *</label>
-                      <input type="text" name="category" placeholder="Ex: Elétrica, Hidráulica, Pintura..." className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" required />
+                      <input type="text" name="category" placeholder="Ex: Elétrica, Hidráulica, Pintura..." className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" required />
                     </div>
 
                     <div>
@@ -455,7 +455,7 @@ export function Maintenance() {
                         <PopoverTrigger asChild>
                           <button
                             type="button"
-                            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                           >
                             {selectedPropertyId ? (
                               <span className="truncate">
@@ -481,13 +481,13 @@ export function Maintenance() {
                                       setSelectedPropertyId(prop.id);
                                       setPropertySearchOpen(false);
                                     }}
-                                    className="px-3 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer flex items-center justify-between group"
+                                    className="px-3 py-2 text-sm text-slate-700 hover:bg-primary-50 hover:text-primary-700 cursor-pointer flex items-center justify-between group"
                                   >
                                     <div className="min-w-0">
                                       <p className="font-medium text-slate-900 truncate">{prop.displayId} - {prop.title}</p>
                                       <p className="text-[10px] text-slate-500 truncate">{prop.address?.street}, {prop.address?.neighborhood}</p>
                                     </div>
-                                    <Check className={clsx("w-4 h-4 shrink-0", selectedPropertyId === prop.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                    <Check className={clsx("w-4 h-4 shrink-0", selectedPropertyId === prop.id ? "opacity-100 text-primary-600" : "opacity-0")} />
                                   </CommandItem>
                                 ))}
                               </CommandGroup>
@@ -504,7 +504,7 @@ export function Maintenance() {
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                             >
                               {selectedContractId ? (
                                 <span className="truncate">
@@ -530,13 +530,13 @@ export function Maintenance() {
                                         setSelectedContractId(ctr.id);
                                         setContractSearchOpen(false);
                                       }}
-                                      className="px-3 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer flex items-center justify-between group"
+                                      className="px-3 py-2 text-sm text-slate-700 hover:bg-primary-50 hover:text-primary-700 cursor-pointer flex items-center justify-between group"
                                     >
                                       <div className="min-w-0">
                                         <p className="font-medium text-slate-900 truncate">{ctr.display_id || ctr.id} - {ctr.type}</p>
                                         <p className="text-[10px] text-slate-500 truncate">{ctr.customer_id}</p>
                                       </div>
-                                      <Check className={clsx("w-4 h-4 shrink-0", selectedContractId === ctr.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                      <Check className={clsx("w-4 h-4 shrink-0", selectedContractId === ctr.id ? "opacity-100 text-primary-600" : "opacity-0")} />
                                     </CommandItem>
                                   ))}
                                 </CommandGroup>
@@ -547,7 +547,7 @@ export function Maintenance() {
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Perfil Solicitante *</label>
-                        <select name="profile" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none" required>
+                        <select name="profile" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
                           <option value="Inquilino">Inquilino</option>
                           <option value="Proprietário">Proprietário</option>
                           <option value="Sistema">Sistema</option>
@@ -562,7 +562,7 @@ export function Maintenance() {
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none"
+                              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                             >
                               {selectedRequesterId ? (
                                 <span className="truncate">
@@ -588,13 +588,13 @@ export function Maintenance() {
                                         setSelectedRequesterId(lead.id);
                                         setRequesterSearchOpen(false);
                                       }}
-                                      className="px-3 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer flex items-center justify-between group"
+                                      className="px-3 py-2 text-sm text-slate-700 hover:bg-primary-50 hover:text-primary-700 cursor-pointer flex items-center justify-between group"
                                     >
                                       <div className="min-w-0">
                                         <p className="font-medium text-slate-900 truncate">{lead.name}</p>
                                         <p className="text-[10px] text-slate-500 truncate">{lead.email}</p>
                                       </div>
-                                      <Check className={clsx("w-4 h-4 shrink-0", selectedRequesterId === lead.id ? "opacity-100 text-indigo-600" : "opacity-0")} />
+                                      <Check className={clsx("w-4 h-4 shrink-0", selectedRequesterId === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
                                     </CommandItem>
                                   ))}
                                 </CommandGroup>
@@ -607,7 +607,7 @@ export function Maintenance() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Descrição do Problema</label>
-                      <textarea name="description" rows={4} placeholder="Descreva os detalhes..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea name="description" rows={4} placeholder="Descreva os detalhes..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
                   </div>
                   
@@ -615,7 +615,7 @@ export function Maintenance() {
                     <button type="button" onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button type="submit" className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md flex items-center justify-center gap-2">
+                    <button type="submit" className="flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2">
                       <Plus className="w-4 h-4" /> Criar Solicitação
                     </button>
                   </div>
@@ -634,8 +634,8 @@ export function Maintenance() {
                     {/* Chat Bubbles */}
                     <div className="flex flex-col gap-4">
                       <div className="flex items-start gap-3">
-                        <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
-                          <User className="w-4 h-4 text-indigo-600" />
+                        <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center flex-shrink-0">
+                          <User className="w-4 h-4 text-primary-600" />
                         </div>
                         <div className="bg-white border border-slate-200 p-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%]">
                           <p className="text-sm text-slate-700">Olá, percebi uma infiltração no teto do banheiro social. Está pingando bastante.</p>
@@ -647,9 +647,9 @@ export function Maintenance() {
                         <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center flex-shrink-0">
                           <span className="text-xs font-bold text-white">TK</span>
                         </div>
-                        <div className="bg-indigo-600 text-white p-3 rounded-2xl rounded-tr-none shadow-sm max-w-[85%]">
+                        <div className="bg-primary-600 text-white p-3 rounded-2xl rounded-tr-none shadow-sm max-w-[85%]">
                           <p className="text-sm">Bom dia! Recebemos sua solicitação. Vamos abrir um ticket de manutenção ({selectedItem.id}) e enviar um técnico para avaliação. Qual o melhor horário?</p>
-                          <span className="text-[10px] text-indigo-200 mt-2 block">10/03/2026 09:22 • Você</span>
+                          <span className="text-[10px] text-primary-200 mt-2 block">10/03/2026 09:22 • Você</span>
                         </div>
                       </div>
 
@@ -664,15 +664,15 @@ export function Maintenance() {
                   
                   {/* Chat Input */}
                   <div className="px-4 py-4 border-t border-slate-200 bg-white flex items-center gap-2">
-                    <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-full transition-colors">
+                    <button className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-full transition-colors">
                       <Paperclip className="w-5 h-5" />
                     </button>
                     <input 
                       type="text" 
                       placeholder="Digite sua mensagem..." 
-                      className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                      className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                     />
-                    <button className="p-2.5 bg-indigo-600 text-white hover:bg-indigo-700 rounded-full transition-colors shadow-sm">
+                    <button className="p-2.5 bg-primary-600 text-white hover:bg-primary-700 rounded-full transition-colors shadow-sm">
                       <Send className="w-4 h-4" />
                     </button>
                   </div>
@@ -685,9 +685,9 @@ export function Maintenance() {
                   {renderModalHeader('Integração Financeira', <DollarSign className="w-5 h-5" />)}
                   <div className="flex-1 overflow-y-auto p-6 space-y-6">
                     
-                    <div className="bg-indigo-50 border border-indigo-100 p-4 rounded-xl">
-                      <h3 className="text-sm font-bold text-indigo-900 mb-1">Lançamento de Cobrança</h3>
-                      <p className="text-xs text-indigo-700">
+                    <div className="bg-primary-50 border border-primary-100 p-4 rounded-xl">
+                      <h3 className="text-sm font-bold text-primary-900 mb-1">Lançamento de Cobrança</h3>
+                      <p className="text-xs text-primary-700">
                         Defina quem será o responsável pelo custo deste serviço. O sistema "Automático" irá gerar a cobrança no módulo financeiro.
                       </p>
                     </div>
@@ -701,7 +701,7 @@ export function Maintenance() {
                           placeholder="0,00" 
                           value={cobrancaValor}
                           onChange={(e) => setCobrancaValor(e.target.value)}
-                          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" 
+                          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" 
                         />
                       </div>
                     </div>
@@ -709,26 +709,26 @@ export function Maintenance() {
                     <div className="space-y-3">
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Responsabilidade Financeira *</label>
                       
-                      <label className="flex items-start gap-3 p-4 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-indigo-600 transition-colors group">
-                        <input type="radio" name="charge_target" className="mt-0.5 text-indigo-600 focus:ring-indigo-600 border-slate-300" defaultChecked />
+                      <label className="flex items-start gap-3 p-4 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
+                        <input type="radio" name="charge_target" className="mt-0.5 text-primary-600 focus:ring-primary-600 border-slate-300" defaultChecked />
                         <div>
-                          <span className="block text-sm font-bold text-slate-900 group-hover:text-indigo-700">Cobrar do Inquilino</span>
+                          <span className="block text-sm font-bold text-slate-900 group-hover:text-primary-700">Cobrar do Inquilino</span>
                           <span className="block text-xs text-slate-500 mt-1">Adicionar valor ao próximo boleto de aluguel (Contrato: {selectedItem.contract_id})</span>
                         </div>
                       </label>
 
-                      <label className="flex items-start gap-3 p-4 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-indigo-600 transition-colors group">
-                        <input type="radio" name="charge_target" className="mt-0.5 text-indigo-600 focus:ring-indigo-600 border-slate-300" />
+                      <label className="flex items-start gap-3 p-4 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
+                        <input type="radio" name="charge_target" className="mt-0.5 text-primary-600 focus:ring-primary-600 border-slate-300" />
                         <div>
-                          <span className="block text-sm font-bold text-slate-900 group-hover:text-indigo-700">Descontar do Proprietário</span>
+                          <span className="block text-sm font-bold text-slate-900 group-hover:text-primary-700">Descontar do Proprietário</span>
                           <span className="block text-xs text-slate-500 mt-1">Deduzir valor no próximo repasse "Automático" do proprietário.</span>
                         </div>
                       </label>
                       
-                      <label className="flex items-start gap-3 p-4 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-indigo-600 transition-colors group">
-                        <input type="radio" name="charge_target" className="mt-0.5 text-indigo-600 focus:ring-indigo-600 border-slate-300" />
+                      <label className="flex items-start gap-3 p-4 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
+                        <input type="radio" name="charge_target" className="mt-0.5 text-primary-600 focus:ring-primary-600 border-slate-300" />
                         <div>
-                          <span className="block text-sm font-bold text-slate-900 group-hover:text-indigo-700">Cobrança Avulsa</span>
+                          <span className="block text-sm font-bold text-slate-900 group-hover:text-primary-700">Cobrança Avulsa</span>
                           <span className="block text-xs text-slate-500 mt-1">Gerar link de pagamento/Pix avulso não vinculado ao aluguel.</span>
                         </div>
                       </label>
@@ -741,7 +741,7 @@ export function Maintenance() {
                         value={cobrancaDesc}
                         onChange={(e) => setCobrancaDesc(e.target.value)}
                         placeholder={`Serviço de ${selectedItem.category} - OS ${selectedItem.id}`} 
-                        className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" 
+                        className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" 
                       />
                     </div>
                   </div>
@@ -752,7 +752,7 @@ export function Maintenance() {
                     </button>
                     <button 
                       onClick={handleCreateCobranca}
-                      className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md flex items-center justify-center gap-2"
+                      className="flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2"
                     >
                       <DollarSign className="w-4 h-4" /> Lançar no Financeiro
                     </button>
@@ -769,9 +769,9 @@ export function Maintenance() {
                     <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl flex items-center justify-between">
                       <div>
                         <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Contrato Vinculado</p>
-                        <p className="text-sm font-bold text-indigo-600 mt-1">{selectedItem.contract_id}</p>
+                        <p className="text-sm font-bold text-primary-600 mt-1">{selectedItem.contract_id}</p>
                       </div>
-                      <button className="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-lg transition-colors">
+                      <button className="text-xs font-bold text-primary-600 hover:text-primary-700 bg-primary-50 px-3 py-1.5 rounded-lg transition-colors">
                         Ver Contrato
                       </button>
                     </div>
@@ -780,7 +780,7 @@ export function Maintenance() {
                       <div className="col-span-2">
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Profissional / Fornecedor *</label>
                         <div className="relative">
-                          <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none appearance-none">
+                          <select className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none">
                             <option>Selecione um profissional cadastrado...</option>
                             <option>Carlos Silva (Eletricista)</option>
                             <option>João Santos (Encanador)</option>
@@ -793,7 +793,7 @@ export function Maintenance() {
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data Agendada *</label>
                         <div className="relative">
-                          <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
@@ -801,7 +801,7 @@ export function Maintenance() {
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Horário *</label>
                         <div className="relative">
-                          <input type="text" placeholder="00:00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none" />
+                          <input type="text" placeholder="00:00" className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
                           <Clock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                       </div>
@@ -809,7 +809,7 @@ export function Maintenance() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Instruções para o Fornecedor/Vistoriador</label>
-                      <textarea rows={4} placeholder="Descreva os detalhes do serviço a ser realizado ou itens específicos para a vistoria..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none"></textarea>
+                      <textarea rows={4} placeholder="Descreva os detalhes do serviço a ser realizado ou itens específicos para a vistoria..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                     </div>
 
                     <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
@@ -828,7 +828,7 @@ export function Maintenance() {
                         updateTicket(selectedItem.id, { status: 'Agendado' });
                         closeModal();
                       }}
-                      className="flex-[2] px-4 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-md flex items-center justify-center gap-2"
+                      className="flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2"
                     >
                       <CheckCircle2 className="w-4 h-4" /> Confirmar Agendamento
                     </button>

@@ -30,7 +30,7 @@ const ACTION_CONFIG: Record<
   { label: string; icon: typeof Clock; color: string; bg: string; border: string }
 > = {
   criacao: { label: "Criacao", icon: Plus, color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-200" },
-  edicao: { label: "Edicao", icon: Pencil, color: "text-indigo-700", bg: "bg-indigo-50", border: "border-indigo-200" },
+  edicao: { label: "Edicao", icon: Pencil, color: "text-primary-700", bg: "bg-primary-50", border: "border-primary-200" },
   exclusao: { label: "Exclusao", icon: Trash2, color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-200" },
   status_change: { label: "Alteracao de Status", icon: AlertTriangle, color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
 };
@@ -216,7 +216,7 @@ export function AuditTrail() {
           <button
             onClick={handleExportPDF}
             disabled={filteredEntries.length === 0}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-primary-600 rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <FileText className="w-4 h-4" /> Exportar PDF
           </button>
@@ -229,7 +229,7 @@ export function AuditTrail() {
           onClick={() => setEntityTypeFilter("Todos")}
           className={clsx(
             "p-3 rounded-xl border transition-all text-left",
-            entityTypeFilter === "Todos" ? "bg-indigo-50 border-indigo-200 ring-2 ring-indigo-600/20" : "bg-white border-slate-200 hover:bg-slate-50"
+            entityTypeFilter === "Todos" ? "bg-primary-50 border-primary-200 ring-2 ring-primary-600/20" : "bg-white border-slate-200 hover:bg-slate-50"
           )}
         >
           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total</p>
@@ -245,7 +245,7 @@ export function AuditTrail() {
               className={clsx(
                 "p-3 rounded-xl border transition-all text-left",
                 entityTypeFilter === type
-                  ? `${config.bg} ${config.border} ring-2 ring-indigo-600/20`
+                  ? `${config.bg} ${config.border} ring-2 ring-primary-600/20`
                   : "bg-white border-slate-200 hover:bg-slate-50"
               )}
             >
@@ -269,7 +269,7 @@ export function AuditTrail() {
               placeholder="Buscar por usuario, ID, campo ou valor..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all placeholder:text-slate-400"
+              className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all placeholder:text-slate-400"
             />
             {searchTerm && (
               <button onClick={() => setSearchTerm("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-200 transition-colors">
@@ -293,7 +293,7 @@ export function AuditTrail() {
               {entityFilterOpen && (
                 <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[200px] py-1">
                   {ENTITY_TYPES.map((t) => (
-                    <button key={t} onClick={() => { setEntityTypeFilter(t); setEntityFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", entityTypeFilter === t ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}>
+                    <button key={t} onClick={() => { setEntityTypeFilter(t); setEntityFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", entityTypeFilter === t ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}>
                       {t === "Todos" ? "Todas as entidades" : ENTITY_TYPE_LABELS[t as AuditLogEntry["entityType"]]?.label || t}
                     </button>
                   ))}
@@ -313,7 +313,7 @@ export function AuditTrail() {
               {filterOpen && (
                 <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[200px] py-1">
                   {ACTION_TYPES.map((a) => (
-                    <button key={a} onClick={() => { setActionFilter(a); setFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", actionFilter === a ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}>
+                    <button key={a} onClick={() => { setActionFilter(a); setFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", actionFilter === a ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}>
                       {a === "Todos" ? "Todos os tipos" : ACTION_CONFIG[a as AuditLogEntry["action"]]?.label || a}
                     </button>
                   ))}
@@ -332,11 +332,11 @@ export function AuditTrail() {
               </button>
               {userFilterOpen && (
                 <div className="absolute top-full left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[200px] py-1">
-                  <button key="Todos" onClick={() => { setUserFilter("Todos"); setUserFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", userFilter === "Todos" ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}>
+                  <button key="Todos" onClick={() => { setUserFilter("Todos"); setUserFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", userFilter === "Todos" ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}>
                     Todos os usuarios
                   </button>
                   {uniqueUsers.map((u) => (
-                    <button key={u} onClick={() => { setUserFilter(u); setUserFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", userFilter === u ? "font-bold text-indigo-600 bg-indigo-50" : "text-slate-700")}>
+                    <button key={u} onClick={() => { setUserFilter(u); setUserFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-slate-50 transition-colors", userFilter === u ? "font-bold text-primary-600 bg-primary-50" : "text-slate-700")}>
                       {u}
                     </button>
                   ))}
@@ -351,7 +351,7 @@ export function AuditTrail() {
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 bg-white"
+                className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-white"
                 title="Data inicial"
               />
               <span className="text-xs text-slate-400">ate</span>
@@ -359,7 +359,7 @@ export function AuditTrail() {
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 bg-white"
+                className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-white"
                 title="Data final"
               />
             </div>
@@ -399,7 +399,7 @@ export function AuditTrail() {
                 ? "Tente ajustar os filtros ou busca"
                 : "O histórico será preenchido automaticamente"}
               action={hasActiveFilters && (
-                <button onClick={clearFilters} className="text-sm font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1.5 mx-auto">
+                <button onClick={clearFilters} className="text-sm font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1.5 mx-auto">
                   <RotateCcw className="w-4 h-4" /> Limpar todos os filtros
                 </button>
               )}
@@ -420,7 +420,7 @@ export function AuditTrail() {
                   return (
                     <div key={entry.id} className="relative pl-12">
                       <div className={clsx("absolute left-[11px] top-4 w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center z-10", config.bg, config.border)}>
-                        <div className={clsx("w-2 h-2 rounded-full", entry.action === "criacao" ? "bg-emerald-500" : entry.action === "edicao" ? "bg-indigo-500" : entry.action === "status_change" ? "bg-amber-500" : "bg-rose-500")} />
+                        <div className={clsx("w-2 h-2 rounded-full", entry.action === "criacao" ? "bg-emerald-500" : entry.action === "edicao" ? "bg-primary-500" : entry.action === "status_change" ? "bg-amber-500" : "bg-rose-500")} />
                       </div>
 
                       <button

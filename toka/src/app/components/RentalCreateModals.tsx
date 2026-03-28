@@ -248,7 +248,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
       renderHeader={({ expandButton, closeButton }) => (
         <div className="bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between z-10 flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-indigo-50 text-indigo-700 rounded-lg">
+            <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
               <Plus className="w-5 h-5" />
             </div>
             <div>
@@ -273,7 +273,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                   className={clsx(
                     "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
                     step >= 1
-                      ? "bg-indigo-600 text-white"
+                      ? "bg-primary-600 text-white"
                       : "bg-slate-200 text-slate-500"
                   )}
                 >
@@ -294,7 +294,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                   className={clsx(
                     "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
                     step >= 2
-                      ? "bg-indigo-600 text-white"
+                      ? "bg-primary-600 text-white"
                       : "bg-slate-200 text-slate-500"
                   )}
                 >
@@ -348,7 +348,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                       <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-1">
                         Aluguel Vigente
                       </p>
-                      <p className="text-sm font-bold text-indigo-600">
+                      <p className="text-sm font-bold text-primary-600">
                         {formatCurrency(contract.value)}
                       </p>
                     </div>
@@ -377,14 +377,14 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         className={clsx(
                           "flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all",
                           form.category === cat.value
-                            ? "bg-indigo-50 border-indigo-300 text-indigo-700 ring-2 ring-indigo-600/20"
+                            ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
                             : "bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50"
                         )}
                       >
                         <span
                           className={clsx(
                             form.category === cat.value
-                              ? "text-indigo-600"
+                              ? "text-primary-600"
                               : "text-slate-400"
                           )}
                         >
@@ -415,7 +415,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                       "w-full px-4 py-2.5 bg-white border rounded-xl text-sm outline-none transition-all",
                       errors.description
                         ? "border-red-300 focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
-                        : "border-slate-200 focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                        : "border-slate-200 focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                     )}
                   />
                   {errors.description && (
@@ -441,7 +441,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         "w-full pl-10 pr-4 py-2.5 bg-white border rounded-xl text-sm outline-none transition-all",
                         errors.value
                           ? "border-red-300 focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
-                          : "border-slate-200 focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          : "border-slate-200 focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       )}
                     />
                   </div>
@@ -468,7 +468,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                     onChange={(e) => updateField("notes", e.target.value)}
                     rows={3}
                     placeholder="Informacoes adicionais sobre esta cobranca..."
-                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none transition-all"
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none transition-all"
                   />
                 </div>
               </motion.div>
@@ -501,7 +501,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                           "w-full px-3 py-2.5 bg-white border rounded-xl text-sm text-center outline-none transition-all",
                           errors.dueDay
                             ? "border-red-300 focus:ring-2 focus:ring-red-600/20"
-                            : "border-slate-200 focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                            : "border-slate-200 focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                         )}
                       />
                       {errors.dueDay && (
@@ -516,7 +516,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         <select
                           value={form.dueMonth}
                           onChange={(e) => updateField("dueMonth", e.target.value)}
-                          className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                          className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                         >
                           {MONTHS.map((m) => (
                             <option key={m} value={m}>
@@ -535,7 +535,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         <select
                           value={form.dueYear}
                           onChange={(e) => updateField("dueYear", e.target.value)}
-                          className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                          className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                         >
                           <option value="2025">2025</option>
                           <option value="2026">2026</option>
@@ -562,7 +562,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         className={clsx(
                           "w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-medium transition-all text-left",
                           form.recurrence === opt.value
-                            ? "bg-indigo-50 border-indigo-300 text-indigo-700 ring-2 ring-indigo-600/20"
+                            ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
                             : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
                         )}
                       >
@@ -570,12 +570,12 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                           className={clsx(
                             "w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all",
                             form.recurrence === opt.value
-                              ? "border-indigo-600"
+                              ? "border-primary-600"
                               : "border-slate-300"
                           )}
                         >
                           {form.recurrence === opt.value && (
-                            <div className="w-2 h-2 rounded-full bg-indigo-600" />
+                            <div className="w-2 h-2 rounded-full bg-primary-600" />
                           )}
                         </div>
                         {opt.label}
@@ -604,7 +604,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                         "w-full px-4 py-2.5 bg-white border rounded-xl text-sm outline-none transition-all",
                         errors.installments
                           ? "border-red-300 focus:ring-2 focus:ring-red-600/20"
-                          : "border-slate-200 focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          : "border-slate-200 focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       )}
                     />
                     {errors.installments && (
@@ -642,7 +642,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                     {form.recurrence === "parcelada" && installmentCount > 1 && (
                       <div className="flex justify-between items-center">
                         <span className="text-sm text-slate-600">Valor por Parcela</span>
-                        <span className="text-sm font-bold text-indigo-600">
+                        <span className="text-sm font-bold text-primary-600">
                           {installmentCount}x de {formatCurrency(perInstallment)}
                         </span>
                       </div>
@@ -698,7 +698,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
                 onClick={() => {
                   if (validateStep1()) setStep(2);
                 }}
-                className="px-6 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"
+                className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
               >
                 Proximo
                 <ArrowUpRight className="w-4 h-4" />
@@ -706,7 +706,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
             ) : (
               <button
                 onClick={handleSubmit}
-                className="px-6 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"
+                className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" />
                 Criar Cobranca
@@ -895,7 +895,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                   <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-1">
                     Aluguel Vigente
                   </p>
-                  <p className="text-sm font-bold text-indigo-600">
+                  <p className="text-sm font-bold text-primary-600">
                     {formatCurrency(contract.value)}
                   </p>
                 </div>
@@ -916,7 +916,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                     <select
                       value={form.month}
                       onChange={(e) => updateField("month", e.target.value)}
-                      className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                      className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                     >
                       {MONTHS.map((m) => (
                         <option key={m} value={m}>
@@ -935,7 +935,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                     <select
                       value={form.year}
                       onChange={(e) => updateField("year", e.target.value)}
-                      className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-all"
+                      className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                     >
                       <option value="2025">2025</option>
                       <option value="2026">2026</option>
@@ -968,7 +968,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                         "w-full pl-10 pr-4 py-2.5 bg-white border rounded-xl text-sm outline-none transition-all",
                         errors.grossValue
                           ? "border-red-300"
-                          : "border-slate-200 focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          : "border-slate-200 focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       )}
                     />
                   </div>
@@ -994,7 +994,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                         "w-full pl-10 pr-4 py-2.5 bg-white border rounded-xl text-sm outline-none transition-all",
                         errors.adminFeePct
                           ? "border-red-300"
-                          : "border-slate-200 focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                          : "border-slate-200 focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
                       )}
                     />
                   </div>
@@ -1017,7 +1017,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                         updateField("utilityDeductions", e.target.value)
                       }
                       placeholder="0"
-                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all"
+                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
                     />
                   </div>
                   <p className="text-[10px] text-slate-400 mt-1">
@@ -1039,7 +1039,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                         updateField("maintenanceDeductions", e.target.value)
                       }
                       placeholder="0"
-                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none transition-all"
+                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
                     />
                   </div>
                   <p className="text-[10px] text-slate-400 mt-1">
@@ -1065,7 +1065,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
                 onChange={(e) => updateField("notes", e.target.value)}
                 rows={3}
                 placeholder="Informacoes adicionais sobre este repasse..."
-                className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 outline-none resize-none transition-all"
+                className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none transition-all"
               />
             </div>
 
@@ -1132,7 +1132,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
             </button>
             <button
               onClick={handleSubmit}
-              className="px-6 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-2"
+              className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
             >
               <Banknote className="w-4 h-4" />
               Criar Repasse
