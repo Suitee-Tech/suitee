@@ -491,9 +491,9 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   const [profile, setProfile] = useState({
     name: user?.fullname || (user as any)?.name || "",
     email: user?.email || "",
-    phone: "",
-    bio: "",
-    avatarPreview: null as string | null,
+    phone: (user as any)?.phone || "",
+    bio: (user as any)?.bio || "",
+    avatarPreview: (user as any)?.avatar_url || null,
   });
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -555,6 +555,9 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         ...prev,
         name: user.fullname || (user as any).name || prev.name,
         email: user.email || prev.email,
+        phone: (user as any).phone || prev.phone,
+        bio: (user as any).bio || prev.bio,
+        avatarPreview: (user as any).avatar_url || prev.avatarPreview,
       }));
     }
   }, [user]);
@@ -564,6 +567,11 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     onChange();
   };
 
+  const getMediaUrl = (url: string | null | undefined) => {
+    if (!url) return "";
+    return url;
+  };
+
   return (
     <div className="space-y-6">
       <SectionCard title="Meu Perfil" subtitle="Informações pessoais e de conta">
@@ -571,7 +579,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           <div className="flex items-center gap-6 pb-6 border-b border-slate-100">
             <div className="w-24 h-24 rounded-full bg-slate-100 border-2 border-slate-200 flex items-center justify-center shrink-0 overflow-hidden text-2xl font-bold text-slate-400">
               {profile.avatarPreview ? (
-                <img src={profile.avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
+                <img src={getMediaUrl(profile.avatarPreview)} alt="Avatar" className="w-full h-full object-cover" />
               ) : (
                 profile.name ? profile.name.charAt(0).toUpperCase() : "U"
               )}
@@ -926,16 +934,22 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      update("logoPreview", reader.result as string);
+    try {
+      const result = await settingsService.uploadCompanyLogo(file);
+      update("logoPreview", result.logo_url);
       toast.success("Logo carregado com sucesso!");
-    };
-    reader.readAsDataURL(file);
+    } catch (error: any) {
+      toast.error(error.message || "Erro ao fazer upload do logo.");
+    }
+  };
+
+  const getMediaUrl = (url: string | null | undefined) => {
+    if (!url) return "";
+    return url;
   };
 
   const toggleDia = (dia: string) => {
@@ -1004,7 +1018,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             <div className="w-24 h-24 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center shrink-0 overflow-hidden">
               {company.logoPreview ? (
                 <div className="w-full h-full flex items-center justify-center p-2 bg-white">
-                  <img src={company.logoPreview} alt="Logo da Empresa" className="w-full h-full object-contain" />
+                  <img src={getMediaUrl(company.logoPreview)} alt="Logo da Empresa" className="w-full h-full object-contain" />
                 </div>
               ) : (
                 <div className="w-full h-full bg-slate-50 flex items-center justify-center opacity-50 p-4">

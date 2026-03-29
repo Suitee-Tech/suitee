@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/pkg/database"
 	"github.com/oginoino/toca-auth/pkg/logger"
+	"github.com/oginoino/toca/pkg/storage"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -83,7 +84,12 @@ func main() {
 	}
 
 	// Setup router
-	r := routes.SetupRouter(cfg, db)
+	storageService, err := storage.NewLocalStorage("/uploads", "http://localhost:8080/uploads")
+	if err != nil {
+		logger.Error("Failed to initialize storage", "error", err)
+	}
+
+	r := routes.SetupRouter(cfg, db, storageService)
 
 	// Create server
 	srv := &http.Server{

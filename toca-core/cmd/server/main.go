@@ -14,8 +14,9 @@ import (
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca-core/pkg/database"
 	"github.com/oginoino/toca-core/pkg/logger"
-	"github.com/oginoino/toca/pkg/events"
 	sharedDB "github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/storage"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -74,6 +75,11 @@ func main() {
 		logger.Warn("Failed to ensure indexes", "error", err)
 	}
 
+	storageService, err := storage.NewLocalStorage("/uploads", "http://localhost:8080/uploads")
+	if err != nil {
+		logger.Error("Failed to initialize storage", "error", err)
+	}
+
 	// Services
 	propertyRepo := repository.NewPropertyRepository(db.DB)
 	propertyService := service.NewPropertyService(propertyRepo)
@@ -87,7 +93,7 @@ func main() {
 	notificationsRepo := repository.NewNotificationSettingsRepository(db.DB)
 	webhookRepo := repository.NewWebhookRepository(db.DB)
 	apiKeyRepo := repository.NewAPIKeyRepository(db.DB)
-	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo)
+	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo, storageService)
 
 	// RabbitMQ & Events
 	if cfg.RabbitMQ.URI != "" {
