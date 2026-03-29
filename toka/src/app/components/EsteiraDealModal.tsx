@@ -41,7 +41,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
       type: 'Venda',
       value: 0,
       stage: 'Em Negociação',
-      avatarUrl: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&q=80&w=150&h=150'
+      avatarUrl: ''
     }
   });
 

@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
@@ -124,7 +127,10 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 	}
 	defer src.Close()
 
-	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, file.Filename, src)
+	ext := filepath.Ext(file.Filename)
+	uniqueFilename := fmt.Sprintf("%s_%d%s", accountID, time.Now().UnixNano(), ext)
+
+	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, src)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

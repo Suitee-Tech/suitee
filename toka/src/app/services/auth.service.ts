@@ -54,6 +54,7 @@ export interface User {
   lastname: string;
   fullname?: string;
   role: string;
+  avatar_url?: string;
   companies?: Company[];
   current_company_id?: string;
 }

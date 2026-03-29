@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { getMediaUrl } from "../components/Layout";
 import { 
   FileCheck, 
   UploadCloud, 
@@ -372,7 +373,13 @@ function EsteiraBoard() {
                           </td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
-                              <img src={deal.avatarUrl} alt={deal.client} className="w-8 h-8 rounded-full object-cover" />
+                              {deal.avatarUrl ? (
+                                <img src={getMediaUrl(deal.avatarUrl)} alt={deal.client} className="w-8 h-8 rounded-full object-cover" />
+                              ) : (
+                                <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
+                                  {deal.client?.charAt(0).toUpperCase() || 'C'}
+                                </div>
+                              )}
                               <div className="font-medium text-sm text-slate-700">{deal.client}</div>
                             </div>
                           </td>
@@ -685,11 +692,17 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
       </div>
 
       <div className="flex items-center gap-3 mb-3">
-        <img 
-          src={deal.avatarUrl} 
-          alt={deal.client} 
-          className="w-8 h-8 rounded-full border border-slate-200 object-cover"
-        />
+        {deal.avatarUrl ? (
+          <img
+            src={getMediaUrl(deal.avatarUrl)}
+            alt={deal.client}
+            className="w-8 h-8 rounded-full border border-slate-200 object-cover"
+          />
+        ) : (
+          <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs border border-slate-200">
+            {deal.client?.charAt(0).toUpperCase() || 'C'}
+          </div>
+        )}
         <div className="flex-1 min-w-0">
           <h4 className="font-bold text-slate-900 text-sm truncate">{deal.client}</h4>
           <p className="text-xs text-slate-500 truncate">{deal.property}</p>
