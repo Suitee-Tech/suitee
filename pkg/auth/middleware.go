@@ -17,6 +17,7 @@ type Claims struct {
 	AccountID        string   `json:"account_id"`
 	Email            string   `json:"email"`
 	Name             string   `json:"name,omitempty"`
+	AvatarURL        string   `json:"avatar_url,omitempty"`
 	Role             string   `json:"role"`
 	Type             string   `json:"type"` // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
@@ -91,6 +92,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			c.Set("user_id", claims.AccountID)
 			c.Set("email", claims.Email)
 			c.Set("name", claims.Name)
+			c.Set("avatar_url", claims.AvatarURL)
 			c.Set("role", claims.Role)
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", claims.TenantID)
@@ -101,6 +103,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			reqCtx = context.WithAccountID(reqCtx, claims.AccountID)
 			reqCtx = context.WithUserEmail(reqCtx, claims.Email)
 			reqCtx = context.WithUserName(reqCtx, claims.Name)
+			reqCtx = context.WithAvatarURL(reqCtx, claims.AvatarURL)
 			reqCtx = context.WithUserRole(reqCtx, claims.Role)
 			reqCtx = context.WithUserType(reqCtx, claims.Type)
 			reqCtx = context.WithTenantID(reqCtx, claims.TenantID)
