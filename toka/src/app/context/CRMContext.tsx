@@ -401,19 +401,25 @@ const sourceMap: Record<string, string> = {
   'Outros': 'OTHER',
 };
 
-const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
+const mapApiLeadToLead = (apiLead: ApiLead, appointments: Appointment[] = []): Lead => {
+  // For QUALIFIED leads, check if there's a pending visit appointment - if so, show "Visita Agendada"
+  let status: LeadStatus = statusMapReverse[apiLead.status] || 'Novo';
+  if (apiLead.status === 'QUALIFIED') {
+    const hasVisit = appointments.some(
+      a => a.leadId === apiLead.id && a.type === 'Visita' && a.status !== 'Cancelado' && a.status !== 'Concluido'
+    );
+    if (hasVisit) status = 'Visita Agendada';
+  }
+
   return {
     id: apiLead.id,
     displayId: apiLead.display_id,
     name: apiLead.name,
     email: apiLead.email,
     phone: apiLead.phone,
-    // Mapping "Property" from frontend to "PreferredLocation" in backend
     property: apiLead.property_interest?.preferred_location || 'Interesse Geral',
-    // Mapping "Budget" from frontend to "PriceRange.Max" in backend
     budget: apiLead.property_interest?.price_range?.max || 0,
-    status: statusMapReverse[apiLead.status] || 'Novo',
-    // Use persisted avatar or fallback to generator
+    status,
     avatar: apiLead.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(apiLead.name)}&background=random`,
     date: apiLead.created_at,
     agentId: apiLead.assigned_broker_id,
@@ -909,12 +915,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   }, [properties.length, leads.length]); // Simple dependency check
 
+  // Re-map leads when appointments change (to resolve QUALIFIED -> "Visita Agendada")
+  useEffect(() => {
+    if (isAuthenticated && appointments.length > 0 && leads.length > 0) {
+      fetchLeads();
+    }
+  }, [appointments.length]);
+
 
   const fetchLeads = async () => {
     try {
       const response = await leadService.getAll();
       const leadsData = unwrapApiData<ApiLead[]>(response);
-      const mappedLeads = Array.isArray(leadsData) ? leadsData.map(mapApiLeadToLead) : [];
+      const mappedLeads = Array.isArray(leadsData) ? leadsData.map(l => mapApiLeadToLead(l, appointments)) : [];
       setLeads(mappedLeads);
     } catch (error) {
       console.error("Erro ao buscar leads:", error);
