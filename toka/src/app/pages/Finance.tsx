@@ -131,7 +131,11 @@ export function Finance() {
     };
   };
 
-  const transactions = [...contextTransactions, ...apiTransactions];
+  // Deduplicate: contextTransactions (from /transactions) take precedence over apiTransactions (from /invoices)
+  const mergedMap = new Map<string, Transaction>();
+  contextTransactions.forEach(t => mergedMap.set(t.id, t));
+  apiTransactions.forEach(t => { if (!mergedMap.has(t.id)) mergedMap.set(t.id, t); });
+  const transactions = Array.from(mergedMap.values());
 
   const updateTransaction = async (id: string, updates: Partial<Transaction>) => {
     const isApi = apiTransactions.find(t => t.id === id);

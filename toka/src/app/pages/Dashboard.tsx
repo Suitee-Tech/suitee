@@ -23,7 +23,7 @@ import { useEffect, useState } from "react";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
 import { brokerService } from "../services/broker.service";
-// removed suiteeIcon
+import { commissionService } from "../services/commission.service";
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -32,6 +32,7 @@ export function Dashboard() {
 
   const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
+  const [commissionValue, setCommissionValue] = useState(0);
 
   useEffect(() => {
     // Redirect to onboarding if user has no companies and is not loading
@@ -49,6 +50,11 @@ export function Dashboard() {
           conversion_rate: stats.conversion_rate
         });
       }).catch(console.error);
+
+      commissionService.list().then(res => {
+        const total = (res.data || []).reduce((sum, c) => sum + c.amount, 0);
+        setCommissionValue(total);
+      }).catch(() => setCommissionValue(0));
 
       // Se for corretor, busca performance individual
       if (user?.role === 'corretor' || user?.role === 'broker') {
@@ -142,16 +148,7 @@ export function Dashboard() {
   const activeLeadsCount = leads.filter(l => l.status !== 'Perdido' && l.status !== 'Convertido').length;
   const visitsTodayCount = appointments.filter(a => a.date === todayStr && a.type === 'Visita').length;
   const pendingProposalsCount = deals.filter(d => d.stage === 'Proposta' || d.stage === 'Análise').length;
-  // Commission: use dealStats.monthly_sales or sum of converted deals this month
-  // Using dealStats from API for now, assuming it returns total sales value, commission is approx 6% or stored
-  // For display, let's use a rough calculation or data from API if available.
-  // The UI shows "Comissões (Mês)". dealStats.monthly_sales might be VGV. 
-  // Let's assume commission is 5% of VGV for display if real commission data isn't in stats.
-  // Actually dealStats has monthly_sales. Let's use that as VGV and 5% as commission for now, or just show VGV.
-  // The original mock had "R$ 18k", which is likely commission.
-  // Let's try to sum commission from deals if we had it, but we don't have commission in EsteiraDeal.
-  // We'll use 5% of monthly_sales from API for now.
-  const commissionValue = (dealStats?.monthly_sales || 0) * 0.05;
+  // commissionValue is fetched from toca-financial API (see useEffect above)
 
   return (
     <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-900 overflow-auto">
