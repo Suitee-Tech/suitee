@@ -261,4 +261,36 @@ func seedFinancial(ctx context.Context, db *mongo.Database) {
 		},
 	}
 	insertMany(ctx, db, "owner_transfers", transfers)
+
+	// Collections (Inadimplência)
+	collections := []interface{}{
+		bson.M{
+			"_id":          "col-mock-001",
+			"tenant_id":    TenantID,
+			"contract_id":  Contract02,
+			"debtor_id":    Lead12,
+			"debtor_name":  "Beatriz Nascimento",
+			"total_debt":   3296.0,
+			"days_overdue": 9,
+			"charge_ids":   []string{"chg-mock-011"},
+			"status":       "ACTIVE",
+			"actions": []bson.M{
+				{
+					"date":        t(2026, 3, 21),
+					"type":        "email",
+					"description": "Email automático de lembrete de vencimento enviado.",
+					"user_id":     "system",
+				},
+				{
+					"date":        t(2026, 3, 25),
+					"type":        "whatsapp",
+					"description": "Contato via WhatsApp. Inquilina informou que pagará até o dia 30/03.",
+					"user_id":     AccountAdmin,
+				},
+			},
+			"created_at": t(2026, 3, 21),
+			"updated_at": t(2026, 3, 25),
+		},
+	}
+	insertMany(ctx, db, "collections", collections)
 }

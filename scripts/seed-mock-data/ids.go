@@ -1,8 +1,8 @@
 package main
 
 // Shared IDs for cross-service referential integrity.
-// All mock data uses TenantID for easy cleanup.
-const TenantID = "mock-tenant-001"
+// All mock data uses the Company ID as the TenantID for easy cleanup and correct context filtering.
+const TenantID = AccountCompany
 
 // Account IDs (toca-auth)
 const (
