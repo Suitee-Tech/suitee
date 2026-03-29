@@ -80,9 +80,10 @@ type Message struct {
 	ID          string       `json:"id" bson:"id"`
 	ChannelID   string       `json:"channel_id" bson:"channelid"`
 	TenantID    string       `json:"tenant_id" bson:"tenantid"`
-	SenderID    string       `json:"sender_id" bson:"senderid"`
-	SenderName  string       `json:"sender_name" bson:"sendername"`
-	Content     string       `json:"content" bson:"content"`
+	SenderID        string       `json:"sender_id" bson:"senderid"`
+	SenderName      string       `json:"sender_name" bson:"sendername"`
+	SenderAvatarURL string       `json:"sender_avatar_url,omitempty" bson:"sender_avatar_url,omitempty"`
+	Content         string       `json:"content" bson:"content"`
 	ContentType string       `json:"content_type" bson:"contenttype"` // "text", "image", "file"
 	Attachments []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`
 	Reactions   []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`

@@ -197,7 +197,12 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 
 	msg := message.NewMessage(channelID, tenantID, senderID, senderName, content)
-	
+
+	// Add sender avatar URL if provided in context
+	if avatarURL, ok := ctx.Value("sender_avatar_url").(string); ok && avatarURL != "" {
+		msg.SenderAvatarURL = avatarURL
+	}
+
 	// Add support for replying
 	if replyToID, ok := ctx.Value("reply_to_id").(string); ok && replyToID != "" {
 		msg.ReplyToID = replyToID

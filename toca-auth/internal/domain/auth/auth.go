@@ -34,6 +34,7 @@ type Claims struct {
 	AccountID        string   `json:"account_id"`
 	Email            string   `json:"email"`
 	Name             string   `json:"name,omitempty"`
+	AvatarURL        string   `json:"avatar_url,omitempty"`
 	Role             string   `json:"role"`
 	Type             string   `json:"type"` // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
