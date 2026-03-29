@@ -527,7 +527,7 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
     client: client?.name || 'Cliente Desconhecido',
     client_email: client?.email || '',
     client_phone: client?.phone || '',
-    client_doc: client?.document || '',
+    client_doc: (client as any)?.document || '',
     clientId: client?.id,
     property: property?.title || 'Imóvel Desconhecido',
     propertyId: property?.id,
@@ -1790,7 +1790,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
   const mapDocDTO = (d: DocumentDTO): ContractDocument => ({
     id: d.id,
-    contractId: d.contract_id,
+    contractId: d.contract_id || '',
     name: d.name,
     category: d.category as DocumentCategory,
     fileType: d.file_type,
