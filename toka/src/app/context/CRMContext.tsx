@@ -401,16 +401,7 @@ const sourceMap: Record<string, string> = {
   'Outros': 'OTHER',
 };
 
-const mapApiLeadToLead = (apiLead: ApiLead, appointments: Appointment[] = []): Lead => {
-  // For QUALIFIED leads, check if there's a pending visit appointment - if so, show "Visita Agendada"
-  let status: LeadStatus = statusMapReverse[apiLead.status] || 'Novo';
-  if (apiLead.status === 'QUALIFIED') {
-    const hasVisit = appointments.some(
-      a => a.leadId === apiLead.id && a.type === 'Visita' && a.status !== 'Cancelado' && a.status !== 'Concluido'
-    );
-    if (hasVisit) status = 'Visita Agendada';
-  }
-
+const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
   return {
     id: apiLead.id,
     displayId: apiLead.display_id,
@@ -419,7 +410,7 @@ const mapApiLeadToLead = (apiLead: ApiLead, appointments: Appointment[] = []): L
     phone: apiLead.phone,
     property: apiLead.property_interest?.preferred_location || 'Interesse Geral',
     budget: apiLead.property_interest?.price_range?.max || 0,
-    status,
+    status: statusMapReverse[apiLead.status] || 'Novo',
     avatar: apiLead.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(apiLead.name)}&background=random`,
     date: apiLead.created_at,
     agentId: apiLead.assigned_broker_id,
@@ -915,19 +906,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     }
   }, [properties.length, leads.length]); // Simple dependency check
 
-  // Re-map leads when appointments change (to resolve QUALIFIED -> "Visita Agendada")
-  useEffect(() => {
-    if (isAuthenticated && appointments.length > 0 && leads.length > 0) {
-      fetchLeads();
-    }
-  }, [appointments.length]);
-
-
   const fetchLeads = async () => {
     try {
       const response = await leadService.getAll();
       const leadsData = unwrapApiData<ApiLead[]>(response);
-      const mappedLeads = Array.isArray(leadsData) ? leadsData.map(l => mapApiLeadToLead(l, appointments)) : [];
+      const mappedLeads = Array.isArray(leadsData) ? leadsData.map(l => mapApiLeadToLead(l)) : [];
       setLeads(mappedLeads);
     } catch (error) {
       console.error("Erro ao buscar leads:", error);
@@ -2206,6 +2189,21 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
   // === Appointments / Agenda ===
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+
+  // Enrich QUALIFIED leads with "Visita Agendada" when appointments load
+  useEffect(() => {
+    if (appointments.length > 0 && leads.length > 0) {
+      setLeads(prev => prev.map(lead => {
+        if (lead.status === 'Qualificado') {
+          const hasVisit = appointments.some(
+            a => a.leadId === lead.id && a.type === 'Visita' && a.status !== 'Cancelado' && a.status !== 'Concluido'
+          );
+          if (hasVisit) return { ...lead, status: 'Visita Agendada' as LeadStatus };
+        }
+        return lead;
+      }));
+    }
+  }, [appointments.length]);
 
   const addAppointment = async (apt: Omit<Appointment, 'id' | 'createdAt'>) => {
     try {

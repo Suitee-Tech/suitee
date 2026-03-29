@@ -57,10 +57,10 @@ import {
   type Participant,
   type Reaction,
   type Attachment,
+  type MessageTemplate,
 } from "../services/message.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
-import { messageService } from "../services/message.service";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
@@ -212,7 +212,7 @@ export function Messages() {
   // Add participant
   const [isAddingParticipant, setIsAddingParticipant] = useState(false);
   const [participantSearch, setParticipantSearch] = useState("");
-  const [participantResults, setParticipantResults] = useState<Array<{ id: string; name: string; type: string }>>([]);
+  const [participantResults, setParticipantResults] = useState<Array<{ id: string; name: string; type: string; avatar_url?: string }>>([]);
   const [isSearchingParticipants, setIsSearchingParticipants] = useState(false);
 
   // Refs
@@ -567,7 +567,7 @@ export function Messages() {
     const timer = setTimeout(async () => {
       setIsSearchingParticipants(true);
       try {
-        const results: Array<{ id: string; name: string; type: string }> = [];
+        const results: Array<{ id: string; name: string; type: string; avatar_url?: string }> = [];
         try {
           const leadsData = await leadService.getAll({ search: participantSearch, limit: 5 });
           if (leadsData?.data) {
@@ -576,6 +576,7 @@ export function Messages() {
                 id: l.id,
                 name: l.name,
                 type: l.is_client ? "Cliente" : "Lead",
+                avatar_url: l.avatar,
               }))
             );
           }
@@ -587,7 +588,7 @@ export function Messages() {
             ...brokers
               .filter((b) => b.name.toLowerCase().includes(participantSearch.toLowerCase()))
               .slice(0, 5)
-              .map((b) => ({ id: b.id, name: b.name, type: "Corretor" }))
+              .map((b) => ({ id: b.id, name: b.name, type: "Corretor", avatar_url: b.avatar }))
           );
         } catch {}
         setParticipantResults(results);
