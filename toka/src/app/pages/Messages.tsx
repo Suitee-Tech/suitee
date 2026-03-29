@@ -57,10 +57,10 @@ import {
   type Participant,
   type Reaction,
   type Attachment,
+  type MessageTemplate,
 } from "../services/message.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
-import { messageService } from "../services/message.service";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
