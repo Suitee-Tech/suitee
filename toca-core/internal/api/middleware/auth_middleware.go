@@ -110,9 +110,7 @@ func isPublicEndpoint(path string) bool {
 	publicEndpoints := []string{
 		"/health",
 		"/api/v1/health",
-		"/api/v1/company-settings",
-		"/api/v1/company-settings/appearance",
-		// Add other public endpoints here
+		// Remove /api/v1/company-settings* to enforce authentication
 	}
 
 	for _, endpoint := range publicEndpoints {
