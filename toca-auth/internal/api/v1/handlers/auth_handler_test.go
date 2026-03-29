@@ -173,7 +173,7 @@ func setupTestRouter() (*gin.Engine, *MockAccountRepo, *MockCredentialRepo, *Moc
 		},
 	}
 
-	authService := service.NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, cfg)
+	authService := service.NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, nil, cfg)
 	authHandler := NewAuthHandler(authService)
 
 	r.POST("/register", authHandler.Register)
