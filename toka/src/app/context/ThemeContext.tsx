@@ -18,6 +18,7 @@ export interface ThemeSettings {
   domainVerified: boolean;
   loginTagline: string;
   emailFooter: string;
+  logoUrl?: string;
 }
 
 interface ThemeContextType {
@@ -169,16 +170,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // Fetch appearance from API on auth
   useEffect(() => {
     if (user) {
-      settingsService.getAppearance()
-        .then(apiSettings => {
-          if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
-            setSettings(prev => ({
-              ...prev,
-              ...apiSettings
-            }));
-          }
-        })
-        .catch(console.error);
+      Promise.all([
+        settingsService.getAppearance().catch(() => null),
+        settingsService.getCompanySettings().catch(() => null)
+      ]).then(([apiSettings, companySettings]) => {
+        if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
+          setSettings(prev => ({
+            ...prev,
+            ...apiSettings,
+            logoUrl: companySettings?.logoPreview || companySettings?.logo_url || prev.logoUrl
+          }));
+        } else if (companySettings?.logoPreview || companySettings?.logo_url) {
+          setSettings(prev => ({
+            ...prev,
+            logoUrl: companySettings.logoPreview || companySettings.logo_url
+          }));
+        }
+      }).catch(console.error);
     }
   }, [user]);
 

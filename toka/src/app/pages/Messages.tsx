@@ -64,6 +64,8 @@ import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
 
+import { getMediaUrl } from "../components/Layout";
+
 // ── Constants ──
 
 const CHANNEL_TYPE_META: Record<ChannelType, { icon: typeof Hash; label: string; color: string }> = {
@@ -1166,7 +1168,11 @@ export function Messages() {
                       )}
                     >
                       {channel.type === "direct" ? (
-                        getInitials(channel.name)
+                        channel.avatar_url ? (
+                          <img src={getMediaUrl(channel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
+                        ) : (
+                          getInitials(channel.name)
+                        )
                       ) : (
                         <TypeIcon className="w-5 h-5" />
                       )}
@@ -1402,7 +1408,11 @@ export function Messages() {
                 )}
               >
                 {activeChannel.type === "direct" ? (
-                  getInitials(activeChannel.name)
+                  activeChannel.avatar_url ? (
+                    <img src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
+                  ) : (
+                    getInitials(activeChannel.name)
+                  )
                 ) : (
                   (() => {
                     const Icon = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash;
@@ -1455,8 +1465,12 @@ export function Messages() {
                                   onClick={() => handleAddParticipant(r.id)}
                                   className="w-full text-left px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
                                 >
-                                  <div className={clsx("w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold", avatarColor(r.id))}>
-                                    {getInitials(r.name)}
+                                  <div className={clsx("w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold overflow-hidden", avatarColor(r.id))}>
+                                    {r.avatar_url ? (
+                                      <img src={getMediaUrl(r.avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
+                                    ) : (
+                                      getInitials(r.name)
+                                    )}
                                   </div>
                                   <div>
                                     <div className="text-sm font-medium text-slate-900 dark:text-white">{r.name}</div>
@@ -1575,12 +1589,16 @@ export function Messages() {
                       {!isMe && (
                         <div
                           className={clsx(
-                            "w-8 h-8 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 mb-1",
+                            "w-8 h-8 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 mb-1 overflow-hidden",
                             avatarColor(msg.sender_id)
                           )}
                           title={msg.sender_name}
                         >
-                          {getInitials(msg.sender_name || "?")}
+                          {(msg as any).sender_avatar_url ? (
+                            <img src={getMediaUrl((msg as any).sender_avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
+                          ) : (
+                            getInitials(msg.sender_name || "?")
+                          )}
                         </div>
                       )}
 
@@ -2082,7 +2100,13 @@ export function Messages() {
                     avatarColor(activeChannel.id)
                   )}
                 >
-                  {activeChannel.type === "direct" ? getInitials(activeChannel.name) : (() => { const I = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash; return <I className="w-8 h-8" />; })()}
+                  {activeChannel.type === "direct" ? (
+                    activeChannel.avatar_url ? (
+                      <img src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
+                    ) : (
+                      getInitials(activeChannel.name)
+                    )
+                  ) : (() => { const I = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash; return <I className="w-8 h-8" />; })()}
                 </div>
                 <h4 className="text-base font-bold text-slate-900 dark:text-white">{activeChannel.name}</h4>
                 {activeChannel.description && (
@@ -2146,8 +2170,12 @@ export function Messages() {
                     return (
                       <div key={pId} className="flex items-center justify-between group py-1">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className={clsx("w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0", avatarColor(pId))}>
-                            {getInitials(pName)}
+                          <div className={clsx("w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0 overflow-hidden", avatarColor(pId))}>
+                            {(participant as any).avatar_url ? (
+                              <img src={getMediaUrl((participant as any).avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
+                            ) : (
+                              getInitials(pName)
+                            )}
                           </div>
                           <div className="min-w-0">
                             <div className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">{pName}</div>
