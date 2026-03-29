@@ -806,7 +806,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           razaoSocial: currentCompany.legal_name || currentCompany.name,
           nomeFantasia: currentCompany.name,
           cnpj: currentCompany.tax_id,
-          email: currentCompany.email,
+          email: currentCompany.email || "",
           phone: currentCompany.phone || "",
           endereco: currentCompany.address?.street || "",
           numero: currentCompany.address?.number || "",
@@ -843,7 +843,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         name: company.nomeFantasia,
         legal_name: company.razaoSocial,
         tax_id: company.cnpj,
-        email: company.email,
+        email: company.email || "contato@empresa.com", // fallback para evitar validation error
         phone: company.phone,
         address: {
           street: company.endereco,

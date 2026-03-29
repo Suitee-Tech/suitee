@@ -236,6 +236,11 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 		return
 	}
 
+	if err := req.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
 	if err := h.authService.UpdateCompanyAccount(c.Request.Context(), companyID, &req); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
