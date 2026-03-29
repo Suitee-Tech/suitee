@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { getMediaUrl } from "./Layout";
 import { motion, AnimatePresence } from "motion/react";
 import {
   X,
@@ -119,7 +120,13 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         <div className="flex-none px-6 py-5 border-b border-slate-200 bg-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
-              <img src={contract.avatarUrl} alt={contract.client} className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm" />
+              {contract.avatarUrl ? (
+                <img src={getMediaUrl(contract.avatarUrl)} alt={contract.client} className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm" />
+              ) : (
+                <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold border-2 border-white shadow-sm">
+                  {contract.client?.charAt(0).toUpperCase() || 'C'}
+                </div>
+              )}
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-xl font-bold text-slate-900">{contract.client}</h2>
