@@ -18,6 +18,8 @@ const (
 	UserEmailKey contextKey = "user_email"
 	// UserNameKey is the key for user name in context
 	UserNameKey contextKey = "user_name"
+	// AvatarURLKey is the key for user avatar URL in context
+	AvatarURLKey contextKey = "avatar_url"
 	// TenantIDKey is the key for tenant ID in context
 	TenantIDKey contextKey = "tenant_id"
 	// PartnerTenantIDsKey is the key for partner tenant IDs in context
@@ -86,6 +88,24 @@ func GetUserName(ctx context.Context) (string, error) {
 // WithUserName adds the user name to the context
 func WithUserName(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, UserNameKey, name)
+}
+
+// GetAvatarURL retrieves the avatar URL from the context
+func GetAvatarURL(ctx context.Context) string {
+	val := ctx.Value(AvatarURLKey)
+	if val == nil {
+		return ""
+	}
+	url, ok := val.(string)
+	if !ok {
+		return ""
+	}
+	return url
+}
+
+// WithAvatarURL adds the avatar URL to the context
+func WithAvatarURL(ctx context.Context, avatarURL string) context.Context {
+	return context.WithValue(ctx, AvatarURLKey, avatarURL)
 }
 
 // GetTenantID retrieves the tenant ID from the context

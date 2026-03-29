@@ -293,6 +293,9 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 	if senderName != "" {
 		ctx = context.WithValue(ctx, "sender_name", senderName)
 	}
+	if avatarURL, ok := c.Get("avatar_url"); ok && avatarURL != "" {
+		ctx = context.WithValue(ctx, "sender_avatar_url", avatarURL.(string))
+	}
 
 	if req.ReplyToID != "" {
 		ctx = context.WithValue(ctx, "reply_to_id", req.ReplyToID)
