@@ -60,8 +60,10 @@ export function CompanySelection() {
                 onClick={() => handleSelectCompany(company.id)}
                 className="w-full bg-white p-5 rounded-2xl border border-slate-200 hover:border-primary-400 hover:shadow-md transition-all flex items-center gap-5 group text-left relative overflow-hidden"
               >
-                <div className="w-16 h-16 rounded-xl bg-slate-50 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center p-3">
-                  <img src="/icon.png" alt="Company Logo Placeholder" className="w-full h-full object-contain opacity-40 grayscale" />
+                <div className="w-16 h-16 rounded-xl bg-slate-50 shrink-0 overflow-hidden border border-slate-200 flex items-center justify-center">
+                  <span className="text-2xl font-bold text-slate-400">
+                    {company.name ? company.name.charAt(0).toUpperCase() : 'C'}
+                  </span>
                 </div>
                 <div className="flex-1 min-w-0">
                   <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-primary-600 transition-colors">{company.name}</h3>
