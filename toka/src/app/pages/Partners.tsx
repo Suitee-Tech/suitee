@@ -47,7 +47,7 @@ export function Partners() {
                 ...p,
                 name: company.name,
                 location: company.address ? `${company.address.city}, ${company.address.state}` : 'N/A',
-                logo: `https://ui-avatars.com/api/?name=${encodeURIComponent(company.name)}&background=random`,
+                logo: p.target_company_logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(company.name)}&background=random`,
                 sharedProperties: 0, // Placeholder
                 agentCount: 0, // Placeholder
             };

@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
@@ -64,7 +67,10 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	}
 	defer src.Close()
 
-	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, file.Filename, src)
+	ext := filepath.Ext(file.Filename)
+	uniqueFilename := fmt.Sprintf("%s_%d%s", tenantID, time.Now().UnixNano(), ext)
+
+	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, src)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
