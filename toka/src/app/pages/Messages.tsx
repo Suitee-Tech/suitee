@@ -60,6 +60,7 @@ import {
 } from "../services/message.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
+import { messageService } from "../services/message.service";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
@@ -611,16 +612,11 @@ export function Messages() {
     setShowScrollButton(!isNearBottom);
   };
 
-  // Load templates
+  // Load templates from backend (toca-comm)
   useEffect(() => {
-    // In a real scenario we would fetch this from the /templates endpoint
-    // using api.get('/api/v1/templates')
-    // For now we mock the frontend state based on Phase 3 requirements
-    setTemplates([
-      { id: '1', name: 'Confirmação de Visita', content: 'Olá! Gostaríamos de confirmar sua visita ao imóvel amanhã às 14h. Por favor, confirme se este horário ainda está adequado para você.', category: 'visit' },
-      { id: '2', name: 'Documentação Pendente', content: 'Bom dia. Estamos aguardando o envio dos documentos pendentes para darmos andamento no seu processo de locação. Qualquer dúvida, estou à disposição.', category: 'document' },
-      { id: '3', name: 'Proposta Aceita', content: 'Parabéns! Sua proposta para o imóvel foi aceita pelo proprietário. Em breve entraremos em contato com os próximos passos para assinatura do contrato.', category: 'proposal' },
-    ]);
+    messageService.listTemplates()
+      .then(setTemplates)
+      .catch(() => setTemplates([]));
   }, []);
 
   const handleTemplateSelect = (template: any) => {

@@ -115,8 +115,26 @@ export interface UpdateChannelDTO {
   is_muted?: boolean;
 }
 
+export interface MessageTemplate {
+  id: string;
+  tenant_id: string;
+  name: string;
+  category: string;
+  content: string;
+  variables?: string[];
+  created_by: string;
+  created_at: string;
+}
+
 class MessageService {
   private readonly baseUrl = '/channels';
+
+  // ── Templates ──
+
+  async listTemplates(): Promise<MessageTemplate[]> {
+    const response = await api.get<{ data: MessageTemplate[] }>('/templates');
+    return response.data?.data || [];
+  }
 
   // ── Channels ──
 
