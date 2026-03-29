@@ -7,6 +7,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
+	"github.com/oginoino/toca-auth/pkg/response"
 )
 
 type SettingsHandler struct {
@@ -104,6 +105,30 @@ func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
 }
 
 func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
-	// Not implemented for file upload yet
-	c.JSON(http.StatusNotImplemented, gin.H{"error": "not implemented"})
+	accountID := c.GetString("user_id")
+	if accountID == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	file, err := c.FormFile("avatar")
+	if err != nil {
+		response.ValidationError(c, "avatar file is required")
+		return
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		response.InternalServerError(c, "failed to open file")
+		return
+	}
+	defer src.Close()
+
+	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, file.Filename, src)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Avatar uploaded successfully", gin.H{"avatar_url": avatarURL})
 }

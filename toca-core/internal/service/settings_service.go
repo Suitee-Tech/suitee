@@ -5,8 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
+	"github.com/oginoino/toca/pkg/storage"
 )
 
 type SettingsService struct {
@@ -16,6 +19,7 @@ type SettingsService struct {
 	notificationsRepo settings.NotificationSettingsRepository
 	webhookRepo       settings.WebhookRepository
 	apiKeyRepo        settings.APIKeyRepository
+	storageService    storage.Service
 }
 
 func NewSettingsService(
@@ -25,6 +29,7 @@ func NewSettingsService(
 	notificationsRepo settings.NotificationSettingsRepository,
 	webhookRepo settings.WebhookRepository,
 	apiKeyRepo settings.APIKeyRepository,
+	storageService storage.Service,
 ) *SettingsService {
 	return &SettingsService{
 		companyRepo:       companyRepo,
@@ -33,6 +38,7 @@ func NewSettingsService(
 		notificationsRepo: notificationsRepo,
 		webhookRepo:       webhookRepo,
 		apiKeyRepo:        apiKeyRepo,
+		storageService:    storageService,
 	}
 }
 
@@ -51,6 +57,36 @@ func (s *SettingsService) GetCompanySettings(ctx context.Context, tenantID strin
 func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID string, req *settings.CompanySettings) error {
 	req.TenantID = tenantID
 	return s.companyRepo.Upsert(ctx, req)
+}
+
+func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string, filename string, reader io.Reader) (string, error) {
+	if s.storageService == nil {
+		return "", errors.New("storage service not configured")
+	}
+
+	comp, err := s.companyRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if comp == nil {
+		// Se não existir, criamos um default
+		comp = &settings.CompanySettings{
+			TenantID: tenantID,
+		}
+	}
+
+	path, err := s.storageService.Upload(ctx, "logos", filename, "image/*", reader)
+	if err != nil {
+		return "", err
+	}
+
+	comp.LogoURL = path
+
+	if err := s.companyRepo.Upsert(ctx, comp); err != nil {
+		return "", err
+	}
+
+	return path, nil
 }
 
 // Appearance
@@ -139,10 +175,10 @@ func (s *SettingsService) GenerateAPIKey(ctx context.Context, tenantID string, r
 
 	req.TenantID = tenantID
 	req.KeyPrefix = rawKey[:12]
-	
+
 	hash := sha256.Sum256([]byte(rawKey))
 	req.KeyHash = hex.EncodeToString(hash[:])
-	
+
 	if err := s.apiKeyRepo.Create(ctx, req); err != nil {
 		return "", err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -19,6 +20,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/pkg/logger"
+	"github.com/oginoino/toca/pkg/storage"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -28,6 +30,7 @@ type AuthService struct {
 	invitationRepo    invitation.Repository
 	passwordResetRepo auth.PasswordResetRepository
 	preferencesRepo   preferences.Repository
+	storage           storage.Service
 	config            *app.Config
 }
 
@@ -37,6 +40,7 @@ func NewAuthService(
 	inviteRepo invitation.Repository,
 	pwdResetRepo auth.PasswordResetRepository,
 	prefsRepo preferences.Repository,
+	storageService storage.Service,
 	cfg *app.Config,
 ) *AuthService {
 	return &AuthService{
@@ -45,6 +49,7 @@ func NewAuthService(
 		invitationRepo:    inviteRepo,
 		passwordResetRepo: pwdResetRepo,
 		preferencesRepo:   prefsRepo,
+		storage:           storageService,
 		config:            cfg,
 	}
 }
@@ -734,6 +739,37 @@ func (s *AuthService) GetPreferences(ctx context.Context, accountID string) (*pr
 func (s *AuthService) UpdatePreferences(ctx context.Context, accountID string, req *preferences.UserPreferences) error {
 	req.AccountID = accountID
 	return s.preferencesRepo.Upsert(ctx, req)
+}
+
+func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filename string, reader io.Reader) (string, error) {
+	if s.storage == nil {
+		return "", errors.New("storage service not configured")
+	}
+
+	acc, err := s.accountRepo.GetByID(ctx, accountID)
+	if err != nil {
+		return "", err
+	}
+	if acc == nil {
+		return "", errors.New("account not found")
+	}
+
+	path, err := s.storage.Upload(ctx, "avatars", filename, "image/*", reader)
+	if err != nil {
+		return "", err
+	}
+
+	if acc.Individual != nil {
+		acc.Individual.AvatarURL = path
+	} else {
+		return "", errors.New("account is not an individual")
+	}
+
+	if err := s.accountRepo.Update(ctx, acc); err != nil {
+		return "", err
+	}
+
+	return path, nil
 }
 
 // UpdateCompanyAccount updates company information

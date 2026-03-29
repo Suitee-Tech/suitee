@@ -171,6 +171,15 @@ export const settingsService = {
     await api.put('/company-settings', data);
   },
 
+  uploadCompanyLogo: async (file: File): Promise<{ logo_url: string }> => {
+    const formData = new FormData();
+    formData.append('logo', file);
+    const res = await api.post('/company-settings/logo', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return unwrapApiData(res);
+  },
+
   // Appearance
   getAppearance: async (): Promise<AppearanceSettings> => {
     const response = await api.get('/company-settings/appearance');

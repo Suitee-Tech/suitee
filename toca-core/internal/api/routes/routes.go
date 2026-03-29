@@ -6,6 +6,7 @@ import (
 	"github.com/oginoino/toca-core/internal/api/v1/handlers"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/service"
+
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	_ "github.com/oginoino/toca-core/docs"
@@ -79,7 +80,8 @@ func SetupRouter(
 		{
 			companySettings.GET("", settingsHandler.GetCompanySettings)
 			companySettings.PUT("", settingsHandler.UpdateCompanySettings)
-			
+			companySettings.POST("/logo", settingsHandler.UploadLogo)
+
 			companySettings.GET("/appearance", settingsHandler.GetAppearance)
 			companySettings.PUT("/appearance", settingsHandler.UpdateAppearance)
 			

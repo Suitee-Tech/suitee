@@ -48,6 +48,31 @@ func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "company settings updated"})
 }
 
+func (h *SettingsHandler) UploadLogo(c *gin.Context) {
+	tenantID := getTenantID(c)
+	
+	file, err := c.FormFile("logo")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "logo file is required"})
+		return
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to open file"})
+		return
+	}
+	defer src.Close()
+
+	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, file.Filename, src)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{"logo_url": logoURL}})
+}
+
 // Appearance
 func (h *SettingsHandler) GetAppearance(c *gin.Context) {
 	tenantID := getTenantID(c)

@@ -10,12 +10,13 @@ import (
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca-auth/pkg/database"
+	"github.com/oginoino/toca/pkg/storage"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	_ "github.com/oginoino/toca-auth/docs"
 )
 
-func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
+func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.Service) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -39,7 +40,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB) *gin.Engine {
 	invitationRepo := repository.NewInvitationRepository(db.DB)
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
 	preferencesRepo := repository.NewPreferencesRepository(db.DB)
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, cfg)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, cfg)
 	authHandler := handlers.NewAuthHandler(authService)
 	settingsHandler := handlers.NewSettingsHandler(authService)
 

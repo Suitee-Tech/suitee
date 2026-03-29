@@ -71,6 +71,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    volumes:
+      - uploads_data:/uploads
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/health"]
       interval: 10s
@@ -98,6 +100,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - uploads_data:/uploads
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8082/health"]
       interval: 10s
@@ -202,11 +206,14 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_comm
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - STORAGE_DIR=/uploads
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - uploads_data:/uploads
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8086/health"]
       interval: 10s
@@ -355,6 +362,7 @@ volumes:
   mongo_data:
   redis_data:
   rabbitmq_data:
+  uploads_data:
 
 networks:
   toca-network:
