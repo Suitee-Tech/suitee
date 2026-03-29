@@ -66,6 +66,7 @@ import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } fr
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { getMediaUrl } from "../components/Layout";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
 // Remove suiteeIcon import
 
@@ -567,11 +568,6 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     onChange();
   };
 
-  const getMediaUrl = (url: string | null | undefined) => {
-    if (!url) return "";
-    return url;
-  };
-
   return (
     <div className="space-y-6">
       <SectionCard title="Meu Perfil" subtitle="Informações pessoais e de conta">
@@ -945,11 +941,6 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     } catch (error: any) {
       toast.error(error.message || "Erro ao fazer upload do logo.");
     }
-  };
-
-  const getMediaUrl = (url: string | null | undefined) => {
-    if (!url) return "";
-    return url;
   };
 
   const toggleDia = (dia: string) => {

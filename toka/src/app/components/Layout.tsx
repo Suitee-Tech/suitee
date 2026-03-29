@@ -32,6 +32,11 @@ import suiteeLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 
+export const getMediaUrl = (url: string | null | undefined) => {
+  if (!url) return "";
+  return url;
+};
+
 const navGroups = [
   {
     title: "",
@@ -138,7 +143,7 @@ export function Layout() {
             "flex items-center overflow-hidden transition-all duration-300 whitespace-nowrap",
             isExpanded ? "w-auto opacity-100" : "lg:w-0 lg:opacity-0"
           )}>
-            <img src={suiteeLogo} alt="suitee" className="h-8 w-auto object-contain shrink-0" />
+            <img src={theme.logoUrl ? getMediaUrl(theme.logoUrl) : suiteeLogo} alt="suitee" className="h-8 w-auto object-contain shrink-0" />
           </div>
 
           <button
@@ -210,10 +215,14 @@ export function Layout() {
             isExpanded ? "gap-3" : "lg:flex-col lg:gap-3 lg:justify-center gap-3"
           )}>
             <div className={clsx(
-              "rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold shrink-0 transition-all duration-300",
+              "rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold shrink-0 transition-all duration-300 overflow-hidden",
               isExpanded ? "w-10 h-10 text-sm" : "lg:w-8 lg:h-8 w-10 h-10 text-xs"
             )}>
-              {(user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'}
+              {user?.avatar_url ? (
+                <img src={getMediaUrl(user.avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                (user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'
+              )}
             </div>
             <div className={clsx(
               "flex-1 min-w-0 transition-all duration-300",

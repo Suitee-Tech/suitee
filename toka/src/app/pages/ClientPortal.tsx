@@ -21,6 +21,7 @@ import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { dealService, ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
 import { unwrapApiData } from "../services/api";
+import { getMediaUrl } from "../components/Layout";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -457,14 +458,23 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
     );
   }
 
+  const theme = (dealData as any)?.organization?.theme || (dealData as any)?.theme || {};
+
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen flex flex-col bg-slate-50 relative overflow-hidden font-sans">
+      {/* Dynamic Background generated from Theme Accent */}
+      <div 
+        className="absolute top-0 left-0 right-0 h-80 z-0 opacity-20 pointer-events-none"
+        style={{
+          background: `linear-gradient(to bottom, ${theme.accentColor || '#10b981'}, transparent)`
+        }}
+      />
       {/* Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center">
-              <img src="/icon.png" alt="suitee Logo" className="w-6 h-6 object-contain" />
+              <img src={theme.logoUrl ? getMediaUrl(theme.logoUrl) : "/icon.png"} alt="suitee Logo" className="w-6 h-6 object-contain" />
             </div>
             <div className="hidden sm:block">
               <p className="text-sm font-bold text-slate-900">{clientName}</p>
