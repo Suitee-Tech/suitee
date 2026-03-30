@@ -36,9 +36,9 @@ func (r *templateRepository) CreateTemplate(ctx context.Context, tpl *contract.C
 	return nil
 }
 
-func (r *templateRepository) GetTemplateByID(ctx context.Context, id string) (*contract.ContractTemplate, error) {
+func (r *templateRepository) GetTemplateByID(ctx context.Context, tenantID, id string) (*contract.ContractTemplate, error) {
 	var tpl contract.ContractTemplate
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&tpl)
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&tpl)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, nil

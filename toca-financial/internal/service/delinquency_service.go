@@ -166,10 +166,25 @@ func (s *DelinquencyService) Stop() {
 func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*ProcessResult, error) {
 	result := &ProcessResult{ProcessedAt: time.Now()}
 
-	// 1. Find all pending charges past due date
-	pendingCharges, err := s.chargeRepo.ListPendingPastDue(ctx)
+	// 1. Get all tenants with pending past-due charges
+	tenantIDs, err := s.chargeRepo.ListDistinctTenantIDs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list pending past due charges: %w", err)
+		return nil, fmt.Errorf("failed to list distinct tenant IDs: %w", err)
+	}
+
+	if len(tenantIDs) == 0 {
+		return result, nil
+	}
+
+	// Collect charges from all tenants
+	var pendingCharges []*charge.Charge
+	for _, tid := range tenantIDs {
+		charges, err := s.chargeRepo.ListPendingPastDue(ctx, tid)
+		if err != nil {
+			log.Printf("[Delinquency Engine] Failed to list charges for tenant %s: %v", tid, err)
+			continue
+		}
+		pendingCharges = append(pendingCharges, charges...)
 	}
 
 	if len(pendingCharges) == 0 {
@@ -225,7 +240,7 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 // ensureCollectionCase creates a new collection case or adds the charge to an existing one
 func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge.Charge, result *ProcessResult) error {
 	// Check if charge is already in a collection
-	existing, err := s.collectionRepo.FindByChargeID(ctx, c.ID)
+	existing, err := s.collectionRepo.FindByChargeID(ctx, c.TenantID, c.ID)
 	if err != nil {
 		return err
 	}
@@ -235,7 +250,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		existing.AddCharge(c.ID)
 
 		// Recalculate: fetch all charges in this collection
-		charges, err := s.chargeRepo.ListByIDs(ctx, existing.ChargeIDs)
+		charges, err := s.chargeRepo.ListByIDs(ctx, c.TenantID, existing.ChargeIDs)
 		if err == nil {
 			totalDebt := 0.0
 			maxDays := 0
@@ -403,15 +418,15 @@ func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID 
 }
 
 // ResolveChargePayment handles when a charge gets paid, potentially resolving collection cases
-func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, chargeID string) error {
+func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID, chargeID string) error {
 	// Find collection containing this charge
-	coll, err := s.collectionRepo.FindByChargeID(ctx, chargeID)
+	coll, err := s.collectionRepo.FindByChargeID(ctx, tenantID, chargeID)
 	if err != nil || coll == nil {
 		return err // No collection for this charge
 	}
 
 	// Check if all charges in collection are now paid
-	charges, err := s.chargeRepo.ListByIDs(ctx, coll.ChargeIDs)
+	charges, err := s.chargeRepo.ListByIDs(ctx, tenantID, coll.ChargeIDs)
 	if err != nil {
 		return err
 	}

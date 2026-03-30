@@ -20,8 +20,8 @@ func (s *TemplateService) CreateTemplate(ctx context.Context, tpl *contract.Cont
 	return s.repo.CreateTemplate(ctx, tpl)
 }
 
-func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*contract.ContractTemplate, error) {
-	return s.repo.GetTemplateByID(ctx, id)
+func (s *TemplateService) GetTemplate(ctx context.Context, tenantID, id string) (*contract.ContractTemplate, error) {
+	return s.repo.GetTemplateByID(ctx, tenantID, id)
 }
 
 func (s *TemplateService) ListTemplates(ctx context.Context, tenantID string) ([]*contract.ContractTemplate, error) {

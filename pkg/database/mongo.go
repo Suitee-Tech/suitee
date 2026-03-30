@@ -48,6 +48,24 @@ func (m *MongoDB) Close(ctx context.Context) error {
 	return m.Client.Disconnect(ctx)
 }
 
+// WithTransaction executes fn within a MongoDB transaction (requires replica set).
+// If fn returns an error, the transaction is aborted; otherwise it is committed.
+func (m *MongoDB) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
+	session, err := m.Client.StartSession()
+	if err != nil {
+		return fmt.Errorf("failed to start session: %w", err)
+	}
+	defer session.EndSession(ctx)
+
+	_, err = session.WithTransaction(ctx, func(sc context.Context) (interface{}, error) {
+		if err := fn(sc); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	})
+	return err
+}
+
 // NextSequence generates a unique auto-incrementing numeric index for a given sequence name (e.g., tenant_id + entity_type)
 func NextSequence(ctx context.Context, db *mongo.Database, sequenceName string) (int64, error) {
 	collection := db.Collection("counters")

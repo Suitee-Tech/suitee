@@ -30,9 +30,9 @@ func (r *chargeRepository) Create(ctx context.Context, c *charge.Charge) error {
 	return nil
 }
 
-func (r *chargeRepository) GetByID(ctx context.Context, id string) (*charge.Charge, error) {
+func (r *chargeRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	var c charge.Charge
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&c)
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&c)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, nil
@@ -115,11 +115,11 @@ func (r *chargeRepository) ListOverdue(ctx context.Context, tenantID string) ([]
 	return charges, nil
 }
 
-func (r *chargeRepository) BulkUpdateStatus(ctx context.Context, ids []string, status charge.Status) error {
+func (r *chargeRepository) BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status charge.Status) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	filter := bson.M{"_id": bson.M{"$in": ids}}
+	filter := bson.M{"_id": bson.M{"$in": ids}, "tenant_id": tenantID}
 	update := bson.M{"$set": bson.M{"status": status, "updated_at": time.Now()}}
 	_, err := r.collection.UpdateMany(ctx, filter, update)
 	if err != nil {
@@ -128,11 +128,11 @@ func (r *chargeRepository) BulkUpdateStatus(ctx context.Context, ids []string, s
 	return nil
 }
 
-func (r *chargeRepository) ListByIDs(ctx context.Context, ids []string) ([]*charge.Charge, error) {
+func (r *chargeRepository) ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*charge.Charge, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	filter := bson.M{"_id": bson.M{"$in": ids}}
+	filter := bson.M{"_id": bson.M{"$in": ids}, "tenant_id": tenantID}
 	cursor, err := r.collection.Find(ctx, filter)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list charges by IDs: %w", err)
@@ -145,11 +145,12 @@ func (r *chargeRepository) ListByIDs(ctx context.Context, ids []string) ([]*char
 	return charges, nil
 }
 
-func (r *chargeRepository) ListPendingPastDue(ctx context.Context) ([]*charge.Charge, error) {
+func (r *chargeRepository) ListPendingPastDue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	now := time.Now()
 	filter := bson.M{
-		"status":   string(charge.StatusPending),
-		"due_date": bson.M{"$lt": now},
+		"tenant_id": tenantID,
+		"status":    string(charge.StatusPending),
+		"due_date":  bson.M{"$lt": now},
 	}
 	opts := options.Find().SetSort(bson.M{"due_date": 1})
 	cursor, err := r.collection.Find(ctx, filter, opts)
@@ -346,4 +347,17 @@ func (r *chargeRepository) GetDelinquencyStats(ctx context.Context, tenantID str
 	}
 
 	return stats, nil
+}
+
+func (r *chargeRepository) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
+	now := time.Now()
+	result := r.collection.Distinct(ctx, "tenant_id", bson.M{
+		"status":   string(charge.StatusPending),
+		"due_date": bson.M{"$lt": now},
+	})
+	var tenantIDs []string
+	if err := result.Decode(&tenantIDs); err != nil {
+		return nil, fmt.Errorf("failed to list distinct tenant IDs: %w", err)
+	}
+	return tenantIDs, nil
 }

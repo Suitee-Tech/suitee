@@ -136,7 +136,12 @@ func (h *TransferHandler) List(c *gin.Context) {
 // @Router       /transfers/{id} [get]
 func (h *TransferHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	t, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	t, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -159,7 +164,12 @@ func (h *TransferHandler) GetByID(c *gin.Context) {
 // @Router       /transfers/{id}/approve [post]
 func (h *TransferHandler) Approve(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.service.Approve(c.Request.Context(), id); err != nil {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if err := h.service.Approve(c.Request.Context(), tenantID, id); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "transfer must be in PENDING status to approve" {
@@ -187,7 +197,12 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 // @Router       /transfers/{id}/process [post]
 func (h *TransferHandler) Process(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.service.Process(c.Request.Context(), id); err != nil {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if err := h.service.Process(c.Request.Context(), tenantID, id); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "transfer must be in APPROVED status to process" {

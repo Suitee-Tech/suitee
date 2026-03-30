@@ -51,34 +51,22 @@ func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, o
 }
 
 func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
-	c, err := s.repo.GetByID(ctx, id)
+	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
 		return nil, fmt.Errorf("charge not found")
 	}
-	if c.TenantID != tenantID {
-		return nil, fmt.Errorf("unauthorized")
-	}
 	return c, nil
 }
 
 func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
-	existing, err := s.repo.GetByID(ctx, c.ID)
-	if err != nil {
-		return err
-	}
-	if existing == nil {
-		return fmt.Errorf("charge not found")
-	}
-	c.TenantID = existing.TenantID
-	c.CreatedAt = existing.CreatedAt
 	return s.repo.Update(ctx, c)
 }
 
-func (s *ChargeService) MarkPaid(ctx context.Context, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
-	c, err := s.repo.GetByID(ctx, id)
+func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}

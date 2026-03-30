@@ -26,9 +26,9 @@ func (r *CommissionRepository) Create(ctx context.Context, c *commission.Commiss
 	return err
 }
 
-func (r *CommissionRepository) GetByID(ctx context.Context, id string) (*commission.Commission, error) {
+func (r *CommissionRepository) GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
 	var c commission.Commission
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&c)
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&c)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, errors.New("commission not found")
@@ -61,7 +61,7 @@ func (r *CommissionRepository) List(ctx context.Context, tenantID string, limit,
 	return commissions, total, nil
 }
 
-func (r *CommissionRepository) UpdateStatus(ctx context.Context, id string, status commission.Status) error {
+func (r *CommissionRepository) UpdateStatus(ctx context.Context, tenantID, id string, status commission.Status) error {
 	update := bson.M{
 		"$set": bson.M{
 			"status":     status,
@@ -74,7 +74,7 @@ func (r *CommissionRepository) UpdateStatus(ctx context.Context, id string, stat
 		update["$set"].(bson.M)["paid_at"] = now
 	}
 
-	result, err := r.collection.UpdateOne(ctx, bson.M{"_id": id}, update)
+	result, err := r.collection.UpdateOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}, update)
 	if err != nil {
 		return err
 	}

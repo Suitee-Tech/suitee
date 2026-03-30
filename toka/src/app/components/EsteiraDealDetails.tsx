@@ -371,12 +371,12 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   const checklist = dealChecklists[dealId] || [];
   const approvedCount = checklist.filter(i => i.status === 'approved').length;
 
-  const generatePortalLink = (id: string) => {
-    const token = btoa(id);
+  const generatePortalLink = (tenantId: string, id: string) => {
+    const token = btoa(`${tenantId}:${id}`);
     return `${window.location.origin}/portal/${token}`;
   };
 
-  const portalLink = dealId ? generatePortalLink(dealId) : '';
+  const portalLink = dealId && dealDetails?.tenant_id ? generatePortalLink(dealDetails.tenant_id, dealId) : '';
 
   const handleCopyLink = async () => {
     if (!portalLink) {
