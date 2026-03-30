@@ -30,9 +30,9 @@ func (r *collectionRepository) Create(ctx context.Context, c *collection.Collect
 	return nil
 }
 
-func (r *collectionRepository) GetByID(ctx context.Context, id string) (*collection.Collection, error) {
+func (r *collectionRepository) GetByID(ctx context.Context, tenantID, id string) (*collection.Collection, error) {
 	var c collection.Collection
-	err := r.coll.FindOne(ctx, bson.M{"_id": id}).Decode(&c)
+	err := r.coll.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&c)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, nil
@@ -82,13 +82,13 @@ func (r *collectionRepository) List(ctx context.Context, tenantID, status string
 	return collections, total, nil
 }
 
-func (r *collectionRepository) AddAction(ctx context.Context, id string, action collection.Action) error {
+func (r *collectionRepository) AddAction(ctx context.Context, tenantID, id string, action collection.Action) error {
 	update := bson.M{
 		"$push": bson.M{"actions": action},
 		"$set":  bson.M{"updated_at": time.Now()},
 	}
 
-	result, err := r.coll.UpdateOne(ctx, bson.M{"_id": id}, update)
+	result, err := r.coll.UpdateOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}, update)
 	if err != nil {
 		return fmt.Errorf("failed to add action: %w", err)
 	}
@@ -98,9 +98,10 @@ func (r *collectionRepository) AddAction(ctx context.Context, id string, action 
 	return nil
 }
 
-func (r *collectionRepository) FindByChargeID(ctx context.Context, chargeID string) (*collection.Collection, error) {
+func (r *collectionRepository) FindByChargeID(ctx context.Context, tenantID, chargeID string) (*collection.Collection, error) {
 	var c collection.Collection
 	err := r.coll.FindOne(ctx, bson.M{
+		"tenant_id":  tenantID,
 		"charge_ids": chargeID,
 		"status":     bson.M{"$ne": string(collection.StatusResolved)},
 	}).Decode(&c)

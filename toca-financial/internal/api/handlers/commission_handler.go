@@ -110,7 +110,12 @@ func (h *CommissionHandler) List(c *gin.Context) {
 // @Router       /commissions/{id} [get]
 func (h *CommissionHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	comm, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	comm, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return

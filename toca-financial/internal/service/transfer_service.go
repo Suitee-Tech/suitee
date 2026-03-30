@@ -23,8 +23,8 @@ func (s *TransferService) Create(ctx context.Context, contractID, ownerID, prope
 	return t, nil
 }
 
-func (s *TransferService) GetByID(ctx context.Context, id string) (*transfer.OwnerTransfer, error) {
-	t, err := s.repo.GetByID(ctx, id)
+func (s *TransferService) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -34,8 +34,8 @@ func (s *TransferService) GetByID(ctx context.Context, id string) (*transfer.Own
 	return t, nil
 }
 
-func (s *TransferService) Approve(ctx context.Context, id string) error {
-	t, err := s.repo.GetByID(ctx, id)
+func (s *TransferService) Approve(ctx context.Context, tenantID, id string) error {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -45,11 +45,11 @@ func (s *TransferService) Approve(ctx context.Context, id string) error {
 	if t.Status != transfer.StatusPending {
 		return fmt.Errorf("transfer must be in PENDING status to approve")
 	}
-	return s.repo.UpdateStatus(ctx, id, transfer.StatusApproved)
+	return s.repo.UpdateStatus(ctx, tenantID, id, transfer.StatusApproved)
 }
 
-func (s *TransferService) Process(ctx context.Context, id string) error {
-	t, err := s.repo.GetByID(ctx, id)
+func (s *TransferService) Process(ctx context.Context, tenantID, id string) error {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (s *TransferService) Process(ctx context.Context, id string) error {
 	if t.Status != transfer.StatusApproved {
 		return fmt.Errorf("transfer must be in APPROVED status to process")
 	}
-	return s.repo.UpdateStatus(ctx, id, transfer.StatusProcessed)
+	return s.repo.UpdateStatus(ctx, tenantID, id, transfer.StatusProcessed)
 }
 
 func (s *TransferService) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {

@@ -24,7 +24,7 @@ func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
 	m.charges[c.ID] = c
 	return nil
 }
-func (m *mockChargeRepo) GetByID(ctx context.Context, id string) (*charge.Charge, error) {
+func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	c, ok := m.charges[id]
 	if !ok {
 		return nil, nil
@@ -41,13 +41,16 @@ func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status,
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, ids []string, status charge.Status) error {
+func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status charge.Status) error {
 	return nil
 }
-func (m *mockChargeRepo) ListByIDs(ctx context.Context, ids []string) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*charge.Charge, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
 func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {

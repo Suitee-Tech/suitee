@@ -22,10 +22,10 @@ func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
 	m.created = c
 	return nil
 }
-func (m *mockChargeRepo) GetByID(ctx context.Context, id string) (*charge.Charge, error) { return nil, nil }
+func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) { return nil, nil }
 func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error             { return nil }
 func (m *mockChargeRepo) Delete(ctx context.Context, id string) error                    { return nil }
-func (m *mockChargeRepo) List(ctx context.Context, tenantID string, status string, contractID string, search string, limit, offset int64) ([]*charge.Charge, int64, error) {
+func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
@@ -37,13 +37,16 @@ func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]ch
 func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, ids []string, status charge.Status) error {
+func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status charge.Status) error {
 	return nil
 }
-func (m *mockChargeRepo) ListByIDs(ctx context.Context, ids []string) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*charge.Charge, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
 func (m *mockChargeRepo) UpdateStatus(ctx context.Context, id string, status charge.Status, paidAt *time.Time, paidAmount *float64, paymentMethod string) error {
@@ -58,15 +61,14 @@ func (m *mockTransferRepo) Create(ctx context.Context, t *transfer.OwnerTransfer
 	m.created = t
 	return nil
 }
-func (m *mockTransferRepo) GetByID(ctx context.Context, id string) (*transfer.OwnerTransfer, error) {
+func (m *mockTransferRepo) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
 	return nil, nil
 }
 func (m *mockTransferRepo) Update(ctx context.Context, t *transfer.OwnerTransfer) error { return nil }
-func (m *mockTransferRepo) Delete(ctx context.Context, id string) error                 { return nil }
-func (m *mockTransferRepo) List(ctx context.Context, tenantID, contractID, ownerID, propertyID, status string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {
+func (m *mockTransferRepo) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {
 	return nil, 0, nil
 }
-func (m *mockTransferRepo) UpdateStatus(ctx context.Context, id string, status transfer.Status) error {
+func (m *mockTransferRepo) UpdateStatus(ctx context.Context, tenantID, id string, status transfer.Status) error {
 	return nil
 }
 
@@ -83,7 +85,7 @@ func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Trans
 }
 func (m *mockTxRepo) Update(ctx context.Context, t *transaction.Transaction) error { return nil }
 func (m *mockTxRepo) Delete(ctx context.Context, id string, tenantID string) error                  { return nil }
-func (m *mockTxRepo) List(ctx context.Context, tenantID string, search string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
+func (m *mockTxRepo) List(ctx context.Context, tenantID string, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
 	return nil, 0, nil
 }
 func (m *mockTxRepo) GetStats(ctx context.Context, tenantID string) (map[string]interface{}, error) {
