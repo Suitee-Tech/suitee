@@ -26,15 +26,12 @@ func NewContractService(contractRepo contract.Repository, dealRepo deal.Reposito
 
 func (s *ContractService) CreateContract(ctx context.Context, tenantID string, req *contract.CreateContractRequest) (*contract.Contract, error) {
 	// 1. Verify Deal exists
-	d, err := s.dealRepo.GetByID(ctx, req.DealID)
+	d, err := s.dealRepo.GetByID(ctx, tenantID, req.DealID)
 	if err != nil {
 		return nil, err
 	}
 	if d == nil {
 		return nil, errors.New("deal not found")
-	}
-	if d.TenantID != tenantID {
-		return nil, errors.New("unauthorized")
 	}
 
 	// 1.5 Validate signatories
@@ -60,29 +57,23 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 }
 
 func (s *ContractService) GetContract(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
-	c, err := s.contractRepo.GetByID(ctx, id)
+	c, err := s.contractRepo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
 		return nil, errors.New("contract not found")
-	}
-	if c.TenantID != tenantID {
-		return nil, errors.New("unauthorized")
 	}
 	return c, nil
 }
 
 func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID, signatoryID, signature string) (*contract.Contract, error) {
-	c, err := s.contractRepo.GetByID(ctx, contractID)
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
 		return nil, errors.New("contract not found")
-	}
-	if c.TenantID != tenantID {
-		return nil, errors.New("unauthorized")
 	}
 
 	// Find Signatory
@@ -119,7 +110,7 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	// Publish Event if signed
 	if allSigned {
 		// Fetch deal to enrich event
-		d, _ := s.dealRepo.GetByID(ctx, c.DealID)
+		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
 		
 		var event contract.ContractSignedEvent
 		event.ContractID = c.ID
@@ -156,16 +147,7 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 }
 
 func (s *ContractService) ListContractsByDeal(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
-	// Verify deal ownership (optional but recommended)
-	d, err := s.dealRepo.GetByID(ctx, dealID)
-	if err != nil {
-		return nil, err
-	}
-	if d == nil || d.TenantID != tenantID {
-		return nil, errors.New("deal not found or unauthorized")
-	}
-
-	return s.contractRepo.GetByDealID(ctx, dealID)
+	return s.contractRepo.GetByDealID(ctx, tenantID, dealID)
 }
 
 func (s *ContractService) ListContracts(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
@@ -173,15 +155,12 @@ func (s *ContractService) ListContracts(ctx context.Context, tenantID string, st
 }
 
 func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id string, req *contract.CreateContractRequest) (*contract.Contract, error) {
-	c, err := s.contractRepo.GetByID(ctx, id)
+	c, err := s.contractRepo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
 		return nil, errors.New("contract not found")
-	}
-	if c.TenantID != tenantID {
-		return nil, errors.New("unauthorized")
 	}
 
 	if req.Status != "" {
@@ -239,15 +218,5 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 }
 
 func (s *ContractService) DeleteContract(ctx context.Context, tenantID, id string) error {
-	c, err := s.contractRepo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if c == nil {
-		return errors.New("contract not found")
-	}
-	if c.TenantID != tenantID {
-		return errors.New("unauthorized")
-	}
 	return s.contractRepo.Delete(ctx, id, tenantID)
 }

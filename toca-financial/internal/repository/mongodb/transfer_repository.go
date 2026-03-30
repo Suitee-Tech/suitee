@@ -30,9 +30,9 @@ func (r *transferRepository) Create(ctx context.Context, t *transfer.OwnerTransf
 	return nil
 }
 
-func (r *transferRepository) GetByID(ctx context.Context, id string) (*transfer.OwnerTransfer, error) {
+func (r *transferRepository) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
 	var t transfer.OwnerTransfer
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&t)
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&t)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, nil
@@ -91,7 +91,7 @@ func (r *transferRepository) List(ctx context.Context, tenantID, contractID, own
 	return transfers, total, nil
 }
 
-func (r *transferRepository) UpdateStatus(ctx context.Context, id string, status transfer.Status) error {
+func (r *transferRepository) UpdateStatus(ctx context.Context, tenantID, id string, status transfer.Status) error {
 	update := bson.M{
 		"$set": bson.M{
 			"status":     status,
@@ -104,7 +104,7 @@ func (r *transferRepository) UpdateStatus(ctx context.Context, id string, status
 		update["$set"].(bson.M)["processed_at"] = now
 	}
 
-	result, err := r.collection.UpdateOne(ctx, bson.M{"_id": id}, update)
+	result, err := r.collection.UpdateOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}, update)
 	if err != nil {
 		return fmt.Errorf("failed to update transfer status: %w", err)
 	}

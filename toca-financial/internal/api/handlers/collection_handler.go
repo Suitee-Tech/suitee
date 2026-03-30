@@ -130,7 +130,12 @@ func (h *CollectionHandler) List(c *gin.Context) {
 // @Router       /collections/{id} [get]
 func (h *CollectionHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	coll, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	coll, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -167,14 +172,9 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
-		return
-	}
-
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
 		return
 	}
 
@@ -234,7 +234,13 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 		UserID:      req.UserID,
 	}
 
-	if err := h.service.AddAction(c.Request.Context(), id, action); err != nil {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	if err := h.service.AddAction(c.Request.Context(), tenantID, id, action); err != nil {
 		if err.Error() == "collection not found" {
 			response.NotFound(c, err.Error())
 		} else {

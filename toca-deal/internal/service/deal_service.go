@@ -51,8 +51,8 @@ func (s *DealService) Create(ctx context.Context, dealType deal.Type, propertyID
 	return d, nil
 }
 
-func (s *DealService) GetByID(ctx context.Context, id string) (*deal.Deal, error) {
-	return s.repo.GetByID(ctx, id)
+func (s *DealService) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
+	return s.repo.GetByID(ctx, tenantID, id)
 }
 
 func (s *DealService) List(ctx context.Context, tenantID string, limit, offset int64) ([]*deal.Deal, int64, error) {
@@ -63,14 +63,14 @@ func (s *DealService) GetStats(ctx context.Context, tenantID string) (int64, flo
 	return s.repo.GetStats(ctx, tenantID)
 }
 
-func (s *DealService) Delete(ctx context.Context, id string) error {
+func (s *DealService) Delete(ctx context.Context, tenantID, id string) error {
 	// Check if deal exists
-	d, err := s.repo.GetByID(ctx, id)
+	d, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
 
-	if err := s.repo.Delete(ctx, id); err != nil {
+	if err := s.repo.Delete(ctx, tenantID, id); err != nil {
 		return err
 	}
 
@@ -89,8 +89,8 @@ func (s *DealService) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *DealService) UpdateStatus(ctx context.Context, id string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, id)
+func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +136,8 @@ func (s *DealService) UpdateStatus(ctx context.Context, id string, status deal.S
 	return d, nil
 }
 
-func (s *DealService) AddDocument(ctx context.Context, dealID string, docType deal.DocumentType, description string) error {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) AddDocument(ctx context.Context, tenantID, dealID string, docType deal.DocumentType, description string) error {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return err
 	}
@@ -146,8 +146,8 @@ func (s *DealService) AddDocument(ctx context.Context, dealID string, docType de
 	return s.repo.Update(ctx, d)
 }
 
-func (s *DealService) UpdateDocumentURL(ctx context.Context, dealID, docID, url, userID string) error {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) UpdateDocumentURL(ctx context.Context, tenantID, dealID, docID, url, userID string) error {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return err
 	}
@@ -156,8 +156,8 @@ func (s *DealService) UpdateDocumentURL(ctx context.Context, dealID, docID, url,
 	return s.repo.Update(ctx, d)
 }
 
-func (s *DealService) AddProposal(ctx context.Context, dealID string, value float64, paymentMethod string, installments int, downPayment float64, createdBy, notes string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID string, value float64, paymentMethod string, installments int, downPayment float64, createdBy, notes string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -169,8 +169,8 @@ func (s *DealService) AddProposal(ctx context.Context, dealID string, value floa
 	return d, nil
 }
 
-func (s *DealService) UpdateDueDiligence(ctx context.Context, dealID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +182,8 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, dealID string, sco
 	return d, nil
 }
 
-func (s *DealService) AddSigner(ctx context.Context, dealID, name, email string, role deal.SignatoryRole, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) AddSigner(ctx context.Context, tenantID, dealID, name, email string, role deal.SignatoryRole, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,8 +197,8 @@ func (s *DealService) AddSigner(ctx context.Context, dealID, name, email string,
 	return d, nil
 }
 
-func (s *DealService) UpdateSignerStatus(ctx context.Context, dealID, signerID string, status deal.SignerStatus, signatureURL, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) UpdateSignerStatus(ctx context.Context, tenantID, dealID, signerID string, status deal.SignerStatus, signatureURL, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +211,8 @@ func (s *DealService) UpdateSignerStatus(ctx context.Context, dealID, signerID s
 }
 
 // AddBrokerParticipation adds a broker with a role to a deal (idempotent by broker+role).
-func (s *DealService) AddBrokerParticipation(ctx context.Context, dealID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, dealID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -225,8 +225,8 @@ func (s *DealService) AddBrokerParticipation(ctx context.Context, dealID, broker
 
 // ── Checklist operations ──
 
-func (s *DealService) InitDealChecklist(ctx context.Context, dealID string, items []deal.ChecklistItem, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) InitDealChecklist(ctx context.Context, tenantID, dealID string, items []deal.ChecklistItem, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -238,8 +238,8 @@ func (s *DealService) InitDealChecklist(ctx context.Context, dealID string, item
 	return d, nil
 }
 
-func (s *DealService) AddChecklistItem(ctx context.Context, dealID, name string, category deal.ChecklistItemCategory, required bool, description, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) AddChecklistItem(ctx context.Context, tenantID, dealID, name string, category deal.ChecklistItemCategory, required bool, description, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -251,8 +251,8 @@ func (s *DealService) AddChecklistItem(ctx context.Context, dealID, name string,
 	return d, nil
 }
 
-func (s *DealService) RemoveChecklistItem(ctx context.Context, dealID, itemID, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) RemoveChecklistItem(ctx context.Context, tenantID, dealID, itemID, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -264,8 +264,8 @@ func (s *DealService) RemoveChecklistItem(ctx context.Context, dealID, itemID, u
 	return d, nil
 }
 
-func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, dealID, itemID string, status deal.ChecklistItemStatus, rejectionReason, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, dealID, itemID string, status deal.ChecklistItemStatus, rejectionReason, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -277,8 +277,8 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, dealID, ite
 	return d, nil
 }
 
-func (s *DealService) SolicitChecklistItem(ctx context.Context, dealID, itemID, userID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, itemID, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -291,8 +291,8 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, dealID, itemID, 
 }
 
 // GetDealChecklist returns checklist items for a deal (used by portal).
-func (s *DealService) GetDealChecklist(ctx context.Context, dealID string) ([]deal.ChecklistItem, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) GetDealChecklist(ctx context.Context, tenantID, dealID string) ([]deal.ChecklistItem, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
@@ -300,8 +300,8 @@ func (s *DealService) GetDealChecklist(ctx context.Context, dealID string) ([]de
 }
 
 // PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).
-func (s *DealService) PortalUploadChecklistItem(ctx context.Context, dealID, itemID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, dealID)
+func (s *DealService) PortalUploadChecklistItem(ctx context.Context, tenantID, dealID, itemID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}

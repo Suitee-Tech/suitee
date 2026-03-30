@@ -32,21 +32,30 @@ func (m *MockPaymentRepo) Create(ctx context.Context, payment *domain.Payment) e
 	return nil
 }
 
-func (m *MockPaymentRepo) GetByID(ctx context.Context, id string) (*domain.Payment, error) {
+func (m *MockPaymentRepo) GetByID(ctx context.Context, tenantID, id string) (*domain.Payment, error) {
 	if p, ok := m.payments[id]; ok {
 		return p, nil
 	}
 	return nil, errors.New("payment not found")
 }
 
-func (m *MockPaymentRepo) GetByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
+func (m *MockPaymentRepo) GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error) {
 	if id, ok := m.txIndex[txID]; ok {
-		return m.GetByID(ctx, id)
+		return m.GetByID(ctx, tenantID, id)
 	}
 	return nil, errors.New("payment not found")
 }
 
-func (m *MockPaymentRepo) UpdateStatus(ctx context.Context, id string, status domain.PaymentStatus) error {
+func (m *MockPaymentRepo) FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
+	if id, ok := m.txIndex[txID]; ok {
+		if p, ok := m.payments[id]; ok {
+			return p, nil
+		}
+	}
+	return nil, errors.New("payment not found")
+}
+
+func (m *MockPaymentRepo) UpdateStatus(ctx context.Context, tenantID, id string, status domain.PaymentStatus) error {
 	if p, ok := m.payments[id]; ok {
 		p.Status = status
 		p.UpdatedAt = time.Now()
@@ -146,7 +155,7 @@ func TestPaymentService_GetPaymentStatus_Syncs(t *testing.T) {
 	repo.Create(context.Background(), payment)
 	id := payment.ID.Hex()
 
-	updated, err := svc.GetPaymentStatus(context.Background(), id)
+	updated, err := svc.GetPaymentStatus(context.Background(), "tenant_1", id)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -169,12 +178,12 @@ func TestPaymentService_CancelPayment(t *testing.T) {
 	repo.Create(context.Background(), payment)
 	id := payment.ID.Hex()
 
-	err := svc.CancelPayment(context.Background(), id)
+	err := svc.CancelPayment(context.Background(), "tenant_1", id)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	updated, _ := repo.GetByID(context.Background(), id)
+	updated, _ := repo.GetByID(context.Background(), "tenant_1", id)
 	if updated.Status != domain.PaymentStatusCanceled {
 		t.Errorf("expected status CANCELLED, got %s", updated.Status)
 	}
@@ -204,7 +213,7 @@ func TestPaymentService_ProcessWebhook(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	updated, _ := repo.GetByID(context.Background(), id)
+	updated, _ := repo.GetByID(context.Background(), "tenant_1", id)
 	if updated.Status != domain.PaymentStatusPaid {
 		t.Errorf("expected status PAID, got %s", updated.Status)
 	}

@@ -23,18 +23,18 @@ func (s *CommissionService) Create(ctx context.Context, dealID, brokerID string,
 	return c, nil
 }
 
-func (s *CommissionService) GetByID(ctx context.Context, id string) (*commission.Commission, error) {
-	return s.repo.GetByID(ctx, id)
+func (s *CommissionService) GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
+	return s.repo.GetByID(ctx, tenantID, id)
 }
 
 func (s *CommissionService) List(ctx context.Context, tenantID string, limit, offset int64) ([]*commission.Commission, int64, error) {
 	return s.repo.List(ctx, tenantID, limit, offset)
 }
 
-func (s *CommissionService) Approve(ctx context.Context, id string) error {
-	return s.repo.UpdateStatus(ctx, id, commission.StatusApproved)
+func (s *CommissionService) Approve(ctx context.Context, tenantID, id string) error {
+	return s.repo.UpdateStatus(ctx, tenantID, id, commission.StatusApproved)
 }
 
-func (s *CommissionService) Pay(ctx context.Context, id string) error {
-	return s.repo.UpdateStatus(ctx, id, commission.StatusPaid)
+func (s *CommissionService) Pay(ctx context.Context, tenantID, id string) error {
+	return s.repo.UpdateStatus(ctx, tenantID, id, commission.StatusPaid)
 }

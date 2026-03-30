@@ -47,9 +47,9 @@ func (r *DealRepository) Create(ctx context.Context, d *deal.Deal) error {
 	return err
 }
 
-func (r *DealRepository) GetByID(ctx context.Context, id string) (*deal.Deal, error) {
+func (r *DealRepository) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
 	var d deal.Deal
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&d)
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&d)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, errors.New("deal not found")
@@ -61,7 +61,7 @@ func (r *DealRepository) GetByID(ctx context.Context, id string) (*deal.Deal, er
 
 func (r *DealRepository) Update(ctx context.Context, d *deal.Deal) error {
 	d.UpdatedAt = time.Now()
-	filter := bson.M{"_id": d.ID}
+	filter := bson.M{"_id": d.ID, "tenant_id": d.TenantID}
 	update := bson.M{"$set": d}
 
 	result, err := r.collection.UpdateOne(ctx, filter, update)
@@ -76,8 +76,8 @@ func (r *DealRepository) Update(ctx context.Context, d *deal.Deal) error {
 	return nil
 }
 
-func (r *DealRepository) Delete(ctx context.Context, id string) error {
-	filter := bson.M{"_id": id}
+func (r *DealRepository) Delete(ctx context.Context, tenantID, id string) error {
+	filter := bson.M{"_id": id, "tenant_id": tenantID}
 	result, err := r.collection.DeleteOne(ctx, filter)
 	if err != nil {
 		return err

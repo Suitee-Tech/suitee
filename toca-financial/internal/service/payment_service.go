@@ -12,9 +12,10 @@ import (
 
 type PaymentRepository interface {
 	Create(ctx context.Context, payment *domain.Payment) error
-	GetByID(ctx context.Context, id string) (*domain.Payment, error)
-	GetByTransactionID(ctx context.Context, txID string) (*domain.Payment, error)
-	UpdateStatus(ctx context.Context, id string, status domain.PaymentStatus) error
+	GetByID(ctx context.Context, tenantID, id string) (*domain.Payment, error)
+	GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error)
+	FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error)
+	UpdateStatus(ctx context.Context, tenantID, id string, status domain.PaymentStatus) error
 }
 
 type AbacatePayGateway interface {
@@ -111,8 +112,8 @@ func (s *PaymentService) CreatePayment(ctx context.Context, tenantID string, req
 	return payment, nil
 }
 
-func (s *PaymentService) GetPaymentStatus(ctx context.Context, id string) (*domain.Payment, error) {
-	payment, err := s.repo.GetByID(ctx, id)
+func (s *PaymentService) GetPaymentStatus(ctx context.Context, tenantID, id string) (*domain.Payment, error) {
+	payment, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +137,7 @@ func (s *PaymentService) GetPaymentStatus(ctx context.Context, id string) (*doma
 			}
 
 			if newStatus != payment.Status {
-				err = s.repo.UpdateStatus(ctx, payment.ID.Hex(), newStatus)
+				err = s.repo.UpdateStatus(ctx, tenantID, payment.ID.Hex(), newStatus)
 				if err != nil {
 					slog.Error("Failed to update payment status", "error", err)
 				} else {
@@ -151,8 +152,8 @@ func (s *PaymentService) GetPaymentStatus(ctx context.Context, id string) (*doma
 	return payment, nil
 }
 
-func (s *PaymentService) CancelPayment(ctx context.Context, id string) error {
-	payment, err := s.repo.GetByID(ctx, id)
+func (s *PaymentService) CancelPayment(ctx context.Context, tenantID, id string) error {
+	payment, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -167,7 +168,7 @@ func (s *PaymentService) CancelPayment(ctx context.Context, id string) error {
 		return fmt.Errorf("gateway error: %w", err)
 	}
 
-	err = s.repo.UpdateStatus(ctx, payment.ID.Hex(), domain.PaymentStatusCanceled)
+	err = s.repo.UpdateStatus(ctx, tenantID, payment.ID.Hex(), domain.PaymentStatusCanceled)
 	if err != nil {
 		return fmt.Errorf("failed to update payment status: %w", err)
 	}
@@ -176,7 +177,7 @@ func (s *PaymentService) CancelPayment(ctx context.Context, id string) error {
 }
 
 func (s *PaymentService) ProcessWebhook(ctx context.Context, payload domain.WebhookPayload) error {
-	payment, err := s.repo.GetByTransactionID(ctx, payload.Data.ID)
+	payment, err := s.repo.FindByTransactionID(ctx, payload.Data.ID)
 	if err != nil {
 		slog.Warn("Received webhook for unknown transaction", "transaction_id", payload.Data.ID)
 		return nil // Return nil so gateway doesn't retry infinitely for unknown TXs
@@ -197,7 +198,7 @@ func (s *PaymentService) ProcessWebhook(ctx context.Context, payload domain.Webh
 	}
 
 	if payment.Status != newStatus {
-		err = s.repo.UpdateStatus(ctx, payment.ID.Hex(), newStatus)
+		err = s.repo.UpdateStatus(ctx, payment.TenantID, payment.ID.Hex(), newStatus)
 		if err != nil {
 			slog.Error("Failed to update payment status from webhook", "error", err)
 			return err

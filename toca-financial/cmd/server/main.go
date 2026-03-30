@@ -76,8 +76,14 @@ func main() {
 		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
 		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}, {Key: "due_date", Value: 1}}},
 		{Collection: "payments", Keys: bson.D{{Key: "transaction_id", Value: 1}}},
+		{Collection: "payments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "transaction_id", Value: 1}}},
 		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "charge_ids", Value: 1}}},
+		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "debtor_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "deal_id", Value: 1}}},
+		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "owner_id", Value: 1}}},
 	}); err != nil {
 		logger.Error("Failed to ensure MongoDB indexes", "error", err)
 	}

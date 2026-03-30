@@ -29,14 +29,14 @@ func (r *PaymentRepository) Create(ctx context.Context, payment *domain.Payment)
 	return err
 }
 
-func (r *PaymentRepository) GetByID(ctx context.Context, id string) (*domain.Payment, error) {
+func (r *PaymentRepository) GetByID(ctx context.Context, tenantID, id string) (*domain.Payment, error) {
 	objID, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		return nil, err
 	}
 
 	var payment domain.Payment
-	err = r.collection.FindOne(ctx, bson.M{"_id": objID}).Decode(&payment)
+	err = r.collection.FindOne(ctx, bson.M{"_id": objID, "tenant_id": tenantID}).Decode(&payment)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, errors.New("payment not found")
@@ -47,7 +47,22 @@ func (r *PaymentRepository) GetByID(ctx context.Context, id string) (*domain.Pay
 	return &payment, nil
 }
 
-func (r *PaymentRepository) GetByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
+func (r *PaymentRepository) GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error) {
+	var payment domain.Payment
+	err := r.collection.FindOne(ctx, bson.M{"transaction_id": txID, "tenant_id": tenantID}).Decode(&payment)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("payment not found")
+		}
+		return nil, err
+	}
+
+	return &payment, nil
+}
+
+// FindByTransactionID finds a payment by transaction ID without tenant scoping.
+// Used exclusively for external webhook callbacks where tenant context is unavailable.
+func (r *PaymentRepository) FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
 	var payment domain.Payment
 	err := r.collection.FindOne(ctx, bson.M{"transaction_id": txID}).Decode(&payment)
 	if err != nil {
@@ -60,7 +75,7 @@ func (r *PaymentRepository) GetByTransactionID(ctx context.Context, txID string)
 	return &payment, nil
 }
 
-func (r *PaymentRepository) UpdateStatus(ctx context.Context, id string, status domain.PaymentStatus) error {
+func (r *PaymentRepository) UpdateStatus(ctx context.Context, tenantID, id string, status domain.PaymentStatus) error {
 	objID, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		return err
@@ -68,7 +83,7 @@ func (r *PaymentRepository) UpdateStatus(ctx context.Context, id string, status 
 
 	res, err := r.collection.UpdateOne(
 		ctx,
-		bson.M{"_id": objID},
+		bson.M{"_id": objID, "tenant_id": tenantID},
 		bson.M{"$set": bson.M{"status": status, "updated_at": timeNow()}},
 	)
 	if err != nil {

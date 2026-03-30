@@ -17,11 +17,11 @@ type mockDealRepo struct {
 }
 
 func (m *mockDealRepo) Create(ctx context.Context, d *deal.Deal) error { return nil }
-func (m *mockDealRepo) GetByID(ctx context.Context, id string) (*deal.Deal, error) {
+func (m *mockDealRepo) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
 	return m.d, nil
 }
-func (m *mockDealRepo) Update(ctx context.Context, d *deal.Deal) error { return nil }
-func (m *mockDealRepo) Delete(ctx context.Context, id string) error    { return nil }
+func (m *mockDealRepo) Update(ctx context.Context, d *deal.Deal) error      { return nil }
+func (m *mockDealRepo) Delete(ctx context.Context, tenantID, id string) error { return nil }
 func (m *mockDealRepo) List(ctx context.Context, tenantID string, skip, limit int64) ([]*deal.Deal, int64, error) {
 	return nil, 0, nil
 }
@@ -34,10 +34,10 @@ func (m *mockContractRepo) Create(ctx context.Context, c *contract.Contract) err
 	m.c = c
 	return nil
 }
-func (m *mockContractRepo) GetByID(ctx context.Context, id string) (*contract.Contract, error) {
+func (m *mockContractRepo) GetByID(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
 	return m.c, nil
 }
-func (m *mockContractRepo) GetByDealID(ctx context.Context, dealID string) ([]*contract.Contract, error) {
+func (m *mockContractRepo) GetByDealID(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
 	return nil, nil
 }
 func (m *mockContractRepo) Update(ctx context.Context, c *contract.Contract) error {
@@ -51,8 +51,9 @@ func (m *mockContractRepo) List(ctx context.Context, tenantID string, status *co
 
 type mockEventBus struct{}
 
-func (m *mockEventBus) Publish(ctx context.Context, event events.Event) error { return nil }
-func (m *mockEventBus) Subscribe(topic string, handler events.EventHandler) error { return nil }
+func (m *mockEventBus) Publish(ctx context.Context, event events.Event) error                         { return nil }
+func (m *mockEventBus) Subscribe(topic string, handler events.EventHandler) error                    { return nil }
+func (m *mockEventBus) SubscribeWithQueue(queueName, eventName string, handler events.EventHandler) error { return nil }
 
 func TestCreateContract_Validation(t *testing.T) {
 	d, _ := deal.New(deal.TypeSale, "prop-1", "owner-1", "cust-1", "broker-1", 1000, "tenant-1")

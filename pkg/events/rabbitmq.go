@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -192,6 +193,19 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 		return fmt.Errorf("failed to marshal event payload: %w", err)
 	}
 
+	// Extract tenant_id from payload for AMQP header propagation
+	headers := amqp.Table{}
+	if tenantID, err := pkgctx.GetTenantID(ctx); err == nil && tenantID != "" {
+		headers["tenant_id"] = tenantID
+	} else {
+		// Fallback: try to extract from payload
+		if payloadMap, ok := event.Payload().(map[string]interface{}); ok {
+			if tid, ok := payloadMap["tenant_id"].(string); ok {
+				headers["tenant_id"] = tid
+			}
+		}
+	}
+
 	err = b.channel.PublishWithContext(ctx,
 		ExchangeName, // exchange
 		event.Name(), // routing key
@@ -203,6 +217,7 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 			Timestamp:    time.Now(),
 			Type:         event.Name(),
 			DeliveryMode: amqp.Persistent,
+			Headers:      headers,
 		})
 
 	if err != nil {
@@ -327,7 +342,13 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 				payload: payload,
 			}
 
-			if err := handler(context.Background(), evt); err != nil {
+			// Build context with tenant_id from AMQP headers
+			ctx := context.Background()
+			if tid, ok := d.Headers["tenant_id"].(string); ok && tid != "" {
+				ctx = pkgctx.WithTenantID(ctx, tid)
+			}
+
+			if err := handler(ctx, evt); err != nil {
 				log.Printf("Error handling event %s: %v", eventName, err)
 				// Reject and send to DLQ
 				d.Nack(false, false)

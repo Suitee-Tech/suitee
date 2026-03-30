@@ -101,10 +101,12 @@ export function ClientPortal() {
   const [dealData, setDealData] = useState<DealDTO | null>(null);
   const [loadingDeal, setLoadingDeal] = useState(true);
 
-  // Decode deal ID from token
+  // Decode deal ID from token (format: "tenantID:dealID")
   let dealId = "";
   try {
-    dealId = token ? atob(token) : "";
+    const decoded = token ? atob(token) : "";
+    const parts = decoded.split(":");
+    dealId = parts.length === 2 ? parts[1] : decoded;
   } catch {
     dealId = token || "";
   }
