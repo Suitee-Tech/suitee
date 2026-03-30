@@ -73,7 +73,13 @@ func (h *PaymentHandler) GetPaymentStatus(c *gin.Context) {
 		return
 	}
 
-	payment, err := h.service.GetPaymentStatus(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	payment, err := h.service.GetPaymentStatus(c.Request.Context(), tenantID, id)
 	if err != nil {
 		if err.Error() == "payment not found" {
 			response.NotFound(c, "Payment not found")
@@ -106,7 +112,13 @@ func (h *PaymentHandler) CancelPayment(c *gin.Context) {
 		return
 	}
 
-	err := h.service.CancelPayment(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	err = h.service.CancelPayment(c.Request.Context(), tenantID, id)
 	if err != nil {
 		if err.Error() == "payment not found" {
 			response.NotFound(c, "Payment not found")

@@ -71,20 +71,20 @@ func (h *TemplateHandler) List(c *gin.Context) {
 }
 
 func (h *TemplateHandler) GetByID(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "tenant_id required")
+		return
+	}
+
 	id := c.Param("id")
-	tpl, err := h.service.GetTemplate(c.Request.Context(), id)
+	tpl, err := h.service.GetTemplate(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 	if tpl == nil {
 		response.NotFound(c, "template not found")
-		return
-	}
-
-	tenantID, _ := context.GetTenantID(c.Request.Context())
-	if tpl.TenantID != tenantID {
-		response.NotFound(c, "template not found") // Avoid leaking existence
 		return
 	}
 

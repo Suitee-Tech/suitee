@@ -50,9 +50,9 @@ func (r *contractRepository) Create(ctx context.Context, c *contract.Contract) e
 	return nil
 }
 
-func (r *contractRepository) GetByID(ctx context.Context, id string) (*contract.Contract, error) {
+func (r *contractRepository) GetByID(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
 	var c contract.Contract
-	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&c)
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&c)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, nil
@@ -62,8 +62,8 @@ func (r *contractRepository) GetByID(ctx context.Context, id string) (*contract.
 	return &c, nil
 }
 
-func (r *contractRepository) GetByDealID(ctx context.Context, dealID string) ([]*contract.Contract, error) {
-	filter := bson.M{"deal_id": dealID}
+func (r *contractRepository) GetByDealID(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
+	filter := bson.M{"deal_id": dealID, "tenant_id": tenantID}
 
 	cursor, err := r.collection.Find(ctx, filter)
 	if err != nil {
@@ -80,7 +80,7 @@ func (r *contractRepository) GetByDealID(ctx context.Context, dealID string) ([]
 
 func (r *contractRepository) Update(ctx context.Context, c *contract.Contract) error {
 	c.UpdatedAt = time.Now()
-	filter := bson.M{"_id": c.ID}
+	filter := bson.M{"_id": c.ID, "tenant_id": c.TenantID}
 
 	update := bson.M{
 		"$set": c,
