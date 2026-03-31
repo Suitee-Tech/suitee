@@ -66,6 +66,7 @@ import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
 
 import { getMediaUrl } from "../components/Layout";
+import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 
 // ── Constants ──
 
@@ -1158,22 +1159,20 @@ export function Messages() {
                 >
                   {/* Avatar */}
                   <div className="relative flex-shrink-0">
-                    <div
-                      className={clsx(
-                        "w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm",
-                        avatarColor(channel.id)
-                      )}
-                    >
-                      {channel.type === "direct" ? (
-                        channel.avatar_url ? (
-                          <img src={getMediaUrl(channel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
-                        ) : (
-                          getInitials(channel.name)
-                        )
-                      ) : (
+                    {channel.type === "direct" ? (
+                      <Avatar className="w-12 h-12">
+                        {channel.avatar_url && (
+                          <AvatarImage src={getMediaUrl(channel.avatar_url)} alt="Avatar" />
+                        )}
+                        <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(channel.id))}>
+                          {getInitials(channel.name)}
+                        </AvatarFallback>
+                      </Avatar>
+                    ) : (
+                      <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm", avatarColor(channel.id))}>
                         <TypeIcon className="w-5 h-5" />
-                      )}
-                    </div>
+                      </div>
+                    )}
                     {channel.is_pinned && (
                       <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center">
                         <Pin className="w-2.5 h-2.5 text-white" />
@@ -1398,25 +1397,23 @@ export function Messages() {
           {/* Chat Header */}
           <div className="flex-none h-[68px] flex items-center justify-between px-5 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 z-10">
             <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={clsx(
-                  "w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0",
-                  avatarColor(activeChannel.id)
-                )}
-              >
-                {activeChannel.type === "direct" ? (
-                  activeChannel.avatar_url ? (
-                    <img src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
-                  ) : (
-                    getInitials(activeChannel.name)
-                  )
-                ) : (
-                  (() => {
+              {activeChannel.type === "direct" ? (
+                <Avatar className="w-10 h-10 flex-shrink-0">
+                  {activeChannel.avatar_url && (
+                    <AvatarImage src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" />
+                  )}
+                  <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
+                    {getInitials(activeChannel.name)}
+                  </AvatarFallback>
+                </Avatar>
+              ) : (
+                <div className={clsx("w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0", avatarColor(activeChannel.id))}>
+                  {(() => {
                     const Icon = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash;
                     return <Icon className="w-5 h-5" />;
-                  })()
-                )}
-              </div>
+                  })()}
+                </div>
+              )}
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">{activeChannel.name}</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
@@ -1462,13 +1459,14 @@ export function Messages() {
                                   onClick={() => handleAddParticipant(r.id)}
                                   className="w-full text-left px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
                                 >
-                                  <div className={clsx("w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold overflow-hidden", avatarColor(r.id))}>
-                                    {r.avatar_url ? (
-                                      <img src={getMediaUrl(r.avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
-                                    ) : (
-                                      getInitials(r.name)
+                                  <Avatar className="w-8 h-8">
+                                    {r.avatar_url && (
+                                      <AvatarImage src={getMediaUrl(r.avatar_url)} alt="Avatar" />
                                     )}
-                                  </div>
+                                    <AvatarFallback className={clsx("text-white text-xs font-bold", avatarColor(r.id))}>
+                                      {getInitials(r.name)}
+                                    </AvatarFallback>
+                                  </Avatar>
                                   <div>
                                     <div className="text-sm font-medium text-slate-900 dark:text-white">{r.name}</div>
                                     <div className="text-[11px] text-slate-500">{r.type}</div>
@@ -1584,19 +1582,14 @@ export function Messages() {
                     <div className={clsx("flex items-end gap-2 max-w-[75%] lg:max-w-[65%]", isMe ? "flex-row-reverse" : "")}>
                       {/* Avatar */}
                       {!isMe && (
-                        <div
-                          className={clsx(
-                            "w-8 h-8 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 mb-1 overflow-hidden",
-                            avatarColor(msg.sender_id)
+                        <Avatar className="w-8 h-8 flex-shrink-0 mb-1" title={msg.sender_name}>
+                          {(msg as any).sender_avatar_url && (
+                            <AvatarImage src={getMediaUrl((msg as any).sender_avatar_url)} alt="Avatar" />
                           )}
-                          title={msg.sender_name}
-                        >
-                          {(msg as any).sender_avatar_url ? (
-                            <img src={getMediaUrl((msg as any).sender_avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
-                          ) : (
-                            getInitials(msg.sender_name || "?")
-                          )}
-                        </div>
+                          <AvatarFallback className={clsx("text-white text-[11px] font-bold", avatarColor(msg.sender_id))}>
+                            {getInitials(msg.sender_name || "?")}
+                          </AvatarFallback>
+                        </Avatar>
                       )}
 
                       <div className="relative">
@@ -2167,13 +2160,14 @@ export function Messages() {
                     return (
                       <div key={pId} className="flex items-center justify-between group py-1">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className={clsx("w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0 overflow-hidden", avatarColor(pId))}>
-                            {(participant as any).avatar_url ? (
-                              <img src={getMediaUrl((participant as any).avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
-                            ) : (
-                              getInitials(pName)
+                          <Avatar className="w-9 h-9 flex-shrink-0">
+                            {(participant as any).avatar_url && (
+                              <AvatarImage src={getMediaUrl((participant as any).avatar_url)} alt="Avatar" />
                             )}
-                          </div>
+                            <AvatarFallback className={clsx("text-white text-xs font-bold", avatarColor(pId))}>
+                              {getInitials(pName)}
+                            </AvatarFallback>
+                          </Avatar>
                           <div className="min-w-0">
                             <div className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">{pName}</div>
                             <div className="flex items-center gap-1.5">
