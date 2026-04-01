@@ -38,6 +38,7 @@ import {
 } from "../context/CRMContext";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
+import { useFocusMode } from "../context/FocusModeContext";
 
 // --- Constants ---
 const CATEGORY_LABELS: Record<DocumentCategory, string> = {
@@ -106,6 +107,7 @@ function formatFileSize(bytes: number): string {
 
 export function Documents() {
   const { documents, addDocument, updateDocument, deleteDocument, contracts } = useCRM();
+  const { focusMode } = useFocusMode();
   const [filter, setFilter] = useState<string>("Todos");
   const [searchTerm, setSearchTerm] = useState("");
   const [showDocDetail, setShowDocDetail] = useState<ContractDocument | null>(null);
@@ -261,36 +263,47 @@ export function Documents() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-2 mb-2">
-              <FolderOpen className="w-4 h-4 text-primary-600" />
-              <p className="text-xs font-bold text-slate-500 uppercase">Total</p>
-            </div>
-            <p className="text-2xl font-bold text-slate-900">{stats.total}</p>
-          </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-2 mb-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <p className="text-xs font-bold text-slate-500 uppercase">Assinados</p>
-            </div>
-            <p className="text-2xl font-bold text-slate-900">{stats.signed}</p>
-          </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-2 mb-2">
-              <Clock className="w-4 h-4 text-amber-600" />
-              <p className="text-xs font-bold text-slate-500 uppercase">Pendentes</p>
-            </div>
-            <p className="text-2xl font-bold text-slate-900">{stats.pending}</p>
-          </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-2 mb-2">
-              <FileText className="w-4 h-4 text-blue-600" />
-              <p className="text-xs font-bold text-slate-500 uppercase">Contratos</p>
-            </div>
-            <p className="text-2xl font-bold text-slate-900">{stats.contracts}</p>
-          </div>
-        </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center gap-2 mb-2">
+                    <FolderOpen className="w-4 h-4 text-primary-600" />
+                    <p className="text-xs font-bold text-slate-500 uppercase">Total</p>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900">{stats.total}</p>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center gap-2 mb-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <p className="text-xs font-bold text-slate-500 uppercase">Assinados</p>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900">{stats.signed}</p>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Clock className="w-4 h-4 text-amber-600" />
+                    <p className="text-xs font-bold text-slate-500 uppercase">Pendentes</p>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900">{stats.pending}</p>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center gap-2 mb-2">
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    <p className="text-xs font-bold text-slate-500 uppercase">Contratos</p>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900">{stats.contracts}</p>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
