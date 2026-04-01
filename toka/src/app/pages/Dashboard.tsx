@@ -17,8 +17,10 @@ import {
 import { EmptyState } from "../components/ui/EmptyState";
 import { Link, useNavigate } from "react-router";
 import { clsx } from "clsx";
+import { motion, AnimatePresence } from "motion/react";
 import { useCRM } from "../context/CRMContext";
 import { useAuth } from "../context/AuthContext";
+import { useFocusMode } from "../context/FocusModeContext";
 import { useEffect, useState } from "react";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
@@ -29,6 +31,7 @@ export function Dashboard() {
   const navigate = useNavigate();
   const { leads, deals, appointments, properties } = useCRM();
   const { user, companies, isLoading } = useAuth();
+  const { focusMode } = useFocusMode();
 
   const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
@@ -181,47 +184,58 @@ export function Dashboard() {
       <div className="flex-1 p-6 lg:p-8 space-y-6">
 
         {/* Top KPIs (Resumo do Dia) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
-            <div>
-              <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Leads Ativos</p>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{activeLeadsCount}</h2>
-            </div>
-            <div className="p-3 bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl group-hover:bg-primary-100 dark:group-hover:bg-primary-900/60 transition-colors">
-              <Users className="w-6 h-6" />
-            </div>
-          </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Leads Ativos</p>
+                    <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{activeLeadsCount}</h2>
+                  </div>
+                  <div className="p-3 bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl group-hover:bg-primary-100 dark:group-hover:bg-primary-900/60 transition-colors">
+                    <Users className="w-6 h-6" />
+                  </div>
+                </div>
 
-          <div onClick={() => navigate('/agenda')} className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-purple-300 dark:hover:border-purple-600 transition-all">
-            <div>
-              <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Visitas Hoje</p>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{visitsTodayCount}</h2>
-            </div>
-            <div className="p-3 bg-purple-50 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-xl group-hover:bg-purple-100 dark:group-hover:bg-purple-900/60 transition-colors">
-              <Calendar className="w-6 h-6" />
-            </div>
-          </div>
+                <div onClick={() => navigate('/agenda')} className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-purple-300 dark:hover:border-purple-600 transition-all">
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Visitas Hoje</p>
+                    <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{visitsTodayCount}</h2>
+                  </div>
+                  <div className="p-3 bg-purple-50 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-xl group-hover:bg-purple-100 dark:group-hover:bg-purple-900/60 transition-colors">
+                    <Calendar className="w-6 h-6" />
+                  </div>
+                </div>
 
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all">
-            <div>
-              <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Propostas Pendentes</p>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{pendingProposalsCount}</h2>
-            </div>
-            <div className="p-3 bg-orange-50 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400 rounded-xl group-hover:bg-orange-100 dark:group-hover:bg-orange-900/60 transition-colors">
-              <FileText className="w-6 h-6" />
-            </div>
-          </div>
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all">
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Propostas Pendentes</p>
+                    <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{pendingProposalsCount}</h2>
+                  </div>
+                  <div className="p-3 bg-orange-50 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400 rounded-xl group-hover:bg-orange-100 dark:group-hover:bg-orange-900/60 transition-colors">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                </div>
 
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-emerald-300 dark:hover:border-emerald-600 transition-all">
-            <div>
-              <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Comissões (Est.)</p>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{formatCurrency(commissionValue)}</h2>
-            </div>
-            <div className="p-3 bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 rounded-xl group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/60 transition-colors">
-              <Wallet className="w-6 h-6" />
-            </div>
-          </div>
-        </div>
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between group cursor-pointer hover:border-emerald-300 dark:hover:border-emerald-600 transition-all">
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mb-1">Comissões (Est.)</p>
+                    <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{formatCurrency(commissionValue)}</h2>
+                  </div>
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 rounded-xl group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/60 transition-colors">
+                    <Wallet className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left Column: Agenda & Tarefas */}

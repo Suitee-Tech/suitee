@@ -50,6 +50,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
+import { useFocusMode } from "../context/FocusModeContext";
 import { ContractStatus } from "../types";
 import { formatPropertyAddress } from "../data";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
@@ -935,59 +936,71 @@ export function Reports() {
 // ============================================================
 function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, dealsPipelineData, propertyTypeData, leadFunnelData, onDrillDownLeadStatus, onDrillDownDealStage, onDrillDownPropertyType }: any) {
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
+  const { focusMode } = useFocusMode();
 
   return (
     <div className="space-y-6">
       {/* KPI Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ReportKPICard
-          label="Valor do Portfolio"
-          value={currency(analytics.portfolioValue)}
-          change={compChange(analytics.portfolioValue, prevAnalytics.portfolioValue)}
-          changeLabel="vs. periodo anterior"
-          icon={Building2}
-          iconBg="bg-primary-50"
-          iconColor="text-primary-600"
-          delay={0}
-          sparkData={[45, 52, 48, 61, 55, 70, 68, 82]}
-        />
-        <ReportKPICard
-          label="Receita Total"
-          value={currency(analytics.totalRevenue)}
-          change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
-          changeLabel="vs. periodo anterior"
-          icon={DollarSign}
-          iconBg="bg-emerald-50"
-          iconColor="text-emerald-600"
-          delay={0.05}
-          sparkData={[30, 42, 35, 55, 48, 62, 58, 72]}
-        />
-        <ReportKPICard
-          label="Taxa de Conversao"
-          value={pct(analytics.conversionRate)}
-          change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
-          changeLabel="vs. periodo anterior"
-          icon={Target}
-          iconBg="bg-amber-50"
-          iconColor="text-amber-600"
-          delay={0.1}
-          sparkData={[18, 22, 20, 15, 14, 16, 12, 14]}
-        />
-        <ReportKPICard
-          label="Pipeline Ativo"
-          value={currency(analytics.pipelineValue)}
-          change={compChange(analytics.pipelineValue, prevAnalytics.pipelineValue)}
-          changeLabel={`${analytics.totalDeals} negocios ativos`}
-          icon={Activity}
-          iconBg="bg-violet-50"
-          iconColor="text-violet-600"
-          delay={0.15}
-          sparkData={[25, 32, 28, 40, 38, 52, 48, 60]}
-        />
-      </div>
+      <AnimatePresence>
+        {!focusMode && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+          >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <ReportKPICard
+                label="Valor do Portfolio"
+                value={currency(analytics.portfolioValue)}
+                change={compChange(analytics.portfolioValue, prevAnalytics.portfolioValue)}
+                changeLabel="vs. periodo anterior"
+                icon={Building2}
+                iconBg="bg-primary-50"
+                iconColor="text-primary-600"
+                delay={0}
+                sparkData={[45, 52, 48, 61, 55, 70, 68, 82]}
+              />
+              <ReportKPICard
+                label="Receita Total"
+                value={currency(analytics.totalRevenue)}
+                change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
+                changeLabel="vs. periodo anterior"
+                icon={DollarSign}
+                iconBg="bg-emerald-50"
+                iconColor="text-emerald-600"
+                delay={0.05}
+                sparkData={[30, 42, 35, 55, 48, 62, 58, 72]}
+              />
+              <ReportKPICard
+                label="Taxa de Conversao"
+                value={pct(analytics.conversionRate)}
+                change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
+                changeLabel="vs. periodo anterior"
+                icon={Target}
+                iconBg="bg-amber-50"
+                iconColor="text-amber-600"
+                delay={0.1}
+                sparkData={[18, 22, 20, 15, 14, 16, 12, 14]}
+              />
+              <ReportKPICard
+                label="Pipeline Ativo"
+                value={currency(analytics.pipelineValue)}
+                change={compChange(analytics.pipelineValue, prevAnalytics.pipelineValue)}
+                changeLabel={`${analytics.totalDeals} negocios ativos`}
+                icon={Activity}
+                iconBg="bg-violet-50"
+                iconColor="text-violet-600"
+                delay={0.15}
+                sparkData={[25, 32, 28, 40, 38, 52, 48, 60]}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Period Comparison Row */}
-      {showComparison && (
+      {!focusMode && showComparison && (
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
@@ -1097,31 +1110,42 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        {[
-          { label: "Imoveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
-          { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50" },
-          { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-sky-600", bg: "bg-sky-50" },
-          { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-amber-600", bg: "bg-amber-50" },
-          { label: "Compromissos", value: analytics.totalAppointments, icon: Clock, color: "text-violet-600", bg: "bg-violet-50" },
-        ].map((item, i) => (
+      <AnimatePresence>
+        {!focusMode && (
           <motion.div
-            key={item.label}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 + i * 0.04 }}
-            className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
           >
-            <div className={clsx("w-9 h-9 rounded-lg flex items-center justify-center", item.bg)}>
-              <item.icon className={clsx("w-4.5 h-4.5", item.color)} />
-            </div>
-            <div>
-              <p className="text-lg font-bold text-slate-900">{item.value}</p>
-              <p className="text-[11px] text-slate-500">{item.label}</p>
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+              {[
+                { label: "Imoveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
+                { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50" },
+                { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-sky-600", bg: "bg-sky-50" },
+                { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-amber-600", bg: "bg-amber-50" },
+                { label: "Compromissos", value: analytics.totalAppointments, icon: Clock, color: "text-violet-600", bg: "bg-violet-50" },
+              ].map((item, i) => (
+                <motion.div
+                  key={item.label}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.3 + i * 0.04 }}
+                  className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3"
+                >
+                  <div className={clsx("w-9 h-9 rounded-lg flex items-center justify-center", item.bg)}>
+                    <item.icon className={clsx("w-4.5 h-4.5", item.color)} />
+                  </div>
+                  <div>
+                    <p className="text-lg font-bold text-slate-900">{item.value}</p>
+                    <p className="text-[11px] text-slate-500">{item.label}</p>
+                  </div>
+                </motion.div>
+              ))}
             </div>
           </motion.div>
-        ))}
-      </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -1131,17 +1155,29 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
 // ============================================================
 function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, propertyStatusData, propertyTypeData }: any) {
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
+  const { focusMode } = useFocusMode();
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ReportKPICard label="Total Vendas" value={currency(analytics.totalSalesValue)} change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)} icon={Home} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[20, 35, 28, 42, 55, 60, 72, 80]} />
-        <ReportKPICard label="Total Locacoes (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
-        <ReportKPICard label="Contratos de Venda" value={String(analytics.salesContracts)} change={10} icon={FileText} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
-        <ReportKPICard label="Contratos de Locacao" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-sky-600" delay={0.15} />
-      </div>
+      <AnimatePresence>
+        {!focusMode && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+          >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <ReportKPICard label="Total Vendas" value={currency(analytics.totalSalesValue)} change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)} icon={Home} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[20, 35, 28, 42, 55, 60, 72, 80]} />
+              <ReportKPICard label="Total Locacoes (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
+              <ReportKPICard label="Contratos de Venda" value={String(analytics.salesContracts)} change={10} icon={FileText} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
+              <ReportKPICard label="Contratos de Locacao" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-sky-600" delay={0.15} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {showComparison && (
+      {!focusMode && showComparison && (
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
@@ -1234,17 +1270,29 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
 // ============================================================
 function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, leadSourceData, dealsPipelineData, onDrillDownLeadStatus, onDrillDownDealStage }: any) {
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
+  const { focusMode } = useFocusMode();
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ReportKPICard label="Total de Leads" value={String(analytics.totalLeads)} change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)} icon={Users} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[5, 8, 6, 10, 9, 12, 11, 14]} />
-        <ReportKPICard label="Taxa de Conversao" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
-        <ReportKPICard label="Leads Convertidos" value={String(analytics.convertedLeads)} change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)} icon={CheckCircle2} iconBg="bg-teal-50" iconColor="text-teal-600" delay={0.1} />
-        <ReportKPICard label="Leads Perdidos" value={String(analytics.lostLeads)} change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)} icon={XCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
-      </div>
+      <AnimatePresence>
+        {!focusMode && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+          >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <ReportKPICard label="Total de Leads" value={String(analytics.totalLeads)} change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)} icon={Users} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[5, 8, 6, 10, 9, 12, 11, 14]} />
+              <ReportKPICard label="Taxa de Conversao" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
+              <ReportKPICard label="Leads Convertidos" value={String(analytics.convertedLeads)} change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)} icon={CheckCircle2} iconBg="bg-teal-50" iconColor="text-teal-600" delay={0.1} />
+              <ReportKPICard label="Leads Perdidos" value={String(analytics.lostLeads)} change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)} icon={XCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {showComparison && (
+      {!focusMode && showComparison && (
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
@@ -1364,17 +1412,29 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
 // ============================================================
 function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus }: any) {
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
+  const { focusMode } = useFocusMode();
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ReportKPICard label="Receita Total" value={currency(analytics.totalRevenue)} change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)} icon={ArrowUpRight} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0} sparkData={[30, 42, 35, 55, 48, 62, 58, 72]} />
-        <ReportKPICard label="Despesas Totais" value={currency(analytics.totalExpenses)} change={compChange(analytics.totalExpenses, prevAnalytics.totalExpenses)} icon={ArrowDownRight} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.05} sparkData={[10, 12, 15, 11, 18, 14, 16, 15]} />
-        <ReportKPICard label="Repasses" value={currency(analytics.totalRepasses)} change={compChange(analytics.totalRepasses, prevAnalytics.totalRepasses)} icon={Wallet} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
-        <ReportKPICard label="Inadimplencia" value={currency(analytics.overdueRevenue)} change={compChange(analytics.overdueRevenue, prevAnalytics.overdueRevenue)} icon={AlertCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
-      </div>
+      <AnimatePresence>
+        {!focusMode && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+          >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <ReportKPICard label="Receita Total" value={currency(analytics.totalRevenue)} change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)} icon={ArrowUpRight} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0} sparkData={[30, 42, 35, 55, 48, 62, 58, 72]} />
+              <ReportKPICard label="Despesas Totais" value={currency(analytics.totalExpenses)} change={compChange(analytics.totalExpenses, prevAnalytics.totalExpenses)} icon={ArrowDownRight} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.05} sparkData={[10, 12, 15, 11, 18, 14, 16, 15]} />
+              <ReportKPICard label="Repasses" value={currency(analytics.totalRepasses)} change={compChange(analytics.totalRepasses, prevAnalytics.totalRepasses)} icon={Wallet} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
+              <ReportKPICard label="Inadimplencia" value={currency(analytics.overdueRevenue)} change={compChange(analytics.overdueRevenue, prevAnalytics.overdueRevenue)} icon={AlertCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {showComparison && (
+      {!focusMode && showComparison && (
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
