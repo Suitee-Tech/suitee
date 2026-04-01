@@ -25,7 +25,9 @@ import {
   History,
   Receipt,
   Eye,
-  EyeOff
+  EyeOff,
+  Focus,
+  Slash
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -225,7 +227,7 @@ export function Layout() {
               {user?.avatar_url ? (
                 <img src={getMediaUrl(user.avatar_url)} alt="Avatar" className="w-full h-full object-cover" />
               ) : (
-                (user?.fullname || user?.name) ? (user.fullname || user.name).charAt(0).toUpperCase() : 'U'
+                (user?.fullname || user?.firstname) ? (user.fullname || user.firstname).charAt(0).toUpperCase() : 'U'
               )}
             </div>
             <div className={clsx(
@@ -233,13 +235,13 @@ export function Layout() {
               isExpanded ? "opacity-100 w-auto block" : "lg:hidden opacity-100 w-auto block"
             )}>
               <p className={clsx("text-sm font-medium truncate", resolvedMode === "dark" ? "text-slate-200" : "text-slate-900")}>
-                {user?.fullname || user?.name || "Usuário"}
+                {user?.fullname || user?.firstname || "Usuário"}
               </p>
               <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-slate-400" : "text-slate-500")}>
                 {user?.email || "usuario@suitee.com"}
               </p>
             </div>
-            <button 
+            <button
               onClick={() => logout()}
               className={clsx(
                 "p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0 flex items-center justify-center",
@@ -297,7 +299,10 @@ export function Layout() {
                   : resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
               )}
             >
-              {focusMode ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              {focusMode
+                ? <Focus className="w-5 h-5" />
+                : <Focus className="w-5 h-5 opacity-40" />
+              }
             </button>
             <button className={clsx(
               "relative p-2 rounded-full transition-colors",
