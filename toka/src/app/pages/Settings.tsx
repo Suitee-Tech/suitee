@@ -111,6 +111,7 @@ interface GeneralSettings {
   twoFactorEnabled: boolean;
   autoSave: boolean;
   compactTables: boolean;
+  focusMode: boolean;
 }
 
 // ============================================================
@@ -3246,6 +3247,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     twoFactorEnabled: false,
     autoSave: true,
     compactTables: false,
+    focusMode: false,
   });
 
   const [showResetConfirm, setShowResetConfirm] = useState(false);
@@ -3262,6 +3264,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         language: userPrefs.language || prev.language,
         sessionTimeout: userPrefs.session_timeout || prev.sessionTimeout,
         twoFactorEnabled: userPrefs.two_factor_enabled || prev.twoFactorEnabled,
+        focusMode: userPrefs.focus_mode ?? prev.focusMode,
         currency: companySettings.currency || prev.currency,
         autoSave: companySettings.autoSave ?? prev.autoSave,
         compactTables: companySettings.compactTables ?? prev.compactTables,
@@ -3278,6 +3281,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           language: settings.language,
           session_timeout: settings.sessionTimeout,
           two_factor_enabled: settings.twoFactorEnabled,
+          focus_mode: settings.focusMode,
         }),
         settingsService.updateCompanySettings({
           currency: settings.currency,
@@ -3311,6 +3315,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       twoFactorEnabled: false,
       autoSave: true,
       compactTables: false,
+      focusMode: false,
     });
     setShowResetConfirm(false);
     onChange();
@@ -3420,6 +3425,9 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           </FieldRow>
           <FieldRow label="Tabelas compactas" description="Reduz o espacamento das tabelas para exibir mais dados">
             <Toggle checked={settings.compactTables} onChange={(v) => update("compactTables", v)} />
+          </FieldRow>
+          <FieldRow label="Modo Foco" description="Oculta os cartoes de KPI nos paineis para uma visualizacao mais operacional">
+            <Toggle checked={settings.focusMode} onChange={(v) => update("focusMode", v)} />
           </FieldRow>
         </div>
       </SectionCard>
