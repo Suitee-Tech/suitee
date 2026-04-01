@@ -30,14 +30,14 @@ const STATUS_MAP: Record<string, string> = {
   'RESOLVED': 'Resolvido',
 };
 
-type DisplayItem = { 
-  id: string; 
+type DisplayItem = {
+  id: string;
   collectionId: string;
-  inquilino: string; 
-  imovel: string; 
-  valor: number; 
-  dias: number; 
-  status: string 
+  inquilino: string;
+  imovel: string;
+  valor: number;
+  dias: number;
+  status: string
 };
 type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisao' | 'judicial';
 
@@ -65,7 +65,7 @@ export function Inadimplencia() {
     try {
       // Remove currency formatting if any
       const amount = parseFloat(negotiatedValue.replace(/[^\d.,]/g, '').replace(',', '.'));
-      
+
       await updateCollection(selectedItem.collectionId, {
         status: 'NEGOTIATED',
         negotiated_amount: amount,
@@ -147,7 +147,7 @@ export function Inadimplencia() {
 
     if (searchTerm) {
       const lower = searchTerm.toLowerCase();
-      data = data.filter(item => 
+      data = data.filter(item =>
         item.inquilino.toLowerCase().includes(lower) ||
         item.id.toLowerCase().includes(lower) ||
         item.imovel.toLowerCase().includes(lower)
@@ -156,7 +156,7 @@ export function Inadimplencia() {
 
     return data;
   }, [collections, searchTerm]);
-  
+
   const [isExpanded, setIsExpanded] = useState(false);
   const toggleExpand = () => setIsExpanded(prev => !prev);
 
@@ -186,17 +186,17 @@ export function Inadimplencia() {
         description: actionDesc
       });
       toast.success("Ação registrada com sucesso!");
-      
+
       // Auto-trigger WhatsApp message generation intent
       if (actionType === "Mensagem WhatsApp") {
-         const messageTemplate = `Olá ${selectedItem.inquilino}, identificamos uma pendência no valor de ${formatCurrency(selectedItem.valor)} referente ao contrato ${selectedItem.imovel}. Por favor, entre em contato conosco para regularização.`;
-         toast.info("Acesse a aba de Mensagens para enviar a cobrança ao cliente.", {
-            description: "O texto sugerido foi copiado para a área de transferência.",
-            duration: 8000,
-         });
-         navigator.clipboard.writeText(messageTemplate).catch(() => {});
+        const messageTemplate = `Olá ${selectedItem.inquilino}, identificamos uma pendência no valor de ${formatCurrency(selectedItem.valor)} referente ao contrato ${selectedItem.imovel}. Por favor, entre em contato conosco para regularização.`;
+        toast.info("Acesse a aba de Mensagens para enviar a cobrança ao cliente.", {
+          description: "O texto sugerido foi copiado para a área de transferência.",
+          duration: 8000,
+        });
+        navigator.clipboard.writeText(messageTemplate).catch(() => { });
       }
-      
+
       closeModal();
       setActionDesc('');
     } catch (error) {
@@ -208,7 +208,7 @@ export function Inadimplencia() {
   };
 
   const getStatusStyle = (status: string) => {
-    switch(status) {
+    switch (status) {
       case 'Em Cobrança': return 'bg-primary-100 text-primary-800';
       case 'Garantia Acionada': return 'bg-amber-100 text-amber-800 border border-amber-200';
       case 'Judicial': return 'bg-rose-600 text-white';
@@ -245,7 +245,7 @@ export function Inadimplencia() {
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <button 
+        <button
           onClick={toggleExpand}
           className={clsx(
             "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
@@ -280,7 +280,7 @@ export function Inadimplencia() {
             <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Gestão de Inadimplência</h1>
             <p className="text-sm text-slate-500 mt-1">Gerencie cobranças, garantias e processos judiciais de forma eficiente</p>
           </div>
-          <button 
+          <button
             onClick={handleProcessDelinquency}
             disabled={isProcessing}
             className={clsx(
@@ -368,11 +368,11 @@ export function Inadimplencia() {
           <div className="p-4 border-b border-slate-200">
             <div className="relative max-w-full">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input 
-                type="text" 
+              <input
+                type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por inquilino, contrato ou imóvel..." 
+                placeholder="Buscar por inquilino, contrato ou imóvel..."
                 className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
               />
             </div>
@@ -439,7 +439,7 @@ export function Inadimplencia() {
       <AnimatePresence>
         {activeModal !== 'none' && selectedItem && (
           <>
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -464,7 +464,7 @@ export function Inadimplencia() {
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Tipo de Procedimento *</label>
                       <div className="relative">
-                        <select 
+                        <select
                           value={actionType}
                           onChange={(e) => setActionType(e.target.value)}
                           className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none"
@@ -477,7 +477,7 @@ export function Inadimplencia() {
                         <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     </div>
-                    
+
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Data do Contato *</label>
@@ -494,11 +494,11 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Resposta/Retorno *</label>
-                      <textarea 
-                        rows={4} 
+                      <textarea
+                        rows={4}
                         value={actionDesc}
                         onChange={(e) => setActionDesc(e.target.value)}
-                        placeholder="Descreva o retorno obtido no contato..." 
+                        placeholder="Descreva o retorno obtido no contato..."
                         className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"
                       ></textarea>
                     </div>
@@ -520,11 +520,11 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button 
+                    <button
                       onClick={handleRegisterAction}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
+                        "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -562,12 +562,12 @@ export function Inadimplencia() {
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Valor Negociado *</label>
-                        <input 
-                          type="number" 
+                        <input
+                          type="number"
                           value={negotiatedValue}
                           onChange={(e) => setNegotiatedValue(e.target.value)}
-                          placeholder="0,00" 
-                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" 
+                          placeholder="0,00"
+                          className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                         />
                       </div>
                       <div>
@@ -590,11 +590,11 @@ export function Inadimplencia() {
 
                     <div>
                       <label className="block text-sm font-bold text-slate-900 mb-1.5">Observações</label>
-                      <textarea 
-                        rows={3} 
+                      <textarea
+                        rows={3}
                         value={negotiationNotes}
                         onChange={(e) => setNegotiationNotes(e.target.value)}
-                        placeholder="Informações adicionais sobre a negociação..." 
+                        placeholder="Informações adicionais sobre a negociação..."
                         className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"
                       ></textarea>
                     </div>
@@ -603,11 +603,11 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button 
+                    <button
                       onClick={handleNegotiation}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
+                        "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -634,7 +634,7 @@ export function Inadimplencia() {
                         <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     </div>
-                    
+
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Valor a Acionar *</label>
@@ -663,11 +663,11 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button 
+                    <button
                       onClick={handleGarantia}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
+                        "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -693,7 +693,7 @@ export function Inadimplencia() {
                         <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     </div>
-                    
+
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Número do Processo</label>
@@ -740,11 +740,11 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button 
+                    <button
                       onClick={handleJudicial}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
+                        "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
@@ -759,7 +759,7 @@ export function Inadimplencia() {
                 <>
                   {renderModalHeader('Rescisão de Contrato', <FileText className="w-5 h-5 text-rose-600" />)}
                   <div className="flex-1 overflow-y-auto p-6 space-y-6">
-                    
+
                     {/* Resumo do Encerramento */}
                     <div className="bg-primary-50 border border-primary-100 rounded-xl p-5 space-y-3">
                       <div className="flex items-center gap-2 text-primary-800 font-bold mb-2">
@@ -875,7 +875,7 @@ export function Inadimplencia() {
                         <label className="block text-sm font-bold text-slate-900 mb-1.5">Estado do Imóvel</label>
                         <textarea rows={2} placeholder="Descreva o estado em que o imóvel foi entregue..." className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
                       </div>
-                      
+
                       <div className="col-span-2">
                         <label className="flex items-center gap-2 cursor-pointer">
                           <input type="checkbox" className="w-4 h-4 text-primary-600 rounded border-slate-300 focus:ring-primary-600" />
@@ -919,11 +919,11 @@ export function Inadimplencia() {
                     <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors">
                       Cancelar
                     </button>
-                    <button 
+                    <button
                       onClick={handleRescisao}
                       disabled={loading}
                       className={clsx(
-                        "flex-[2] px-4 py-2.5 bg-rose-600 text-white text-sm font-bold rounded-xl hover:bg-rose-700 transition-colors shadow-md",
+                        "flex-2 px-4 py-2.5 bg-rose-600 text-white text-sm font-bold rounded-xl hover:bg-rose-700 transition-colors shadow-md",
                         loading && "opacity-70 cursor-not-allowed"
                       )}
                     >
