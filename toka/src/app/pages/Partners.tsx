@@ -11,8 +11,10 @@ import {
   Users
 } from "lucide-react";
 import { clsx } from "clsx";
+import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { partnershipService, Partnership } from "../services/partnership.service";
+import { useFocusMode } from "../context/FocusModeContext";
 import { getCompany } from "../services/auth.service";
 
 interface PartnerUI extends Partnership {
@@ -27,6 +29,7 @@ export function Partners() {
   const [activeTab, setActiveTab] = useState<string>('Todos');
   const [partners, setPartners] = useState<PartnerUI[]>([]);
   const [loading, setLoading] = useState(true);
+  const { focusMode } = useFocusMode();
 
   useEffect(() => {
     loadPartners();
@@ -134,41 +137,53 @@ export function Partners() {
       <div className="flex-1 p-6 lg:p-8">
         
         {/* KPI Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="p-3 bg-primary-100 text-primary-600 rounded-xl">
-                <Building2 className="w-6 h-6" />
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+              className="mb-8"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <div className="p-3 bg-primary-100 text-primary-600 rounded-xl">
+                      <Building2 className="w-6 h-6" />
+                    </div>
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-slate-500 text-sm font-medium">Imóveis Compartilhados</p>
+                    <h3 className="text-2xl font-bold text-slate-900 mt-1">183</h3>
+                  </div>
+                </div>
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <div className="p-3 bg-emerald-100 text-emerald-600 rounded-xl">
+                      <Share2 className="w-6 h-6" />
+                    </div>
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-slate-500 text-sm font-medium">Parcerias Ativas</p>
+                    <h3 className="text-2xl font-bold text-slate-900 mt-1">{partners.filter(p => p.status === 'active').length}</h3>
+                  </div>
+                </div>
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <div className="p-3 bg-amber-100 text-amber-600 rounded-xl">
+                      <Users className="w-6 h-6" />
+                    </div>
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-slate-500 text-sm font-medium">Corretores em Rede</p>
+                    <h3 className="text-2xl font-bold text-slate-900 mt-1">59</h3>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="mt-4">
-              <p className="text-slate-500 text-sm font-medium">Imóveis Compartilhados</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-1">183</h3>
-            </div>
-          </div>
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="p-3 bg-emerald-100 text-emerald-600 rounded-xl">
-                <Share2 className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <p className="text-slate-500 text-sm font-medium">Parcerias Ativas</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-1">{partners.filter(p => p.status === 'active').length}</h3>
-            </div>
-          </div>
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="p-3 bg-amber-100 text-amber-600 rounded-xl">
-                <Users className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <p className="text-slate-500 text-sm font-medium">Corretores em Rede</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-1">59</h3>
-            </div>
-          </div>
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {loading ? (
             <div className="text-center py-10 text-slate-500">Carregando parceiros...</div>

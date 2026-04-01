@@ -40,6 +40,7 @@ import { Invoice, InvoiceStatus } from "../types";
 import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { EmptyState } from "../components/ui/EmptyState";
+import { useFocusMode } from "../context/FocusModeContext";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
   let bg = "bg-slate-50";
@@ -84,6 +85,7 @@ export function Finance() {
     charges, overdueCharges, addCharge, markChargePaid,
     transfers, addTransfer, approveTransfer, processTransfer
   } = useCRM();
+  const { focusMode } = useFocusMode();
   const [isExpanded, setIsExpanded] = useState(false);
   const toggleExpand = useCallback(() => setIsExpanded(prev => !prev), []);
 
@@ -1384,19 +1386,30 @@ export function Finance() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          {dynamicStats.map((stat, idx) => (
-            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
-              <div className={`w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100 ${stat.iconBg}`}>
-                <stat.icon className={`w-6 h-6 ${stat.iconColor}`} />
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                {dynamicStats.map((stat, idx) => (
+                  <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
+                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100 ${stat.iconBg}`}>
+                      <stat.icon className={`w-6 h-6 ${stat.iconColor}`} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-slate-500 mb-1">{stat.label}</p>
+                      <h3 className="text-3xl font-bold text-slate-900">{stat.value}</h3>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div>
-                <p className="text-sm font-medium text-slate-500 mb-1">{stat.label}</p>
-                <h3 className="text-3xl font-bold text-slate-900">{stat.value}</h3>
-              </div>
-            </div>
-          ))}
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
           <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row justify-between lg:items-center gap-4">
@@ -2011,19 +2024,30 @@ export function Finance() {
           <button className="px-6 py-2 text-sm font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-colors">Contas Configuradas</button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {dynamicStatsContas.map((stat, idx) => (
-            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
-              <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100", stat.bgClass)}>
-                <stat.icon className={clsx("w-6 h-6", stat.colorClass)} />
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {dynamicStatsContas.map((stat, idx) => (
+                  <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
+                    <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100", stat.bgClass)}>
+                      <stat.icon className={clsx("w-6 h-6", stat.colorClass)} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-slate-500 mb-1">{stat.label}</p>
+                      <h3 className="text-2xl font-bold text-slate-900">{stat.value}</h3>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div>
-                <p className="text-xs font-medium text-slate-500 mb-1">{stat.label}</p>
-                <h3 className="text-2xl font-bold text-slate-900">{stat.value}</h3>
-              </div>
-            </div>
-          ))}
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
@@ -2210,17 +2234,28 @@ export function Finance() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
-          {dynamicStatsConciliacao.map((stat, idx) => (
-            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-              <p className="text-sm font-medium text-slate-500 mb-2">{stat.label}</p>
-              <div className="flex items-baseline gap-2">
-                <h3 className={clsx("text-3xl font-bold", stat.color || "text-slate-900")}>{stat.value}</h3>
-                {stat.highlight && <span className={clsx("text-sm font-medium", stat.color)}>{stat.highlight}</span>}
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
+                {dynamicStatsConciliacao.map((stat, idx) => (
+                  <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+                    <p className="text-sm font-medium text-slate-500 mb-2">{stat.label}</p>
+                    <div className="flex items-baseline gap-2">
+                      <h3 className={clsx("text-3xl font-bold", stat.color || "text-slate-900")}>{stat.value}</h3>
+                      {stat.highlight && <span className={clsx("text-sm font-medium", stat.color)}>{stat.highlight}</span>}
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-          ))}
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-200 space-y-4">
