@@ -24,7 +24,8 @@ import {
   Users,
   Pencil,
   Download,
-  History
+  History,
+  Wallet
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useCRM, Transaction } from "../context/CRMContext";
@@ -405,7 +406,7 @@ export function Finance() {
     const calculatedValue = totalVal * (percent / 100);
     return (
       <div className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200 group hover:border-slate-300 transition-colors">
-        <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
           <Users className="w-4 h-4 text-slate-500" />
         </div>
         <div className="flex-1 min-w-0">
@@ -415,7 +416,7 @@ export function Finance() {
           </select>
           <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mt-0.5">{role}</p>
         </div>
-        <div className="flex items-center gap-3 flex-shrink-0">
+        <div className="flex items-center gap-3 shrink-0">
           <div className="relative w-20">
             <input
               type="number"
@@ -438,10 +439,10 @@ export function Finance() {
 
   const renderLancamentos = () => {
     const filteredContracts = contracts.filter(c => c.type === lancamentoOrigem);
-    const convertedDeals = deals.filter(d => 
-      d.stage === 'Concluído' && 
-      (d.type.toLowerCase() === lancamentoOrigem || 
-       (d.type === 'Locação' && lancamentoOrigem === 'locacao'))
+    const convertedDeals = deals.filter(d =>
+      d.stage === 'Concluído' &&
+      (d.type.toLowerCase() === lancamentoOrigem ||
+        (d.type === 'Locação' && lancamentoOrigem === 'locacao'))
     );
 
     const availableSources = [
@@ -699,12 +700,12 @@ export function Finance() {
                       </div>
                     </div>
                     <div className={clsx(
-                      "w-10 h-6 rounded-full transition-colors relative cursor-pointer flex-shrink-0",
+                      "w-10 h-6 rounded-full transition-colors relative cursor-pointer shrink-0",
                       distributeCommission ? "bg-primary-600" : "bg-slate-300"
                     )}>
                       <div className={clsx(
-                        "absolute top-[2px] w-5 h-5 bg-white rounded-full shadow-sm transition-transform",
-                        distributeCommission ? "translate-x-[18px]" : "translate-x-[2px]"
+                        "absolute top-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform",
+                        distributeCommission ? "translate-x-[18px]" : "translate-x-0.5"
                       )} />
                     </div>
                   </button>
@@ -1524,7 +1525,7 @@ export function Finance() {
                               onClick={() => {
                                 if (tx._source === 'charge' && tx._chargeId) {
                                   setMarkingPaidChargeId(tx._chargeId);
-                                  setMarkPaidForm({ paid_at: new Date().toISOString().split('T')[0] });
+                                  setMarkPaidForm({ paid_amount: tx.valor, paid_at: new Date().toISOString().split('T')[0], payment_method: 'Pix' });
                                 } else {
                                   openConfirm({
                                     title: 'Confirmar Baixa de Pagamento',
@@ -1992,7 +1993,7 @@ export function Finance() {
               const filteredContas = dynamicContas.filter(item => {
                 if (!contasSearch) return true;
                 const q = contasSearch.toLowerCase();
-                return item.imovel.toLowerCase().includes(q) || item.inquilino.toLowerCase().includes(q) || item.tipo.toLowerCase().includes(q);
+                return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
               });
               setExportConfig({
                 title: "Relatorio de Contas de Consumo",
@@ -2085,7 +2086,7 @@ export function Finance() {
                 {dynamicContas.filter(item => {
                   if (!contasSearch) return true;
                   const q = contasSearch.toLowerCase();
-                  return item.imovel.toLowerCase().includes(q) || item.inquilino.toLowerCase().includes(q) || item.tipo.toLowerCase().includes(q);
+                  return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
                 }).map((item) => (
                   <tr key={item.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="px-6 py-4 text-sm font-medium text-slate-700">{item.imovel}</td>
@@ -2280,7 +2281,7 @@ export function Finance() {
                   <Filter className="w-4 h-4 text-slate-400" /> {conciliacaoStatusFilter} <ChevronDown className="w-4 h-4" />
                 </button>
                 {conciliacaoStatusOpen && (
-                  <div className="absolute top-full right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-[160px] py-1">
+                  <div className="absolute top-full right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-20 min-w-40 py-1">
                     {['Todos', 'Conciliado', 'Pendente', 'Divergência'].map(s => (
                       <button
                         key={s}
