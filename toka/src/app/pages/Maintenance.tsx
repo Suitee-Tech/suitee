@@ -29,11 +29,13 @@ import type { MaintenanceTicket } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
+import { useFocusMode } from "../context/FocusModeContext";
 
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
 export function Maintenance() {
   const { tickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
+  const { focusMode } = useFocusMode();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
   const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
   const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
@@ -188,47 +190,58 @@ export function Maintenance() {
 
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
         {/* KPIs */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
-                <FileText className="w-4 h-4 text-slate-600" />
-              </div>
-              <span className="text-sm font-medium text-slate-600">Total de Solicitações</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{kpis.total}</h2>
-          </div>
-          
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center">
-                <Clock className="w-4 h-4 text-amber-600" />
-              </div>
-              <span className="text-sm font-medium text-slate-600">Em Andamento</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{kpis.emAndamento}</h2>
-          </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
+                      <FileText className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Total de Solicitações</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{kpis.total}</h2>
+                </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-rose-50 flex items-center justify-center">
-                <AlertCircle className="w-4 h-4 text-rose-600" />
-              </div>
-              <span className="text-sm font-medium text-slate-600">Aguardando Aprovação</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{kpis.aguardandoAprovacao}</h2>
-          </div>
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center">
+                      <Clock className="w-4 h-4 text-amber-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Em Andamento</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{kpis.emAndamento}</h2>
+                </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-rose-50 flex items-center justify-center">
+                      <AlertCircle className="w-4 h-4 text-rose-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Aguardando Aprovação</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{kpis.aguardandoAprovacao}</h2>
+                </div>
+
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Concluídas</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{kpis.concluidas}</h2>
+                </div>
               </div>
-              <span className="text-sm font-medium text-slate-600">Concluídas</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{kpis.concluidas}</h2>
-          </div>
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Main Content Area */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">

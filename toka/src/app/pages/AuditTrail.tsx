@@ -24,6 +24,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
+import { useFocusMode } from "../context/FocusModeContext";
 
 const ACTION_CONFIG: Record<
   AuditLogEntry["action"],
@@ -70,6 +71,7 @@ function formatTimestamp(ts: string): { date: string; time: string; relative: st
 
 export function AuditTrail() {
   const { getAuditLog } = useCRM();
+  const { focusMode } = useFocusMode();
   const [expandedEntry, setExpandedEntry] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<string>("Todos");
   const [entityTypeFilter, setEntityTypeFilter] = useState<string>("Todos");
@@ -224,39 +226,51 @@ export function AuditTrail() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
-        <button
-          onClick={() => setEntityTypeFilter("Todos")}
-          className={clsx(
-            "p-3 rounded-xl border transition-all text-left",
-            entityTypeFilter === "Todos" ? "bg-primary-50 border-primary-200 ring-2 ring-primary-600/20" : "bg-white border-slate-200 hover:bg-slate-50"
-          )}
-        >
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">{filteredEntries.length}</p>
-        </button>
-        {(["transaction", "contract", "document", "ticket", "deal", "property"] as const).map((type) => {
-          const config = ENTITY_TYPE_LABELS[type];
-          const count = stats.byEntity[type] || 0;
-          return (
-            <button
-              key={type}
-              onClick={() => setEntityTypeFilter(entityTypeFilter === type ? "Todos" : type)}
-              className={clsx(
-                "p-3 rounded-xl border transition-all text-left",
-                entityTypeFilter === type
-                  ? `${config.bg} ${config.border} ring-2 ring-primary-600/20`
-                  : "bg-white border-slate-200 hover:bg-slate-50"
-              )}
-            >
-              <p className={clsx("text-[10px] font-bold uppercase tracking-wider", entityTypeFilter === type ? config.color : "text-slate-500")}>
-                {config.label}
-              </p>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{count}</p>
-            </button>
-          );
-        })}
-      </div>
+      <AnimatePresence>
+        {!focusMode && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+            className="mb-6"
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              <button
+                onClick={() => setEntityTypeFilter("Todos")}
+                className={clsx(
+                  "p-3 rounded-xl border transition-all text-left",
+                  entityTypeFilter === "Todos" ? "bg-primary-50 border-primary-200 ring-2 ring-primary-600/20" : "bg-white border-slate-200 hover:bg-slate-50"
+                )}
+              >
+                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{filteredEntries.length}</p>
+              </button>
+              {(["transaction", "contract", "document", "ticket", "deal", "property"] as const).map((type) => {
+                const config = ENTITY_TYPE_LABELS[type];
+                const count = stats.byEntity[type] || 0;
+                return (
+                  <button
+                    key={type}
+                    onClick={() => setEntityTypeFilter(entityTypeFilter === type ? "Todos" : type)}
+                    className={clsx(
+                      "p-3 rounded-xl border transition-all text-left",
+                      entityTypeFilter === type
+                        ? `${config.bg} ${config.border} ring-2 ring-primary-600/20`
+                        : "bg-white border-slate-200 hover:bg-slate-50"
+                    )}
+                  >
+                    <p className={clsx("text-[10px] font-bold uppercase tracking-wider", entityTypeFilter === type ? config.color : "text-slate-500")}>
+                      {config.label}
+                    </p>
+                    <p className="text-2xl font-bold text-slate-900 mt-1">{count}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6">

@@ -33,10 +33,12 @@ import { toast } from "sonner";
 import { invoiceService } from "../services/invoice.service";
 import { Invoice } from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
+import { useFocusMode } from "../context/FocusModeContext";
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { focusMode } = useFocusMode();
 
   const [contract, setContract] = useState<Contract | null>(null);
   const [deal, setDeal] = useState<any>(null);
@@ -290,44 +292,55 @@ export function ContractDetails() {
         </div>
 
         {/* Quick Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
-                <DollarSign className="w-5 h-5" />
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
+                      <DollarSign className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-sm font-medium text-slate-500">Valor do Negócio</h3>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900">{formatCurrency(contractValue)}</p>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
+                      <Percent className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-sm font-medium text-slate-500">Comissão ({commissionPct}%)</h3>
+                  </div>
+                  <p className="text-2xl font-bold text-slate-900">{formatCurrency(commissionValue)}</p>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
+                      <User className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-sm font-medium text-slate-500">Cliente Principal</h3>
+                  </div>
+                  <p className="text-lg font-bold text-slate-900 truncate">{clientName}</p>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2 bg-purple-50 text-purple-600 rounded-lg">
+                      <Briefcase className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-sm font-medium text-slate-500">Deal ID</h3>
+                  </div>
+                  <p className="text-lg font-bold text-slate-900 truncate" title={contract.deal_id}>{contract.deal_id ? contract.deal_id.substring(0, 8) + '...' : 'N/A'}</p>
+                </div>
               </div>
-              <h3 className="text-sm font-medium text-slate-500">Valor do Negócio</h3>
-            </div>
-            <p className="text-2xl font-bold text-slate-900">{formatCurrency(contractValue)}</p>
-          </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-                <Percent className="w-5 h-5" />
-              </div>
-              <h3 className="text-sm font-medium text-slate-500">Comissão ({commissionPct}%)</h3>
-            </div>
-            <p className="text-2xl font-bold text-slate-900">{formatCurrency(commissionValue)}</p>
-          </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-                <User className="w-5 h-5" />
-              </div>
-              <h3 className="text-sm font-medium text-slate-500">Cliente Principal</h3>
-            </div>
-            <p className="text-lg font-bold text-slate-900 truncate">{clientName}</p>
-          </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-purple-50 text-purple-600 rounded-lg">
-                <Briefcase className="w-5 h-5" />
-              </div>
-              <h3 className="text-sm font-medium text-slate-500">Deal ID</h3>
-            </div>
-            <p className="text-lg font-bold text-slate-900 truncate" title={contract.deal_id}>{contract.deal_id ? contract.deal_id.substring(0, 8) + '...' : 'N/A'}</p>
-          </div>
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Tabs */}
         <div className="flex items-center gap-6 border-b border-slate-200 px-2">

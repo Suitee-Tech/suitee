@@ -20,6 +20,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
+import { useFocusMode } from "../context/FocusModeContext";
 
 const STATUS_MAP: Record<string, string> = {
   'ACTIVE': 'Em Cobrança',
@@ -42,6 +43,7 @@ type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisa
 
 export function Inadimplencia() {
   const { collections, addCollectionAction, updateCollection, processDelinquency } = useCRM();
+  const { focusMode } = useFocusMode();
   const [activeModal, setActiveModal] = useState<ModalState>('none');
   const [selectedItem, setSelectedItem] = useState<DisplayItem | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -293,47 +295,58 @@ export function Inadimplencia() {
 
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
         {/* KPIs */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
-                <AlertCircle className="w-4 h-4 text-slate-600" />
-              </div>
-              <span className="text-sm font-medium text-slate-600">Total em Atraso</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{formatCurrency(inadimplentesData.reduce((s, i) => s + i.valor, 0))}</h2>
-          </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
+                      <AlertCircle className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Total em Atraso</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{formatCurrency(inadimplentesData.reduce((s, i) => s + i.valor, 0))}</h2>
+                </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
-                <Phone className="w-4 h-4 text-slate-600" />
-              </div>
-              <span className="text-sm font-medium text-slate-600">Em Cobrança</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Em Cobrança').length}</h2>
-          </div>
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
+                      <Phone className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Em Cobrança</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Em Cobrança').length}</h2>
+                </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
-                <Shield className="w-4 h-4 text-slate-600" />
-              </div>
-              <span className="text-sm font-medium text-slate-600">Garantias Acionadas</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Garantia Acionada').length}</h2>
-          </div>
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
+                      <Shield className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Garantias Acionadas</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Garantia Acionada').length}</h2>
+                </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
-                <Gavel className="w-4 h-4 text-slate-600" />
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
+                      <Gavel className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-600">Processos Judiciais</span>
+                  </div>
+                  <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Judicial').length}</h2>
+                </div>
               </div>
-              <span className="text-sm font-medium text-slate-600">Processos Judiciais</span>
-            </div>
-            <h2 className="text-3xl font-bold text-slate-900">{inadimplentesData.filter(i => i.status === 'Judicial').length}</h2>
-          </div>
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Main Content Area */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
