@@ -23,7 +23,9 @@ import {
   PanelLeft,
   Crown,
   History,
-  Receipt
+  Receipt,
+  Eye,
+  EyeOff
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -31,6 +33,7 @@ import { Toaster } from "sonner";
 import suiteeLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { useFocusMode } from "../context/FocusModeContext";
 
 export const getMediaUrl = (url: string | null | undefined) => {
   if (!url) return "";
@@ -99,6 +102,7 @@ export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { theme, resolvedMode } = useTheme();
   const { user, logout } = useAuth();
+  const { focusMode, toggleFocusMode } = useFocusMode();
 
   // Sidebar expansion is driven by theme sidebarStyle
   const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
@@ -283,6 +287,18 @@ export function Layout() {
           </div>
 
           <div className="flex items-center gap-4">
+            <button
+              onClick={toggleFocusMode}
+              title="Modo Foco"
+              className={clsx(
+                "relative p-2 rounded-full transition-colors",
+                focusMode
+                  ? "bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400"
+                  : resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
+              )}
+            >
+              {focusMode ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+            </button>
             <button className={clsx(
               "relative p-2 rounded-full transition-colors",
               resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"

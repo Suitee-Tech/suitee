@@ -8,4 +8,5 @@ type UserPreferences struct {
 	DateFormat       string `json:"date_format" bson:"date_format"`
 	SessionTimeout   int    `json:"session_timeout" bson:"session_timeout"`
 	TwoFactorEnabled bool   `json:"two_factor_enabled" bson:"two_factor_enabled"`
+	FocusMode        bool   `json:"focus_mode" bson:"focus_mode"`
 }
