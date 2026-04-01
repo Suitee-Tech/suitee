@@ -1525,7 +1525,7 @@ export function Finance() {
                               onClick={() => {
                                 if (tx._source === 'charge' && tx._chargeId) {
                                   setMarkingPaidChargeId(tx._chargeId);
-                                  setMarkPaidForm({ paid_at: new Date().toISOString().split('T')[0] });
+                                  setMarkPaidForm({ paid_amount: tx.valor, paid_at: new Date().toISOString().split('T')[0], payment_method: 'Pix' });
                                 } else {
                                   openConfirm({
                                     title: 'Confirmar Baixa de Pagamento',

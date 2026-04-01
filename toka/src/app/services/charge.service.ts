@@ -47,6 +47,7 @@ export interface UpdateChargeDTO extends Partial<CreateChargeDTO> {
 export interface MarkPaidDTO {
   payment_method: string;
   paid_amount: number;
+  paid_at?: string;
 }
 
 class ChargeService {
