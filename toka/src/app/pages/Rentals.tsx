@@ -51,6 +51,7 @@ import { NovaCobrancaModal, NovoRepasseModal } from "../components/RentalCreateM
 import { DocumentsTab } from "../components/DocumentsTab";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
+import { useFocusMode } from "../context/FocusModeContext";
 
 // --- RC: ResizeObserver-based chart wrapper (replaces ResponsiveContainer) ---
 function RC({ height, children }: { height: number; children: React.ReactElement }) {
@@ -115,7 +116,8 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 
 export function Rentals() {
   const { contracts, deals, properties, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
-  
+  const { focusMode } = useFocusMode();
+
   // State for filtering
   const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao'>('Todos');
 
@@ -961,20 +963,31 @@ export function Rentals() {
 
           <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
             {/* KPIs */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
-                <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><Calendar className="w-6 h-6 text-slate-500" /></div>
-                <div><p className="text-sm font-medium text-slate-500 mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-slate-900">68</h2></div>
-              </div>
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
-                <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><DollarSign className="w-6 h-6 text-slate-500" /></div>
-                <div><p className="text-sm font-medium text-slate-500 mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-slate-900">R$ 287,5K</h2><span className="text-xs font-bold text-emerald-600 flex items-center"><TrendingUp className="w-3 h-3 mr-0.5" /> 12,3%</span></div></div>
-              </div>
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
-                <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><Clock className="w-6 h-6 text-slate-500" /></div>
-                <div><p className="text-sm font-medium text-slate-500 mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-slate-900">12</h2></div>
-              </div>
-            </div>
+            <AnimatePresence>
+              {!focusMode && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.3, ease: "easeInOut" }}
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
+                      <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><Calendar className="w-6 h-6 text-slate-500" /></div>
+                      <div><p className="text-sm font-medium text-slate-500 mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-slate-900">68</h2></div>
+                    </div>
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
+                      <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><DollarSign className="w-6 h-6 text-slate-500" /></div>
+                      <div><p className="text-sm font-medium text-slate-500 mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-slate-900">R$ 287,5K</h2><span className="text-xs font-bold text-emerald-600 flex items-center"><TrendingUp className="w-3 h-3 mr-0.5" /> 12,3%</span></div></div>
+                    </div>
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
+                      <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-100"><Clock className="w-6 h-6 text-slate-500" /></div>
+                      <div><p className="text-sm font-medium text-slate-500 mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-slate-900">12</h2></div>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* List */}
             <div className="space-y-4">
