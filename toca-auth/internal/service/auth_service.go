@@ -737,6 +737,7 @@ func (s *AuthService) GetPreferences(ctx context.Context, accountID string) (*pr
 			DateFormat:       "DD/MM/YYYY",
 			SessionTimeout:   30,
 			TwoFactorEnabled: false,
+			FocusMode:        false,
 		}, nil
 	}
 	return prefs, nil

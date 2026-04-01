@@ -10,6 +10,7 @@ export interface UserPreferences {
   date_format: string;
   session_timeout: number;
   two_factor_enabled: boolean;
+  focus_mode: boolean;
 }
 
 export interface UpdateProfileDTO {
