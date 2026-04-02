@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { brokerService } from "../services/broker.service";
+import { leadService } from "../services/lead.service";
 import { 
   Users, 
   Clock, 
@@ -30,16 +31,25 @@ import { motion, AnimatePresence } from "motion/react";
 import { QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { useCRM } from "../context/CRMContext";
+import { useWebSocket } from "../hooks/useWebSocket";
+import { getWsUrl } from "../services/api";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
 type TabState = 'geral' | 'regras' | 'historico' | 'qualificacao' | 'aovivo';
 
 export function LeadRoulette() {
-  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents } = useCRM();
+  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents } = useCRM();
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
   const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
   const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
+  const [stagePoolsJson, setStagePoolsJson] = useState<string>('{}');
+  const [stagePoolsError, setStagePoolsError] = useState<string>('');
+
+  const [simCount, setSimCount] = useState<number>(10);
+  const [simStage, setSimStage] = useState<string>('NEW');
+  const [simPersist, setSimPersist] = useState<boolean>(false);
+  const [simResult, setSimResult] = useState<any | null>(null);
 
   // Broker display state — loaded from API and enriched with roulette status
   const [brokers, setBrokers] = useState<{ id: string; name: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
@@ -69,54 +79,79 @@ export function LeadRoulette() {
     })));
   }, [activeRouletteAgents]);
 
+  // Carrega stage_broker_pools quando abrir a aba de regras
+  useEffect(() => {
+    if (activeTab !== 'regras') return;
+    leadService.getRouletteConfig()
+      .then((cfg: any) => {
+        const pools = (cfg as any)?.stage_broker_pools || {};
+        setStagePoolsJson(JSON.stringify(pools, null, 2));
+        setStagePoolsError('');
+      })
+      .catch(() => {
+        setStagePoolsJson('{}');
+        setStagePoolsError('');
+      });
+  }, [activeTab]);
+
   const [liveFeed, setLiveFeed] = useState<any[]>([]);
   const leadCounterRef = useRef(0);
 
-  // Simulation Effect
-  React.useEffect(() => {
-    if (!isRouletteEnabled) return;
-    
-    const names = ['Mariana Silva', 'João Pedro', 'Fernanda Lima', 'Lucas Alves', 'Amanda Costa', 'Rafael Souza', 'Empresa Tech', 'Construtora Beta'];
-    const intents = ['Compra - Alto Padrão', 'Locação - Comercial', 'Venda - Médio Padrão', 'Compra - Galpão', 'Investimento'];
+  // Tempo real: recebe eventos do WebSocket (toca-comm) e atualiza feed sem refresh
+  const wsUrl = getWsUrl();
+  const { setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem('token'));
 
-    const interval = setInterval(() => {
-      // Simulate random lead arrival (roughly 60% chance every 3.5s)
-      if (Math.random() > 0.4) {
-        setBrokers(prev => {
-          const onlineBrokers = prev.filter(b => b.status === 'online');
-          const otherBrokers = prev.filter(b => b.status !== 'online');
-          
-          if (onlineBrokers.length === 0) return prev; // No active brokers
+  useEffect(() => {
+    setMessageHandler((event) => {
+      if (event.type === 'lead_assigned') {
+        const leadId = event.payload?.lead_id as string | undefined;
+        const brokerId = event.payload?.broker_id as string | undefined;
+        const status = event.payload?.status as string | undefined;
+        if (!leadId || !brokerId) return;
 
-          const nextBroker = onlineBrokers[0];
-          
-          // Generate new lead with unique key
-          leadCounterRef.current += 1;
-          const uniqueKey = `lead-${Date.now()}-${leadCounterRef.current}`;
-          const newLead = {
-            id: `LD-${Math.floor(1000 + Math.random() * 9000)}`,
-            uniqueKey,
-            name: names[Math.floor(Math.random() * names.length)],
-            intent: intents[Math.floor(Math.random() * intents.length)],
-            broker: nextBroker.name,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-          };
+        const leadObj = leads.find(l => l.id === leadId);
+        const brokerObj = agents.find(a => a.id === brokerId);
 
-          // Update Feed (mantém um histórico maior para permitir o scroll)
-          setLiveFeed(curr => [newLead, ...curr].slice(0, 100));
-
-          // Rotate broker to bottom and increase load
-          const updatedBroker = { ...nextBroker, load: nextBroker.load + 1, lastAssigned: 'Agora' };
-          const rotatedOnline = [...onlineBrokers.slice(1), updatedBroker];
-
-          // Return combined list, keeping their original relative orders (online first, then paused/offline)
-          return [...rotatedOnline, ...otherBrokers];
-        });
+        leadCounterRef.current += 1;
+        const uniqueKey = `lead-assigned-${Date.now()}-${leadCounterRef.current}`;
+        setLiveFeed(curr => [{
+          id: leadObj?.displayId || leadId.slice(0, 8),
+          uniqueKey,
+          name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
+          intent: leadObj?.property || '—',
+          broker: brokerObj?.name || brokerId.slice(0, 6),
+          status: status || '',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        }, ...curr].slice(0, 100));
       }
-    }, 3500);
+    });
+  }, [setMessageHandler, leads, agents]);
 
-    return () => clearInterval(interval);
-  }, [isRouletteEnabled]);
+  // Histórico real (backend)
+  useEffect(() => {
+    if (activeTab !== 'historico') return;
+    leadService.getRouletteHistory({ limit: 50, offset: 0 })
+      .then((res: any) => {
+        const items = (res as any)?.items || (res as any)?.data?.items || [];
+        const mapped: RouletteHistory[] = (items || []).map((h: any) => {
+          const leadObj = leads.find(l => l.id === h.lead_id);
+          const brokerObj = agents.find(a => a.id === h.to_broker_id);
+          const reason = String(h.reason || '');
+          const isSla = reason.startsWith('sla:');
+          return {
+            id: h.id,
+            lead: leadObj?.name || `Lead ${String(h.lead_id || '').slice(0, 6)}`,
+            intent: leadObj?.property || h.stage || '—',
+            broker: brokerObj?.name || String(h.to_broker_id || '').slice(0, 6),
+            status: isSla ? 'redirecionado' : 'aceito',
+            time: h.created_at ? new Date(h.created_at).toLocaleString() : '',
+            sla: isSla ? 'Expirado' : 'OK'
+          };
+        });
+        setHistoryData(mapped);
+      })
+      .catch(() => setHistoryData([]));
+  }, [activeTab, leads, agents]);
 
   const toggleBrokerStatus = (brokerId: string, currentStatus: string) => {
     if (currentStatus === 'paused') {
@@ -533,6 +568,102 @@ export function LeadRoulette() {
           {activeTab === 'regras' && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
               <SLARulesConfig />
+
+              {/* Pools por etapa (fonte única de verdade no CRM) */}
+              <div className="mt-6 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-200 bg-slate-50/50">
+                  <h3 className="text-base font-bold text-slate-900">Pools por etapa (esteira)</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Configure <span className="font-mono">stage_broker_pools</span> por status do lead (ex.: NEW, QUALIFIED).
+                    Se um status não estiver configurado, cai no <span className="font-mono">active_brokers</span>.
+                  </p>
+                </div>
+                <div className="p-4 space-y-3">
+                  <textarea
+                    value={stagePoolsJson}
+                    onChange={(e) => setStagePoolsJson(e.target.value)}
+                    className="w-full min-h-[180px] font-mono text-xs bg-slate-900 text-slate-100 rounded-xl p-3 border border-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+                    spellCheck={false}
+                  />
+                  {stagePoolsError && (
+                    <div className="text-xs font-bold text-rose-600">{stagePoolsError}</div>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => {
+                        try {
+                          const parsed = JSON.parse(stagePoolsJson || '{}');
+                          setStagePoolsError('');
+                          await leadService.updateRouletteConfig({ stage_broker_pools: parsed });
+                        } catch (e: any) {
+                          setStagePoolsError('JSON inválido em stage_broker_pools');
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors"
+                    >
+                      Salvar pools
+                    </button>
+                    <button
+                      onClick={async () => {
+                        const cfg = await leadService.getRouletteConfig();
+                        const pools = (cfg as any)?.stage_broker_pools || {};
+                        setStagePoolsJson(JSON.stringify(pools, null, 2));
+                        setStagePoolsError('');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors"
+                    >
+                      Recarregar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Simulador */}
+              <div className="mt-6 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-200 bg-slate-50/50">
+                  <h3 className="text-base font-bold text-slate-900">Simular distribuição (N leads)</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Útil para validar regras. Com <span className="font-mono">persist=true</span>, o ponteiro avança como se leads reais tivessem entrado.
+                  </p>
+                </div>
+                <div className="p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <div className="flex-1">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Stage</label>
+                      <input value={simStage} onChange={(e) => setSimStage(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    </div>
+                    <div className="w-full sm:w-40">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Quantidade</label>
+                      <input type="number" min={1} value={simCount} onChange={(e) => setSimCount(parseInt(e.target.value || '1', 10))} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                    </div>
+                    <div className="w-full sm:w-40 flex items-end">
+                      <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                        <input type="checkbox" checked={simPersist} onChange={(e) => setSimPersist(e.target.checked)} />
+                        persist
+                      </label>
+                    </div>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const r = await leadService.simulateRoulette({ count: simCount, stage: simStage, persist: simPersist });
+                        setSimResult(r);
+                      } catch {
+                        setSimResult(null);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
+                  >
+                    Rodar simulação
+                  </button>
+
+                  {simResult && (
+                    <pre className="text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 overflow-x-auto">
+{JSON.stringify(simResult, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              </div>
             </motion.div>
           )}
 

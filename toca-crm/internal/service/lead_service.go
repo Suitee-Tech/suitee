@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
+	"github.com/google/uuid"
 )
 
 // LeadCreatedEvent is published when a new lead is created
@@ -40,13 +43,23 @@ func (e LeadStatusChangedEvent) Payload() interface{} { return e }
 type LeadService struct {
 	repo         *mongodb.LeadRepository
 	rouletteRepo *mongodb.RouletteRepository
+	historyRepo  *mongodb.RouletteHistoryRepository
+	brokerRepo   *mongodb.BrokerRepository
 	eventBus     events.EventBus
 }
 
-func NewLeadService(repo *mongodb.LeadRepository, rouletteRepo *mongodb.RouletteRepository, eventBus events.EventBus) *LeadService {
+func NewLeadService(
+	repo *mongodb.LeadRepository,
+	rouletteRepo *mongodb.RouletteRepository,
+	historyRepo *mongodb.RouletteHistoryRepository,
+	brokerRepo *mongodb.BrokerRepository,
+	eventBus events.EventBus,
+) *LeadService {
 	return &LeadService{
 		repo:         repo,
 		rouletteRepo: rouletteRepo,
+		historyRepo:  historyRepo,
+		brokerRepo:   brokerRepo,
 		eventBus:     eventBus,
 	}
 }
@@ -217,12 +230,7 @@ func (s *LeadService) SimulateRoulette(ctx context.Context, tenantID string, sta
 	}
 
 	// Determina o pool pela esteira (por status/stage), com fallback para active_brokers
-	pool := cfg.ActiveBrokers
-	if stage != "" && cfg.StageBrokerPools != nil {
-		if p, ok := cfg.StageBrokerPools[stage]; ok && len(p) > 0 {
-			pool = p
-		}
-	}
+	pool := s.poolForStage(cfg, stage)
 
 	res := &RouletteSimulationResult{
 		TenantID: tenantID,
@@ -237,40 +245,221 @@ func (s *LeadService) SimulateRoulette(ctx context.Context, tenantID string, sta
 		return res, nil
 	}
 
+	// Carrega brokers/carga para simulação respeitar elegibilidade/capacidade
+	brokerMap, err := s.brokerRepo.GetByIDs(ctx, tenantID, pool)
+	if err != nil {
+		return nil, err
+	}
+	loads, err := s.repo.GetActiveLeadCountsByBroker(ctx, tenantID, pool)
+	if err != nil {
+		return nil, err
+	}
+	eligible := func(brokerID string) bool {
+		b, ok := brokerMap[brokerID]
+		if !ok || b == nil || !b.Active {
+			return false
+		}
+		if cfg.AutoCapLimit && b.MaxActiveLeads > 0 && loads[brokerID] >= b.MaxActiveLeads {
+			return false
+		}
+		return true
+	}
+
 	if persist {
 		for i := 0; i < count; i++ {
-			brokerID, err := s.rouletteRepo.NextBroker(ctx, tenantID, stage)
-			if err != nil {
-				return nil, err
+			var chosen string
+			for attempt := 0; attempt < 5; attempt++ {
+				cfg2, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+				if err != nil {
+					return nil, err
+				}
+				chosen, idx, _, err := s.pickBroker(ctx, tenantID, cfg2, stage, "")
+				if err != nil {
+					return nil, err
+				}
+				if chosen == "" || idx < 0 {
+					break
+				}
+				expected := s.currentIndex(cfg2, stage)
+				ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, stage, expected, idx)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					break
+				}
 			}
-			if brokerID == "" {
+			if chosen == "" {
 				break
 			}
-			res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: brokerID})
+			res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: chosen})
 		}
 		return res, nil
 	}
 
-	// Dry-run: calcula localmente sem persistir
-	lastIdx := cfg.LastIndex
-	if stage != "" {
-		if cfg.StageLastIndex != nil {
-			if v, ok := cfg.StageLastIndex[stage]; ok {
-				lastIdx = v
-			} else {
-				lastIdx = -1
-			}
-		} else {
-			lastIdx = -1
-		}
-	}
-
+	// Dry-run: calcula localmente sem persistir, movendo ponteiro e simulando incremento de carga
+	lastIdx := s.currentIndex(cfg, stage)
 	for i := 0; i < count; i++ {
-		nextIndex := (lastIdx + 1 + i) % len(pool)
-		res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: pool[nextIndex]})
+		chosenID := ""
+		chosenIdx := -1
+
+		if cfg.DistMethod == "" || cfg.DistMethod == lead.DistMethodSequential {
+			for step := 1; step <= len(pool); step++ {
+				idx := (lastIdx + step) % len(pool)
+				if eligible(pool[idx]) {
+					chosenID = pool[idx]
+					chosenIdx = idx
+					break
+				}
+			}
+		} else if cfg.DistMethod == lead.DistMethodLoadBalance {
+			bestLoad := int(^uint(0) >> 1)
+			for step := 1; step <= len(pool); step++ {
+				idx := (lastIdx + step) % len(pool)
+				id := pool[idx]
+				if !eligible(id) {
+					continue
+				}
+				if loads[id] < bestLoad {
+					bestLoad = loads[id]
+					chosenID = id
+					chosenIdx = idx
+				}
+			}
+		}
+
+		if chosenID == "" || chosenIdx < 0 {
+			break
+		}
+		res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: chosenID})
+		// avança ponteiro e simula aumento de carga
+		lastIdx = chosenIdx
+		loads[chosenID] = loads[chosenID] + 1
 	}
 
 	return res, nil
+}
+
+func (s *LeadService) poolForStage(cfg *lead.RouletteConfig, stage string) []string {
+	if cfg == nil {
+		return nil
+	}
+	if stage != "" && cfg.StageBrokerPools != nil {
+		if p, ok := cfg.StageBrokerPools[stage]; ok && len(p) > 0 {
+			// Regra de elegibilidade: o pool da etapa não pode “furar” o active_brokers.
+			allowed := map[string]struct{}{}
+			for _, id := range cfg.ActiveBrokers {
+				allowed[id] = struct{}{}
+			}
+			out := make([]string, 0, len(p))
+			for _, id := range p {
+				if _, ok := allowed[id]; ok {
+					out = append(out, id)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	return cfg.ActiveBrokers
+}
+
+func (s *LeadService) currentIndex(cfg *lead.RouletteConfig, stage string) int {
+	if cfg == nil {
+		return -1
+	}
+	if stage != "" && cfg.StageLastIndex != nil {
+		if v, ok := cfg.StageLastIndex[stage]; ok {
+			return v
+		}
+		return -1
+	}
+	return cfg.LastIndex
+}
+
+// pickBroker é a implementação real de seleção considerando elegibilidade (broker.active + pool + capacidade).
+func (s *LeadService) pickBroker(ctx context.Context, tenantID string, cfg *lead.RouletteConfig, stage string, excludeBrokerID string) (string, int, lead.DistMethod, error) {
+	if cfg == nil || !cfg.Enabled {
+		return "", -1, "", nil
+	}
+
+	pool := s.poolForStage(cfg, stage)
+	if len(pool) == 0 {
+		return "", -1, cfg.DistMethod, nil
+	}
+
+	// Carrega brokers e cargas
+	brokerMap, err := s.brokerRepo.GetByIDs(ctx, tenantID, pool)
+	if err != nil {
+		return "", -1, cfg.DistMethod, err
+	}
+	loads, err := s.repo.GetActiveLeadCountsByBroker(ctx, tenantID, pool)
+	if err != nil {
+		return "", -1, cfg.DistMethod, err
+	}
+
+	eligible := func(brokerID string) bool {
+		if brokerID == "" {
+			return false
+		}
+		if excludeBrokerID != "" && brokerID == excludeBrokerID {
+			return false
+		}
+		b, ok := brokerMap[brokerID]
+		if !ok || b == nil || !b.Active {
+			return false
+		}
+		if cfg.AutoCapLimit && b.MaxActiveLeads > 0 {
+			if loads[brokerID] >= b.MaxActiveLeads {
+				return false
+			}
+		}
+		return true
+	}
+
+	start := s.currentIndex(cfg, stage)
+
+	// Sequential: pega o próximo elegível na ordem.
+	if cfg.DistMethod == "" || cfg.DistMethod == lead.DistMethodSequential {
+		for i := 1; i <= len(pool); i++ {
+			idx := (start + i) % len(pool)
+			if eligible(pool[idx]) {
+				return pool[idx], idx, lead.DistMethodSequential, nil
+			}
+		}
+		return "", -1, lead.DistMethodSequential, nil
+	}
+
+	// Load-balance: escolhe o menor load, com desempate pela ordem de varredura a partir do ponteiro.
+	if cfg.DistMethod == lead.DistMethodLoadBalance {
+		bestID := ""
+		bestIdx := -1
+		bestLoad := int(^uint(0) >> 1) // max int
+		for i := 1; i <= len(pool); i++ {
+			idx := (start + i) % len(pool)
+			id := pool[idx]
+			if !eligible(id) {
+				continue
+			}
+			l := loads[id]
+			if l < bestLoad {
+				bestLoad = l
+				bestID = id
+				bestIdx = idx
+			}
+		}
+		return bestID, bestIdx, lead.DistMethodLoadBalance, nil
+	}
+
+	// Outros métodos ainda não suportados no backend (mantemos fallback previsível).
+	for i := 1; i <= len(pool); i++ {
+		idx := (start + i) % len(pool)
+		if eligible(pool[idx]) {
+			return pool[idx], idx, lead.DistMethodSequential, nil
+		}
+	}
+	return "", -1, lead.DistMethodSequential, nil
 }
 
 // LeadAssignedEvent é publicado após a atribuição automática via roleta (para notificação/auditoria entre serviços).
@@ -326,9 +515,38 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 		status = string(lead.LeadStatusNew)
 	}
 
-	brokerID, err := s.rouletteRepo.NextBroker(ctx, tenantID, status)
-	if err != nil || brokerID == "" {
-		return err
+	// Seleção com CAS do ponteiro para evitar concorrência quebrar o round-robin.
+	var brokerID string
+	var method lead.DistMethod
+	for attempt := 0; attempt < 5; attempt++ {
+		cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		if !cfg.Enabled {
+			return nil
+		}
+
+		brokerID, idx, m, err := s.pickBroker(ctx, tenantID, cfg, status, "")
+		if err != nil {
+			return err
+		}
+		if brokerID == "" || idx < 0 {
+			return nil
+		}
+
+		expected := s.currentIndex(cfg, status)
+		ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, status, expected, idx)
+		if err != nil {
+			return err
+		}
+		if ok {
+			method = m
+			break
+		}
+	}
+	if brokerID == "" {
+		return nil
 	}
 
 	assignedNow, err := s.repo.AssignBrokerIfUnassigned(ctx, leadID, tenantID, brokerID, "Atribuído automaticamente via roleta (round-robin)")
@@ -339,17 +557,156 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 		return nil
 	}
 
+	// Salva auditoria (fonte única de verdade)
+	if s.historyRepo != nil {
+		_ = s.historyRepo.Create(ctx, &lead.RouletteHistory{
+			ID:         uuid.New().String(),
+			TenantID:   tenantID,
+			LeadID:     leadID,
+			ToBrokerID: brokerID,
+			Stage:      status,
+			Method:     string(method),
+			Reason:     "lead.created",
+			CreatedAt:  time.Now(),
+		})
+	}
+
 	// Publica lead.assigned para outros microsserviços (ex.: notificações)
 	if s.eventBus != nil {
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
 		_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
 			LeadID:    leadID,
 			TenantID:  tenantID,
 			BrokerID:  brokerID,
 			Status:    status,
-			Method:    "round_robin",
+			Method:    string(method),
 			Timestamp: time.Now(),
 		})
 	}
 
 	return nil
+}
+
+// RunSLAWorker executa verificações periódicas de SLA e redireciona leads quando configurado.
+// MVP: suporta apenas Actions.RedirectNext (demais ações podem ser implementadas via eventos).
+func (s *LeadService) RunSLAWorker() {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		ctx := context.Background()
+
+		tenantIDs, err := s.rouletteRepo.ListEnabledTenantIDs(ctx)
+		if err != nil {
+			continue
+		}
+
+		for _, tenantID := range tenantIDs {
+			cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+			if err != nil || cfg == nil || !cfg.Enabled {
+				continue
+			}
+			if len(cfg.SLATiers) == 0 {
+				continue
+			}
+
+			for _, tier := range cfg.SLATiers {
+				if tier.TimeLimitMin <= 0 || tier.MaxRetries <= 0 {
+					continue
+				}
+				if !tier.Actions.RedirectNext {
+					continue
+				}
+				if len(tier.AppliesTo) == 0 {
+					continue
+				}
+
+				cutoff := time.Now().Add(-time.Duration(tier.TimeLimitMin) * time.Minute)
+				leads, err := s.repo.ListForSLARedirect(ctx, tenantID, tier.AppliesTo, tier.ID, tier.MaxRetries, cutoff, 50)
+				if err != nil || len(leads) == 0 {
+					continue
+				}
+
+				for _, l := range leads {
+					if l == nil || l.ID == "" || l.AssignedBrokerID == "" {
+						continue
+					}
+					stage := string(l.Status)
+
+					// Seleciona novo broker excluindo o atual
+					var newBrokerID string
+					var method lead.DistMethod
+					for attempt := 0; attempt < 5; attempt++ {
+						cfg2, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+						if err != nil || cfg2 == nil || !cfg2.Enabled {
+							break
+						}
+						newBrokerID, idx, m, err := s.pickBroker(ctx, tenantID, cfg2, stage, l.AssignedBrokerID)
+						if err != nil {
+							break
+						}
+						if newBrokerID == "" || idx < 0 {
+							break
+						}
+
+						expected := s.currentIndex(cfg2, stage)
+						ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, stage, expected, idx)
+						if err != nil {
+							break
+						}
+						if ok {
+							method = m
+							break
+						}
+					}
+
+					if newBrokerID == "" || newBrokerID == l.AssignedBrokerID {
+						continue
+					}
+
+					// Atualiza lead se ainda estiver com o broker esperado (evita corrida)
+					ok, err := s.repo.ReassignBrokerIfCurrent(
+						ctx,
+						l.ID,
+						tenantID,
+						l.AssignedBrokerID,
+						newBrokerID,
+						tier.ID,
+						fmt.Sprintf("SLA excedido (%s): redirecionado automaticamente", tier.Name),
+					)
+					if err != nil || !ok {
+						continue
+					}
+
+					// Auditoria
+					if s.historyRepo != nil {
+						_ = s.historyRepo.Create(ctx, &lead.RouletteHistory{
+							ID:           uuid.New().String(),
+							TenantID:     tenantID,
+							LeadID:       l.ID,
+							FromBrokerID: l.AssignedBrokerID,
+							ToBrokerID:   newBrokerID,
+							Stage:        stage,
+							Method:       string(method),
+							Reason:       "sla:" + tier.ID,
+							CreatedAt:    time.Now(),
+						})
+					}
+
+					// Evento para frontend/comm
+					if s.eventBus != nil {
+						evCtx := pkgctx.WithTenantID(ctx, tenantID)
+						_ = s.eventBus.Publish(evCtx, LeadAssignedEvent{
+							LeadID:    l.ID,
+							TenantID:  tenantID,
+							BrokerID:  newBrokerID,
+							Status:    stage,
+							Method:    string(method),
+							Timestamp: time.Now(),
+						})
+					}
+				}
+			}
+		}
+	}
 }

@@ -79,6 +79,83 @@ func (r *RouletteRepository) getPool(config *lead.RouletteConfig, stage string) 
 	return config.ActiveBrokers
 }
 
+func (r *RouletteRepository) getCurrentIndex(config *lead.RouletteConfig, stage string) int {
+	if config == nil {
+		return -1
+	}
+	if stage != "" {
+		if config.StageLastIndex != nil {
+			if v, ok := config.StageLastIndex[stage]; ok {
+				return v
+			}
+		}
+		return -1
+	}
+	return config.LastIndex
+}
+
+// SetIndexCAS atualiza o ponteiro (last_index ou stage_last_index.<stage>) de forma otimista.
+// Retorna true quando conseguiu atualizar; false quando o ponteiro mudou e é necessário retry.
+func (r *RouletteRepository) SetIndexCAS(ctx context.Context, tenantID string, stage string, expected int, next int) (bool, error) {
+	now := time.Now()
+
+	filter := bson.M{"tenant_id": tenantID}
+	set := bson.M{"updated_at": now}
+
+	if stage != "" {
+		field := fmt.Sprintf("stage_last_index.%s", stage)
+		// Se expected=-1, aceitamos campo inexistente OU = -1
+		if expected == -1 {
+			filter["$or"] = []bson.M{
+				{field: bson.M{"$exists": false}},
+				{field: -1},
+			}
+		} else {
+			filter[field] = expected
+		}
+		set[field] = next
+	} else {
+		if expected == -1 {
+			filter["$or"] = []bson.M{
+				{"last_index": bson.M{"$exists": false}},
+				{"last_index": -1},
+			}
+		} else {
+			filter["last_index"] = expected
+		}
+		set["last_index"] = next
+	}
+
+	res, err := r.collection.UpdateOne(ctx, filter, bson.M{"$set": set})
+	if err != nil {
+		return false, err
+	}
+	return res.MatchedCount == 1, nil
+}
+
+func (r *RouletteRepository) ListEnabledTenantIDs(ctx context.Context) ([]string, error) {
+	cursor, err := r.collection.Find(ctx, bson.M{"enabled": true}, options.Find().SetProjection(bson.M{"tenant_id": 1}))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var docs []struct {
+		TenantID string `bson:"tenant_id"`
+	}
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+
+	out := make([]string, 0, len(docs))
+	for _, d := range docs {
+		if d.TenantID != "" {
+			out = append(out, d.TenantID)
+		}
+	}
+	return out, nil
+}
+
 // NextBroker retorna o próximo corretor no round-robin.
 // stage é tipicamente o status do lead (ex.: "NEW", "QUALIFIED"...).
 func (r *RouletteRepository) NextBroker(ctx context.Context, tenantID string, stage string) (string, error) {
@@ -97,48 +174,20 @@ func (r *RouletteRepository) NextBroker(ctx context.Context, tenantID string, st
 			return "", nil
 		}
 
-		if config.StageLastIndex == nil {
-			config.StageLastIndex = map[string]int{}
-		}
-
 		pool := r.getPool(&config, stage)
 		if len(pool) == 0 {
 			return "", nil
 		}
 
-		// Índice atual (por etapa, se aplicável)
-		currentIndex := config.LastIndex
-		filter := bson.M{"tenant_id": tenantID, "last_index": currentIndex}
-		updateSet := bson.M{"last_index": currentIndex, "updated_at": time.Now()}
-
-		if stage != "" {
-			// Para etapa, usa stage_last_index.<stage> como estado.
-			if v, ok := config.StageLastIndex[stage]; ok {
-				currentIndex = v
-				filter = bson.M{"tenant_id": tenantID, fmt.Sprintf("stage_last_index.%s", stage): currentIndex}
-			} else {
-				// Se não existir ainda, consideramos -1 (primeira alocação)
-				currentIndex = -1
-				filter = bson.M{"tenant_id": tenantID, fmt.Sprintf("stage_last_index.%s", stage): bson.M{"$exists": false}}
-			}
-			updateSet = bson.M{fmt.Sprintf("stage_last_index.%s", stage): currentIndex, "updated_at": time.Now()}
-		}
-
+		currentIndex := r.getCurrentIndex(&config, stage)
 		nextIndex := (currentIndex + 1) % len(pool)
 		brokerID := pool[nextIndex]
 
-		// Atualiza com compare-and-set: só atualiza se o índice ainda for o mesmo
-		if stage != "" {
-			updateSet[fmt.Sprintf("stage_last_index.%s", stage)] = nextIndex
-		} else {
-			updateSet["last_index"] = nextIndex
-		}
-
-		res, err := r.collection.UpdateOne(ctx, filter, bson.M{"$set": updateSet})
+		ok, err := r.SetIndexCAS(ctx, tenantID, stage, currentIndex, nextIndex)
 		if err != nil {
 			return "", err
 		}
-		if res.MatchedCount == 1 {
+		if ok {
 			return brokerID, nil
 		}
 
