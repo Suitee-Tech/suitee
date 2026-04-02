@@ -218,3 +218,130 @@ func (r *LeadRepository) GetStats(ctx context.Context, tenantID string) (int64, 
 
 	return total, byStatus, conversionRate, nil
 }
+
+// GetActiveLeadCountsByBroker retorna a carga (qtd de leads "ativos") por broker_id.
+// Considera ativos aqueles que NÃO estão em status terminal (CONVERTED/LOST).
+func (r *LeadRepository) GetActiveLeadCountsByBroker(ctx context.Context, tenantID string, brokerIDs []string) (map[string]int, error) {
+	if len(brokerIDs) == 0 {
+		return map[string]int{}, nil
+	}
+
+	match := bson.M{
+		"tenant_id": tenantID,
+		"assigned_broker_id": bson.M{"$in": brokerIDs},
+		"status": bson.M{"$nin": []string{"CONVERTED", "LOST"}},
+	}
+
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: match}},
+		{{Key: "$group", Value: bson.M{
+			"_id":   "$assigned_broker_id",
+			"count": bson.M{"$sum": 1},
+		}}},
+	}
+
+	cursor, err := r.collection.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var results []struct {
+		BrokerID string `bson:"_id"`
+		Count    int    `bson:"count"`
+	}
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]int, len(brokerIDs))
+	for _, bid := range brokerIDs {
+		out[bid] = 0
+	}
+	for _, r := range results {
+		out[r.BrokerID] = r.Count
+	}
+	return out, nil
+}
+
+// ListForSLARedirect encontra leads que excederam o SLA e ainda podem ser redirecionados (por retries).
+func (r *LeadRepository) ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, tierID string, maxRetries int, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+
+	filter := bson.M{
+		"tenant_id":          tenantID,
+		"assigned_broker_id": bson.M{"$ne": ""},
+		"status":             bson.M{"$in": statuses},
+		"$or": []bson.M{
+			{"last_interaction": bson.M{"$lte": cutoff}},
+			{"last_interaction": bson.M{"$exists": false}, "created_at": bson.M{"$lte": cutoff}},
+		},
+	}
+
+	// sla_retries.<tierID> < maxRetries  OR inexistente
+	retriesField := fmt.Sprintf("sla_retries.%s", tierID)
+	filter["$and"] = []bson.M{
+		{
+			"$or": []bson.M{
+				{retriesField: bson.M{"$lt": maxRetries}},
+				{retriesField: bson.M{"$exists": false}},
+			},
+		},
+	}
+
+	opts := options.Find().SetLimit(limit).SetSort(bson.M{"created_at": 1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	out := make([]*lead.Lead, 0)
+	if err := cursor.All(ctx, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ReassignBrokerIfCurrent faz o redirecionamento somente se o lead ainda estiver atribuído ao broker esperado.
+func (r *LeadRepository) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
+	now := time.Now()
+
+	hist := lead.LeadHistory{
+		ID:        uuid.New().String(),
+		LeadID:    leadID,
+		Action:    lead.LeadActionAssigned,
+		Timestamp: now,
+		Details:   details,
+	}
+
+	filter := bson.M{
+		"_id":                leadID,
+		"tenant_id":          tenantID,
+		"assigned_broker_id": expectedBrokerID,
+	}
+
+	update := bson.M{
+		"$set": bson.M{
+			"assigned_broker_id": newBrokerID,
+			"updated_at":         now,
+		},
+		"$push": bson.M{
+			"history": hist,
+		},
+	}
+
+	if tierID != "" {
+		update["$inc"] = bson.M{
+			fmt.Sprintf("sla_retries.%s", tierID): 1,
+		}
+	}
+
+	res, err := r.collection.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return false, err
+	}
+	return res.ModifiedCount > 0, nil
+}

@@ -17,10 +17,12 @@ func NewBrokerHandler(repo *mongodb.BrokerRepository) *BrokerHandler {
 }
 
 type CreateBrokerRequest struct {
-	Name   string `json:"name" binding:"required"`
-	Role   string `json:"role" binding:"required"`
-	Email  string `json:"email,omitempty"`
-	Avatar string `json:"avatar,omitempty"`
+	Name           string `json:"name" binding:"required"`
+	Role           string `json:"role" binding:"required"`
+	Email          string `json:"email,omitempty"`
+	Avatar         string `json:"avatar,omitempty"`
+	Active         *bool  `json:"active,omitempty"`
+	MaxActiveLeads *int   `json:"max_active_leads,omitempty"`
 }
 
 func (h *BrokerHandler) Create(c *gin.Context) {
@@ -38,6 +40,12 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 
 	b := broker.New(req.Name, req.Role, req.Email, tenantID)
 	b.Avatar = req.Avatar
+	if req.Active != nil {
+		b.Active = *req.Active
+	}
+	if req.MaxActiveLeads != nil {
+		b.MaxActiveLeads = *req.MaxActiveLeads
+	}
 
 	if err := h.repo.Create(c.Request.Context(), b); err != nil {
 		response.InternalServerError(c, err.Error())
@@ -109,6 +117,12 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	}
 	if req.Avatar != "" {
 		existing.Avatar = req.Avatar
+	}
+	if req.Active != nil {
+		existing.Active = *req.Active
+	}
+	if req.MaxActiveLeads != nil {
+		existing.MaxActiveLeads = *req.MaxActiveLeads
 	}
 
 	if err := h.repo.Update(c.Request.Context(), existing); err != nil {

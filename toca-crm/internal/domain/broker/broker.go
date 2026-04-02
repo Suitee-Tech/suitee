@@ -13,6 +13,9 @@ type Broker struct {
 	Email     string    `json:"email,omitempty" bson:"email,omitempty"`
 	Avatar    string    `json:"avatar,omitempty" bson:"avatar,omitempty"`
 	Active    bool      `json:"active" bson:"active"`
+	// MaxActiveLeads define a capacidade máxima de leads "ativos" atribuídos ao corretor.
+	// 0 = sem limite (recomendado para não bloquear distribuição por engano).
+	MaxActiveLeads int `json:"max_active_leads,omitempty" bson:"max_active_leads,omitempty"`
 	TenantID  string    `json:"tenant_id" bson:"tenant_id"`
 	CreatedAt time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
