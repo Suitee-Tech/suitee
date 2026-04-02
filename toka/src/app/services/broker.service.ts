@@ -7,6 +7,7 @@ export interface BrokerDTO {
   email?: string;
   avatar?: string;
   active: boolean;
+  max_active_leads?: number;
   tenant_id: string;
   created_at: string;
   updated_at: string;
@@ -17,6 +18,8 @@ export interface CreateBrokerDTO {
   role: string;
   email?: string;
   avatar?: string;
+  active?: boolean;
+  max_active_leads?: number;
 }
 
 export interface UpdateBrokerDTO {
@@ -24,6 +27,8 @@ export interface UpdateBrokerDTO {
   role?: string;
   email?: string;
   avatar?: string;
+  active?: boolean;
+  max_active_leads?: number;
 }
 
 class BrokerService {
