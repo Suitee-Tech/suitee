@@ -64,6 +64,7 @@ import { brokerService } from "../services/broker.service";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
+import { getWsUrl, toGatewayUrl } from "../services/api";
 
 import { getMediaUrl } from "../components/Layout";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
@@ -227,7 +228,7 @@ export function Messages() {
   const [typingUsers, setTypingUsers] = useState<Record<string, { userId: string; senderName: string; timeoutId: NodeJS.Timeout }>>({});
 
   // WebSocket Integration
-  const wsUrl = import.meta.env.VITE_WS_URL || "ws://localhost:8080/api/v1/ws";
+  const wsUrl = getWsUrl();
   const { setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem('token'));
 
   useEffect(() => {
@@ -627,11 +628,8 @@ export function Messages() {
     textareaRef.current?.focus();
   };
 
-  // Helper to ensure attachment URLs point to the gateway (port 8080) instead of the internal service port (8086)
-  const getAttachmentUrl = (url: string) => {
-    if (!url) return "";
-    return url.replace("http://localhost:8086", "http://localhost:8080");
-  };
+  // Normaliza URLs de anexos para sempre apontarem para o Gateway (suporta portas internas/externas)
+  const getAttachmentUrl = (url: string) => toGatewayUrl(url);
 
   const handleSendMessage = async () => {
     const text = messageText.trim();
