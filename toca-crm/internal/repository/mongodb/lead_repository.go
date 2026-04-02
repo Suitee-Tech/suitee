@@ -8,6 +8,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -67,6 +68,45 @@ func (r *LeadRepository) Update(ctx context.Context, l *lead.Lead) error {
 	}
 
 	return nil
+}
+
+// AssignBrokerIfUnassigned atribui um corretor somente se o lead ainda estiver sem assigned_broker_id.
+// Retorna true quando a atribuição aconteceu (Matched/Modified), false quando já estava atribuído ou lead não existe.
+func (r *LeadRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
+	now := time.Now()
+
+	hist := lead.LeadHistory{
+		ID:        uuid.New().String(),
+		LeadID:    leadID,
+		Action:    lead.LeadActionAssigned,
+		Timestamp: now,
+		Details:   details,
+	}
+
+	filter := bson.M{
+		"_id":       leadID,
+		"tenant_id": tenantID,
+		"$or": []bson.M{
+			{"assigned_broker_id": ""},
+			{"assigned_broker_id": bson.M{"$exists": false}},
+		},
+	}
+
+	update := bson.M{
+		"$set": bson.M{
+			"assigned_broker_id": brokerID,
+			"updated_at":         now,
+		},
+		"$push": bson.M{
+			"history": hist,
+		},
+	}
+
+	res, err := r.collection.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return false, err
+	}
+	return res.ModifiedCount > 0, nil
 }
 
 func (r *LeadRepository) Delete(ctx context.Context, id string) error {

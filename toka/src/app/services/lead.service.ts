@@ -169,6 +169,9 @@ export interface RouletteConfig {
   last_index: number;
   updated_at: string;
 
+  // Esteira (por status do lead)
+  stage_broker_pools?: Record<string, string[]>;
+
   distMethod?: string;
   respectSpecialty?: boolean;
   respectRegion?: boolean;
@@ -195,6 +198,29 @@ export interface UpdateRouletteConfigDTO {
   notifChannels?: NotifChannel[];
 
   qualFields?: QualField[];
+
+  // Esteira (por status do lead)
+  stage_broker_pools?: Record<string, string[]>;
+}
+
+export interface RouletteSimulationRequest {
+  count: number;
+  stage?: string;
+  persist?: boolean;
+}
+
+export interface RouletteSimulationItem {
+  n: number;
+  broker_id: string;
+}
+
+export interface RouletteSimulationResult {
+  tenant_id: string;
+  stage: string;
+  count: number;
+  persist: boolean;
+  pool_size: number;
+  assignments: RouletteSimulationItem[];
 }
 
 class LeadService {
@@ -253,6 +279,11 @@ class LeadService {
 
   async updateRouletteConfig(data: UpdateRouletteConfigDTO) {
     const response = await api.put<RouletteConfig>(`${this.baseUrl}/roulette`, data);
+    return response.data;
+  }
+
+  async simulateRoulette(data: RouletteSimulationRequest) {
+    const response = await api.post<RouletteSimulationResult>(`${this.baseUrl}/roulette/simulate`, data);
     return response.data;
   }
 }

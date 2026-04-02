@@ -188,12 +188,19 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 	// Roulette config
 	roulette := []interface{}{
 		bson.M{
-			"_id":       "roulette-mock-001",
-			"tenant_id": TenantID,
-			"enabled":   true,
-			"brokers":   []string{Broker01, Broker02, Broker03},
-			"mode":      "round_robin",
-			"current":   0,
+			"_id":            "roulette-mock-001",
+			"tenant_id":      TenantID,
+			"enabled":        true,
+			"active_brokers": []string{Broker01, Broker02, Broker03},
+			"last_index":     -1,
+			"dist_method":    "sequential",
+			// Exemplo de esteira por status (opcional). Se remover, cai no fallback active_brokers.
+			"stage_broker_pools": bson.M{
+				"NEW":       []string{Broker01, Broker02, Broker03},
+				"QUALIFIED": []string{Broker02, Broker03},
+			},
+			"stage_last_index": bson.M{},
+			"updated_at":       now,
 		},
 	}
 	insertMany(ctx, db, "roulette_configs", roulette)

@@ -18,6 +18,7 @@ type LeadCreatedEvent struct {
 	Phone            string    `json:"phone"`
 	Source           string    `json:"source"`
 	AssignedBrokerID string    `json:"assigned_broker_id"`
+	Status           string    `json:"status"`
 	Timestamp        time.Time `json:"timestamp"`
 }
 
@@ -51,14 +52,6 @@ func NewLeadService(repo *mongodb.LeadRepository, rouletteRepo *mongodb.Roulette
 }
 
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
-	// Auto-assign broker if not provided and tenant ID is available
-	if l.AssignedBrokerID == "" && l.TenantID != "" {
-		brokerID, err := s.rouletteRepo.NextBroker(ctx, l.TenantID)
-		if err == nil && brokerID != "" {
-			l.AssignedBrokerID = brokerID
-		}
-	}
-
 	if err := s.repo.Create(ctx, l); err != nil {
 		return err
 	}
@@ -73,6 +66,7 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			Phone:            l.Phone,
 			Source:           string(l.Source),
 			AssignedBrokerID: l.AssignedBrokerID,
+			Status:           string(l.Status),
 			Timestamp:        time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
@@ -141,6 +135,12 @@ func (s *LeadService) UpdateRouletteConfig(ctx context.Context, tenantID string,
 	if dto.ActiveBrokers != nil {
 		config.ActiveBrokers = dto.ActiveBrokers
 	}
+	if dto.StageBrokerPools != nil {
+		config.StageBrokerPools = dto.StageBrokerPools
+		// Opcionalmente resetar o estado por etapa ao alterar pools, para manter previsibilidade.
+		// Se quiser preservar a rotação, remova este reset.
+		config.StageLastIndex = map[string]int{}
+	}
 
 	// Rules & SLA updates
 	if dto.DistMethod != nil {
@@ -178,4 +178,178 @@ func (s *LeadService) UpdateRouletteConfig(ctx context.Context, tenantID string,
 	}
 
 	return config, nil
+}
+
+type RouletteSimulationItem struct {
+	Number   int    `json:"n"`
+	BrokerID string `json:"broker_id"`
+}
+
+type RouletteSimulationResult struct {
+	TenantID   string                  `json:"tenant_id"`
+	Stage      string                  `json:"stage"`
+	Count      int                     `json:"count"`
+	Persist    bool                    `json:"persist"`
+	PoolSize   int                     `json:"pool_size"`
+	Assignments []RouletteSimulationItem `json:"assignments"`
+}
+
+// SimulateRoulette permite validar a distribuição com N "leads" sem criar registros.
+// Se persist=true, avança o estado (last_index / stage_last_index) como se leads reais tivessem entrado.
+func (s *LeadService) SimulateRoulette(ctx context.Context, tenantID string, stage string, count int, persist bool) (*RouletteSimulationResult, error) {
+	if count <= 0 {
+		count = 1
+	}
+
+	cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.Enabled {
+		return &RouletteSimulationResult{
+			TenantID: tenantID,
+			Stage:    stage,
+			Count:    count,
+			Persist:  persist,
+			PoolSize: 0,
+			Assignments: []RouletteSimulationItem{},
+		}, nil
+	}
+
+	// Determina o pool pela esteira (por status/stage), com fallback para active_brokers
+	pool := cfg.ActiveBrokers
+	if stage != "" && cfg.StageBrokerPools != nil {
+		if p, ok := cfg.StageBrokerPools[stage]; ok && len(p) > 0 {
+			pool = p
+		}
+	}
+
+	res := &RouletteSimulationResult{
+		TenantID: tenantID,
+		Stage:    stage,
+		Count:    count,
+		Persist:  persist,
+		PoolSize: len(pool),
+		Assignments: make([]RouletteSimulationItem, 0, count),
+	}
+
+	if len(pool) == 0 {
+		return res, nil
+	}
+
+	if persist {
+		for i := 0; i < count; i++ {
+			brokerID, err := s.rouletteRepo.NextBroker(ctx, tenantID, stage)
+			if err != nil {
+				return nil, err
+			}
+			if brokerID == "" {
+				break
+			}
+			res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: brokerID})
+		}
+		return res, nil
+	}
+
+	// Dry-run: calcula localmente sem persistir
+	lastIdx := cfg.LastIndex
+	if stage != "" {
+		if cfg.StageLastIndex != nil {
+			if v, ok := cfg.StageLastIndex[stage]; ok {
+				lastIdx = v
+			} else {
+				lastIdx = -1
+			}
+		} else {
+			lastIdx = -1
+		}
+	}
+
+	for i := 0; i < count; i++ {
+		nextIndex := (lastIdx + 1 + i) % len(pool)
+		res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: pool[nextIndex]})
+	}
+
+	return res, nil
+}
+
+// LeadAssignedEvent é publicado após a atribuição automática via roleta (para notificação/auditoria entre serviços).
+type LeadAssignedEvent struct {
+	LeadID    string    `json:"lead_id"`
+	TenantID  string    `json:"tenant_id"`
+	BrokerID  string    `json:"broker_id"`
+	Status    string    `json:"status"`
+	Method    string    `json:"method"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+func (e LeadAssignedEvent) Name() string            { return "lead.assigned" }
+func (e LeadAssignedEvent) Payload() interface{}   { return e }
+
+// HandleLeadCreatedAssign consome lead.created e atribui corretor via round-robin
+// (se ainda estiver sem assigned_broker_id).
+func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.Event) error {
+	var leadID, tenantID, status, assigned string
+
+	switch p := event.Payload().(type) {
+	case LeadCreatedEvent:
+		leadID = p.LeadID
+		tenantID = p.TenantID
+		status = p.Status
+		assigned = p.AssignedBrokerID
+	case map[string]interface{}:
+		if v, ok := p["lead_id"].(string); ok {
+			leadID = v
+		}
+		if v, ok := p["tenant_id"].(string); ok {
+			tenantID = v
+		}
+		if v, ok := p["status"].(string); ok {
+			status = v
+		}
+		if v, ok := p["assigned_broker_id"].(string); ok {
+			assigned = v
+		}
+	default:
+		// Payload inesperado; ignora
+		return nil
+	}
+
+	if leadID == "" || tenantID == "" {
+		return nil
+	}
+	// Se já veio atribuído (manual), não mexe.
+	if assigned != "" {
+		return nil
+	}
+	if status == "" {
+		status = string(lead.LeadStatusNew)
+	}
+
+	brokerID, err := s.rouletteRepo.NextBroker(ctx, tenantID, status)
+	if err != nil || brokerID == "" {
+		return err
+	}
+
+	assignedNow, err := s.repo.AssignBrokerIfUnassigned(ctx, leadID, tenantID, brokerID, "Atribuído automaticamente via roleta (round-robin)")
+	if err != nil {
+		return err
+	}
+	if !assignedNow {
+		return nil
+	}
+
+	// Publica lead.assigned para outros microsserviços (ex.: notificações)
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+			LeadID:    leadID,
+			TenantID:  tenantID,
+			BrokerID:  brokerID,
+			Status:    status,
+			Method:    "round_robin",
+			Timestamp: time.Now(),
+		})
+	}
+
+	return nil
 }

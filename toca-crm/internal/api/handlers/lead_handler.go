@@ -377,6 +377,56 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 	response.Success(c, "Roulette config updated successfully", config)
 }
 
+type SimulateRouletteRequest struct {
+	Count   int    `json:"count" binding:"required,min=1"`
+	Stage   string `json:"stage,omitempty"`
+	Persist bool   `json:"persist,omitempty"`
+}
+
+// SimulateRoulette godoc
+// @Summary      Simulate roulette distribution
+// @Description  Simulate round-robin distribution for N leads without creating leads. If persist=true, advances the roulette pointer.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.SimulateRouletteRequest true "Simulation Request"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/roulette/simulate [post]
+func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	var req SimulateRouletteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	// Default: simular etapa NEW, sem persistir
+	stage := req.Stage
+	if stage == "" {
+		stage = "NEW"
+	}
+
+	result, err := h.service.SimulateRoulette(c.Request.Context(), tenantID, stage, req.Count, req.Persist)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Roulette simulation executed successfully", result)
+}
+
 type AddNoteRequest struct {
 	Content string `json:"content" binding:"required"`
 }

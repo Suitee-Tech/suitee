@@ -6,7 +6,7 @@ import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, Pro
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
 import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmentDTO } from "../services/calendar.service";
 import { brokerService, BrokerDTO } from "../services/broker.service";
-import { unwrapApiData } from "../services/api";
+import { getWsUrl, unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
 import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
@@ -19,6 +19,7 @@ import { documentService, DocumentDTO, CreateDocumentDTO, UpdateDocumentDTO } fr
 import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { transactionService, TransactionDTO, CreateTransactionDTO, UpdateTransactionDTO } from "../services/transaction.service";
+import { useWebSocket } from "../hooks/useWebSocket";
 
 export interface Agent {
   id: string;
@@ -1070,6 +1071,30 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchRouletteConfig();
     }
   }, [isAuthenticated]);
+
+  // ── Reagir a eventos em tempo real (WebSocket via toca-comm) ─────────────────
+  // Eventos esperados:
+  // - lead_assigned: { lead_id, broker_id, status, method }
+  const wsUrl = getWsUrl();
+  const { setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem("token"));
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    setMessageHandler((event) => {
+      if (event.type === "lead_assigned") {
+        const leadId = event.payload?.lead_id as string | undefined;
+        const brokerId = event.payload?.broker_id as string | undefined;
+
+        if (!leadId || !brokerId) return;
+
+        // Atualiza em memória sem precisar de refresh (lista/kanban)
+        setLeads((prev) =>
+          prev.map((l) => (l.id === leadId ? { ...l, agentId: brokerId } : l))
+        );
+      }
+    });
+  }, [isAuthenticated, setMessageHandler, setLeads]);
 
   const fetchRouletteConfig = async () => {
     try {
