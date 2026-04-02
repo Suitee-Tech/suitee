@@ -32,6 +32,12 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	leadService := service.NewLeadService(leadRepo, rouletteRepo, eventBus)
 	leadHandler := handlers.NewLeadHandler(leadService)
 
+	// Roleta por evento: ao receber lead.created, atribui corretor automaticamente (round-robin).
+	// Em RabbitMQ, usamos fila nomeada para ser durável e permitir múltiplas instâncias.
+	if eventBus != nil {
+		_ = eventBus.SubscribeWithQueue("toca-crm.lead.created.assign", "lead.created", leadService.HandleLeadCreatedAssign)
+	}
+
 	brokerRepo := mongodb.NewBrokerRepository(db.DB)
 	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
 
@@ -48,6 +54,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	{
 		leads.GET("/roulette", leadHandler.GetRouletteConfig)
 		leads.PUT("/roulette", leadHandler.UpdateRouletteConfig)
+		leads.POST("/roulette/simulate", leadHandler.SimulateRoulette)
 		leads.POST("", leadHandler.Create)
 		leads.GET("", leadHandler.List)
 		leads.PUT("/:id", leadHandler.Update)

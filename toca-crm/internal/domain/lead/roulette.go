@@ -64,6 +64,12 @@ type RouletteConfig struct {
 	LastIndex     int      `json:"last_index" bson:"last_index"`
 	UpdatedAt     time.Time `json:"updated_at" bson:"updated_at"`
 
+	// Esteira (pipeline) → pool de corretores por etapa/status do lead.
+	// Se uma etapa não estiver configurada (ou estiver vazia), cai no fallback ActiveBrokers.
+	StageBrokerPools map[string][]string `json:"stage_broker_pools,omitempty" bson:"stage_broker_pools,omitempty"`
+	// Índice de round-robin por etapa/status (para não misturar a rotação entre etapas).
+	StageLastIndex map[string]int `json:"stage_last_index,omitempty" bson:"stage_last_index,omitempty"`
+
 	// Rules & SLA
 	DistMethod       DistMethod       `json:"distMethod" bson:"dist_method"`
 	RespectSpecialty bool             `json:"respectSpecialty" bson:"respect_specialty"`
@@ -81,6 +87,7 @@ type RouletteConfig struct {
 type UpdateRouletteConfigDTO struct {
 	Enabled       *bool     `json:"enabled"`
 	ActiveBrokers []string `json:"active_brokers"`
+	StageBrokerPools map[string][]string `json:"stage_broker_pools,omitempty"`
 	
 	DistMethod       *DistMethod       `json:"distMethod"`
 	RespectSpecialty *bool             `json:"respectSpecialty"`

@@ -6,6 +6,7 @@ type LeadAction string
 
 const (
 	LeadActionCreated         LeadAction = "CREATED"
+	LeadActionAssigned        LeadAction = "ASSIGNED"
 	LeadActionStatusChanged   LeadAction = "STATUS_CHANGED"
 	LeadActionContactAttempt  LeadAction = "CONTACT_ATTEMPT"
 	LeadActionContacted       LeadAction = "CONTACTED"

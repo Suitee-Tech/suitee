@@ -90,6 +90,43 @@ func (h *CommEventHandler) HandleLeadCreated(ctx context.Context, event events.E
 	return nil
 }
 
+// HandleLeadAssigned envia notificação em tempo real quando um lead é atribuído via roleta.
+func (h *CommEventHandler) HandleLeadAssigned(ctx context.Context, event events.Event) error {
+	payload, ok := event.Payload().(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("invalid payload format for LeadAssigned event")
+	}
+
+	tenantID, _ := payload["tenant_id"].(string)
+	if tenantID == "" {
+		return fmt.Errorf("missing tenant_id in LeadAssigned event")
+	}
+
+	leadID, _ := payload["lead_id"].(string)
+	brokerID, _ := payload["broker_id"].(string)
+	status, _ := payload["status"].(string)
+	method, _ := payload["method"].(string)
+
+	broadcastPayload := map[string]interface{}{
+		"lead_id":   leadID,
+		"broker_id": brokerID,
+		"status":    status,
+		"method":    method,
+	}
+
+	// Broadcast para todos os usuários conectados desse tenant (o frontend pode reagir atualizando a lista)
+	if h.msgService != nil && h.msgService.Hub() != nil {
+		hub := h.msgService.Hub()
+		connectedUsers := hub.GetTenantUserIDs(tenantID)
+		if len(connectedUsers) > 0 {
+			hub.BroadcastEvent(tenantID, connectedUsers, "lead_assigned", broadcastPayload)
+		}
+	}
+
+	log.Printf("Broadcasted lead_assigned for tenant %s: lead %s -> broker %s", tenantID, leadID, brokerID)
+	return nil
+}
+
 // HandlePortalLeadReceived broadcasts a real-time notification when a lead is received from a portal
 func (h *CommEventHandler) HandlePortalLeadReceived(ctx context.Context, event events.Event) error {
 	payload, ok := event.Payload().(map[string]interface{})
