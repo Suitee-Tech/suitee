@@ -50,6 +50,8 @@ func SetupRouter(
 		// Swagger
 		v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
+		// Health check (compatibilidade com Gateway: /api/v1/health)
+		v1.Any("/health", healthHandler.HealthCheck)
 
 		properties := v1.Group("/properties")
 		{

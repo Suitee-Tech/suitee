@@ -207,6 +207,8 @@ services:
       - DATABASE_NAME=toca_comm
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
       - STORAGE_DIR=/uploads
+      # URL pública usada para gerar links (ex.: anexos em /uploads)
+      - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:
       mongo:
         condition: service_healthy
@@ -355,6 +357,25 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    networks:
+      - toca-network
+
+  # Frontend (opcional via profile)
+  # Suba com: docker compose --env-file .env --profile frontend up -d
+  toka-frontend:
+    profiles: ["frontend"]
+    build:
+      context: ./toka
+      dockerfile: Dockerfile
+      args:
+        # Usar URL relativa evita CORS e funciona com proxy do Nginx
+        - VITE_API_URL=/api/v1
+    container_name: toca-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
     networks:
       - toca-network
 

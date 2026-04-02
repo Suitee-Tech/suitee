@@ -38,6 +38,9 @@ Use o `Makefile` para facilitar a execução:
 # Iniciar todos os serviços
 make run
 
+# (Opcional) Subir o frontend em Docker (porta 3000 por padrão)
+make run-frontend
+
 # Parar todos os serviços
 make stop
 
@@ -56,12 +59,19 @@ make clean
 Acesse via Gateway (http://localhost:8080):
 
 - **Health Check**: `GET /health`
-- **Auth**: `/auth/...`
+- **Auth**: `/api/v1/auth/...`
 - **Core**: `/api/v1/properties`, `/api/v1/health`
 - **CRM**: `/api/v1/leads`
 - **Financial**: `/api/v1/commissions`
 - **Deal**: `/api/v1/deals`
 - **Comm**: `/api/v1/notifications`
+
+### Frontend (Toka)
+
+O frontend fica em `./toka` e pode rodar de duas formas:
+
+- **Local (Vite)**: `cd toka && npm i && npm run dev` (padrão `http://localhost:5173`)
+- **Docker (opcional)**: `make run-frontend` (padrão `http://localhost:3000`, com proxy para `/api` e `/uploads`)
 
 ## Acesso a Painéis e Ferramentas
 

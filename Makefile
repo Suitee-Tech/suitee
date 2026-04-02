@@ -42,7 +42,7 @@ logs:
 # Run End-to-End Tests (Playwright)
 test-e2e:
 	@echo "Running E2E tests..."
-	@cd suitee && npx playwright test
+	@cd toka && npx playwright test
 
 # Run E2E tests with isolated test databases
 test-e2e-isolated:
@@ -53,9 +53,15 @@ test-e2e-isolated:
 	@echo "Cleaning test data..."
 	@./scripts/seed-test-data.sh
 	@echo "Running E2E tests..."
-	@cd suitee && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
+	@cd toka && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
 	@echo "Stopping test environment..."
 	docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
+
+# Frontend (opcional em Docker)
+.PHONY: run-frontend
+run-frontend:
+	@echo "Starting frontend (Docker profile: frontend)..."
+	$(DOCKER_COMPOSE) --profile frontend up -d toka-frontend
 
 # Generate Swagger docs for all services
 swagger-all:
@@ -109,4 +115,3 @@ dev-down:
 restart-service:
 	@echo "Restarting $(service)..."
 	$(DOCKER_COMPOSE) restart $(service)
-
