@@ -137,3 +137,27 @@ func (r *BrokerRepository) List(ctx context.Context, tenantID string) ([]*broker
 	}
 	return brokers, nil
 }
+
+func (r *BrokerRepository) GetByIDs(ctx context.Context, tenantID string, ids []string) (map[string]*broker.Broker, error) {
+	if len(ids) == 0 {
+		return map[string]*broker.Broker{}, nil
+	}
+
+	filter := bson.M{"tenant_id": tenantID, "_id": bson.M{"$in": ids}}
+	cursor, err := r.collection.Find(ctx, filter)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get brokers by ids: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var brokers []*broker.Broker
+	if err := cursor.All(ctx, &brokers); err != nil {
+		return nil, fmt.Errorf("failed to decode brokers: %w", err)
+	}
+
+	out := make(map[string]*broker.Broker, len(brokers))
+	for _, b := range brokers {
+		out[b.ID] = b
+	}
+	return out, nil
+}

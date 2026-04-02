@@ -85,6 +85,9 @@ type Lead struct {
 
 	// ContractID is set when the lead is converted to a client via a signed contract
 	ContractID string `json:"contract_id,omitempty" bson:"contract_id,omitempty"`
+
+	// SLA retries por tier_id (controla redirecionamentos automáticos)
+	SLARetries map[string]int `json:"sla_retries,omitempty" bson:"sla_retries,omitempty"`
 }
 
 func (l *Lead) Validate() error {

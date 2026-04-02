@@ -12,6 +12,7 @@
 - `GET /api/v1/leads/roulette` — retorna a configuração atual
 - `PUT /api/v1/leads/roulette` — atualiza a configuração
 - `POST /api/v1/leads/roulette/simulate` — simula a distribuição para N leads (sem criar leads)
+- `GET /api/v1/leads/roulette/history` — auditoria: lista decisões de distribuição
 
 ## Campos principais da configuração
 
@@ -20,6 +21,7 @@
 - `stage_broker_pools` (map[string][]string): pool por etapa da esteira (por **status do lead**)
   - Ex.: `"NEW"`, `"QUALIFIED"`, `"PROPOSAL"`, etc.
   - Se um status não estiver presente (ou estiver vazio), cai no `active_brokers`.
+- `autoCapLimit` (bool): respeita capacidade do corretor (ver `max_active_leads` no Broker)
 
 ## Exemplo (cURL) — habilitar roleta e configurar pools por etapa
 
@@ -46,6 +48,13 @@ curl -X POST "http://localhost:8080/api/v1/leads/roulette/simulate" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{ "count": 10, "stage": "NEW", "persist": false }'
+```
+
+## Auditoria (histórico)
+
+```bash
+curl "http://localhost:8080/api/v1/leads/roulette/history?limit=50&offset=0" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 Persistente (avança o ponteiro como se leads reais tivessem chegado):

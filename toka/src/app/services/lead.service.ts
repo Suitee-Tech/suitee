@@ -1,4 +1,4 @@
-import api from './api';
+import api, { unwrapApiData } from './api';
 
 export type LeadStatus =
   | 'NEW'
@@ -223,6 +223,25 @@ export interface RouletteSimulationResult {
   assignments: RouletteSimulationItem[];
 }
 
+export interface RouletteHistoryItem {
+  id: string;
+  tenant_id: string;
+  lead_id: string;
+  from_broker_id?: string;
+  to_broker_id: string;
+  stage: string;
+  method: string;
+  reason?: string;
+  created_at: string;
+}
+
+export interface RouletteHistoryResponse {
+  items: RouletteHistoryItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 class LeadService {
   private readonly baseUrl = '/leads';
 
@@ -273,18 +292,23 @@ class LeadService {
   // ── Roulette ───────────────────────────────────────────────────────────────
 
   async getRouletteConfig() {
-    const response = await api.get<RouletteConfig>(`${this.baseUrl}/roulette`);
-    return response.data;
+    const response = await api.get(`${this.baseUrl}/roulette`);
+    return unwrapApiData<RouletteConfig>(response);
   }
 
   async updateRouletteConfig(data: UpdateRouletteConfigDTO) {
-    const response = await api.put<RouletteConfig>(`${this.baseUrl}/roulette`, data);
-    return response.data;
+    const response = await api.put(`${this.baseUrl}/roulette`, data);
+    return unwrapApiData<RouletteConfig>(response);
   }
 
   async simulateRoulette(data: RouletteSimulationRequest) {
-    const response = await api.post<RouletteSimulationResult>(`${this.baseUrl}/roulette/simulate`, data);
-    return response.data;
+    const response = await api.post(`${this.baseUrl}/roulette/simulate`, data);
+    return unwrapApiData<RouletteSimulationResult>(response);
+  }
+
+  async getRouletteHistory(params?: { limit?: number; offset?: number }) {
+    const response = await api.get(`${this.baseUrl}/roulette/history`, { params });
+    return unwrapApiData<RouletteHistoryResponse>(response);
   }
 }
 

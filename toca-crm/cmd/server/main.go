@@ -54,6 +54,7 @@ func main() {
 		{Collection: "leads", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}},
 		{Collection: "brokers", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 		{Collection: "roulette_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
+		{Collection: "roulette_history", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}},
 	}); err != nil {
 		log.Printf("Warning: Failed to ensure indexes: %v", err)
 	}
