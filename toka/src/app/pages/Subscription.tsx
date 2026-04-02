@@ -59,65 +59,78 @@ const PLANS = [
   {
     id: "starter",
     name: "Starter",
-    price: "R$ 497",
-    period: "/mes",
     subtitle: "Até 5 corretores",
     description: "CRM Imobiliário completo para equipes pequenas.",
+    price: 497,
+    priceLabel: null,
+    period: "/mês",
+    recommended: false,
+    current: false,
     features: [
       "CRM Imobiliário completo",
       "TRM+ Transações",
       "Financeiro automático",
+      "Suporte por WhatsApp",
+    ],
+    limitsText: [
       "50 transações de locação/mês",
       "10 transações de compra e venda/mês",
-      "Suporte por WhatsApp"
     ],
-    commission: { locacao: "R$ 40", compraVenda: "R$ 120" },
+    commission: { locacao: 40, compraVenda: 120 },
+    cta: "Começar teste grátis",
+    trial: "14 dias grátis, sem cartão",
     limits: { leads: 200, properties: 500, users: 5 },
-    recommended: false,
-    current: false,
   },
   {
     id: "pro",
     name: "Pro",
-    price: "R$ 2.297",
-    period: "/mes",
     subtitle: "Até 20 corretores",
     description: "Para imobiliárias em crescimento que precisam de mais.",
+    price: 2297,
+    priceLabel: null,
+    period: "/mês",
+    recommended: true,
+    current: true,
     features: [
       "Tudo do Starter",
       "Portal do Cliente",
       "Inteligência de Mercado",
+      "Integrações avançadas",
+      "Migração gratuita",
+    ],
+    limitsText: [
       "150 transações de locação/mês",
       "30 transações de compra e venda/mês",
-      "Integrações avançadas",
-      "Migração gratuita"
     ],
-    commission: { locacao: "R$ 40", compraVenda: "R$ 120" },
+    commission: { locacao: 40, compraVenda: 120 },
+    cta: "Começar teste grátis",
+    trial: "14 dias grátis, sem cartão",
     limits: { leads: 1000, properties: 3000, users: 20 },
-    recommended: true,
-    current: true,
   },
   {
     id: "enterprise",
     name: "Enterprise",
-    price: "Sob consulta",
-    period: "",
     subtitle: "Imobiliárias de grande porte",
-    description: "Para grandes operações e redes de franquias.",
+    description: "Para grandes operações e redes.",
+    price: null,
+    priceLabel: "Sob consulta",
+    period: "",
+    recommended: false,
+    current: false,
     features: [
       "Tudo do Pro",
-      "Transações ilimitadas",
       "Cartório integrado",
       "API completa",
       "Suporte dedicado + SLA",
       "Onboarding presencial",
-      "IA ilimitada — atende, responde e acompanha seus clientes 24h"
+      "IA ilimitada — atende, responde e acompanha seus clientes 24h",
     ],
-    commission: { locacao: "R$ 40", compraVenda: "R$ 120" },
+    limitsText: ["Transações ilimitadas"],
+    commission: { locacao: 40, compraVenda: 120 },
+    cta: "Falar com especialista",
+    trial: "14 dias grátis, sem cartão",
     limits: { leads: Infinity, properties: Infinity, users: Infinity },
-    recommended: false,
-    current: false,
-  }
+  },
 ];
 
 const USAGE_HISTORY = [
@@ -142,33 +155,45 @@ export function Subscription() {
   const currentPlan = PLANS.find(p => p.current) || PLANS[0];
 
   const usageMetrics = [
-    { 
-      label: "Leads Ativos", 
-      current: leads.length, 
-      limit: currentPlan.limits.leads, 
+    {
+      label: "Leads Ativos",
+      current: leads.length,
+      limit: currentPlan.limits.leads,
       percent: Math.min(100, (leads.length / currentPlan.limits.leads) * 100),
       color: "bg-primary-600"
     },
-    { 
-      label: "Imóveis Cadastrados", 
-      current: properties.length, 
-      limit: currentPlan.limits.properties, 
+    {
+      label: "Imóveis Cadastrados",
+      current: properties.length,
+      limit: currentPlan.limits.properties,
       percent: Math.min(100, (properties.length / currentPlan.limits.properties) * 100),
       color: "bg-primary-500"
     },
-    { 
-      label: "Usuários Ativos", 
-      current: agents.length, 
-      limit: currentPlan.limits.users, 
+    {
+      label: "Usuários Ativos",
+      current: agents.length,
+      limit: currentPlan.limits.users,
       percent: Math.min(100, (agents.length / currentPlan.limits.users) * 100),
       color: "bg-slate-700"
     },
   ];
 
+  const formatPrice = (price: number | null, billingCycle: string) => {
+    if (!price) return null;
+
+    const final = billingCycle === "anual" ? price * 0.8 : price;
+
+    return new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+      maximumFractionDigits: 0,
+    }).format(final);
+  };
+
   return (
     <div className="flex-1 overflow-auto bg-slate-50 dark:bg-slate-900 font-sans text-slate-900">
       <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-8">
-        
+
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
@@ -183,9 +208,9 @@ export function Subscription() {
 
         {/* Top Grid: Usage & Next Invoice */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
+
           {/* Usage Widget */}
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             className="col-span-1 lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 shadow-sm"
@@ -208,7 +233,7 @@ export function Subscription() {
                     </span>
                   </div>
                   <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                    <motion.div 
+                    <motion.div
                       initial={{ width: 0 }}
                       animate={{ width: `${metric.percent}%` }}
                       transition={{ duration: 1, delay: idx * 0.2 }}
@@ -227,7 +252,7 @@ export function Subscription() {
           </motion.div>
 
           {/* Billing Summary Widget */}
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
@@ -241,7 +266,7 @@ export function Subscription() {
               <div className="text-4xl font-bold mb-1">R$ 499,00</div>
               <p className="text-primary-200 text-sm">Vencimento: 01/07/2023</p>
             </div>
-            
+
             <div className="mt-8 space-y-4">
               <div className="bg-primary-800/50 rounded-lg p-3 flex items-start gap-3">
                 <div className="mt-0.5"><CheckCircle2 className="w-4 h-4 text-primary-300" /></div>
@@ -259,7 +284,7 @@ export function Subscription() {
         </div>
 
         {/* Usage Evolution Chart */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
@@ -272,32 +297,32 @@ export function Subscription() {
             </h2>
           </div>
           <RC height={250}>
-              <AreaChart data={USAGE_HISTORY} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorLeads" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#355872" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#355872" stopOpacity={0}/>
-                  </linearGradient>
-                  <linearGradient id="colorProps" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#8bbce0" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#8bbce0" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} dy={10} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
-                <Tooltip 
-                  contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  itemStyle={{ fontSize: '14px', fontWeight: 500 }}
-                />
-                <Area type="monotone" dataKey="properties" name="Imóveis" stroke="#8bbce0" strokeWidth={2} fillOpacity={1} fill="url(#colorProps)" />
-                <Area type="monotone" dataKey="leads" name="Leads" stroke="#355872" strokeWidth={2} fillOpacity={1} fill="url(#colorLeads)" />
-              </AreaChart>
+            <AreaChart data={USAGE_HISTORY} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <defs>
+                <linearGradient id="colorLeads" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#355872" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="#355872" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="colorProps" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#8bbce0" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="#8bbce0" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+              <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} dy={10} />
+              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
+              <Tooltip
+                contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                itemStyle={{ fontSize: '14px', fontWeight: 500 }}
+              />
+              <Area type="monotone" dataKey="properties" name="Imóveis" stroke="#8bbce0" strokeWidth={2} fillOpacity={1} fill="url(#colorProps)" />
+              <Area type="monotone" dataKey="leads" name="Leads" stroke="#355872" strokeWidth={2} fillOpacity={1} fill="url(#colorLeads)" />
+            </AreaChart>
           </RC>
         </motion.div>
 
         {/* Plans Section */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
@@ -308,15 +333,15 @@ export function Subscription() {
               <h2 className="text-2xl font-bold">Planos Disponíveis</h2>
               <p className="text-slate-500 text-sm mt-1">Faça o upgrade para expandir os limites da sua operação.</p>
             </div>
-            
+
             <div className="bg-slate-100 p-1 rounded-lg inline-flex self-start">
-              <button 
+              <button
                 onClick={() => setBillingCycle("mensal")}
                 className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${billingCycle === "mensal" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
               >
                 Mensal
               </button>
-              <button 
+              <button
                 onClick={() => setBillingCycle("anual")}
                 className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${billingCycle === "anual" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
               >
@@ -327,67 +352,91 @@ export function Subscription() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {PLANS.map((plan, idx) => (
-              <div 
-                key={plan.id} 
-                className={`relative flex flex-col bg-white rounded-2xl border ${plan.recommended ? 'border-primary-600 shadow-md ring-1 ring-primary-600' : 'border-slate-200'} p-6 transition-transform hover:-translate-y-1 duration-300`}
+              <div
+                key={plan.id}
+                className={`relative flex flex-col bg-white rounded-2xl border ${plan.recommended
+                  ? "border-primary-600 shadow-md ring-1 ring-primary-600"
+                  : "border-slate-200"
+                  } p-6 transition-transform hover:-translate-y-1 duration-300`}
               >
                 {plan.recommended && (
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-primary-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-primary-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase">
                     Mais Popular
                   </div>
                 )}
-                
+
+                {/* Header */}
                 <div className="mb-6">
-                  <h3 className="text-xl font-bold text-slate-900">{plan.name}</h3>
-                  <p className="text-slate-500 text-sm mt-2 min-h-[40px]">{plan.description}</p>
+                  <h3 className="text-xl font-bold">{plan.name}</h3>
+                  <p className="text-sm text-slate-500">{plan.subtitle}</p>
                 </div>
-                
-                <div className="mb-6 pb-6 border-b border-slate-100">
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-3xl font-bold text-slate-900">
-                      {plan.price !== "Personalizado" ? (
-                        billingCycle === "anual" ? 
-                          `R$ ${(parseInt(plan.price.replace(/\D/g, '')) * 0.8).toFixed(0)}` 
-                          : plan.price
-                      ) : (
-                        "Personalizado"
-                      )}
+
+                {/* Price */}
+                <div className="mb-6 pb-6 border-b">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-3xl font-bold">
+                      {formatPrice(plan.price, billingCycle) || plan.priceLabel}
                     </span>
-                    {plan.period && <span className="text-slate-500 text-sm">{plan.period}</span>}
+                    {formatPrice(plan.price, billingCycle) && <span className="text-sm text-slate-500">/mês</span>}
                   </div>
-                  {billingCycle === "anual" && plan.price !== "Personalizado" && (
-                    <p className="text-green-600 text-xs font-medium mt-1">Cobrado anualmente</p>
+
+                  {billingCycle === "anual" && formatPrice(plan.price, billingCycle) && (
+                    <p className="text-green-600 text-xs mt-1">
+                      Cobrado anualmente (-20%)
+                    </p>
                   )}
                 </div>
-                
-                <ul className="space-y-3 mb-8 flex-1">
-                  {plan.features.map((feature, fIdx) => (
-                    <li key={fIdx} className="flex items-start gap-3 text-sm text-slate-700">
-                      <Check className="w-5 h-5 text-primary-600 shrink-0" />
-                      <span>{feature}</span>
+
+                {/* Features */}
+                <ul className="space-y-2 mb-4">
+                  {plan.features.map((f, i) => (
+                    <li key={i} className="flex gap-2 text-sm text-slate-700">
+                      <Check className="w-4 h-4 text-primary-600 mt-0.5" />
+                      {f}
                     </li>
                   ))}
                 </ul>
-                
-                <button 
-                  className={`w-full py-3 rounded-xl font-medium transition-colors ${
-                    plan.current 
-                      ? 'bg-slate-100 text-slate-500 cursor-not-allowed' 
-                      : plan.recommended 
-                        ? 'bg-primary-600 hover:bg-primary-700 text-white shadow-sm' 
-                        : 'bg-white border border-slate-200 hover:border-slate-300 text-slate-900 hover:bg-slate-50'
-                  }`}
+
+                {/* Limits */}
+                <ul className="space-y-2 mb-4 text-sm text-slate-500">
+                  {plan.limitsText.map((l, i) => (
+                    <li key={i}>• {l}</li>
+                  ))}
+                </ul>
+
+                {/* Commission */}
+                <div className="mb-6 text-sm">
+                  <p className="font-medium mb-1">Comissão por transação</p>
+                  <p>Locação: R$ {plan.commission.locacao}</p>
+                  <p>Compra e Venda: R$ {plan.commission.compraVenda}</p>
+                </div>
+
+                {/* CTA */}
+                <button
                   disabled={plan.current}
+                  className={`w-full py-3 rounded-xl font-medium transition-colors ${plan.current
+                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                    : plan.recommended
+                      ? "bg-primary-600 hover:bg-primary-700 text-white"
+                      : "border border-slate-200 hover:bg-slate-50"
+                    }`}
                 >
-                  {plan.current ? 'Seu Plano Atual' : plan.price === "Personalizado" ? 'Falar com Consultor' : 'Fazer Upgrade'}
+                  {plan.current
+                    ? "Seu plano atual"
+                    : plan.cta}
                 </button>
+
+                {/* Trial */}
+                <p className="text-xs text-slate-400 text-center mt-2">
+                  {plan.trial}
+                </p>
               </div>
             ))}
           </div>
         </motion.div>
 
         {/* Invoice History */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
