@@ -144,7 +144,7 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 	} else if acc.Company != nil {
 		name = acc.Company.Name
 	}
-	return s.GenerateTokenPair(acc.ID, cred.Email, name, avatarURL, cred.Role, string(acc.Type), "")
+	return s.GenerateTokenPair(acc.ID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
 }
 
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
@@ -177,10 +177,10 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	} else if acc.Company != nil {
 		name = acc.Company.Name
 	}
-	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, avatarURL, cred.Role, string(acc.Type), "")
+	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
 }
 
-func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, accType, tenantID string) (*auth.TokenPair, error) {
+func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, permission, accType, tenantID string) (*auth.TokenPair, error) {
 	// Access Token
 	claims := auth.Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -191,13 +191,14 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
 			Subject:   accountID,
 		},
-		AccountID: accountID,
-		Email:     email,
-		Name:      name,
-		AvatarURL: avatarURL,
-		Role:      role,
-		Type:      accType,
-		TenantID:  tenantID,
+		AccountID:  accountID,
+		Email:      email,
+		Name:       name,
+		AvatarURL:  avatarURL,
+		Role:       role,
+		Permission: permission,
+		Type:       accType,
+		TenantID:   tenantID,
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -215,11 +216,12 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 			Issuer:    s.config.JWT.Issuer,
 			Subject:   accountID,
 		},
-		AccountID: accountID,
-		Email:     email,
-		Role:      role,
-		Type:      accType,
-		TenantID:  tenantID,
+		AccountID:  accountID,
+		Email:      email,
+		Role:       role,
+		Permission: permission,
+		Type:       accType,
+		TenantID:   tenantID,
 	}
 
 	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
@@ -254,7 +256,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*a
 		return nil, errors.New("user not found")
 	}
 
-	return s.GenerateTokenPair(claims.AccountID, claims.Email, claims.Name, claims.AvatarURL, claims.Role, claims.Type, claims.TenantID)
+	return s.GenerateTokenPair(claims.AccountID, claims.Email, claims.Name, claims.AvatarURL, claims.Role, claims.Permission, claims.Type, claims.TenantID)
 }
 
 func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID string) (*auth.TokenPair, error) {
@@ -277,8 +279,8 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 	}
 
 	isMember := false
-	for _, memberID := range companyAcc.Company.Members {
-		if memberID == userID {
+	for _, member := range companyAcc.Company.Members {
+		if member.AccountID == userID {
 			isMember = true
 			break
 		}
@@ -295,14 +297,22 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 	}
 
 	// 4. Generate Token with TenantID
-	// Ideally, role should be fetched from company membership if different
+	// Get role in the specific company
+	permission := "member" // default
+	for _, member := range companyAcc.Company.Members {
+		if member.AccountID == userID {
+			permission = member.Profile
+			break
+		}
+	}
+
 	name := ""
 	avatarURL := ""
 	if userAcc.Individual != nil {
 		name = userAcc.Individual.FullName
 		avatarURL = userAcc.Individual.AvatarURL
 	}
-	return s.GenerateTokenPair(userID, cred.Email, name, avatarURL, cred.Role, string(userAcc.Type), companyID)
+	return s.GenerateTokenPair(userID, cred.Email, name, avatarURL, cred.Role, permission, string(userAcc.Type), companyID)
 }
 
 func (s *AuthService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
@@ -355,7 +365,7 @@ func (s *AuthService) CreateCompany(ctx context.Context, userID string, req *aut
 			Type:     req.Type,
 			IsActive: true,
 			OwnerID:  userID,
-			Members:  []string{userID},
+			Members:  []company.CompanyMember{{AccountID: userID, Profile: "owner"}},
 		},
 	}
 
@@ -381,7 +391,7 @@ func (s *AuthService) AddUserToCompany(ctx context.Context, companyID, requestor
 	// Check if requestor is Owner or Member
 	isMember := false
 	for _, m := range compAcc.Company.Members {
-		if m == requestorID {
+		if m.AccountID == requestorID {
 			isMember = true
 			break
 		}
@@ -441,7 +451,14 @@ func (s *AuthService) AddUserToCompany(ctx context.Context, companyID, requestor
 	}
 
 	// 5. Add User to Company Members
-	compAcc.Company.Members = append(compAcc.Company.Members, userAcc.ID)
+	profile := req.Profile
+	if profile == "" {
+		profile = "member"
+	}
+	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
+		AccountID: userAcc.ID,
+		Profile:   profile,
+	})
 	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
 		return nil, fmt.Errorf("failed to add user to company members: %w", err)
 	}
@@ -465,7 +482,7 @@ func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, company
 
 	isMember := false
 	for _, m := range compAcc.Company.Members {
-		if m == requestorID {
+		if m.AccountID == requestorID {
 			isMember = true
 			break
 		}
@@ -482,7 +499,7 @@ func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, company
 	if existingUser != nil {
 		// If user exists, check if already member
 		for _, m := range compAcc.Company.Members {
-			if m == existingUser.AccountID {
+			if m.AccountID == existingUser.AccountID {
 				return nil, errors.New("user is already a member")
 			}
 		}
@@ -566,12 +583,15 @@ func (s *AuthService) AcceptInvitation(ctx context.Context, userID string, req *
 
 	// Check if already member
 	for _, m := range compAcc.Company.Members {
-		if m == userID {
+		if m.AccountID == userID {
 			return errors.New("already a member")
 		}
 	}
 
-	compAcc.Company.Members = append(compAcc.Company.Members, userID)
+	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
+		AccountID: userID,
+		Profile:   invite.Role, // or whatever permission it holds
+	})
 	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
 		return err
 	}

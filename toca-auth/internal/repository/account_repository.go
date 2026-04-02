@@ -40,7 +40,7 @@ func (r *accountRepository) Create(ctx context.Context, acc *account.Account) er
 func (r *accountRepository) GetCompaniesByMemberID(ctx context.Context, memberID string) ([]*account.Account, error) {
 	filter := bson.M{
 		"type":            account.AccountTypeCompany,
-		"company.members": memberID,
+		"company.members.account_id": memberID,
 	}
 
 	cursor, err := r.collection.Find(ctx, filter)

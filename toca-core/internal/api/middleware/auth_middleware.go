@@ -77,6 +77,7 @@ func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
 			c.Set("user_id", claims.AccountID)
 			c.Set("email", claims.Email)
 			c.Set("role", claims.Role)
+			c.Set("permission", claims.Permission)
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", claims.TenantID)
 
@@ -86,6 +87,7 @@ func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithAccountID(reqCtx, claims.AccountID)
 			reqCtx = appCtx.WithUserEmail(reqCtx, claims.Email)
 			reqCtx = appCtx.WithUserRole(reqCtx, claims.Role)
+			reqCtx = appCtx.WithUserPermission(reqCtx, claims.Permission)
 			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
 			if claims.TenantID != "" {
 				reqCtx = appCtx.WithTenantID(reqCtx, claims.TenantID)

@@ -26,8 +26,13 @@ type Company struct {
 	Address   Address  `json:"address" bson:"address" validate:"required"`
 	Type      string   `json:"type" bson:"type"` // franchisor, franchisee
 	IsActive  bool     `json:"is_active" bson:"is_active"`
-	OwnerID   string   `json:"owner_id" bson:"owner_id"`
-	Members   []string `json:"members" bson:"members"`
+	OwnerID   string          `json:"owner_id" bson:"owner_id"`
+	Members   []CompanyMember `json:"members" bson:"members"`
+}
+
+type CompanyMember struct {
+	AccountID string `json:"account_id" bson:"account_id"`
+	Profile   string `json:"profile" bson:"profile"` // e.g. admin, manager, member, viewer
 }
 
 func (c *Company) Validate() error {
