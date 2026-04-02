@@ -101,7 +101,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
       
-      setUser({ ...userData, companies: companies, current_company_id: currentCompanyId || undefined });
+      const currentCompany = companies.find(c => c.id === currentCompanyId);
+        
+        setUser({ 
+          ...userData, 
+          companies: companies, 
+          current_company_id: currentCompanyId || undefined,
+          permission: currentCompany?.profile
+        });
       setCompanies(companies);
       setIsAuthenticated(true);
     } catch (error) {

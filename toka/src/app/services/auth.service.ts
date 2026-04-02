@@ -18,7 +18,7 @@ export interface Company {
   };
   type: string;
   is_active: boolean;
-  role?: string; // Role of the user in this company
+  profile?: string; // Profile/Permission of the user in this company
 }
 
 // Internal interface to match backend Account structure
@@ -44,6 +44,7 @@ interface AccountResponse {
     type: string;
     is_active: boolean;
     owner_id?: string;
+    members?: Array<{ account_id: string, profile: string }>;
   };
 }
 
@@ -53,7 +54,8 @@ export interface User {
   firstname: string;
   lastname: string;
   fullname?: string;
-  role: string;
+  role: string; // functional role
+  permission?: string; // company access profile
   avatar_url?: string;
   companies?: Company[];
   current_company_id?: string;
@@ -154,18 +156,21 @@ export const getUserCompanies = async (): Promise<Company[]> => {
 
   return accounts
     .filter(acc => acc.type === 'company' && acc.company)
-    .map(acc => ({
-      id: acc.id,
-      name: acc.company!.name,
-      legal_name: acc.company!.legal_name,
-      tax_id: acc.company!.tax_id,
-      email: acc.company!.email,
-      phone: acc.company!.phone,
-      address: acc.company!.address,
-      type: acc.type,
-      is_active: acc.company!.is_active,
-      role: acc.company!.owner_id === currentUser.id ? 'owner' : 'member',
-    }));
+    .map(acc => {
+      const member = acc.company?.members?.find((m: any) => m.account_id === currentUser.id);
+      return {
+        id: acc.id,
+        name: acc.company!.name,
+        legal_name: acc.company!.legal_name,
+        tax_id: acc.company!.tax_id,
+        email: acc.company!.email,
+        phone: acc.company!.phone,
+        address: acc.company!.address,
+        type: acc.type,
+        is_active: acc.company!.is_active,
+        profile: member?.profile || (acc.company!.owner_id === currentUser.id ? 'owner' : 'member'),
+      };
+    });
 };
 
 export interface CreateCompanyRequest {
@@ -201,7 +206,7 @@ export const createCompany = async (data: CreateCompanyRequest): Promise<Company
       address: acc.company.address,
       type: acc.type,
       is_active: acc.company.is_active,
-      role: 'owner'
+      profile: 'owner'
     };
   }
   throw new Error("Invalid company response");
@@ -215,6 +220,7 @@ export const getCompany = async (id: string): Promise<Company> => {
   const acc = extractData<AccountResponse>(response);
 
   if (acc.type === 'company' && acc.company) {
+    const member = acc.company.members?.find((m: any) => m.account_id === currentUser.id);
     return {
       id: acc.id,
       name: acc.company.name,
@@ -225,7 +231,7 @@ export const getCompany = async (id: string): Promise<Company> => {
       address: acc.company.address,
       type: acc.type,
       is_active: acc.company.is_active,
-      role: acc.company.owner_id === currentUser.id ? 'owner' : 'member',
+      profile: member?.profile || (acc.company.owner_id === currentUser.id ? 'owner' : 'member'),
     };
   }
   throw new Error("Invalid company response");

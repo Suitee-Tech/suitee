@@ -35,7 +35,8 @@ type Claims struct {
 	Email            string   `json:"email"`
 	Name             string   `json:"name,omitempty"`
 	AvatarURL        string   `json:"avatar_url,omitempty"`
-	Role             string   `json:"role"`
+	Role             string   `json:"role"` // functional role
+	Permission       string   `json:"permission"` // company access profile
 	Type             string   `json:"type"` // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
@@ -100,7 +101,8 @@ type AddUserRequest struct {
 	LastName  string `json:"lastname" validate:"required"`
 	Email     string `json:"email" validate:"required,email"`
 	Password  string `json:"password" validate:"required,min=8"`
-	Role      string `json:"role"`
+	Role      string `json:"role"` // functional role (e.g. broker, staff)
+	Profile   string `json:"profile"` // company access level (e.g. admin, manager)
 }
 
 func (r *AddUserRequest) Validate() error {

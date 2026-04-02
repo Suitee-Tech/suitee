@@ -69,7 +69,7 @@ export function CompanySelection() {
                   <h3 className="text-lg font-bold text-slate-900 truncate group-hover:text-primary-600 transition-colors">{company.name}</h3>
                   <div className="flex items-center gap-3 mt-1">
                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-primary-50 text-primary-700">
-                      {company.role || 'Membro'}
+                      {company.profile || 'Membro'}
                     </span>
                     <span className="text-xs text-slate-500 font-medium">
                       {company.email}

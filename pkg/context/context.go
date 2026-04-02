@@ -24,6 +24,8 @@ const (
 	TenantIDKey contextKey = "tenant_id"
 	// PartnerTenantIDsKey is the key for partner tenant IDs in context
 	PartnerTenantIDsKey contextKey = "partner_tenant_ids"
+	// UserPermissionKey is the key for user permission in context
+	UserPermissionKey contextKey = "user_permission"
 )
 
 // GetAccountID retrieves the account ID from the context
@@ -52,6 +54,19 @@ func GetUserRole(ctx context.Context) (string, error) {
 	return role, nil
 }
 
+// GetUserPermission retrieves the user permission from the context
+func GetUserPermission(ctx context.Context) (string, error) {
+	val := ctx.Value(UserPermissionKey)
+	if val == nil {
+		return "", errors.New("user permission not found in context")
+	}
+	permission, ok := val.(string)
+	if !ok {
+		return "", errors.New("user permission is not a string")
+	}
+	return permission, nil
+}
+
 // WithAccountID adds the account ID to the context
 func WithAccountID(ctx context.Context, accountID string) context.Context {
 	return context.WithValue(ctx, AccountIDKey, accountID)
@@ -60,6 +75,11 @@ func WithAccountID(ctx context.Context, accountID string) context.Context {
 // WithUserRole adds the user role to the context
 func WithUserRole(ctx context.Context, role string) context.Context {
 	return context.WithValue(ctx, UserRoleKey, role)
+}
+
+// WithUserPermission adds the user permission to the context
+func WithUserPermission(ctx context.Context, permission string) context.Context {
+	return context.WithValue(ctx, UserPermissionKey, permission)
 }
 
 // WithUserType adds the user type to the context

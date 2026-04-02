@@ -42,6 +42,7 @@ func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
 			c.Set("user_id", claims.AccountID) // Account ID
 			c.Set("email", claims.Email)
 			c.Set("role", claims.Role)
+			c.Set("permission", claims.Permission)
 			c.Set("type", claims.Type)
 			if claims.TenantID != "" {
 				c.Set("tenant_id", claims.TenantID)

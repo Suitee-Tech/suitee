@@ -301,7 +301,7 @@ export function Empresas() {
                       "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider",
                       dark ? "bg-slate-700 text-slate-400" : "bg-slate-100 text-slate-600"
                     )}>
-                      {company.role || "Membro"}
+                      {company.profile === 'owner' ? 'Dono' : 'Membro'}
                     </span>
                   </div>
                 </div>

@@ -294,7 +294,8 @@ func TestAuthService_CreateCompany(t *testing.T) {
 			acc.Company.Name == req.Name &&
 			acc.Company.OwnerID == userID &&
 			len(acc.Company.Members) == 1 &&
-			acc.Company.Members[0] == userID
+			acc.Company.Members[0].AccountID == userID &&
+			acc.Company.Members[0].Profile == "owner"
 	})).Return(nil)
 
 	compAcc, err := service.CreateCompany(context.Background(), userID, req)
@@ -369,6 +370,7 @@ func TestAuthService_CreateInvitation(t *testing.T) {
 	service := NewAuthService(mockAccRepo, mockCredRepo, mockInviteRepo, mockPwdResetRepo, nil, nil, cfg)
 
 	requestorID := "user-123"
+	userID := "user-123"
 	companyID := "comp-123"
 	req := &invitation.CreateInvitationRequest{
 		Email: "newuser@example.com",
@@ -379,7 +381,7 @@ func TestAuthService_CreateInvitation(t *testing.T) {
 		ID:   companyID,
 		Type: account.AccountTypeCompany,
 		Company: &company.Company{
-			Members: []string{requestorID},
+			Members: []company.CompanyMember{{AccountID: userID, Profile: "owner"}},
 		},
 	}
 
@@ -420,7 +422,7 @@ func TestAuthService_AcceptInvitation(t *testing.T) {
 		ID:   "comp-123",
 		Type: account.AccountTypeCompany,
 		Company: &company.Company{
-			Members: []string{"owner-1"},
+			Members: []company.CompanyMember{{AccountID: "other-user", Profile: "member"}},
 		},
 	}
 	cred := &auth.Credential{
@@ -433,7 +435,7 @@ func TestAuthService_AcceptInvitation(t *testing.T) {
 	mockCredRepo.On("GetByAccountID", mock.Anything, userID).Return(cred, nil)
 	mockAccRepo.On("GetByID", mock.Anything, invite.CompanyID).Return(compAcc, nil)
 	mockAccRepo.On("Update", mock.Anything, mock.MatchedBy(func(acc *account.Account) bool {
-		return len(acc.Company.Members) == 2
+		return len(acc.Company.Members) == 2 && acc.Company.Members[1].AccountID != ""
 	})).Return(nil)
 	mockInviteRepo.On("UpdateStatus", mock.Anything, invite.ID, "accepted").Return(nil)
 
@@ -465,7 +467,7 @@ func TestAuthService_SwitchContext(t *testing.T) {
 		ID:   companyID,
 		Type: account.AccountTypeCompany,
 		Company: &company.Company{
-			Members: []string{userID},
+			Members: []company.CompanyMember{{AccountID: userID, Profile: "owner"}},
 		},
 	}
 	cred := &auth.Credential{AccountID: userID, Email: "test@example.com", Role: "user"}

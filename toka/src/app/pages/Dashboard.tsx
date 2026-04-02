@@ -60,7 +60,7 @@ export function Dashboard() {
       }).catch(() => setCommissionValue(0));
 
       // Se for corretor, busca performance individual
-      if (user?.role === 'corretor' || user?.role === 'broker') {
+      if (user?.permission === 'corretor' || user?.permission === 'broker') {
         brokerService.getPerformance(user.id).then(response => {
           if (response.data) {
             setDealStats({ monthly_sales: response.data.sales_volume || 0 });

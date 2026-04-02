@@ -616,7 +616,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Cargo / Papel</label>
               <div className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-600 font-medium">
-                {user?.role === 'admin' ? 'Administrador' : user?.role || 'Usuário'}
+                {user?.permission === 'admin' ? 'Administrador' : user?.permission || 'Usuário'}
               </div>
             </div>
             <div className="space-y-1.5 md:col-span-2">
@@ -1214,7 +1214,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2 py-1 bg-slate-100 text-slate-600 rounded-md text-xs font-medium">
-                      {user?.role === 'admin' ? 'Administrador' : 'Corretor'}
+                      {user?.permission === 'admin' ? 'Administrador' : 'Corretor'}
                     </span>
                   </td>
                   <td className="px-4 py-3">
