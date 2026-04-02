@@ -263,7 +263,12 @@ export function Subscription() {
                 <CreditCard className="w-5 h-5" />
                 <h2 className="text-lg font-medium">Próxima Fatura</h2>
               </div>
-              <div className="text-4xl font-bold mb-1">R$ 499,00</div>
+              <div className="text-4xl font-bold mb-1">
+                {
+                  // GET current plan value
+                  formatPrice(currentPlan.price, billingCycle) || currentPlan.priceLabel || "—"
+                }
+              </div>
               <p className="text-primary-200 text-sm">Vencimento: 01/07/2023</p>
             </div>
 
