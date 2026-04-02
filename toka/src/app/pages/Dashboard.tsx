@@ -63,14 +63,14 @@ export function Dashboard() {
       if (user?.permission === 'corretor' || user?.permission === 'broker') {
         brokerService.getPerformance(user.id).then(response => {
           if (response.data) {
-            setDealStats({ monthly_sales: response.data.sales_volume || 0 });
-            setLeadStats(prev => ({ ...prev, conversion_rate: response.data.conversion_rate || 0 }));
+            setDealStats({ monthly_sales: response.data.data.sales_volume || 0 });
+            setLeadStats(prev => ({ ...prev, conversion_rate: response.data.data.conversion_rate || 0 }));
           }
         }).catch(console.error);
       } else {
         dealService.getStats().then(response => {
           if (response.data) {
-            setDealStats({ monthly_sales: response.data.monthly_sales || 0 });
+            setDealStats({ monthly_sales: response.data.data.monthly_sales || 0 });
           }
         }).catch(console.error);
       }
