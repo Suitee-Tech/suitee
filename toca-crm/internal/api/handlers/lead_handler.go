@@ -60,7 +60,10 @@ func (h *LeadHandler) Create(c *gin.Context) {
 
 	// Try to get tenant ID from context
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	// Observação: o middleware sempre injeta a chave tenant_id no contexto (mesmo vazia).
+	// Se o JWT não trouxe tenant_id, precisamos fazer fallback para account_id para não criar leads
+	// sem tenant_id (isso quebra filtros e a roleta).
+	if err != nil || tenantID == "" {
 		// If tenant ID is not available, use account ID as fallback
 		accountID, accountErr := context.GetAccountID(c.Request.Context())
 		if accountErr != nil {
@@ -230,7 +233,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	// Try to get tenant ID from context
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	if err != nil || tenantID == "" {
 		// If tenant ID is not available, use account ID as fallback
 		accountID, accountErr := context.GetAccountID(c.Request.Context())
 		if accountErr != nil {
@@ -284,7 +287,7 @@ func (h *LeadHandler) GetByID(c *gin.Context) {
 func (h *LeadHandler) GetStats(c *gin.Context) {
 	// Try to get tenant ID from context
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	if err != nil || tenantID == "" {
 		// If tenant ID is not available, use account ID as fallback
 		accountID, accountErr := context.GetAccountID(c.Request.Context())
 		if accountErr != nil {
@@ -320,7 +323,7 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 // @Router       /leads/roulette [get]
 func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	if err != nil || tenantID == "" {
 		accountID, accountErr := context.GetAccountID(c.Request.Context())
 		if accountErr != nil {
 			response.Forbidden(c, "user context required")
@@ -353,7 +356,7 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 // @Router       /leads/roulette [put]
 func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	if err != nil || tenantID == "" {
 		accountID, accountErr := context.GetAccountID(c.Request.Context())
 		if accountErr != nil {
 			response.Forbidden(c, "user context required")
@@ -398,7 +401,7 @@ type SimulateRouletteRequest struct {
 // @Router       /leads/roulette/simulate [post]
 func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	if err != nil || tenantID == "" {
 		accountID, accountErr := context.GetAccountID(c.Request.Context())
 		if accountErr != nil {
 			response.Forbidden(c, "user context required")
