@@ -128,7 +128,35 @@ export function LeadRoulette() {
 
   // Tempo real: recebe eventos do WebSocket (toca-comm) e atualiza feed sem refresh
   const wsUrl = getWsUrl();
-  const { setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem('token'));
+  const { isConnected: isWsConnected, setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem('token'));
+
+  // Carrega últimos eventos reais ao abrir o Monitor Ao Vivo (serve como "estado inicial")
+  useEffect(() => {
+    if (activeTab !== 'aovivo') return;
+    leadService.getRouletteHistory({ limit: 20, offset: 0 })
+      .then((res: any) => {
+        const items = (res as any)?.items || (res as any)?.data?.items || [];
+        const mapped = (items || []).slice(0, 20).map((h: any) => {
+          const leadId = String(h.lead_id || '');
+          const brokerId = String(h.to_broker_id || '');
+          const leadObj = leads.find(l => l.id === leadId);
+          const brokerObj = agents.find(a => a.id === brokerId);
+          return {
+            id: leadObj?.displayId || leadId.slice(0, 8) || '—',
+            uniqueKey: `history-${String(h.id || `${leadId}-${brokerId}`)}`,
+            name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
+            intent: leadObj?.property || h.stage || '—',
+            broker: brokerObj?.name || brokerId.slice(0, 6),
+            status: String(h.stage || ''),
+            time: h.created_at ? new Date(h.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
+          };
+        });
+        setLiveFeed(mapped);
+      })
+      .catch(() => {
+        // silencioso — WS ainda pode preencher
+      });
+  }, [activeTab, leads, agents]);
 
   useEffect(() => {
     setMessageHandler((event) => {
@@ -406,7 +434,16 @@ export function LeadRoulette() {
                 <div className="flex flex-col h-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5 relative overflow-hidden min-h-0">
                   <h3 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2 uppercase tracking-wider flex-none">
                     <Activity className="w-4 h-4 text-emerald-500" /> Últimos Leads
-                    <span className="text-xs bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 rounded-full ml-2">Modo Demo</span>
+                    <span
+                      className={clsx(
+                        "text-xs px-2 py-0.5 rounded-full ml-2 border",
+                        isWsConnected
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      )}
+                    >
+                      {isWsConnected ? "Ao vivo" : "Reconectando"}
+                    </span>
                   </h3>
 
                   <div className="flex flex-col gap-3 relative flex-1 overflow-y-auto pr-1 pb-4">

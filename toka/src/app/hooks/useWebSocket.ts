@@ -32,9 +32,15 @@ export function useWebSocket(url: string, token: string | null) {
 
     ws.onmessage = (event) => {
       try {
-        const parsed: WebSocketEvent = JSON.parse(event.data);
-        if (onMessageRef.current) {
-          onMessageRef.current(parsed);
+        // O backend pode enviar múltiplos eventos no mesmo frame (separados por '\n').
+        // Ex.: o Hub concatena mensagens pendentes na mesma escrita do websocket.
+        const dataStr = typeof event.data === 'string' ? event.data : '';
+        const chunks = dataStr.split('\n').map((s) => s.trim()).filter(Boolean);
+        for (const chunk of chunks) {
+          const parsed: WebSocketEvent = JSON.parse(chunk);
+          if (onMessageRef.current) {
+            onMessageRef.current(parsed);
+          }
         }
       } catch (err) {
         console.error('Failed to parse WebSocket message', err);
