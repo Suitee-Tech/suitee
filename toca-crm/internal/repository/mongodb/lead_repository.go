@@ -215,6 +215,37 @@ func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offse
 	return leads, total, nil
 }
 
+// ListUnassigned retorna leads do tenant ainda sem corretor atribuído.
+// Usado para "bootstrap" quando a roleta é reativada e existem leads pendentes.
+func (r *LeadRepository) ListUnassigned(ctx context.Context, tenantID string, limit int64) ([]*lead.Lead, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+
+	filter := bson.M{
+		"tenant_id": tenantID,
+		"$or": []bson.M{
+			{"assigned_broker_id": ""},
+			{"assigned_broker_id": bson.M{"$exists": false}},
+		},
+		// Não tentar distribuir leads em status terminal
+		"status": bson.M{"$nin": []string{"CONVERTED", "converted", "LOST", "lost", "DISCARDED", "discarded"}},
+	}
+
+	opts := options.Find().SetLimit(limit).SetSort(bson.M{"created_at": 1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	out := make([]*lead.Lead, 0)
+	if err := cursor.All(ctx, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *LeadRepository) GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, float64, error) {
 	match := bson.M{}
 	if tenantID != "" {
