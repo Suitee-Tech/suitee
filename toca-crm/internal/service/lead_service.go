@@ -570,6 +570,39 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 			return nil
 		}
 
+		// Diagnóstico (apenas na 1ª tentativa): explica por que nenhum corretor está elegível.
+		if attempt == 0 {
+			brokerMap, err := s.brokerRepo.GetByIDs(ctx, tenantID, pool)
+			if err != nil {
+				logger.Error("erro ao carregar brokers do pool", "tenant_id", tenantID, "error", err.Error())
+			} else {
+				missing := make([]string, 0)
+				for _, id := range pool {
+					if brokerMap[id] == nil {
+						missing = append(missing, id)
+					}
+				}
+				logger.Info("diagnóstico roleta: brokers encontrados", "tenant_id", tenantID, "pool_size", len(pool), "found", len(brokerMap), "missing", len(missing))
+			}
+
+			loads, err := s.repo.GetActiveLeadCountsByBroker(ctx, tenantID, pool)
+			if err != nil {
+				logger.Error("erro ao calcular carga por broker", "tenant_id", tenantID, "error", err.Error())
+			} else if cfg.AutoCapLimit {
+				// Só loga quando a regra de capacidade está ativa
+				atCap := 0
+				for _, id := range pool {
+					b := brokerMap[id]
+					if b != nil && b.MaxActiveLeads > 0 && loads[id] >= b.MaxActiveLeads {
+						atCap++
+					}
+				}
+				if atCap == len(pool) {
+					logger.Warn("diagnóstico roleta: todos os brokers no pool estão no limite de capacidade", "tenant_id", tenantID, "stage", stage, "pool_size", len(pool))
+				}
+			}
+		}
+
 		brokerID, idx, m, err := s.pickBroker(ctx, tenantID, cfg, stage, "")
 		if err != nil {
 			logger.Error("erro ao selecionar corretor na roleta", "lead_id", leadID, "tenant_id", tenantID, "stage", stage, "error", err.Error())
@@ -592,8 +625,21 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 		}
 	}
 	if brokerID == "" {
-		logger.Warn("falha ao escolher corretor após retries; não atribuindo", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
-		return nil
+		// Fallback de robustez: se por algum motivo a seleção "inteligente" não retornou broker,
+		// fazemos round-robin puro via RouletteRepository (não depende de carga/capacidade).
+		// Isso garante que lead manual nunca fique preso sem atribuição quando houver pool configurado.
+		fb, err := s.rouletteRepo.NextBroker(ctx, tenantID, stage)
+		if err != nil {
+			logger.Error("fallback roleta: erro ao obter próximo corretor", "tenant_id", tenantID, "stage", stage, "error", err.Error())
+			return nil
+		}
+		if fb == "" {
+			logger.Warn("falha ao escolher corretor após retries; fallback também vazio", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
+			return nil
+		}
+		brokerID = fb
+		method = lead.DistMethodSequential
+		logger.Warn("fallback roleta aplicado: usando round-robin puro", "lead_id", leadID, "tenant_id", tenantID, "stage", stage, "broker_id", brokerID)
 	}
 
 	assignedNow, err := s.repo.AssignBrokerIfUnassigned(ctx, leadID, tenantID, brokerID, "Atribuído automaticamente via roleta (round-robin)")

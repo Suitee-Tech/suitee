@@ -270,10 +270,14 @@ func (r *LeadRepository) GetActiveLeadCountsByBroker(ctx context.Context, tenant
 		return map[string]int{}, nil
 	}
 
+	// Status terminais que não devem contar como "ativos".
+	// Mantemos versões em maiúsculas e minúsculas por compatibilidade com dados legados/seeds.
+	terminal := []string{"CONVERTED", "converted", "LOST", "lost", "DISCARDED", "discarded"}
+
 	match := bson.M{
 		"tenant_id": tenantID,
 		"assigned_broker_id": bson.M{"$in": brokerIDs},
-		"status": bson.M{"$nin": []string{"CONVERTED", "LOST"}},
+		"status": bson.M{"$nin": terminal},
 	}
 
 	pipeline := mongo.Pipeline{
