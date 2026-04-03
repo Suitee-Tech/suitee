@@ -68,6 +68,9 @@ import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeCon
 import { useAuth } from "../context/AuthContext";
 import { getMediaUrl } from "../components/Layout";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
+import suiteeLogo from "../../assets/logo.png";
+import { UserAvatar } from "../components/UserAvatar";
+import { CompanyLogo } from "../components/CompanyLogo";
 // Remove suiteeIcon import
 
 // ============================================================
@@ -574,13 +577,12 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       <SectionCard title="Meu Perfil" subtitle="Informações pessoais e de conta">
         <div className="space-y-6">
           <div className="flex items-center gap-6 pb-6 border-b border-slate-100">
-            <div className="w-24 h-24 rounded-full bg-slate-100 border-2 border-slate-200 flex items-center justify-center shrink-0 overflow-hidden text-2xl font-bold text-slate-400">
-              {profile.avatarPreview ? (
-                <img src={getMediaUrl(profile.avatarPreview)} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                profile.name ? profile.name.charAt(0).toUpperCase() : "U"
-              )}
-            </div>
+            <UserAvatar
+              name={profile.name}
+              avatarUrl={profile.avatarPreview || null}
+              className="w-24 h-24 border-2 border-slate-200"
+              fallbackClassName="bg-slate-100 text-slate-500 text-2xl font-bold"
+            />
             <div className="space-y-2">
               <input 
                 type="file" 
@@ -1010,11 +1012,11 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             <div className="w-24 h-24 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center shrink-0 overflow-hidden">
               {company.logoPreview ? (
                 <div className="w-full h-full flex items-center justify-center p-2 bg-white">
-                  <img src={getMediaUrl(company.logoPreview)} alt="Logo da Empresa" className="w-full h-full object-contain" />
+                  <CompanyLogo logoUrl={company.logoPreview} alt="Logo da Empresa" className="w-full h-full object-contain" />
                 </div>
               ) : (
                 <div className="w-full h-full bg-slate-50 flex items-center justify-center opacity-50 p-4">
-                  <img src="/icon.png" alt="Logo Padrao" className="w-full h-full object-contain opacity-50 grayscale" />
+                  <img src={suiteeLogo} alt="Logo padrão Suitee" className="w-full h-full object-contain opacity-60 grayscale" />
                 </div>
               )}
             </div>
