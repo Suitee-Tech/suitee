@@ -24,7 +24,8 @@ import {
   Activity,
   ArrowDown,
   LayoutGrid,
-  List
+  List,
+  X
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -43,8 +44,11 @@ export function LeadRoulette() {
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
   const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
   const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
-  const [stagePoolsJson, setStagePoolsJson] = useState<string>('{}');
   const [stagePoolsError, setStagePoolsError] = useState<string>('');
+  const [stagePools, setStagePools] = useState<Array<{ stage: string; brokerIds: string[] }>>([]);
+  const [newStage, setNewStage] = useState<string>('NEW');
+  const [openStage, setOpenStage] = useState<string | null>(null);
+  const [brokerSearch, setBrokerSearch] = useState<string>('');
 
   const [simCount, setSimCount] = useState<number>(10);
   const [simStage, setSimStage] = useState<string>('NEW');
@@ -85,14 +89,39 @@ export function LeadRoulette() {
     leadService.getRouletteConfig()
       .then((cfg: any) => {
         const pools = (cfg as any)?.stage_broker_pools || {};
-        setStagePoolsJson(JSON.stringify(pools, null, 2));
+        const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
+          stage: String(stage || '').toUpperCase(),
+          brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
+        }));
+        rows.sort((a, b) => a.stage.localeCompare(b.stage));
+        setStagePools(rows);
         setStagePoolsError('');
       })
       .catch(() => {
-        setStagePoolsJson('{}');
+        setStagePools([]);
         setStagePoolsError('');
       });
   }, [activeTab]);
+
+  const eligibleBrokers = brokers.filter(b => activeRouletteAgents.includes(b.id));
+  const eligibleBrokersFiltered = eligibleBrokers.filter(b =>
+    (b.name || '').toLowerCase().includes(brokerSearch.toLowerCase())
+  );
+
+  const removeStageRow = (stage: string) => {
+    setStagePools(prev => prev.filter(r => r.stage !== stage));
+    setOpenStage(prev => (prev === stage ? null : prev));
+  };
+
+  const toggleBrokerInStage = (stage: string, brokerId: string) => {
+    setStagePools(prev =>
+      prev.map(r => {
+        if (r.stage !== stage) return r;
+        const has = r.brokerIds.includes(brokerId);
+        return { ...r, brokerIds: has ? r.brokerIds.filter(id => id !== brokerId) : [...r.brokerIds, brokerId] };
+      })
+    );
+  };
 
   const [liveFeed, setLiveFeed] = useState<any[]>([]);
   const leadCounterRef = useRef(0);
@@ -574,46 +603,180 @@ export function LeadRoulette() {
                 <div className="p-4 border-b border-slate-200 bg-slate-50/50">
                   <h3 className="text-base font-bold text-slate-900">Pools por etapa (esteira)</h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Configure <span className="font-mono">stage_broker_pools</span> por status do lead (ex.: NEW, QUALIFIED).
-                    Se um status não estiver configurado, cai no <span className="font-mono">active_brokers</span>.
+                    Defina quais corretores concorrem em cada etapa (por status do lead). Se uma etapa não estiver configurada, cai no pool padrão (active_brokers).
                   </p>
                 </div>
                 <div className="p-4 space-y-3">
-                  <textarea
-                    value={stagePoolsJson}
-                    onChange={(e) => setStagePoolsJson(e.target.value)}
-                    className="w-full min-h-[180px] font-mono text-xs bg-slate-900 text-slate-100 rounded-xl p-3 border border-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500/30"
-                    spellCheck={false}
-                  />
+                  <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
+                    <div className="flex-1">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Etapa (status do lead)</label>
+                      <input
+                        value={newStage}
+                        onChange={(e) => setNewStage(e.target.value.toUpperCase())}
+                        placeholder="Ex.: NEW, QUALIFIED, PROPOSAL..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => {
+                          const stage = newStage.trim().toUpperCase();
+                          if (!stage) return;
+                          if (stagePools.some(r => r.stage === stage)) {
+                            setOpenStage(stage);
+                            return;
+                          }
+                          setStagePools(prev => [...prev, { stage, brokerIds: [] }].sort((a, b) => a.stage.localeCompare(b.stage)));
+                          setOpenStage(stage);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
+                      >
+                        Adicionar etapa
+                      </button>
+                      <button
+                        onClick={async () => {
+                          try {
+                            setStagePoolsError('');
+                            const obj: Record<string, string[]> = {};
+                            stagePools.forEach(r => {
+                              const key = r.stage.trim().toUpperCase();
+                              const ids = (r.brokerIds || []).filter(Boolean);
+                              if (key && ids.length > 0) obj[key] = ids;
+                            });
+                            await leadService.updateRouletteConfig({ stage_broker_pools: obj });
+                          } catch {
+                            setStagePoolsError('Não foi possível salvar os pools. Verifique sua conexão e tente novamente.');
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors"
+                      >
+                        Salvar
+                      </button>
+                      <button
+                        onClick={async () => {
+                          try {
+                            const cfg = await leadService.getRouletteConfig();
+                            const pools = (cfg as any)?.stage_broker_pools || {};
+                            const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
+                              stage: String(stage || '').toUpperCase(),
+                              brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
+                            }));
+                            rows.sort((a, b) => a.stage.localeCompare(b.stage));
+                            setStagePools(rows);
+                            setStagePoolsError('');
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors"
+                      >
+                        Recarregar
+                      </button>
+                    </div>
+                  </div>
+
                   {stagePoolsError && (
                     <div className="text-xs font-bold text-rose-600">{stagePoolsError}</div>
                   )}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={async () => {
-                        try {
-                          const parsed = JSON.parse(stagePoolsJson || '{}');
-                          setStagePoolsError('');
-                          await leadService.updateRouletteConfig({ stage_broker_pools: parsed });
-                        } catch (e: any) {
-                          setStagePoolsError('JSON inválido em stage_broker_pools');
-                        }
-                      }}
-                      className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors"
-                    >
-                      Salvar pools
-                    </button>
-                    <button
-                      onClick={async () => {
-                        const cfg = await leadService.getRouletteConfig();
-                        const pools = (cfg as any)?.stage_broker_pools || {};
-                        setStagePoolsJson(JSON.stringify(pools, null, 2));
-                        setStagePoolsError('');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors"
-                    >
-                      Recarregar
-                    </button>
+
+                  <div className="rounded-2xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-3 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div className="text-xs font-bold text-slate-600">
+                        Corretores disponíveis: <span className="text-slate-900">{eligibleBrokers.length}</span>
+                        <span className="text-slate-400 font-medium"> (apenas os ativos na roleta)</span>
+                      </div>
+                      <div className="w-full sm:w-72">
+                        <input
+                          value={brokerSearch}
+                          onChange={(e) => setBrokerSearch(e.target.value)}
+                          placeholder="Buscar corretor..."
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    {stagePools.length === 0 ? (
+                      <div className="p-6 text-sm text-slate-500">
+                        Nenhuma etapa configurada. Adicione uma etapa acima para definir o pool específico.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {stagePools.map((row) => {
+                          const selected = row.brokerIds || [];
+                          const selectedNames = selected
+                            .map(id => eligibleBrokers.find(b => b.id === id)?.name || id)
+                            .filter(Boolean);
+
+                          return (
+                            <div key={row.stage} className="p-4 flex flex-col lg:flex-row lg:items-center gap-3">
+                              <div className="w-full lg:w-44">
+                                <div className="text-xs font-bold text-slate-500">Etapa</div>
+                                <div className="mt-1 inline-flex items-center gap-2">
+                                  <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">
+                                    {row.stage}
+                                  </span>
+                                  <button
+                                    onClick={() => removeStageRow(row.stage)}
+                                    className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
+                                    title="Remover etapa"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex-1">
+                                <div className="text-xs font-bold text-slate-500">Corretores</div>
+                                <div className="mt-1 flex flex-wrap gap-2">
+                                  {selectedNames.length === 0 ? (
+                                    <span className="text-sm text-slate-500">Nenhum (vai cair no pool padrão)</span>
+                                  ) : (
+                                    selectedNames.slice(0, 6).map((name, idx) => (
+                                      <span key={idx} className="px-2.5 py-1 rounded-full bg-primary-50 text-primary-700 text-xs font-bold border border-primary-100">
+                                        {name}
+                                      </span>
+                                    ))
+                                  )}
+                                  {selectedNames.length > 6 && (
+                                    <span className="px-2.5 py-1 rounded-full bg-slate-50 text-slate-700 text-xs font-bold border border-slate-200">
+                                      +{selectedNames.length - 6}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="w-full lg:w-72">
+                                <button
+                                  onClick={() => {
+                                    setOpenStage(prev => (prev === row.stage ? null : row.stage));
+                                  }}
+                                  className="w-full px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors"
+                                >
+                                  {openStage === row.stage ? 'Fechar seleção' : 'Selecionar corretores'}
+                                </button>
+
+                                {openStage === row.stage && (
+                                  <div className="mt-2 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                                    <div className="max-h-56 overflow-auto p-2">
+                                      {(eligibleBrokersFiltered.length === 0 ? eligibleBrokers : eligibleBrokersFiltered).map(b => (
+                                        <label key={b.id} className="flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-slate-50 cursor-pointer">
+                                          <input
+                                            type="checkbox"
+                                            checked={selected.includes(b.id)}
+                                            onChange={() => toggleBrokerInStage(row.stage, b.id)}
+                                          />
+                                          <span className="text-sm font-bold text-slate-800">{b.name}</span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
