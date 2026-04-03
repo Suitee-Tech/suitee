@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/oginoino/toca/pkg/logger"
@@ -47,6 +48,9 @@ type LeadService struct {
 	historyRepo  *mongodb.RouletteHistoryRepository
 	brokerRepo   *mongodb.BrokerRepository
 	eventBus     events.EventBus
+
+	bootstrapMu   sync.Mutex
+	bootstrapping map[string]bool // tenantID -> running
 }
 
 func NewLeadService(
@@ -62,6 +66,7 @@ func NewLeadService(
 		historyRepo:  historyRepo,
 		brokerRepo:   brokerRepo,
 		eventBus:     eventBus,
+		bootstrapping: map[string]bool{},
 	}
 }
 
@@ -91,7 +96,7 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	// Importante: a rotina também é idempotente e valida no DB se já foi atribuído.
 	if l.AssignedBrokerID == "" {
 		logger.Info("lead criado sem corretor; tentando atribuir via roleta (sync)", "lead_id", l.ID, "tenant_id", l.TenantID, "stage", string(l.Status))
-		_ = s.assignByRoulette(ctx, l.ID, l.TenantID, string(l.Status))
+		_, _ = s.assignByRoulette(ctx, l.ID, l.TenantID, string(l.Status))
 	}
 
 	return nil
@@ -150,6 +155,7 @@ func (s *LeadService) UpdateRouletteConfig(ctx context.Context, tenantID string,
 	if err != nil {
 		return nil, err
 	}
+	wasEnabled := config.Enabled
 
 	if dto.Enabled != nil {
 		config.Enabled = *dto.Enabled
@@ -197,6 +203,12 @@ func (s *LeadService) UpdateRouletteConfig(ctx context.Context, tenantID string,
 
 	if err := s.rouletteRepo.UpdateConfig(ctx, config); err != nil {
 		return nil, err
+	}
+
+	// Ao (re)ativar a roleta, faça bootstrap: distribuir leads pendentes (sem corretor).
+	// Isso resolve o caso em que existiam leads criados durante a pausa ou antes da primeira ativação.
+	if !wasEnabled && config.Enabled {
+		go s.BootstrapUnassignedLeads(tenantID)
 	}
 
 	return config, nil
@@ -533,14 +545,15 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 		return nil
 	}
 
-	return s.assignByRoulette(ctx, leadID, tenantID, status)
+	_, err := s.assignByRoulette(ctx, leadID, tenantID, status)
+	return err
 }
 
 // assignByRoulette atribui um corretor de forma idempotente, avançando o ponteiro com CAS e publicando lead.assigned.
 // stage é tipicamente o status do lead ("NEW", "QUALIFIED"...).
-func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, stage string) error {
+func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, stage string) (bool, error) {
 	if leadID == "" || tenantID == "" {
-		return nil
+		return false, nil
 	}
 	if stage == "" {
 		stage = string(lead.LeadStatusNew)
@@ -548,7 +561,7 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 
 	// Idempotência: se já foi atribuído, não faz nada (e não avança ponteiro).
 	if existing, err := s.repo.GetByID(ctx, leadID); err == nil && existing != nil && existing.AssignedBrokerID != "" {
-		return nil
+		return false, nil
 	}
 
 	// Seleção com CAS do ponteiro para evitar concorrência quebrar o round-robin.
@@ -558,16 +571,16 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 		cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
 		if err != nil {
 			logger.Error("erro ao carregar config da roleta", "tenant_id", tenantID, "error", err.Error())
-			return err
+			return false, err
 		}
 		if !cfg.Enabled {
 			logger.Warn("roleta desabilitada; não atribuindo lead", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
-			return nil
+			return false, nil
 		}
 		pool := s.poolForStage(cfg, stage)
 		if len(pool) == 0 {
 			logger.Warn("pool da roleta vazio; não há corretores elegíveis", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
-			return nil
+			return false, nil
 		}
 
 		// Diagnóstico (apenas na 1ª tentativa): explica por que nenhum corretor está elegível.
@@ -606,18 +619,18 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 		brokerID, idx, m, err := s.pickBroker(ctx, tenantID, cfg, stage, "")
 		if err != nil {
 			logger.Error("erro ao selecionar corretor na roleta", "lead_id", leadID, "tenant_id", tenantID, "stage", stage, "error", err.Error())
-			return err
+			return false, err
 		}
 		if brokerID == "" || idx < 0 {
 			logger.Warn("nenhum corretor elegível encontrado pela roleta", "lead_id", leadID, "tenant_id", tenantID, "stage", stage, "pool_size", len(pool))
-			return nil
+			return false, nil
 		}
 
 		expected := s.currentIndex(cfg, stage)
 		ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, stage, expected, idx)
 		if err != nil {
 			logger.Error("erro ao avançar ponteiro (CAS) da roleta", "tenant_id", tenantID, "stage", stage, "error", err.Error())
-			return err
+			return false, err
 		}
 		if ok {
 			method = m
@@ -631,11 +644,11 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 		fb, err := s.rouletteRepo.NextBroker(ctx, tenantID, stage)
 		if err != nil {
 			logger.Error("fallback roleta: erro ao obter próximo corretor", "tenant_id", tenantID, "stage", stage, "error", err.Error())
-			return nil
+			return false, nil
 		}
 		if fb == "" {
 			logger.Warn("falha ao escolher corretor após retries; fallback também vazio", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
-			return nil
+			return false, nil
 		}
 		brokerID = fb
 		method = lead.DistMethodSequential
@@ -645,11 +658,11 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 	assignedNow, err := s.repo.AssignBrokerIfUnassigned(ctx, leadID, tenantID, brokerID, "Atribuído automaticamente via roleta (round-robin)")
 	if err != nil {
 		logger.Error("erro ao atribuir corretor no banco", "lead_id", leadID, "tenant_id", tenantID, "broker_id", brokerID, "error", err.Error())
-		return err
+		return false, err
 	}
 	if !assignedNow {
 		logger.Info("lead já estava atribuído; roleta não aplicou", "lead_id", leadID, "tenant_id", tenantID)
-		return nil
+		return false, nil
 	}
 
 	logger.Info("lead atribuído via roleta", "lead_id", leadID, "tenant_id", tenantID, "broker_id", brokerID, "stage", stage, "method", string(method))
@@ -681,7 +694,67 @@ func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, st
 		})
 	}
 
-	return nil
+	return true, nil
+}
+
+// BootstrapUnassignedLeads distribui os leads pendentes (sem corretor) para um tenant.
+// É chamado automaticamente quando a roleta passa de desabilitada -> habilitada.
+func (s *LeadService) BootstrapUnassignedLeads(tenantID string) {
+	if tenantID == "" {
+		return
+	}
+
+	// Evita concorrência por tenant
+	s.bootstrapMu.Lock()
+	if s.bootstrapping[tenantID] {
+		s.bootstrapMu.Unlock()
+		return
+	}
+	s.bootstrapping[tenantID] = true
+	s.bootstrapMu.Unlock()
+
+	defer func() {
+		s.bootstrapMu.Lock()
+		delete(s.bootstrapping, tenantID)
+		s.bootstrapMu.Unlock()
+	}()
+
+	logger.Info("bootstrap roleta: iniciando distribuição de leads pendentes", "tenant_id", tenantID)
+	ctx := pkgctx.WithTenantID(context.Background(), tenantID)
+
+	const batchSize int64 = 100
+	for {
+		leads, err := s.repo.ListUnassigned(ctx, tenantID, batchSize)
+		if err != nil {
+			logger.Error("bootstrap roleta: erro ao listar leads pendentes", "tenant_id", tenantID, "error", err.Error())
+			return
+		}
+		if len(leads) == 0 {
+			logger.Info("bootstrap roleta: nenhum lead pendente para distribuir", "tenant_id", tenantID)
+			return
+		}
+
+		assignedCount := 0
+		for _, l := range leads {
+			if l == nil || l.ID == "" {
+				continue
+			}
+			ok, err := s.assignByRoulette(ctx, l.ID, tenantID, string(l.Status))
+			if err != nil {
+				logger.Error("bootstrap roleta: erro ao atribuir lead", "tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
+				continue
+			}
+			if ok {
+				assignedCount++
+			}
+		}
+
+		// Se nada foi atribuído em um batch inteiro, evita loop infinito.
+		if assignedCount == 0 {
+			logger.Warn("bootstrap roleta: nenhum lead foi atribuído neste lote; interrompendo para evitar loop", "tenant_id", tenantID, "batch_size", len(leads))
+			return
+		}
+	}
 }
 
 // RunSLAWorker executa verificações periódicas de SLA e redireciona leads quando configurado.
