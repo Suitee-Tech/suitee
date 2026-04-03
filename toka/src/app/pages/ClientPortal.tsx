@@ -22,6 +22,8 @@ import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { dealService, ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
 import { unwrapApiData } from "../services/api";
 import { getMediaUrl } from "../components/Layout";
+import suiteeLogo from "../../assets/logo.png";
+import { CompanyLogo } from "../components/CompanyLogo";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -220,7 +222,7 @@ function LoginScreen({
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center">
-              <img src="/icon.png" alt="suitee Logo" className="w-8 h-8 object-contain" />
+              <img src={suiteeLogo} alt="suitee Logo" className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-slate-800 tracking-tight">suitee</span>
           </div>
@@ -476,7 +478,7 @@ function DashboardScreen({ onLogout, dealId, dealData, loadingDeal }: { onLogout
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center">
-              <img src={theme.logoUrl ? getMediaUrl(theme.logoUrl) : "/icon.png"} alt="suitee Logo" className="w-6 h-6 object-contain" />
+              <CompanyLogo logoUrl={theme.logoUrl || null} alt="Logo da empresa" className="w-6 h-6 object-contain" />
             </div>
             <div className="hidden sm:block">
               <p className="text-sm font-bold text-slate-900">{clientName}</p>
