@@ -32,15 +32,16 @@ func NewWebSocketHandler(hub *service.Hub) *WebSocketHandler {
 // ServeWS handles websocket requests from the peer.
 func (h *WebSocketHandler) ServeWS(c *gin.Context) {
 	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Tenant ID is required"})
-		return
-	}
-
 	userID, err := pkgcontext.GetAccountID(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Account ID is required"})
 		return
+	}
+
+	// O middleware injeta tenant_id no contexto mesmo quando vazio (quando o JWT não tem tenant_id).
+	// Para manter consistência entre serviços, fazemos fallback para account_id.
+	if tenantID == "" {
+		tenantID = userID
 	}
 
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)

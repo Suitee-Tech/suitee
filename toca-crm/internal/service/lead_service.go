@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/events"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -83,6 +84,14 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			Timestamp:        time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	// Garantia de tempo real: tenta atribuir imediatamente no create quando vier sem corretor.
+	// Isso evita depender 100% do consumo assíncrono (RabbitMQ) para o caso de lead criado pela UI/API.
+	// Importante: a rotina também é idempotente e valida no DB se já foi atribuído.
+	if l.AssignedBrokerID == "" {
+		logger.Info("lead criado sem corretor; tentando atribuir via roleta (sync)", "lead_id", l.ID, "tenant_id", l.TenantID, "stage", string(l.Status))
+		_ = s.assignByRoulette(ctx, l.ID, l.TenantID, string(l.Status))
 	}
 
 	return nil
@@ -407,9 +416,12 @@ func (s *LeadService) pickBroker(ctx context.Context, tenantID string, cfg *lead
 			return false
 		}
 		b, ok := brokerMap[brokerID]
-		if !ok || b == nil || !b.Active {
+		if !ok || b == nil {
 			return false
 		}
+		// Observação: b.Active pode estar ausente em bases legadas/seeds (default false no decode do Go).
+		// Como a elegibilidade "online/pausado" já é controlada pelo pool da roleta (active_brokers),
+		// não bloqueamos distribuição pelo flag Active aqui.
 		if cfg.AutoCapLimit && b.MaxActiveLeads > 0 {
 			if loads[brokerID] >= b.MaxActiveLeads {
 				return false
@@ -507,12 +519,36 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 	if leadID == "" || tenantID == "" {
 		return nil
 	}
-	// Se já veio atribuído (manual), não mexe.
+	if status == "" {
+		status = string(lead.LeadStatusNew)
+	}
+
+	// Se o evento veio sem broker, mas o lead já está atribuído no DB (ex.: atribuição síncrona no create),
+	// não avançamos o ponteiro da roleta.
+	if existing, err := s.repo.GetByID(ctx, leadID); err == nil && existing != nil && existing.AssignedBrokerID != "" {
+		return nil
+	}
+	// Se o payload já veio atribuído, não mexe.
 	if assigned != "" {
 		return nil
 	}
-	if status == "" {
-		status = string(lead.LeadStatusNew)
+
+	return s.assignByRoulette(ctx, leadID, tenantID, status)
+}
+
+// assignByRoulette atribui um corretor de forma idempotente, avançando o ponteiro com CAS e publicando lead.assigned.
+// stage é tipicamente o status do lead ("NEW", "QUALIFIED"...).
+func (s *LeadService) assignByRoulette(ctx context.Context, leadID, tenantID, stage string) error {
+	if leadID == "" || tenantID == "" {
+		return nil
+	}
+	if stage == "" {
+		stage = string(lead.LeadStatusNew)
+	}
+
+	// Idempotência: se já foi atribuído, não faz nada (e não avança ponteiro).
+	if existing, err := s.repo.GetByID(ctx, leadID); err == nil && existing != nil && existing.AssignedBrokerID != "" {
+		return nil
 	}
 
 	// Seleção com CAS do ponteiro para evitar concorrência quebrar o round-robin.
@@ -521,23 +557,33 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 	for attempt := 0; attempt < 5; attempt++ {
 		cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
 		if err != nil {
+			logger.Error("erro ao carregar config da roleta", "tenant_id", tenantID, "error", err.Error())
 			return err
 		}
 		if !cfg.Enabled {
+			logger.Warn("roleta desabilitada; não atribuindo lead", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
+			return nil
+		}
+		pool := s.poolForStage(cfg, stage)
+		if len(pool) == 0 {
+			logger.Warn("pool da roleta vazio; não há corretores elegíveis", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
 			return nil
 		}
 
-		brokerID, idx, m, err := s.pickBroker(ctx, tenantID, cfg, status, "")
+		brokerID, idx, m, err := s.pickBroker(ctx, tenantID, cfg, stage, "")
 		if err != nil {
+			logger.Error("erro ao selecionar corretor na roleta", "lead_id", leadID, "tenant_id", tenantID, "stage", stage, "error", err.Error())
 			return err
 		}
 		if brokerID == "" || idx < 0 {
+			logger.Warn("nenhum corretor elegível encontrado pela roleta", "lead_id", leadID, "tenant_id", tenantID, "stage", stage, "pool_size", len(pool))
 			return nil
 		}
 
-		expected := s.currentIndex(cfg, status)
-		ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, status, expected, idx)
+		expected := s.currentIndex(cfg, stage)
+		ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, stage, expected, idx)
 		if err != nil {
+			logger.Error("erro ao avançar ponteiro (CAS) da roleta", "tenant_id", tenantID, "stage", stage, "error", err.Error())
 			return err
 		}
 		if ok {
@@ -546,16 +592,21 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 		}
 	}
 	if brokerID == "" {
+		logger.Warn("falha ao escolher corretor após retries; não atribuindo", "lead_id", leadID, "tenant_id", tenantID, "stage", stage)
 		return nil
 	}
 
 	assignedNow, err := s.repo.AssignBrokerIfUnassigned(ctx, leadID, tenantID, brokerID, "Atribuído automaticamente via roleta (round-robin)")
 	if err != nil {
+		logger.Error("erro ao atribuir corretor no banco", "lead_id", leadID, "tenant_id", tenantID, "broker_id", brokerID, "error", err.Error())
 		return err
 	}
 	if !assignedNow {
+		logger.Info("lead já estava atribuído; roleta não aplicou", "lead_id", leadID, "tenant_id", tenantID)
 		return nil
 	}
+
+	logger.Info("lead atribuído via roleta", "lead_id", leadID, "tenant_id", tenantID, "broker_id", brokerID, "stage", stage, "method", string(method))
 
 	// Salva auditoria (fonte única de verdade)
 	if s.historyRepo != nil {
@@ -564,7 +615,7 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 			TenantID:   tenantID,
 			LeadID:     leadID,
 			ToBrokerID: brokerID,
-			Stage:      status,
+			Stage:      stage,
 			Method:     string(method),
 			Reason:     "lead.created",
 			CreatedAt:  time.Now(),
@@ -578,7 +629,7 @@ func (s *LeadService) HandleLeadCreatedAssign(ctx context.Context, event events.
 			LeadID:    leadID,
 			TenantID:  tenantID,
 			BrokerID:  brokerID,
-			Status:    status,
+			Status:    stage,
 			Method:    string(method),
 			Timestamp: time.Now(),
 		})

@@ -83,6 +83,8 @@ func (r *LeadRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, t
 		Details:   details,
 	}
 
+	// 1) Caminho "normal": atualizar dentro do tenant.
+	//    (Mantém isolamento multi-tenant quando o lead já possui tenant_id correto.)
 	filter := bson.M{
 		"_id":       leadID,
 		"tenant_id": tenantID,
@@ -106,7 +108,49 @@ func (r *LeadRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, t
 	if err != nil {
 		return false, err
 	}
-	return res.ModifiedCount > 0, nil
+	if res.ModifiedCount > 0 {
+		return true, nil
+	}
+
+	// 2) Fallback seguro: alguns leads podem ter sido criados sem tenant_id (bug/integração).
+	//    Como o leadID é um UUID, podemos recuperar a consistência sem risco prático de colisão.
+	//    Critério: _id bate e ainda está sem corretor.
+	fallbackFilter := bson.M{
+		"_id": leadID,
+		"$or": []bson.M{
+			{"assigned_broker_id": ""},
+			{"assigned_broker_id": bson.M{"$exists": false}},
+		},
+		// Apenas tenta "consertar" quando tenant_id está vazio ou ausente.
+		"$and": []bson.M{
+			{
+				"$or": []bson.M{
+					{"tenant_id": ""},
+					{"tenant_id": bson.M{"$exists": false}},
+				},
+			},
+		},
+	}
+
+	fallbackUpdate := bson.M{
+		"$set": bson.M{
+			"assigned_broker_id": brokerID,
+			"updated_at":         now,
+		},
+		"$push": bson.M{
+			"history": hist,
+		},
+	}
+	if tenantID != "" {
+		// Repara o dado para próximos filtros/listagens/roleta.
+		fallbackUpdate["$set"].(bson.M)["tenant_id"] = tenantID
+	}
+
+	res2, err := r.collection.UpdateOne(ctx, fallbackFilter, fallbackUpdate)
+	if err != nil {
+		return false, err
+	}
+	return res2.ModifiedCount > 0, nil
 }
 
 func (r *LeadRepository) Delete(ctx context.Context, id string) error {
