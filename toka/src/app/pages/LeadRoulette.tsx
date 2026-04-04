@@ -56,7 +56,7 @@ export function LeadRoulette() {
   const [simResult, setSimResult] = useState<any | null>(null);
 
   // Broker display state — loaded from API and enriched with roulette status
-  const [brokers, setBrokers] = useState<{ id: string; name: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
+  const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
 
   // Load brokers from backend and map roulette status from context
   useEffect(() => {
@@ -65,6 +65,7 @@ export function LeadRoulette() {
       setBrokers(data.map(b => ({
         id: b.id,
         name: b.name,
+        avatar: b.avatar || '',
         status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
         load: 0,
         maxLoad: 10,
@@ -388,12 +389,21 @@ export function LeadRoulette() {
                           
                           {/* Avatar & Name */}
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className={clsx(
-                              "rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold flex-shrink-0",
-                              liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8 text-xs"
-                            )}>
-                              {broker.name.split(' ').map(n => n[0]).join('')}
-                            </div>
+                            {broker.avatar ? (
+                              <div className={clsx(
+                                "rounded-full overflow-hidden flex-shrink-0 border border-slate-200 shadow-sm",
+                                liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8"
+                              )}>
+                                <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
+                              </div>
+                            ) : (
+                              <div className={clsx(
+                                "rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold flex-shrink-0",
+                                liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8 text-xs"
+                              )}>
+                                {broker.name.split(' ').map(n => n[0]).join('')}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <div className={clsx("font-bold text-slate-900 flex items-center gap-2 truncate", liveViewMode === 'list' && "text-sm")}>
                                 {broker.name}
@@ -570,9 +580,15 @@ export function LeadRoulette() {
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
                               <div className="relative">
-                                <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-sm">
-                                  {broker.name.split(' ').map(n => n[0]).join('')}
-                                </div>
+                                {broker.avatar ? (
+                                  <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-200 shadow-sm">
+                                    <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
+                                  </div>
+                                ) : (
+                                  <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-sm">
+                                    {broker.name.split(' ').map(n => n[0]).join('')}
+                                  </div>
+                                )}
                                 <span className={clsx("absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white", getStatusColor(broker.status))}></span>
                               </div>
                               <div>
