@@ -123,15 +123,28 @@ func seedComm(ctx context.Context, db *mongo.Database) {
 
 // msg creates a message bson document for toca-comm.
 func msg(channelID, senderID, senderName, content string, sentAt time.Time) interface{} {
+	var avatar string
+	switch senderID {
+	case AccountAdmin:
+		avatar = "https://i.pravatar.cc/150?u=admin@mock.toca.dev"
+	case AccountBroker1:
+		avatar = "https://i.pravatar.cc/150?u=ana@mock.toca.dev"
+	case AccountBroker2:
+		avatar = "https://i.pravatar.cc/150?u=pedro@mock.toca.dev"
+	case AccountBroker3:
+		avatar = "https://i.pravatar.cc/150?u=mariana@mock.toca.dev"
+	}
+
 	return bson.M{
-		"id":          fmt.Sprintf("msg-%s-%d", channelID[len(channelID)-4:], sentAt.UnixNano()),
-		"channelid":   channelID,
-		"tenantid":    TenantID,
-		"senderid":    senderID,
-		"sendername":  senderName,
-		"content":     content,
-		"contenttype": "text",
-		"sentat":      sentAt,
-		"readby":      []string{senderID},
+		"id":                fmt.Sprintf("msg-%s-%d", channelID[len(channelID)-4:], sentAt.UnixNano()),
+		"channelid":         channelID,
+		"tenantid":          TenantID,
+		"senderid":          senderID,
+		"sendername":        senderName,
+		"sender_avatar_url": avatar,
+		"content":           content,
+		"contenttype":       "text",
+		"sentat":            sentAt,
+		"readby":            []string{senderID},
 	}
 }
