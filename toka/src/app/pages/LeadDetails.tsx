@@ -459,9 +459,17 @@ export function LeadDetails() {
                           >
                             {lead.agentId ? (
                               <div className="flex items-center gap-2">
-                                <div className="w-5 h-5 rounded-full bg-primary-100 flex items-center justify-center text-[10px] font-bold text-primary-700 shrink-0">
-                                  {agents.find(a => a.id === lead.agentId)?.name.charAt(0) || "U"}
-                                </div>
+                                {agents.find(a => a.id === lead.agentId)?.avatar ? (
+                                  <img 
+                                    src={agents.find(a => a.id === lead.agentId)?.avatar} 
+                                    alt={agents.find(a => a.id === lead.agentId)?.name} 
+                                    className="w-5 h-5 rounded-full object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-5 h-5 rounded-full bg-primary-100 flex items-center justify-center text-[10px] font-bold text-primary-700 shrink-0">
+                                    {agents.find(a => a.id === lead.agentId)?.name.charAt(0) || "U"}
+                                  </div>
+                                )}
                                 <span className="truncate">{agents.find(a => a.id === lead.agentId)?.name || "Corretor desconhecido"}</span>
                               </div>
                             ) : (
@@ -499,9 +507,17 @@ export function LeadDetails() {
                                   >
                                     <Check className={clsx("w-4 h-4 mr-2", lead.agentId === agent.id ? "opacity-100" : "opacity-0")} />
                                     <div className="flex items-center gap-2">
-                                      <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
-                                        {agent.name.charAt(0)}
-                                      </div>
+                                      {agent.avatar ? (
+                                        <img 
+                                          src={agent.avatar} 
+                                          alt={agent.name} 
+                                          className="w-5 h-5 rounded-full object-cover border border-slate-200 shrink-0"
+                                        />
+                                      ) : (
+                                        <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600 shrink-0">
+                                          {agent.name.charAt(0)}
+                                        </div>
+                                      )}
                                       <span>{agent.name}</span>
                                     </div>
                                   </CommandItem>
@@ -1341,14 +1357,22 @@ function Label({ children }: { children: React.ReactNode }) {
   return <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">{children}</p>;
 }
 
-function AgentDisplay({ agentId, agents }: { agentId?: string; agents: { id: string; name: string; role: string }[] }) {
+function AgentDisplay({ agentId, agents }: { agentId?: string; agents: { id: string; name: string; role: string; avatar?: string }[] }) {
   const agent = agents.find(a => a.id === agentId);
   if (!agent) return <div className="text-sm font-medium text-slate-500 italic">Nao atribuido</div>;
   return (
     <div className="flex items-center gap-3">
-      <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center text-sm font-bold text-primary-700">
-        {agent.name.charAt(0)}
-      </div>
+      {agent.avatar ? (
+        <img 
+          src={agent.avatar} 
+          alt={agent.name} 
+          className="w-8 h-8 rounded-full object-cover border border-slate-200"
+        />
+      ) : (
+        <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center text-sm font-bold text-primary-700">
+          {agent.name.charAt(0)}
+        </div>
+      )}
       <div>
         <div className="text-sm font-bold text-slate-900">{agent.name}</div>
         <div className="text-xs text-slate-500">{agent.role}</div>
