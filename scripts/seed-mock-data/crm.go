@@ -18,7 +18,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		// Owners (referenced by properties)
 		bson.M{
 			"_id": Lead01, "display_id": "LEAD-001", "name": "Roberto Mendes", "email": "roberto.mendes@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=roberto.mendes@email.com",
+			"avatar": "https://randomuser.me/api/portraits/men/1.jpg",
 			"phone": "(11) 98765-0001", "source": "MANUAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
@@ -26,7 +26,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead02, "display_id": "LEAD-002", "name": "Fernanda Almeida", "email": "fernanda.almeida@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=fernanda.almeida@email.com",
+			"avatar": "https://randomuser.me/api/portraits/women/2.jpg",
 			"phone": "(11) 98765-0002", "source": "REFERRAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker02, "tenant_id": TenantID,
@@ -34,7 +34,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead03, "display_id": "LEAD-003", "name": "Marcos Ferreira", "email": "marcos.ferreira@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=marcos.ferreira@email.com",
+			"avatar": "https://randomuser.me/api/portraits/men/3.jpg",
 			"phone": "(11) 98765-0003", "source": "MANUAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
@@ -42,7 +42,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead04, "display_id": "LEAD-004", "name": "Juliana Pereira", "email": "juliana.pereira@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=juliana.pereira@email.com",
+			"avatar": "https://randomuser.me/api/portraits/women/4.jpg",
 			"phone": "(11) 98765-0004", "source": "REFERRAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker03, "tenant_id": TenantID,
@@ -51,8 +51,8 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		// Buyer/tenant leads
 		bson.M{
 			"_id": Lead05, "display_id": "LEAD-005", "name": "Lucas Ribeiro", "email": "lucas.ribeiro@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=lucas.ribeiro@email.com",
-			"phone": "(11) 97654-0005", "source": "WEBSITE", "status": "QUALIFIED",
+			"avatar": "https://randomuser.me/api/portraits/men/5.jpg",
+			"phone": "(11) 97654-0005", "source": "WEBSITE", "status": "NEGOTIATION",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
 			"property_interest": bson.M{
 				"type": "apartment", "preferred_location": "Jardins, São Paulo",
@@ -65,7 +65,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead06, "display_id": "LEAD-006", "name": "Camila Rodrigues", "email": "camila.rodrigues@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=camila.rodrigues@email.com",
+			"avatar": "https://randomuser.me/api/portraits/women/6.jpg",
 			"phone": "(21) 97654-0006", "source": "SOCIAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
@@ -73,7 +73,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead07, "display_id": "LEAD-007", "name": "André Martins", "email": "andre.martins@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=andre.martins@email.com",
+			"avatar": "https://randomuser.me/api/portraits/men/7.jpg",
 			"phone": "(11) 97654-0007", "source": "MANUAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker03, "tenant_id": TenantID,
@@ -81,7 +81,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead08, "display_id": "LEAD-008", "name": "Patrícia Lima", "email": "patricia.lima@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=patricia.lima@email.com",
+			"avatar": "https://randomuser.me/api/portraits/women/8.jpg",
 			"phone": "(41) 97654-0008", "source": "REFERRAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker02, "tenant_id": TenantID,
@@ -89,7 +89,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead09, "display_id": "LEAD-009", "name": "Ricardo Souza", "email": "ricardo.souza@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=ricardo.souza@email.com",
+			"avatar": "https://randomuser.me/api/portraits/men/9.jpg",
 			"phone": "(11) 97654-0009", "source": "MANUAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
@@ -97,7 +97,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead10, "display_id": "LEAD-010", "name": "Tatiana Gomes", "email": "tatiana.gomes@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=tatiana.gomes@email.com",
+			"avatar": "https://randomuser.me/api/portraits/women/10.jpg",
 			"phone": "(11) 97654-0010", "source": "MANUAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
@@ -105,7 +105,7 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead11, "display_id": "LEAD-011", "name": "Felipe Cardoso", "email": "felipe.cardoso@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=felipe.cardoso@email.com",
+			"avatar": "https://randomuser.me/api/portraits/men/11.jpg",
 			"phone": "(11) 97654-0011", "source": "REFERRAL", "status": "CONVERTED",
 			"is_client": true, "role": "owner",
 			"assigned_broker_id": Broker03, "tenant_id": TenantID,
@@ -114,8 +114,8 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		// New/active leads (not yet converted)
 		bson.M{
 			"_id": Lead12, "display_id": "LEAD-012", "name": "Beatriz Nascimento", "email": "beatriz.nascimento@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=beatriz.nascimento@email.com",
-			"phone": "(11) 96543-0012", "source": "WEBSITE", "status": "NEW",
+			"avatar": "https://randomuser.me/api/portraits/women/12.jpg",
+			"phone": "(11) 96543-0012", "source": "WEBSITE", "status": "CONVERTED",
 			"assigned_broker_id": Broker02, "tenant_id": TenantID,
 			"property_interest": bson.M{
 				"type": "house", "preferred_location": "Vila Madalena, São Paulo",
@@ -127,8 +127,8 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead13, "display_id": "LEAD-013", "name": "Gustavo Teixeira", "email": "gustavo.teixeira@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=gustavo.teixeira@email.com",
-			"phone": "(11) 96543-0013", "source": "SOCIAL", "status": "CONTACTED",
+			"avatar": "https://randomuser.me/api/portraits/men/13.jpg",
+			"phone": "(11) 96543-0013", "source": "SOCIAL", "status": "CONVERTED",
 			"assigned_broker_id": Broker01, "tenant_id": TenantID,
 			"property_interest": bson.M{
 				"type": "apartment", "preferred_location": "Pinheiros, São Paulo",
@@ -142,8 +142,8 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead14, "display_id": "LEAD-014", "name": "Isabela Moreira", "email": "isabela.moreira@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=isabela.moreira@email.com",
-			"phone": "(21) 96543-0014", "source": "ZAP_IMOVEIS", "status": "PROPOSAL",
+			"avatar": "https://randomuser.me/api/portraits/women/14.jpg",
+			"phone": "(21) 96543-0014", "source": "ZAP_IMOVEIS", "status": "CONVERTED",
 			"assigned_broker_id": Broker03, "tenant_id": TenantID,
 			"property_interest": bson.M{
 				"type": "apartment", "preferred_location": "Copacabana, Rio de Janeiro",
@@ -161,8 +161,8 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 		},
 		bson.M{
 			"_id": Lead15, "display_id": "LEAD-015", "name": "Thiago Barbosa", "email": "thiago.barbosa@email.com",
-			"avatar": "https://i.pravatar.cc/150?u=thiago.barbosa@email.com",
-			"phone": "(11) 96543-0015", "source": "CAMPAIGN", "status": "NEGOTIATION",
+			"avatar": "https://randomuser.me/api/portraits/men/15.jpg",
+			"phone": "(11) 96543-0015", "source": "CAMPAIGN", "status": "PROPOSAL",
 			"assigned_broker_id": Broker02, "tenant_id": TenantID,
 			"property_interest": bson.M{
 				"type": "land", "preferred_location": "Alphaville, Barueri",
@@ -184,19 +184,19 @@ func seedCRM(ctx context.Context, db *mongo.Database) {
 	brokers := []interface{}{
 		bson.M{
 			"_id": Broker01, "name": "Ana Oliveira", "role": "broker",
-			"avatar": "https://i.pravatar.cc/150?u=ana@mock.toca.dev",
+			"avatar": "https://randomuser.me/api/portraits/women/44.jpg",
 			"email": "ana@mock.toca.dev", "active": true, "tenant_id": TenantID,
 			"created_at": t(2024, 1, 1), "updated_at": now,
 		},
 		bson.M{
 			"_id": Broker02, "name": "Pedro Santos", "role": "broker",
-			"avatar": "https://i.pravatar.cc/150?u=pedro@mock.toca.dev",
+			"avatar": "https://randomuser.me/api/portraits/men/45.jpg",
 			"email": "pedro@mock.toca.dev", "active": true, "tenant_id": TenantID,
 			"created_at": t(2024, 1, 1), "updated_at": now,
 		},
 		bson.M{
 			"_id": Broker03, "name": "Mariana Costa", "role": "broker",
-			"avatar": "https://i.pravatar.cc/150?u=mariana@mock.toca.dev",
+			"avatar": "https://randomuser.me/api/portraits/women/46.jpg",
 			"email": "mariana@mock.toca.dev", "active": true, "tenant_id": TenantID,
 			"created_at": t(2024, 1, 1), "updated_at": now,
 		},

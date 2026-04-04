@@ -126,13 +126,13 @@ func msg(channelID, senderID, senderName, content string, sentAt time.Time) inte
 	var avatar string
 	switch senderID {
 	case AccountAdmin:
-		avatar = "https://i.pravatar.cc/150?u=admin@mock.toca.dev"
+		avatar = "https://randomuser.me/api/portraits/men/50.jpg"
 	case AccountBroker1:
-		avatar = "https://i.pravatar.cc/150?u=ana@mock.toca.dev"
+		avatar = "https://randomuser.me/api/portraits/women/44.jpg"
 	case AccountBroker2:
-		avatar = "https://i.pravatar.cc/150?u=pedro@mock.toca.dev"
+		avatar = "https://randomuser.me/api/portraits/men/45.jpg"
 	case AccountBroker3:
-		avatar = "https://i.pravatar.cc/150?u=mariana@mock.toca.dev"
+		avatar = "https://randomuser.me/api/portraits/women/46.jpg"
 	}
 
 	return bson.M{
