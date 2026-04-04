@@ -178,9 +178,18 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
             <span className="truncate">{lead.property}</span>
           </div>
           {assignedAgent && (
-            <div className="flex items-center justify-center shrink-0 w-6 h-6 rounded-full bg-primary-100 text-primary-700 font-bold text-[10px]" title={`Atribuído a ${assignedAgent.name}`}>
-              {assignedAgent.name.charAt(0)}
-            </div>
+            assignedAgent.avatar ? (
+              <img 
+                src={assignedAgent.avatar} 
+                alt={assignedAgent.name} 
+                title={`Atribuído a ${assignedAgent.name}`}
+                className="shrink-0 w-6 h-6 rounded-full object-cover border border-slate-200"
+              />
+            ) : (
+              <div className="flex items-center justify-center shrink-0 w-6 h-6 rounded-full bg-primary-100 text-primary-700 font-bold text-[10px]" title={`Atribuído a ${assignedAgent.name}`}>
+                {assignedAgent.name.charAt(0)}
+              </div>
+            )
           )}
         </div>
         <div className="flex items-center text-sm font-medium text-slate-800">

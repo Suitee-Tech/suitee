@@ -85,9 +85,17 @@ export function ListView({ leads }: ListViewProps) {
                   <td className="px-6 py-4 whitespace-nowrap">
                     {assignedAgent ? (
                       <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-primary-100 flex items-center justify-center text-xs font-bold text-primary-700">
-                          {assignedAgent.name.charAt(0)}
-                        </div>
+                        {assignedAgent.avatar ? (
+                          <img 
+                            src={assignedAgent.avatar} 
+                            alt={assignedAgent.name} 
+                            className="w-6 h-6 rounded-full object-cover border border-slate-200"
+                          />
+                        ) : (
+                          <div className="w-6 h-6 rounded-full bg-primary-100 flex items-center justify-center text-xs font-bold text-primary-700">
+                            {assignedAgent.name.charAt(0)}
+                          </div>
+                        )}
                         <span className="text-sm text-slate-700 font-medium">{assignedAgent.name}</span>
                       </div>
                     ) : (
