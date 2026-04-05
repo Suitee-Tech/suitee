@@ -269,7 +269,7 @@ export function Layout() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         {/* Header */}
         <header className={clsx(
-          "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-10 shrink-0",
+          "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-40 shrink-0",
           resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border"
         )}>
  <div className="flex items-center gap-4 flex-1">
@@ -316,7 +316,7 @@ export function Layout() {
  </button>
  </TooltipTrigger>
  <TooltipContent side="bottom" sideOffset={8}>
- Toca AI Assistant
+ Suitee Intelligence
  </TooltipContent>
  </Tooltip>
  </TooltipProvider>
