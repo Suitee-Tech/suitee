@@ -47,6 +47,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	templateService := service.NewTemplateService(templateRepo)
 	templateHandler := handlers.NewTemplateHandler(templateService)
 
+	permissionRepo := mongodb.NewPermissionRepository(db.Client)
+
 	// API V1
 	v1 := r.Group("/api/v1")
 
@@ -66,40 +68,40 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	deals := v1.Group("/deals")
 	{
-		deals.POST("", dealHandler.Create)
-		deals.GET("", dealHandler.List)
-		deals.GET("/stats", dealHandler.GetStats)
-		deals.GET("/:id", dealHandler.GetByID)
-		deals.PATCH("/:id/status", dealHandler.UpdateStatus)
-		deals.DELETE("/:id", dealHandler.Delete)
+		deals.POST("", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.Create)
+		deals.GET("", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.List)
+		deals.GET("/stats", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.GetStats)
+		deals.GET("/:id", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.GetByID)
+		deals.PATCH("/:id/status", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateStatus)
+		deals.DELETE("/:id", auth.RequirePermission(permissionRepo, "deals:delete"), dealHandler.Delete)
 
 		// New routes for granular Esteira Digital
-		deals.POST("/:id/proposals", dealHandler.AddProposal)
-		deals.PUT("/:id/due-diligence", dealHandler.UpdateDueDiligence)
-		deals.POST("/:id/signers", dealHandler.AddSigner)
-		deals.PATCH("/:id/signers/:signerId", dealHandler.UpdateSignerStatus)
+		deals.POST("/:id/proposals", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddProposal)
+		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateDueDiligence)
+		deals.POST("/:id/signers", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddSigner)
+		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateSignerStatus)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
-		deals.POST("/:id/broker-participations", dealHandler.AddBrokerParticipation)
+		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddBrokerParticipation)
 
 		// Document checklist
-		deals.PUT("/:id/checklist", dealHandler.InitChecklist)
-		deals.POST("/:id/checklist", dealHandler.AddChecklistItem)
-		deals.DELETE("/:id/checklist/:itemId", dealHandler.RemoveChecklistItem)
-		deals.PATCH("/:id/checklist/:itemId", dealHandler.UpdateChecklistItemStatus)
-		deals.POST("/:id/checklist/:itemId/solicit", dealHandler.SolicitChecklistItem)
+		deals.PUT("/:id/checklist", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.InitChecklist)
+		deals.POST("/:id/checklist", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddChecklistItem)
+		deals.DELETE("/:id/checklist/:itemId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.RemoveChecklistItem)
+		deals.PATCH("/:id/checklist/:itemId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateChecklistItemStatus)
+		deals.POST("/:id/checklist/:itemId/solicit", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.SolicitChecklistItem)
 
 		// Contracts within Deals context
-		deals.GET("/:id/contracts", contractHandler.ListByDeal)
+		deals.GET("/:id/contracts", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.ListByDeal)
 	}
 
 	contracts := v1.Group("/contracts")
 	{
-		contracts.POST("", contractHandler.Create)
-		contracts.GET("", contractHandler.List)
-		contracts.GET("/:id", contractHandler.GetByID)
-		contracts.PUT("/:id", contractHandler.Update)
-		contracts.DELETE("/:id", contractHandler.Delete)
-		contracts.POST("/:id/sign", contractHandler.Sign)
+		contracts.POST("", auth.RequirePermission(permissionRepo, "contracts:write"), contractHandler.Create)
+		contracts.GET("", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.List)
+		contracts.GET("/:id", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.GetByID)
+		contracts.PUT("/:id", auth.RequirePermission(permissionRepo, "contracts:write"), contractHandler.Update)
+		contracts.DELETE("/:id", auth.RequirePermission(permissionRepo, "contracts:delete"), contractHandler.Delete)
+		contracts.POST("/:id/sign", auth.RequirePermission(permissionRepo, "contracts:write"), contractHandler.Sign)
 	}
 
 	templates := v1.Group("/contract-templates")
