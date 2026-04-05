@@ -2,7 +2,7 @@ package handlers
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca-core/pkg/response"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 type HealthHandler struct{}

@@ -10,7 +10,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
-	"github.com/oginoino/toca-auth/pkg/response"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 type SettingsHandler struct {

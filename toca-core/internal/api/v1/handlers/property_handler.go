@@ -6,7 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/service"
-	"github.com/oginoino/toca-core/pkg/response"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 // Force usage of property package for Swagger

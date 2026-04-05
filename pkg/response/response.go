@@ -98,3 +98,8 @@ func Unauthorized(c *gin.Context, message string) {
 func Forbidden(c *gin.Context, message string) {
 	Error(c, http.StatusForbidden, message)
 }
+
+// Conflict sends a 409 Conflict response
+func Conflict(c *gin.Context, message string) {
+	Error(c, http.StatusConflict, message)
+}

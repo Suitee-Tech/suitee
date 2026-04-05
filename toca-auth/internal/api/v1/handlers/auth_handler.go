@@ -7,7 +7,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/service"
-	"github.com/oginoino/toca-auth/pkg/response"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 type AuthHandler struct {

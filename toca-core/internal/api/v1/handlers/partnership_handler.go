@@ -4,7 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/service"
-	"github.com/oginoino/toca-core/pkg/response"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 type PartnershipHandler struct {
