@@ -6,44 +6,48 @@
 
 /* Design system CSS variables for shadcn/radix components */
 :root {
-  --background: #F6F5EC;
-  --foreground: #1E293B;
-  --popover: #FFFFFF;
-  --popover-foreground: #1E293B;
-  --primary: #1C905B;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F5F5DC;
-  --secondary-foreground: #1E293B;
-  --muted: #F5F5DC;
-  --muted-foreground: #64748B;
-  --accent: #D1FAE5;
-  --accent-foreground: #1E293B;
-  --destructive: #DC2626;
-  --border: #E5E7EB;
-  --input: #E5E7EB;
-  --input-background: #FFFFFF;
-  --ring: #1C905B;
+  --background: 53 33% 95%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+  --primary: 152 68% 34%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 55 40% 95%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 55 40% 95%;
+  --muted-foreground: 220 9% 46%;
+  --accent: 149 80% 90%;
+  --accent-foreground: 222 47% 11%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 220 13% 91%;
+  --input: 220 13% 91%;
+  --ring: 152 68% 34%;
   --radius: 1rem;
 }
 
 .dark {
-  --background: #0D1117;
-  --foreground: #F2F2F2;
-  --popover: #111827;
-  --popover-foreground: #F2F2F2;
-  --primary: #12B981;
-  --primary-foreground: #FFFFFF;
-  --secondary: #1E293B;
-  --secondary-foreground: #F2F2F2;
-  --muted: #1E293B;
-  --muted-foreground: #94A3B8;
-  --accent: #1E293B;
-  --accent-foreground: #F2F2F2;
-  --destructive: #DC2626;
-  --border: #1E293B;
-  --input: #1E293B;
-  --input-background: #111827;
-  --ring: #12B981;
+  --background: 215 28% 7%;
+  --foreground: 0 0% 95%;
+  --card: 222 47% 8%;
+  --card-foreground: 0 0% 95%;
+  --popover: 222 47% 8%;
+  --popover-foreground: 0 0% 95%;
+  --primary: 160 84% 45%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 220 15% 15%;
+  --secondary-foreground: 0 0% 95%;
+  --muted: 220 15% 15%;
+  --muted-foreground: 220 15% 65%;
+  --accent: 220 15% 15%;
+  --accent-foreground: 0 0% 95%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 220 15% 18%;
+  --input: 220 15% 18%;
+  --ring: 160 84% 45%;
 }
 
 /* Superdoc Toolbar Fix */
