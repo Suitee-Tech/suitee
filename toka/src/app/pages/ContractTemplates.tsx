@@ -64,6 +64,7 @@ export function ContractTemplates() {
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
 
   const editorRef = useRef<SuperDocRef>(null);
+  const pmEditorRef = useRef<any>(null);
   const editorCanvasRef = useRef<HTMLDivElement>(null);
   const detection = useVariableDetection(editorRef);
 
@@ -86,6 +87,25 @@ export function ContractTemplates() {
       if (!e.dataTransfer?.types.includes("text/plain")) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
+
+      // Show cursor position during drag
+      const superdoc = editorRef.current?.getInstance();
+      const editor = superdoc?.activeEditor || pmEditorRef.current;
+      if (editor) {
+        try {
+          const posInfo = editor.posAtCoords({ left: e.clientX, top: e.clientY });
+          if (posInfo && posInfo.pos != null) {
+            editor.dispatch(
+              editor.state.tr.setSelection(
+                // @ts-ignore
+                editor.state.selection.constructor.create(editor.state.doc, posInfo.pos)
+              )
+            );
+          }
+        } catch (err) {
+          console.error("Failed to set cursor position", err);
+        }
+      }
     };
 
     const onDragEnter = (e: DragEvent) => {
@@ -111,17 +131,46 @@ export function ContractTemplates() {
       const text = e.dataTransfer?.getData("text/plain");
       if (!text || !/^\{\{.+\}\}$/.test(text)) return;
 
-      // If we got here, SuperDoc didn't handle it — try inserting via the hidden editor
       e.preventDefault();
-      const editableEl = canvas.querySelector('[contenteditable="true"]') as HTMLElement | null;
-      if (editableEl) {
-        editableEl.focus();
-        document.execCommand("insertText", false, text);
+
+      const superdoc = editorRef.current?.getInstance();
+      const editor = superdoc?.activeEditor || pmEditorRef.current;
+      
+      if (editor) {
+        try {
+          // Try to find the drop position from the event coordinates.
+          const posInfo = editor.posAtCoords({ left: e.clientX, top: e.clientY });
+          
+          if (posInfo && posInfo.pos != null) {
+             editor.dispatch(
+               // @ts-ignore
+               editor.state.tr.insert(posInfo.pos, editor.state.schema.text(text))
+             );
+          } else {
+             // Fallback to inserting at the current cursor selection
+             editor.dispatch(
+               editor.state.tr.insertText(text)
+             );
+          }
+          
+          superdoc?.focus();
+        } catch (err) {
+          console.error("Failed to insert text", err);
+        }
         setTimeout(() => detection.triggerScan(), 500);
         toast.success(`Variável ${text} inserida no documento`);
       } else {
-        navigator.clipboard.writeText(text);
-        toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
+        // Fallback if editor instance is not available
+        const editableEl = canvas.querySelector('[contenteditable="true"]') as HTMLElement | null;
+        if (editableEl) {
+          editableEl.focus();
+          document.execCommand("insertText", false, text);
+          setTimeout(() => detection.triggerScan(), 500);
+          toast.success(`Variável ${text} inserida no documento`);
+        } else {
+          navigator.clipboard.writeText(text);
+          toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
+        }
       }
     };
 
@@ -508,6 +557,7 @@ export function ContractTemplates() {
                       user={EDITOR_USER}
                       isInternal={true}
                       hideToolbar={false}
+                      onEditorCreate={(e) => pmEditorRef.current = e.editor}
                     />
                   </div>
                 </div>
