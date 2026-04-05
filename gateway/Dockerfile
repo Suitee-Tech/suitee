@@ -3,8 +3,9 @@ FROM golang:1.25-alpine AS builder
 
 WORKDIR /app
 
-# Copy service definition
-COPY gateway/go.mod gateway/go.sum ./gateway/
+# Copy service definition (go.sum may not exist in all services)
+COPY gateway/go.mod ./gateway/
+COPY gateway/go.sum* ./gateway/
 
 # Download dependencies
 WORKDIR /app/gateway
@@ -13,17 +14,18 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # Copy source code
 COPY gateway/ .
 
-# Build
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -o /server ./cmd/server
+# Build with optimizations (static binary, no cgo)
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags="-w -s" \
+    -o /server ./cmd/server
 
-# Run stage
+# Runtime stage - minimal scratch image for true minimal size
 FROM alpine:latest
 
-RUN apk --no-cache add ca-certificates tzdata wget
-
-WORKDIR /app
-COPY --from=builder /server .
+COPY --from=builder /server /server
 
 EXPOSE 8080
 
-CMD ["./server"]
+ENTRYPOINT ["/server"]

@@ -19,7 +19,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
-	"github.com/oginoino/toca-auth/pkg/logger"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )

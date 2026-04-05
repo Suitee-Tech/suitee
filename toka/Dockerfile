@@ -3,26 +3,34 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Install dependencies (prefer package-lock if present)
-COPY package.json package-lock.json* pnpm-lock.yaml* ./
+# Copy dependency file and install first
+COPY package.json package-lock.json* ./
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
-# Build-time env (Vite reads these during `npm run build`)
+# Build-time env
 ARG VITE_API_URL=/api/v1
 ARG VITE_WS_URL
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_WS_URL=$VITE_WS_URL
 
-# Copy source and build
-COPY . .
+# Copy source files (exclude node_modules via .dockerignore)
+COPY src ./src
+COPY index.html vite.config.ts tsconfig.json tsconfig.node.json tsconfig.app.json ./
+
+# Build
 RUN npm run build
 
 # Run stage
-FROM nginx:alpine
+FROM nginx:1.27-alpine
 
+# Copy optimized nginx config with caching & compression
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
 
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget --quiet --tries=1 --spider http://localhost/ || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

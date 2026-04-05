@@ -7,7 +7,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
-	"github.com/oginoino/toca-auth/pkg/response"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {

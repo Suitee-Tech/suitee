@@ -9,7 +9,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
-	"github.com/oginoino/toca-auth/pkg/database"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/storage"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"

@@ -6,7 +6,7 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/app"
-	"github.com/oginoino/toca-auth/pkg/logger"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 func SetupCORS(cfg app.CORSConfig) gin.HandlerFunc {

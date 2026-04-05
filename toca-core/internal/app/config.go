@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca-core/pkg/logger"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 const (

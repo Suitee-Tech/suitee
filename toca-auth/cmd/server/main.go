@@ -10,8 +10,8 @@ import (
 
 	"github.com/oginoino/toca-auth/internal/api/routes"
 	"github.com/oginoino/toca-auth/internal/app"
-	"github.com/oginoino/toca-auth/pkg/database"
-	"github.com/oginoino/toca-auth/pkg/logger"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"

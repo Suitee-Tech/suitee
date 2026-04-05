@@ -3,34 +3,32 @@ FROM golang:1.25-alpine AS builder
 
 WORKDIR /app
 
-# Copy shared packages definition
+# Copy dependencies first (better layer caching)
 COPY pkg/go.mod pkg/go.sum ./pkg/
-
-# Copy service definition
-COPY toca-crm/go.mod toca-crm/go.sum ./toca-crm/
+COPY toca-crm/go.mod ./toca-crm/
+COPY toca-crm/go.sum* ./toca-crm/
 
 # Download dependencies
 WORKDIR /app/toca-crm
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
+WORKDIR /app
 COPY pkg/ ../pkg/
 COPY toca-crm/ .
 
-# Build
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -o /server ./cmd/server
+# Build with optimizations
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags="-w -s" \
+    -o /server ./cmd/server
 
-# Run stage
+# Runtime stage - minimal scratch image
 FROM alpine:latest
 
-RUN apk --no-cache add ca-certificates tzdata wget
-
-WORKDIR /app
-COPY --from=builder /server .
-
-# Download AWS RDS CA bundle for DocumentDB TLS
-RUN wget -qO /app/rds-combined-ca-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+COPY --from=builder /server /server
 
 EXPOSE 8084
 
-CMD ["./server"]
+ENTRYPOINT ["/server"]

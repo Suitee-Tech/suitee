@@ -11,8 +11,8 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/auth"
 	appCtx "github.com/oginoino/toca-core/internal/domain/core/context"
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
-	"github.com/oginoino/toca-core/pkg/logger"
-	"github.com/oginoino/toca-core/pkg/response"
+	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/response"
 )
 
 func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
