@@ -1,123 +1,123 @@
 export type LeadStatus =
-  | 'Novo'
-  | 'Em Atendimento'
-  | 'Qualificado'
-  | 'Visita Agendada'
-  | 'Em Negociação'
-  | 'Proposta Enviada'
-  | 'Convertido'
-  | 'Perdido';
+ | 'Novo'
+ | 'Em Atendimento'
+ | 'Qualificado'
+ | 'Visita Agendada'
+ | 'Em Negociação'
+ | 'Proposta Enviada'
+ | 'Convertido'
+ | 'Perdido';
 
 export type LeadType = 'captacao' | 'compra_venda' | 'locacao';
 
 export type LeadSource = 'Site' | 'Indicacao' | 'Redes Sociais' | 'Manual' | 'Campanha' | 'Outros';
 
 export interface Lead {
-  id: string;
-  displayId?: string;
-  name: string;
-  email: string;
-  phone: string;
-  property: string;
-  budget: number;
-  status: LeadStatus;
-  avatar: string;
-  date: string;
-  agentId?: string;
-  role?: string;
-  isClient?: boolean;
-  leadType?: LeadType;
-  source?: LeadSource;
+ id: string;
+ displayId?: string;
+ name: string;
+ email: string;
+ phone: string;
+ property: string;
+ budget: number;
+ status: LeadStatus;
+ avatar: string;
+ date: string;
+ agentId?: string;
+ role?: string;
+ isClient?: boolean;
+ leadType?: LeadType;
+ source?: LeadSource;
 }
 
 export type PropertyStatus =
-  | 'Em Captação'
-  | 'Em Portfólio'
-  | 'Anunciado'
-  | 'Em Atendimento'
-  | 'Em Negociação'
-  | 'Em Proposta'
-  | 'Em Análise'
-  | 'Em Contrato'
-  | 'Alugado'
-  | 'Vendido'
-  | 'Em Administração'
-  | 'Em Rescisão'
-  | 'Disponível'
-  | 'Inativo';
+ | 'Em Captação'
+ | 'Em Portfólio'
+ | 'Anunciado'
+ | 'Em Atendimento'
+ | 'Em Negociação'
+ | 'Em Proposta'
+ | 'Em Análise'
+ | 'Em Contrato'
+ | 'Alugado'
+ | 'Vendido'
+ | 'Em Administração'
+ | 'Em Rescisão'
+ | 'Disponível'
+ | 'Inativo';
 
 export interface PropertyAddress {
-  street: string;
-  number: string;
-  complement?: string;
-  neighborhood: string;
-  city: string;
-  state: string;
-  stateCode: string;
-  postalCode: string;
-  country?: string;
-  countryCode?: string;
+ street: string;
+ number: string;
+ complement?: string;
+ neighborhood: string;
+ city: string;
+ state: string;
+ stateCode: string;
+ postalCode: string;
+ country?: string;
+ countryCode?: string;
 }
 
 export function formatPropertyAddress(address: PropertyAddress): string {
-  const parts = [
-    address.street,
-    address.number,
-    address.complement,
-  ].filter(Boolean).join(', ');
-  return `${parts} - ${address.neighborhood}, ${address.city} - ${address.stateCode}`;
+ const parts = [
+ address.street,
+ address.number,
+ address.complement,
+ ].filter(Boolean).join(', ');
+ return `${parts} - ${address.neighborhood}, ${address.city} - ${address.stateCode}`;
 }
 
 export interface Property {
-  id: string;
-  displayId?: string;
-  title: string;
-  description?: string;
-  address: PropertyAddress;
-  price: number;
-  condominiumFee?: number;
-  propertyTax?: number;
-  type: string;
-  status: PropertyStatus;
-  beds: number;
-  baths: number;
-  suites?: number;
-  parkingSpaces?: number;
-  area: number;
-  image: string;
-  amenities?: string[];
-  ownerId?: string;
-  owners?: { id: string; percentage?: number }[];
-  capturingBrokers?: { id: string; role: string; creci?: string }[];
-  intermediationContractId?: string;
-  availableFor?: string[];
-  interestedLeads?: { id: string; date: string; source?: string }[];
-  activeDealId?: string;
-  partnershipPortfolio?: boolean;
-  documents?: { name: string; createdAt: string; status: string; type: string }[];
-  publicationStatus?: 'draft' | 'published';
-  listingType?: 'sale' | 'rent' | 'exchange';
-  condition?: 'new' | 'used' | 'under_construction';
-  views?: number;
-  leadsGenerated?: number;
+ id: string;
+ displayId?: string;
+ title: string;
+ description?: string;
+ address: PropertyAddress;
+ price: number;
+ condominiumFee?: number;
+ propertyTax?: number;
+ type: string;
+ status: PropertyStatus;
+ beds: number;
+ baths: number;
+ suites?: number;
+ parkingSpaces?: number;
+ area: number;
+ image: string;
+ amenities?: string[];
+ ownerId?: string;
+ owners?: { id: string; percentage?: number }[];
+ capturingBrokers?: { id: string; role: string; creci?: string }[];
+ intermediationContractId?: string;
+ availableFor?: string[];
+ interestedLeads?: { id: string; date: string; source?: string }[];
+ activeDealId?: string;
+ partnershipPortfolio?: boolean;
+ documents?: { name: string; createdAt: string; status: string; type: string }[];
+ publicationStatus?: 'draft' | 'published';
+ listingType?: 'sale' | 'rent' | 'exchange';
+ condition?: 'new' | 'used' | 'under_construction';
+ views?: number;
+ leadsGenerated?: number;
 }
 
 export interface ChatMessage {
-  id: string;
-  text: string;
-  sender: 'me' | 'other';
-  time: string;
+ id: string;
+ text: string;
+ sender: 'me' | 'other';
+ time: string;
 }
 
 export interface Conversation {
-  id: string;
-  contactName: string;
-  avatar: string;
-  lastMessage: string;
-  time: string;
-  unread: number;
-  messages: ChatMessage[];
-  propertyInterest: string;
+ id: string;
+ contactName: string;
+ avatar: string;
+ lastMessage: string;
+ time: string;
+ unread: number;
+ messages: ChatMessage[];
+ propertyInterest: string;
 }
 
 export type AppointmentType = 'Visita' | 'Reuniao' | 'Reunião' | 'Ligacao' | 'Assinatura' | 'Vistoria' | 'Lembrete' | 'Outro';
@@ -125,25 +125,25 @@ export type AppointmentStatus = 'Pendente' | 'Confirmado' | 'Concluido' | 'Cance
 export type AppointmentPriority = 'Alta' | 'Media' | 'Baixa';
 
 export interface Appointment {
-  id: string;
-  title: string;
-  client: string;
-  type: AppointmentType;
-  date: string; // ISO YYYY-MM-DD
-  time: string; // HH:mm
-  endTime: string; // HH:mm
-  location: string;
-  status: AppointmentStatus;
-  priority: AppointmentPriority;
-  description?: string;
-  notes?: string;
-  agentId?: string;
-  propertyId?: string;
-  contractId?: string;
-  leadId?: string;
-  isAllDay?: boolean;
-  reminder?: number; // minutes before
-  createdAt: string;
+ id: string;
+ title: string;
+ client: string;
+ type: AppointmentType;
+ date: string; // ISO YYYY-MM-DD
+ time: string; // HH:mm
+ endTime: string; // HH:mm
+ location: string;
+ status: AppointmentStatus;
+ priority: AppointmentPriority;
+ description?: string;
+ notes?: string;
+ agentId?: string;
+ propertyId?: string;
+ contractId?: string;
+ leadId?: string;
+ isAllDay?: boolean;
+ reminder?: number; // minutes before
+ createdAt: string;
 }
 
 // ── Document Checklist Types ──────────────────────────────────────
@@ -153,94 +153,94 @@ export type ChecklistItemStatus = 'pending' | 'uploaded' | 'approved' | 'rejecte
 export type ChecklistItemCategory = 'pessoal' | 'financeiro' | 'imovel' | 'juridico' | 'outros';
 
 export const CHECKLIST_CATEGORY_LABELS: Record<ChecklistItemCategory, string> = {
-  pessoal: 'Pessoal',
-  financeiro: 'Financeiro',
-  imovel: 'Imóvel',
-  juridico: 'Jurídico',
-  outros: 'Outros',
+ pessoal: 'Pessoal',
+ financeiro: 'Financeiro',
+ imovel: 'Imóvel',
+ juridico: 'Jurídico',
+ outros: 'Outros',
 };
 
 export interface DocumentChecklistItem {
-  id: string;
-  name: string;
-  category: ChecklistItemCategory;
-  status: ChecklistItemStatus;
-  required: boolean;
-  description?: string;
-  rejectionReason?: string;
-  uploadedAt?: string;
-  reviewedAt?: string;
-  ocrValidated?: boolean;
-  solicited?: boolean;
-  solicitedAt?: string;
+ id: string;
+ name: string;
+ category: ChecklistItemCategory;
+ status: ChecklistItemStatus;
+ required: boolean;
+ description?: string;
+ rejectionReason?: string;
+ uploadedAt?: string;
+ reviewedAt?: string;
+ ocrValidated?: boolean;
+ solicited?: boolean;
+ solicitedAt?: string;
 }
 
 export type ChecklistTemplateId = 'pf_compra_financiamento' | 'pf_compra_avista' | 'pj_compra' | 'locacao_pf' | 'locacao_pj';
 
 export interface ChecklistTemplate {
-  id: ChecklistTemplateId;
-  label: string;
-  items: { name: string; category: ChecklistItemCategory; required: boolean; description?: string }[];
+ id: ChecklistTemplateId;
+ label: string;
+ items: { name: string; category: ChecklistItemCategory; required: boolean; description?: string }[];
 }
 
 export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
-  {
-    id: 'pf_compra_financiamento',
-    label: 'PF — Compra com Financiamento',
-    items: [
-      { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
-      { name: 'CPF', category: 'pessoal', required: true },
-      { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
-      { name: 'Comprovante de Residência', category: 'pessoal', required: true },
-      { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
-      { name: 'Declaração de Imposto de Renda Completa', category: 'financeiro', required: true },
-      { name: 'Extrato do FGTS', category: 'financeiro', required: true },
-      { name: 'Carteira de Trabalho (páginas de identificação)', category: 'financeiro', required: false },
-    ],
-  },
-  {
-    id: 'pf_compra_avista',
-    label: 'PF — Compra à Vista',
-    items: [
-      { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
-      { name: 'CPF', category: 'pessoal', required: true },
-      { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
-      { name: 'Comprovante de Residência', category: 'pessoal', required: true },
-      { name: 'Comprovante de Renda ou Declaração de IR', category: 'financeiro', required: true },
-    ],
-  },
-  {
-    id: 'pj_compra',
-    label: 'PJ — Compra',
-    items: [
-      { name: 'Contrato Social e Alterações', category: 'juridico', required: true },
-      { name: 'Cartão CNPJ', category: 'juridico', required: true },
-      { name: 'Procuração do Representante Legal', category: 'juridico', required: true },
-      { name: 'Documentos dos Sócios (RG/CPF)', category: 'pessoal', required: true },
-      { name: 'Balanço Patrimonial (último exercício)', category: 'financeiro', required: true },
-      { name: 'Certidões Negativas (Federal, Estadual, Municipal)', category: 'juridico', required: true },
-    ],
-  },
-  {
-    id: 'locacao_pf',
-    label: 'PF — Locação',
-    items: [
-      { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
-      { name: 'CPF', category: 'pessoal', required: true },
-      { name: 'Comprovante de Residência Atual', category: 'pessoal', required: true },
-      { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
-      { name: 'Documentos do Fiador (RG, CPF, Renda, Matrícula do Imóvel)', category: 'pessoal', required: false, description: 'Caso a garantia seja fiança' },
-    ],
-  },
-  {
-    id: 'locacao_pj',
-    label: 'PJ — Locação',
-    items: [
-      { name: 'Contrato Social e Última Alteração', category: 'juridico', required: true },
-      { name: 'Cartão CNPJ', category: 'juridico', required: true },
-      { name: 'Balanço Patrimonial ou DRE', category: 'financeiro', required: true },
-      { name: 'Documentos dos Sócios (RG/CPF)', category: 'pessoal', required: true },
-      { name: 'Comprovante de Endereço da Empresa', category: 'pessoal', required: true },
-    ],
-  },
+ {
+ id: 'pf_compra_financiamento',
+ label: 'PF — Compra com Financiamento',
+ items: [
+ { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
+ { name: 'CPF', category: 'pessoal', required: true },
+ { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
+ { name: 'Comprovante de Residência', category: 'pessoal', required: true },
+ { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
+ { name: 'Declaração de Imposto de Renda Completa', category: 'financeiro', required: true },
+ { name: 'Extrato do FGTS', category: 'financeiro', required: true },
+ { name: 'Carteira de Trabalho (páginas de identificação)', category: 'financeiro', required: false },
+ ],
+ },
+ {
+ id: 'pf_compra_avista',
+ label: 'PF — Compra à Vista',
+ items: [
+ { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
+ { name: 'CPF', category: 'pessoal', required: true },
+ { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
+ { name: 'Comprovante de Residência', category: 'pessoal', required: true },
+ { name: 'Comprovante de Renda ou Declaração de IR', category: 'financeiro', required: true },
+ ],
+ },
+ {
+ id: 'pj_compra',
+ label: 'PJ — Compra',
+ items: [
+ { name: 'Contrato Social e Alterações', category: 'juridico', required: true },
+ { name: 'Cartão CNPJ', category: 'juridico', required: true },
+ { name: 'Procuração do Representante Legal', category: 'juridico', required: true },
+ { name: 'Documentos dos Sócios (RG/CPF)', category: 'pessoal', required: true },
+ { name: 'Balanço Patrimonial (último exercício)', category: 'financeiro', required: true },
+ { name: 'Certidões Negativas (Federal, Estadual, Municipal)', category: 'juridico', required: true },
+ ],
+ },
+ {
+ id: 'locacao_pf',
+ label: 'PF — Locação',
+ items: [
+ { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
+ { name: 'CPF', category: 'pessoal', required: true },
+ { name: 'Comprovante de Residência Atual', category: 'pessoal', required: true },
+ { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
+ { name: 'Documentos do Fiador (RG, CPF, Renda, Matrícula do Imóvel)', category: 'pessoal', required: false, description: 'Caso a garantia seja fiança' },
+ ],
+ },
+ {
+ id: 'locacao_pj',
+ label: 'PJ — Locação',
+ items: [
+ { name: 'Contrato Social e Última Alteração', category: 'juridico', required: true },
+ { name: 'Cartão CNPJ', category: 'juridico', required: true },
+ { name: 'Balanço Patrimonial ou DRE', category: 'financeiro', required: true },
+ { name: 'Documentos dos Sócios (RG/CPF)', category: 'pessoal', required: true },
+ { name: 'Comprovante de Endereço da Empresa', category: 'pessoal', required: true },
+ ],
+ },
 ];

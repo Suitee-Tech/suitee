@@ -7,17 +7,17 @@ import { AuthProvider } from "./context/AuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
 export default function App() {
-  return (
-    <ErrorBoundary variant="page">
-      <AuthProvider>
-        <ThemeProvider>
-          <FocusModeProvider>
-            <CRMProvider>
-              <RouterProvider router={router} />
-            </CRMProvider>
-          </FocusModeProvider>
-        </ThemeProvider>
-      </AuthProvider>
-    </ErrorBoundary>
-  );
+ return (
+ <ErrorBoundary variant="page">
+ <AuthProvider>
+ <ThemeProvider>
+ <FocusModeProvider>
+ <CRMProvider>
+ <RouterProvider router={router} />
+ </CRMProvider>
+ </FocusModeProvider>
+ </ThemeProvider>
+ </AuthProvider>
+ </ErrorBoundary>
+ );
 }

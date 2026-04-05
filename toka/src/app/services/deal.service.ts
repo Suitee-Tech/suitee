@@ -1,12 +1,12 @@
 import api from './api';
 
 export type DealStatus =
-  | 'NEGOTIATION'
-  | 'PROPOSAL'
-  | 'ANALYSIS'
-  | 'CONTRACT'
-  | 'CONVERTED'
-  | 'CANCELLED';
+ | 'NEGOTIATION'
+ | 'PROPOSAL'
+ | 'ANALYSIS'
+ | 'CONTRACT'
+ | 'CONVERTED'
+ | 'CANCELLED';
 
 export type DealType = 'SALE' | 'RENT';
 
@@ -15,246 +15,246 @@ export type BrokerParticipationRole = 'captador' | 'visitador' | 'fechamento';
 
 /** Tracks a broker's participation in a deal for history and commission split */
 export interface BrokerParticipation {
-  broker_id: string;
-  role: BrokerParticipationRole;
-  commission?: number;
-  percentage?: number;
+ broker_id: string;
+ role: BrokerParticipationRole;
+ commission?: number;
+ percentage?: number;
 }
 
 export interface Proposal {
-  id: string;
-  value: number;
-  payment_method: string;
-  installments?: number;
-  down_payment?: number;
-  status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'COUNTER_OFFER';
-  created_at: string;
-  created_by: string;
-  notes?: string;
+ id: string;
+ value: number;
+ payment_method: string;
+ installments?: number;
+ down_payment?: number;
+ status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'COUNTER_OFFER';
+ created_at: string;
+ created_by: string;
+ notes?: string;
 }
 
 export interface DueDiligence {
-  score_serasa?: number;
-  cnd_status: string;
-  legal_opinion?: string;
-  status: string;
-  updated_at: string;
+ score_serasa?: number;
+ cnd_status: string;
+ legal_opinion?: string;
+ status: string;
+ updated_at: string;
 }
 
 export interface Signer {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  status: 'PENDING' | 'SIGNED' | 'REJECTED';
-  signed_at?: string;
-  signature_url?: string;
+ id: string;
+ name: string;
+ email: string;
+ role: string;
+ status: 'PENDING' | 'SIGNED' | 'REJECTED';
+ signed_at?: string;
+ signature_url?: string;
 }
 
 export type ChecklistItemStatusDTO = 'PENDING' | 'UPLOADED' | 'APPROVED' | 'REJECTED';
 export type ChecklistItemCategoryDTO = 'pessoal' | 'financeiro' | 'imovel' | 'juridico' | 'outros';
 
 export interface ChecklistItemDTO {
-  id: string;
-  name: string;
-  category: ChecklistItemCategoryDTO;
-  status: ChecklistItemStatusDTO;
-  required: boolean;
-  description?: string;
-  rejection_reason?: string;
-  uploaded_at?: string;
-  reviewed_at?: string;
-  solicited: boolean;
-  solicited_at?: string;
+ id: string;
+ name: string;
+ category: ChecklistItemCategoryDTO;
+ status: ChecklistItemStatusDTO;
+ required: boolean;
+ description?: string;
+ rejection_reason?: string;
+ uploaded_at?: string;
+ reviewed_at?: string;
+ solicited: boolean;
+ solicited_at?: string;
 }
 
 export interface InitChecklistDTO {
-  items: Array<{
-    name: string;
-    category: ChecklistItemCategoryDTO;
-    required: boolean;
-    description?: string;
-  }>;
+ items: Array<{
+ name: string;
+ category: ChecklistItemCategoryDTO;
+ required: boolean;
+ description?: string;
+ }>;
 }
 
 export interface AddChecklistItemDTO {
-  name: string;
-  category: ChecklistItemCategoryDTO;
-  required: boolean;
-  description?: string;
+ name: string;
+ category: ChecklistItemCategoryDTO;
+ required: boolean;
+ description?: string;
 }
 
 export interface UpdateChecklistItemStatusDTO {
-  status: ChecklistItemStatusDTO;
-  rejection_reason?: string;
+ status: ChecklistItemStatusDTO;
+ rejection_reason?: string;
 }
 
 export interface DealDTO {
-  id: string;
-  display_id?: string;
-  type: DealType;
-  status: DealStatus;
-  property_id: string;
-  owner_id: string;
-  /** Lead/Client ID — buyer or tenant */
-  customer_id: string;
-  /** Explicit lead reference (preserved through lead→client conversion) */
-  lead_id?: string;
-  broker_id: string;
-  /** Broker participations: captador, visitador, fechamento with commission split */
-  broker_participations?: BrokerParticipation[];
-  value: number;
-  commission: number;
-  created_at: string;
-  updated_at: string;
-  tenant_id: string;
-  proposals?: Proposal[];
-  due_diligence?: DueDiligence;
-  signers?: Signer[];
-  checklist?: ChecklistItemDTO[];
+ id: string;
+ display_id?: string;
+ type: DealType;
+ status: DealStatus;
+ property_id: string;
+ owner_id: string;
+ /** Lead/Client ID — buyer or tenant */
+ customer_id: string;
+ /** Explicit lead reference (preserved through lead→client conversion) */
+ lead_id?: string;
+ broker_id: string;
+ /** Broker participations: captador, visitador, fechamento with commission split */
+ broker_participations?: BrokerParticipation[];
+ value: number;
+ commission: number;
+ created_at: string;
+ updated_at: string;
+ tenant_id: string;
+ proposals?: Proposal[];
+ due_diligence?: DueDiligence;
+ signers?: Signer[];
+ checklist?: ChecklistItemDTO[];
 }
 
 export interface CreateDealDTO {
-  type: DealType;
-  property_id: string;
-  owner_id: string;
-  /** Lead/Client ID — buyer or tenant */
-  customer_id: string;
-  /** Explicit lead ID if different from customer_id */
-  lead_id?: string;
-  broker_id: string;
-  value: number;
+ type: DealType;
+ property_id: string;
+ owner_id: string;
+ /** Lead/Client ID — buyer or tenant */
+ customer_id: string;
+ /** Explicit lead ID if different from customer_id */
+ lead_id?: string;
+ broker_id: string;
+ value: number;
 }
 
 export interface UpdateDealStatusDTO {
-  status: DealStatus;
-  notes?: string;
+ status: DealStatus;
+ notes?: string;
 }
 
 export interface AddProposalDTO {
-  value: number;
-  payment_method: string;
-  installments?: number;
-  down_payment?: number;
-  notes?: string;
+ value: number;
+ payment_method: string;
+ installments?: number;
+ down_payment?: number;
+ notes?: string;
 }
 
 export interface UpdateDueDiligenceDTO {
-  score_serasa?: number;
-  cnd_status?: string;
-  legal_opinion?: string;
-  status?: string;
+ score_serasa?: number;
+ cnd_status?: string;
+ legal_opinion?: string;
+ status?: string;
 }
 
 export interface AddSignerDTO {
-  name: string;
-  email: string;
-  role: string;
+ name: string;
+ email: string;
+ role: string;
 }
 
 export interface UpdateSignerStatusDTO {
-  status: 'PENDING' | 'SIGNED' | 'REJECTED';
-  signature_url?: string;
+ status: 'PENDING' | 'SIGNED' | 'REJECTED';
+ signature_url?: string;
 }
 
 export interface AddBrokerParticipationDTO {
-  broker_id: string;
-  role: BrokerParticipationRole;
-  commission?: number;
-  percentage?: number;
+ broker_id: string;
+ role: BrokerParticipationRole;
+ commission?: number;
+ percentage?: number;
 }
 
 export interface DealStats {
-  active_proposals: number;
-  monthly_sales: number;
+ active_proposals: number;
+ monthly_sales: number;
 }
 
 class DealService {
-  private readonly baseUrl = '/deals';
+ private readonly baseUrl = '/deals';
 
-  async getAll(limit = 100, offset = 0) {
-    return api.get<{ data: DealDTO[], meta: any }>(`${this.baseUrl}?limit=${limit}&offset=${offset}`);
-  }
+ async getAll(limit = 100, offset = 0) {
+ return api.get<{ data: DealDTO[], meta: any }>(`${this.baseUrl}?limit=${limit}&offset=${offset}`);
+ }
 
-  async getById(id: string) {
-    return api.get<{ data: DealDTO }>(`${this.baseUrl}/${id}`);
-  }
+ async getById(id: string) {
+ return api.get<{ data: DealDTO }>(`${this.baseUrl}/${id}`);
+ }
 
-  async create(data: CreateDealDTO) {
-    return api.post<{ data: DealDTO }>(this.baseUrl, data);
-  }
+ async create(data: CreateDealDTO) {
+ return api.post<{ data: DealDTO }>(this.baseUrl, data);
+ }
 
-  async updateStatus(id: string, data: UpdateDealStatusDTO) {
-    return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/status`, data);
-  }
+ async updateStatus(id: string, data: UpdateDealStatusDTO) {
+ return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/status`, data);
+ }
 
-  async delete(id: string) {
-    return api.delete(`${this.baseUrl}/${id}`);
-  }
+ async delete(id: string) {
+ return api.delete(`${this.baseUrl}/${id}`);
+ }
 
-  async getStats() {
-    return api.get<{ data: DealStats }>(`${this.baseUrl}/stats`);
-  }
+ async getStats() {
+ return api.get<{ data: DealStats }>(`${this.baseUrl}/stats`);
+ }
 
-  async addProposal(id: string, data: AddProposalDTO) {
-    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/proposals`, data);
-  }
+ async addProposal(id: string, data: AddProposalDTO) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/proposals`, data);
+ }
 
-  async updateDueDiligence(id: string, data: UpdateDueDiligenceDTO) {
-    return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/due-diligence`, data);
-  }
+ async updateDueDiligence(id: string, data: UpdateDueDiligenceDTO) {
+ return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/due-diligence`, data);
+ }
 
-  async addSigner(id: string, data: AddSignerDTO) {
-    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers`, data);
-  }
+ async addSigner(id: string, data: AddSignerDTO) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers`, data);
+ }
 
-  async updateSignerStatus(id: string, signerId: string, data: UpdateSignerStatusDTO) {
-    return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers/${signerId}`, data);
-  }
+ async updateSignerStatus(id: string, signerId: string, data: UpdateSignerStatusDTO) {
+ return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers/${signerId}`, data);
+ }
 
-  /**
-   * Add a broker with a role (captador, visitador, fechamento) to a deal.
-   * Used to track participation for history and commission split.
-   */
-  async addBrokerParticipation(id: string, data: AddBrokerParticipationDTO) {
-    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, data);
-  }
+ /**
+ * Add a broker with a role (captador, visitador, fechamento) to a deal.
+ * Used to track participation for history and commission split.
+ */
+ async addBrokerParticipation(id: string, data: AddBrokerParticipationDTO) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, data);
+ }
 
-  // ── Checklist operations ──
+ // ── Checklist operations ──
 
-  async initChecklist(id: string, data: InitChecklistDTO) {
-    return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist`, data);
-  }
+ async initChecklist(id: string, data: InitChecklistDTO) {
+ return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist`, data);
+ }
 
-  async addChecklistItem(id: string, data: AddChecklistItemDTO) {
-    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist`, data);
-  }
+ async addChecklistItem(id: string, data: AddChecklistItemDTO) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist`, data);
+ }
 
-  async removeChecklistItem(id: string, itemId: string) {
-    return api.delete<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`);
-  }
+ async removeChecklistItem(id: string, itemId: string) {
+ return api.delete<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`);
+ }
 
-  async updateChecklistItemStatus(id: string, itemId: string, data: UpdateChecklistItemStatusDTO) {
-    return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
-  }
+ async updateChecklistItemStatus(id: string, itemId: string, data: UpdateChecklistItemStatusDTO) {
+ return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
+ }
 
-  async solicitChecklistItem(id: string, itemId: string) {
-    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, {});
-  }
+ async solicitChecklistItem(id: string, itemId: string) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, {});
+ }
 
-  // ── Portal (public, no auth) ──
+ // ── Portal (public, no auth) ──
 
-  async getPortalDeal(token: string) {
-    return api.get<{ data: DealDTO }>(`/portal/${token}`);
-  }
+ async getPortalDeal(token: string) {
+ return api.get<{ data: DealDTO }>(`/portal/${token}`);
+ }
 
-  async getPortalChecklist(token: string) {
-    return api.get<{ data: ChecklistItemDTO[] }>(`/portal/${token}/checklist`);
-  }
+ async getPortalChecklist(token: string) {
+ return api.get<{ data: ChecklistItemDTO[] }>(`/portal/${token}/checklist`);
+ }
 
-  async portalUploadItem(token: string, itemId: string) {
-    return api.patch<{ data: DealDTO }>(`/portal/${token}/checklist/${itemId}/upload`, {});
-  }
+ async portalUploadItem(token: string, itemId: string) {
+ return api.patch<{ data: DealDTO }>(`/portal/${token}/checklist/${itemId}/upload`, {});
+ }
 }
 
 export const dealService = new DealService();

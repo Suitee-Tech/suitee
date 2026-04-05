@@ -1,315 +1,315 @@
 import api, { unwrapApiData } from './api';
 
 export type LeadStatus =
-  | 'NEW'
-  | 'CONTACTED'
-  | 'QUALIFIED'
-  | 'PROPOSAL'
-  | 'NEGOTIATION'
-  | 'CONVERTED'
-  | 'LOST';
+ | 'NEW'
+ | 'CONTACTED'
+ | 'QUALIFIED'
+ | 'PROPOSAL'
+ | 'NEGOTIATION'
+ | 'CONVERTED'
+ | 'LOST';
 
 export type LeadSource =
-  | 'WEBSITE'
-  | 'REFERRAL'
-  | 'SOCIAL'
-  | 'MANUAL'
-  | 'CAMPAIGN'
-  | 'OTHER';
+ | 'WEBSITE'
+ | 'REFERRAL'
+ | 'SOCIAL'
+ | 'MANUAL'
+ | 'CAMPAIGN'
+ | 'OTHER';
 
 /** Role of a lead/client in the real estate process */
 export type ClientRole = 'owner' | 'buyer' | 'tenant' | 'guarantor';
 
 export interface LeadPropertyInterest {
-  type?: string;
-  preferred_location?: string;
-  price_range?: {
-    min: number;
-    max: number;
-  };
-  features?: {
-    bedrooms?: number;
-    bathrooms?: number;
-    parking?: number;
-    area_min?: number;
-    area_max?: number;
-  };
-  notes?: string;
+ type?: string;
+ preferred_location?: string;
+ price_range?: {
+ min: number;
+ max: number;
+ };
+ features?: {
+ bedrooms?: number;
+ bathrooms?: number;
+ parking?: number;
+ area_min?: number;
+ area_max?: number;
+ };
+ notes?: string;
 }
 
 export interface LeadHistory {
-  id: string;
-  action: string;
-  timestamp: string;
-  user_id?: string;
-  details?: string;
-  previous_status?: LeadStatus;
-  new_status?: LeadStatus;
+ id: string;
+ action: string;
+ timestamp: string;
+ user_id?: string;
+ details?: string;
+ previous_status?: LeadStatus;
+ new_status?: LeadStatus;
 }
 
 export interface ApiLead {
-  id: string;
-  display_id?: string;
-  name: string;
-  email: string;
-  phone: string;
-  source: LeadSource;
-  status: LeadStatus;
-  created_at: string;
-  updated_at: string;
-  last_interaction?: string;
-  tenant_id: string;
-  property_interest?: LeadPropertyInterest;
-  property_ids?: string[];
-  assigned_broker_id?: string;
-  history?: LeadHistory[];
-  avatar?: string;
+ id: string;
+ display_id?: string;
+ name: string;
+ email: string;
+ phone: string;
+ source: LeadSource;
+ status: LeadStatus;
+ created_at: string;
+ updated_at: string;
+ last_interaction?: string;
+ tenant_id: string;
+ property_interest?: LeadPropertyInterest;
+ property_ids?: string[];
+ assigned_broker_id?: string;
+ history?: LeadHistory[];
+ avatar?: string;
 
-  // Client segmentation — same ID throughout the lifecycle (lead → client)
-  is_client?: boolean;
-  /** Role after conversion: owner, buyer, tenant, guarantor */
-  role?: ClientRole;
-  /** Contract that converted the lead to a client */
-  contract_id?: string;
+ // Client segmentation — same ID throughout the lifecycle (lead → client)
+ is_client?: boolean;
+ /** Role after conversion: owner, buyer, tenant, guarantor */
+ role?: ClientRole;
+ /** Contract that converted the lead to a client */
+ contract_id?: string;
 
-  // Captação lead fields
-  /** Property being registered at captação */
-  captacao_property_id?: string;
-  /** Owner lead linked at captação */
-  owner_lead_id?: string;
+ // Captação lead fields
+ /** Property being registered at captação */
+ captacao_property_id?: string;
+ /** Owner lead linked at captação */
+ owner_lead_id?: string;
 }
 
 export interface CreateLeadDTO {
-  name: string;
-  email: string;
-  phone: string;
-  source?: LeadSource;
-  status?: LeadStatus;
-  avatar?: string;
-  property_interest?: LeadPropertyInterest;
-  assigned_broker_id?: string;
-  role?: ClientRole;
-  is_client?: boolean;
-  captacao_property_id?: string;
-  owner_lead_id?: string;
+ name: string;
+ email: string;
+ phone: string;
+ source?: LeadSource;
+ status?: LeadStatus;
+ avatar?: string;
+ property_interest?: LeadPropertyInterest;
+ assigned_broker_id?: string;
+ role?: ClientRole;
+ is_client?: boolean;
+ captacao_property_id?: string;
+ owner_lead_id?: string;
 }
 
 export interface UpdateLeadDTO {
-  name?: string;
-  email?: string;
-  phone?: string;
-  source?: LeadSource;
-  status?: LeadStatus;
-  property_interest?: LeadPropertyInterest;
-  assigned_broker_id?: string;
-  role?: ClientRole;
-  captacao_property_id?: string;
-  owner_lead_id?: string;
+ name?: string;
+ email?: string;
+ phone?: string;
+ source?: LeadSource;
+ status?: LeadStatus;
+ property_interest?: LeadPropertyInterest;
+ assigned_broker_id?: string;
+ role?: ClientRole;
+ captacao_property_id?: string;
+ owner_lead_id?: string;
 }
 
 export interface ConvertToClientDTO {
-  role: ClientRole;
-  contract_id?: string;
+ role: ClientRole;
+ contract_id?: string;
 }
 
 export interface LeadStats {
-  total: number;
-  by_status: Record<string, number>;
-  conversion_rate: number;
+ total: number;
+ by_status: Record<string, number>;
+ conversion_rate: number;
 }
 
 export interface SLATier {
-  id: string;
-  name: string;
-  color: string;
-  timeLimitMin: number;
-  maxRetries: number;
-  actions: {
-    redirectNext: boolean;
-    autoPauseBroker: boolean;
-    notifyManager: boolean;
-    escalateToSupervisor: boolean;
-    markAsUrgent: boolean;
-  };
-  appliesTo: string[];
+ id: string;
+ name: string;
+ color: string;
+ timeLimitMin: number;
+ maxRetries: number;
+ actions: {
+ redirectNext: boolean;
+ autoPauseBroker: boolean;
+ notifyManager: boolean;
+ escalateToSupervisor: boolean;
+ markAsUrgent: boolean;
+ };
+ appliesTo: string[];
 }
 
 export interface EscalationStep {
-  id: string;
-  afterMinutes: number;
-  action: string;
-  label: string;
+ id: string;
+ afterMinutes: number;
+ action: string;
+ label: string;
 }
 
 export interface NotifChannel {
-  id: string;
-  name: string;
-  icon: string;
-  enabled: boolean;
-  description: string;
+ id: string;
+ name: string;
+ icon: string;
+ enabled: boolean;
+ description: string;
 }
 
 export interface QualField {
-  id: string;
-  label: string;
-  type: string;
-  required: boolean;
-  active: boolean;
-  options: string[];
-  placeholder: string;
-  helpText: string;
-  conditionalOn: string | null;
-  conditionalValue: string | null;
+ id: string;
+ label: string;
+ type: string;
+ required: boolean;
+ active: boolean;
+ options: string[];
+ placeholder: string;
+ helpText: string;
+ conditionalOn: string | null;
+ conditionalValue: string | null;
 }
 
 export interface RouletteConfig {
-  tenant_id: string;
-  enabled: boolean;
-  active_brokers: string[];
-  last_index: number;
-  updated_at: string;
+ tenant_id: string;
+ enabled: boolean;
+ active_brokers: string[];
+ last_index: number;
+ updated_at: string;
 
-  // Esteira (por status do lead)
-  stage_broker_pools?: Record<string, string[]>;
+ // Esteira (por status do lead)
+ stage_broker_pools?: Record<string, string[]>;
 
-  distMethod?: string;
-  respectSpecialty?: boolean;
-  respectRegion?: boolean;
-  respectSchedule?: boolean;
-  autoCapLimit?: boolean;
-  slaTiers?: SLATier[];
-  escalation?: EscalationStep[];
-  notifChannels?: NotifChannel[];
+ distMethod?: string;
+ respectSpecialty?: boolean;
+ respectRegion?: boolean;
+ respectSchedule?: boolean;
+ autoCapLimit?: boolean;
+ slaTiers?: SLATier[];
+ escalation?: EscalationStep[];
+ notifChannels?: NotifChannel[];
 
-  qualFields?: QualField[];
+ qualFields?: QualField[];
 }
 
 export interface UpdateRouletteConfigDTO {
-  enabled?: boolean;
-  active_brokers?: string[];
+ enabled?: boolean;
+ active_brokers?: string[];
 
-  distMethod?: string;
-  respectSpecialty?: boolean;
-  respectRegion?: boolean;
-  respectSchedule?: boolean;
-  autoCapLimit?: boolean;
-  slaTiers?: SLATier[];
-  escalation?: EscalationStep[];
-  notifChannels?: NotifChannel[];
+ distMethod?: string;
+ respectSpecialty?: boolean;
+ respectRegion?: boolean;
+ respectSchedule?: boolean;
+ autoCapLimit?: boolean;
+ slaTiers?: SLATier[];
+ escalation?: EscalationStep[];
+ notifChannels?: NotifChannel[];
 
-  qualFields?: QualField[];
+ qualFields?: QualField[];
 
-  // Esteira (por status do lead)
-  stage_broker_pools?: Record<string, string[]>;
+ // Esteira (por status do lead)
+ stage_broker_pools?: Record<string, string[]>;
 }
 
 export interface RouletteSimulationRequest {
-  count: number;
-  stage?: string;
-  persist?: boolean;
+ count: number;
+ stage?: string;
+ persist?: boolean;
 }
 
 export interface RouletteSimulationItem {
-  n: number;
-  broker_id: string;
+ n: number;
+ broker_id: string;
 }
 
 export interface RouletteSimulationResult {
-  tenant_id: string;
-  stage: string;
-  count: number;
-  persist: boolean;
-  pool_size: number;
-  assignments: RouletteSimulationItem[];
+ tenant_id: string;
+ stage: string;
+ count: number;
+ persist: boolean;
+ pool_size: number;
+ assignments: RouletteSimulationItem[];
 }
 
 export interface RouletteHistoryItem {
-  id: string;
-  tenant_id: string;
-  lead_id: string;
-  from_broker_id?: string;
-  to_broker_id: string;
-  stage: string;
-  method: string;
-  reason?: string;
-  created_at: string;
+ id: string;
+ tenant_id: string;
+ lead_id: string;
+ from_broker_id?: string;
+ to_broker_id: string;
+ stage: string;
+ method: string;
+ reason?: string;
+ created_at: string;
 }
 
 export interface RouletteHistoryResponse {
-  items: RouletteHistoryItem[];
-  total: number;
-  limit: number;
-  offset: number;
+ items: RouletteHistoryItem[];
+ total: number;
+ limit: number;
+ offset: number;
 }
 
 class LeadService {
-  private readonly baseUrl = '/leads';
+ private readonly baseUrl = '/leads';
 
-  async getAll(params?: { page?: number; limit?: number; status?: string; search?: string; role?: string; is_client?: boolean }) {
-    const response = await api.get<{ data: ApiLead[], total: number, page: number, limit: number }>(this.baseUrl, { params });
-    return response.data;
-  }
+ async getAll(params?: { page?: number; limit?: number; status?: string; search?: string; role?: string; is_client?: boolean }) {
+ const response = await api.get<{ data: ApiLead[], total: number, page: number, limit: number }>(this.baseUrl, { params });
+ return response.data;
+ }
 
-  async getById(id: string) {
-    const response = await api.get<ApiLead>(`${this.baseUrl}/${id}`);
-    return response.data;
-  }
+ async getById(id: string) {
+ const response = await api.get<ApiLead>(`${this.baseUrl}/${id}`);
+ return response.data;
+ }
 
-  async create(data: CreateLeadDTO) {
-    const response = await api.post<ApiLead>(this.baseUrl, data);
-    return response.data;
-  }
+ async create(data: CreateLeadDTO) {
+ const response = await api.post<ApiLead>(this.baseUrl, data);
+ return response.data;
+ }
 
-  async update(id: string, data: UpdateLeadDTO) {
-    const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data);
-    return response.data;
-  }
+ async update(id: string, data: UpdateLeadDTO) {
+ const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data);
+ return response.data;
+ }
 
-  async updateStatus(id: string, status: LeadStatus) {
-    return this.update(id, { status });
-  }
+ async updateStatus(id: string, status: LeadStatus) {
+ return this.update(id, { status });
+ }
 
-  async getStats() {
-    const response = await api.get<LeadStats>(`${this.baseUrl}/stats`);
-    return response.data;
-  }
+ async getStats() {
+ const response = await api.get<LeadStats>(`${this.baseUrl}/stats`);
+ return response.data;
+ }
 
-  async addNote(id: string, content: string) {
-    const response = await api.post<ApiLead>(`${this.baseUrl}/${id}/notes`, { content });
-    return response.data;
-  }
+ async addNote(id: string, content: string) {
+ const response = await api.post<ApiLead>(`${this.baseUrl}/${id}/notes`, { content });
+ return response.data;
+ }
 
-  /**
-   * Convert a lead to a client with a specified role.
-   * The lead keeps its unique ID — no data duplication.
-   * Lead → Client, Proposta → Contrato without data loss.
-   */
-  async convertToClient(id: string, data: ConvertToClientDTO) {
-    const response = await api.post<ApiLead>(`${this.baseUrl}/${id}/convert`, data);
-    return response.data;
-  }
+ /**
+ * Convert a lead to a client with a specified role.
+ * The lead keeps its unique ID — no data duplication.
+ * Lead → Client, Proposta → Contrato without data loss.
+ */
+ async convertToClient(id: string, data: ConvertToClientDTO) {
+ const response = await api.post<ApiLead>(`${this.baseUrl}/${id}/convert`, data);
+ return response.data;
+ }
 
-  // ── Roulette ───────────────────────────────────────────────────────────────
+ // ── Roulette ───────────────────────────────────────────────────────────────
 
-  async getRouletteConfig() {
-    const response = await api.get(`${this.baseUrl}/roulette`);
-    return unwrapApiData<RouletteConfig>(response);
-  }
+ async getRouletteConfig() {
+ const response = await api.get(`${this.baseUrl}/roulette`);
+ return unwrapApiData<RouletteConfig>(response);
+ }
 
-  async updateRouletteConfig(data: UpdateRouletteConfigDTO) {
-    const response = await api.put(`${this.baseUrl}/roulette`, data);
-    return unwrapApiData<RouletteConfig>(response);
-  }
+ async updateRouletteConfig(data: UpdateRouletteConfigDTO) {
+ const response = await api.put(`${this.baseUrl}/roulette`, data);
+ return unwrapApiData<RouletteConfig>(response);
+ }
 
-  async simulateRoulette(data: RouletteSimulationRequest) {
-    const response = await api.post(`${this.baseUrl}/roulette/simulate`, data);
-    return unwrapApiData<RouletteSimulationResult>(response);
-  }
+ async simulateRoulette(data: RouletteSimulationRequest) {
+ const response = await api.post(`${this.baseUrl}/roulette/simulate`, data);
+ return unwrapApiData<RouletteSimulationResult>(response);
+ }
 
-  async getRouletteHistory(params?: { limit?: number; offset?: number }) {
-    const response = await api.get(`${this.baseUrl}/roulette/history`, { params });
-    return unwrapApiData<RouletteHistoryResponse>(response);
-  }
+ async getRouletteHistory(params?: { limit?: number; offset?: number }) {
+ const response = await api.get(`${this.baseUrl}/roulette/history`, { params });
+ return unwrapApiData<RouletteHistoryResponse>(response);
+ }
 }
 
 export const leadService = new LeadService();
