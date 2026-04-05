@@ -34,7 +34,15 @@ func (r *permissionsRepository) GetByTenantID(ctx context.Context, tenantID stri
 
 func (r *permissionsRepository) Upsert(ctx context.Context, s *settings.RolePermissions) error {
 	filter := bson.M{"tenant_id": s.TenantID}
-	update := bson.M{"$set": s}
+	
+	// Create a document without the _id field to prevent immutable field errors
+	updateDoc := bson.M{
+		"tenant_id": s.TenantID,
+		"permissions": s.Permissions,
+		"custom_roles": s.CustomRoles,
+	}
+	
+	update := bson.M{"$set": updateDoc}
 	opts := options.UpdateOne().SetUpsert(true)
 
 	_, err := r.collection.UpdateOne(ctx, filter, update, opts)
