@@ -1,5 +1,4 @@
-@import 'tailwindcss' source(none);
-@source '../**/*.{jsx,tsx,js,ts}';
+@import "tailwindcss";
 
 @import 'tw-animate-css';
 
@@ -53,4 +52,11 @@
 .superdoc-toolbar .button-group {
     flex-wrap: wrap !important;
     gap: 4px;
+}
+
+@layer components {
+  .variable-highlight:hover {
+    background-color: #dcfce7 !important;
+    border-color: #86efac !important;
+  }
 }
