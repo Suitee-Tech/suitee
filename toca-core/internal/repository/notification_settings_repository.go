@@ -34,7 +34,17 @@ func (r *notificationSettingsRepository) GetByTenantID(ctx context.Context, tena
 
 func (r *notificationSettingsRepository) Upsert(ctx context.Context, s *settings.NotificationSettings) error {
 	filter := bson.M{"tenant_id": s.TenantID}
-	update := bson.M{"$set": s}
+	
+	// Create a document without the _id field to prevent immutable field errors
+	updateDoc := bson.M{
+		"tenant_id": s.TenantID,
+		"channels": s.Channels,
+		"delivery_freq": s.DeliveryFreq,
+		"quiet_hours_start": s.QuietHoursStart,
+		"quiet_hours_end": s.QuietHoursEnd,
+	}
+	
+	update := bson.M{"$set": updateDoc}
 	opts := options.UpdateOne().SetUpsert(true)
 
 	_, err := r.collection.UpdateOne(ctx, filter, update, opts)

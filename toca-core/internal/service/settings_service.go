@@ -49,13 +49,22 @@ func (s *SettingsService) GetCompanySettings(ctx context.Context, tenantID strin
 		return nil, err
 	}
 	if result == nil {
-		return &settings.CompanySettings{TenantID: tenantID}, nil
+		return &settings.CompanySettings{
+			TenantID: tenantID,
+			Currency: "BRL",
+			AutoSave: true,
+			CompactTables: false,
+		}, nil
 	}
+	if result.Currency == "" { result.Currency = "BRL" }
 	return result, nil
 }
 
 func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID string, req *settings.CompanySettings) error {
 	req.TenantID = tenantID
+	if idStr, ok := req.ID.(string); ok && idStr == "" {
+		req.ID = nil
+	}
 	return s.companyRepo.Upsert(ctx, req)
 }
 
@@ -96,13 +105,37 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 		return nil, err
 	}
 	if result == nil {
-		return &settings.AppearanceSettings{TenantID: tenantID}, nil
+		return &settings.AppearanceSettings{
+			TenantID: tenantID,
+			PrimaryColor: "#1C905B",
+			AccentColor: "#00BABC",
+			SidebarStyle: "default",
+			Theme: "auto",
+			FontFamily: "Inter",
+			ShowLogoLogin: false,
+			DarkModeEnabled: true,
+			CustomDomain: "",
+			DomainVerified: false,
+			LoginTagline: "Sua plataforma imobiliária",
+			EmailFooter: "Enviado por Suitee",
+		}, nil
 	}
+	// Fallbacks para campos vazios se o documento existir mas faltar dados
+	if result.PrimaryColor == "" { result.PrimaryColor = "#1C905B" }
+	if result.AccentColor == "" { result.AccentColor = "#00BABC" }
+	if result.SidebarStyle == "" { result.SidebarStyle = "default" }
+	if result.Theme == "" { result.Theme = "auto" }
+	if result.FontFamily == "" { result.FontFamily = "Inter" }
+	if result.LoginTagline == "" { result.LoginTagline = "Sua plataforma imobiliária" }
+	
 	return result, nil
 }
 
 func (s *SettingsService) UpdateAppearance(ctx context.Context, tenantID string, req *settings.AppearanceSettings) error {
 	req.TenantID = tenantID
+	if idStr, ok := req.ID.(string); ok && idStr == "" {
+		req.ID = nil
+	}
 	return s.appearanceRepo.Upsert(ctx, req)
 }
 
@@ -120,6 +153,9 @@ func (s *SettingsService) GetPermissions(ctx context.Context, tenantID string) (
 
 func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string, req *settings.RolePermissions) error {
 	req.TenantID = tenantID
+	if idStr, ok := req.ID.(string); ok && idStr == "" {
+		req.ID = nil
+	}
 	return s.permissionsRepo.Upsert(ctx, req)
 }
 
@@ -137,6 +173,9 @@ func (s *SettingsService) GetNotificationSettings(ctx context.Context, tenantID 
 
 func (s *SettingsService) UpdateNotificationSettings(ctx context.Context, tenantID string, req *settings.NotificationSettings) error {
 	req.TenantID = tenantID
+	if idStr, ok := req.ID.(string); ok && idStr == "" {
+		req.ID = nil
+	}
 	return s.notificationsRepo.Upsert(ctx, req)
 }
 

@@ -34,7 +34,24 @@ func (r *appearanceRepository) GetByTenantID(ctx context.Context, tenantID strin
 
 func (r *appearanceRepository) Upsert(ctx context.Context, s *settings.AppearanceSettings) error {
 	filter := bson.M{"tenant_id": s.TenantID}
-	update := bson.M{"$set": s}
+	
+	// Create a document without the _id field to prevent immutable field errors
+	updateDoc := bson.M{
+		"tenant_id": s.TenantID,
+		"primary_color": s.PrimaryColor,
+		"accent_color": s.AccentColor,
+		"sidebar_style": s.SidebarStyle,
+		"theme": s.Theme,
+		"font_family": s.FontFamily,
+		"show_logo_login": s.ShowLogoLogin,
+		"dark_mode_enabled": s.DarkModeEnabled,
+		"custom_domain": s.CustomDomain,
+		"domain_verified": s.DomainVerified,
+		"login_tagline": s.LoginTagline,
+		"email_footer": s.EmailFooter,
+	}
+	
+	update := bson.M{"$set": updateDoc}
 	opts := options.UpdateOne().SetUpsert(true)
 
 	_, err := r.collection.UpdateOne(ctx, filter, update, opts)
