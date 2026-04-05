@@ -7,6 +7,8 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import PizZip from "pizzip";
+import type { Plugin as PluginType } from "prosemirror-state";
+import type { Decoration as DecorationType, DecorationSet as DecorationSetType } from "prosemirror-view";
 import { useVariableDetection } from "../hooks/useVariableDetection";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
@@ -46,6 +48,139 @@ const fileToBase64 = (file: File | Blob): Promise<string> => {
     reader.onerror = (error) => reject(error);
   });
 };
+
+// CSS injection for ProseMirror classes since we don't have direct access
+// to the editor's shadow DOM stylesheet from tailwind.css reliably in some setups
+const injectVariableStyles = () => {
+  if (document.getElementById('superdoc-variable-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'superdoc-variable-styles';
+  style.innerHTML = `
+    .variable-highlight {
+      background-color: #f0fdf4 !important;
+      color: #15803d !important;
+      border: 1px solid #bbf7d0 !important;
+      border-radius: 4px !important;
+      padding: 2px 4px !important;
+      font-family: monospace !important;
+      font-size: 0.9em !important;
+      font-weight: 600 !important;
+      cursor: pointer !important;
+      transition: all 0.2s !important;
+      display: inline-block !important;
+      line-height: 1.2 !important;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05) !important;
+    }
+    .variable-highlight:hover {
+      background-color: #dcfce7 !important;
+      border-color: #86efac !important;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1) !important;
+    }
+  `;
+  document.head.appendChild(style);
+};
+
+// Plugin to highlight {{variables}} in the editor
+const createVariableHighlightPlugin = (): PluginType => {
+  injectVariableStyles();
+  
+  // Require ProseMirror modules dynamically since they might not be in the global context
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { Plugin } = require("prosemirror-state");
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { Decoration, DecorationSet } = require("prosemirror-view");
+
+  return new Plugin({
+    state: {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      init(_: any, instance: any) {
+        return decorateVariables(instance.doc, Decoration, DecorationSet);
+      },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      apply(tr: any, old: any) {
+        if (tr.docChanged) {
+          return decorateVariables(tr.doc, Decoration, DecorationSet);
+        }
+        return old.map(tr.mapping, tr.doc);
+      }
+    },
+    props: {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      decorations(this: any, state: any) {
+        return this.getState(state);
+      },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      handleClick(view: any, pos: number, event: any) {
+        const target = event.target as HTMLElement;
+        const highlight = target.closest('.variable-highlight') as HTMLElement | null;
+        if (highlight) {
+          const text = highlight.textContent || "";
+          if (/^\{\{[a-zA-Z0-9_]+\}\}$/.test(text.trim())) {
+             const key = text.trim().replace(/[{}]/g, "");
+             
+             try {
+                // Try to set selection exactly over the variable
+                // eslint-disable-next-line @typescript-eslint/no-var-requires
+                const { TextSelection } = require("prosemirror-state");
+                const $pos = view.state.doc.resolve(pos);
+                const parentText = $pos.parent.textContent;
+                
+                const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
+                let match;
+                let closestStart = -1;
+                
+                while ((match = regex.exec(parentText)) !== null) {
+                  const matchStart = match.index;
+                  const matchEnd = match.index + match[0].length;
+                  if ($pos.parentOffset >= matchStart && $pos.parentOffset <= matchEnd) {
+                    closestStart = matchStart;
+                    break;
+                  }
+                }
+                
+                if (closestStart !== -1) {
+                   const startPos = $pos.pos - $pos.parentOffset + closestStart;
+                   const endPos = startPos + text.trim().length;
+                   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, startPos, endPos)));
+                }
+             // eslint-disable-next-line no-empty
+             } catch(e) {}
+
+             window.dispatchEvent(new CustomEvent('variable-clicked', { detail: { key, pos } }));
+             return true;
+          }
+        }
+        return false;
+      }
+    }
+  });
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function decorateVariables(doc: any, Decoration: any, DecorationSet: any) {
+  const decorations: DecorationType[] = [];
+  const regex = /\{\{([a-zA-Z0-9_]+)\}\}/g;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  doc.descendants((node: any, pos: number) => {
+    if (node.isText) {
+      let match;
+      const text = node.text || "";
+      while ((match = regex.exec(text)) !== null) {
+        const start = pos + match.index;
+        const end = start + match[0].length;
+        decorations.push(
+          Decoration.inline(start, end, {
+            class: "variable-highlight",
+            nodeName: "span"
+          })
+        );
+      }
+    }
+  });
+
+  return DecorationSet.create(doc, decorations);
+}
 
 export function ContractTemplates() {
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
@@ -201,91 +336,10 @@ export function ContractTemplates() {
       setTimeout(() => detection.triggerScan(), 800);
     };
 
-    // Detect clicks on variables inside the editor
-    const onClick = (e: MouseEvent) => {
-      const superdoc = editorRef.current?.getInstance();
-      const editor = superdoc?.activeEditor || pmEditorRef.current;
-      if (!editor || !editor.view) return;
-
-      let posInfo;
-      if (editor.presentationEditor && typeof editor.presentationEditor.posAtCoords === 'function') {
-        posInfo = editor.presentationEditor.posAtCoords({ clientX: e.clientX, clientY: e.clientY });
-      } else {
-        posInfo = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
-      }
-
-      if (posInfo && posInfo.pos != null) {
-        // Resolve the node at the clicked position
-        const $pos = editor.view.state.doc.resolve(posInfo.pos);
-        // Find the text node at that offset
-        const { node, offset } = $pos.parent.childAfter($pos.parentOffset);
-        
-        // If clicking precisely between nodes, it might be null, so check before
-        if (!node) {
-          const before = $pos.nodeBefore;
-          if (before && before.isText) {
-             const text = before.text || "";
-             const textOffset = $pos.parentOffset - ($pos.parentOffset - before.nodeSize); // which is before.nodeSize
-             checkAndOpenVariable(text, textOffset);
-          }
-          return;
-        }
-
-        if (node && node.isText) {
-          const text = node.text || "";
-          const textOffset = $pos.parentOffset - offset;
-          checkAndOpenVariable(text, textOffset);
-        }
-      }
-
-      function checkAndOpenVariable(text: string, textOffset: number) {
-        const varRegex = /\{\{([a-zA-Z0-9_]+)\}\}/g;
-        let match;
-        while ((match = varRegex.exec(text)) !== null) {
-          const matchStart = match.index;
-          const matchEnd = match.index + match[0].length;
-          
-          if (textOffset >= matchStart && textOffset <= matchEnd) {
-            const variableKey = match[1];
-            // Determine if identified or unidentified
-            // Also need to use the ref for detection to ensure we get latest state
-            const isIdentified = detection.identifiedVars.some(v => v.key === variableKey);
-            
-            // Set selection exactly over the variable
-            const varStartPos = posInfo.pos - textOffset + matchStart;
-            const varEndPos = varStartPos + match[0].length;
-            
-            try {
-              const { TextSelection } = require("prosemirror-state");
-              editor.view.dispatch(
-                editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, varStartPos, varEndPos))
-              );
-            } catch (err) {
-              editor.view.dispatch(
-                editor.view.state.tr.setSelection(
-                  // @ts-ignore
-                  editor.view.state.selection.constructor.create(editor.view.state.doc, varStartPos, varEndPos)
-                )
-              );
-            }
-
-            // Mark it as single replace because we clicked on a specific instance in the editor
-            setMappingTarget({ key: variableKey, mode: isIdentified ? "remap" : "map", isSingleReplace: true });
-            setMappingDialogOpen(true);
-            e.preventDefault();
-            e.stopPropagation();
-            return true;
-          }
-        }
-        return false;
-      }
-    };
-
     canvas.addEventListener("dragover", onDragOver, true);     // capture
     canvas.addEventListener("dragenter", onDragEnter, true);   // capture
     canvas.addEventListener("dragleave", onDragLeave, true);   // capture
     canvas.addEventListener("drop", onDropFallback, false);    // bubble (fallback)
-    canvas.addEventListener("click", onClick, false);
     window.addEventListener("dragend", onDragEnd, false);      // any drag end
 
     return () => {
@@ -293,7 +347,6 @@ export function ContractTemplates() {
       canvas.removeEventListener("dragenter", onDragEnter, true);
       canvas.removeEventListener("dragleave", onDragLeave, true);
       canvas.removeEventListener("drop", onDropFallback, false);
-      canvas.removeEventListener("click", onClick, false);
       window.removeEventListener("dragend", onDragEnd, false);
     };
   }, [detection, templateFile]);
@@ -301,6 +354,20 @@ export function ContractTemplates() {
   useEffect(() => {
     loadTemplates();
   }, []);
+
+  useEffect(() => {
+    const handleVariableClicked = (e: Event) => {
+      const customEvent = e as CustomEvent<{key: string, pos: number}>;
+      const { key, pos } = customEvent.detail;
+      
+      const isIdentified = detection.identifiedVars.some(v => v.key === key);
+      setMappingTarget({ key, mode: isIdentified ? "remap" : "map", isSingleReplace: true });
+      setMappingDialogOpen(true);
+    };
+
+    window.addEventListener('variable-clicked', handleVariableClicked);
+    return () => window.removeEventListener('variable-clicked', handleVariableClicked);
+  }, [detection]);
 
   const loadTemplates = async () => {
     try {
@@ -676,7 +743,19 @@ export function ContractTemplates() {
                       user={EDITOR_USER}
                       isInternal={true}
                       hideToolbar={false}
-                      onEditorCreate={(e) => pmEditorRef.current = e.editor}
+                      onEditorCreate={(e) => {
+                        pmEditorRef.current = e.editor;
+                        // Delay the decoration slightly to ensure the document is fully mounted
+      setTimeout(() => {
+        if (pmEditorRef.current) {
+          try {
+            pmEditorRef.current.registerPlugin(createVariableHighlightPlugin());
+          } catch (e) {
+            console.error("Plugin register error", e);
+          }
+        }
+      }, 500);
+                      }}
                     />
                   </div>
                 </div>
