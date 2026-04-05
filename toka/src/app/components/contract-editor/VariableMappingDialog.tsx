@@ -1,13 +1,13 @@
 import { useState } from "react";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "../ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "../ui/sheet";
 import { CONTRACT_VARIABLES } from "../../data/contractVariables";
-import { CheckCircle, ArrowRight, Search } from "lucide-react";
+import { CheckCircle, ArrowRight, Search, FileCode2 } from "lucide-react";
 import { ScrollArea } from "../ui/scroll-area";
 
 const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
@@ -38,13 +38,13 @@ export function VariableMappingDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setSearch(""); }}>
-      <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden !bg-white">
-        <DialogHeader className="px-5 pt-5 pb-3">
-          <DialogTitle className="text-base font-semibold text-slate-900">
+    <Sheet open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setSearch(""); }}>
+      <SheetContent side="right" className="p-0 gap-0 overflow-hidden !bg-white sm:max-w-[400px] w-full flex flex-col">
+        <SheetHeader className="px-5 pt-5 pb-3">
+          <SheetTitle className="text-base font-semibold text-slate-900 pr-6">
             {mode === "map" ? "Mapear variável" : "Alterar variável"}
-          </DialogTitle>
-          <DialogDescription asChild>
+          </SheetTitle>
+          <SheetDescription asChild>
             <div className="flex items-center gap-2 mt-2">
               <code className="px-2 py-1 bg-amber-50 border border-amber-200 rounded-md text-amber-700 font-mono text-xs font-semibold">
                 {`{{${variableKey}}}`}
@@ -52,8 +52,8 @@ export function VariableMappingDialog({
               <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span className="text-xs text-slate-500">Selecione a variável do sistema</span>
             </div>
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
 
         {/* Search */}
         <div className="px-5 pb-3">
@@ -71,8 +71,8 @@ export function VariableMappingDialog({
         </div>
 
         {/* Variable List */}
-        <div className="border-t border-slate-100">
-          <ScrollArea className="max-h-[300px]">
+        <div className="border-t border-slate-100 flex-1 min-h-0 flex flex-col bg-slate-50/50">
+          <ScrollArea className="flex-1 min-h-0">
             <div className="py-2">
               {CATEGORIES.map(cat => {
                 const vars = CONTRACT_VARIABLES.filter(v => {
@@ -85,18 +85,18 @@ export function VariableMappingDialog({
                 if (vars.length === 0) return null;
                 return (
                   <div key={cat}>
-                    <div className="px-5 py-1.5">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{cat}</span>
+                    <div className="px-5 pt-3 pb-2">
+                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">{cat}</span>
                     </div>
                     {vars.map(v => (
                       <button
                         key={v.key}
                         onClick={() => handleSelect(v.key)}
-                        className="w-full flex items-center justify-between px-5 py-2 hover:bg-primary-50 transition-colors text-left"
+                        className="w-full flex items-center justify-between px-5 py-2.5 hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all text-left mb-1 rounded-lg mx-2 w-[calc(100%-16px)]"
                       >
-                        <div className="flex flex-col gap-0.5 min-w-0">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <span className="font-mono text-xs text-primary-600 font-medium">{`{{${v.key}}}`}</span>
-                          <span className="text-[11px] text-slate-500 truncate">{v.label}</span>
+                          <span className="text-xs text-slate-500 truncate">{v.label}</span>
                         </div>
                         {v.key === variableKey && (
                           <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0 ml-2" />
@@ -109,14 +109,20 @@ export function VariableMappingDialog({
               {search && CONTRACT_VARIABLES.filter(v =>
                 v.key.toLowerCase().includes(searchLower) || v.label.toLowerCase().includes(searchLower)
               ).length === 0 && (
-                <div className="py-8 text-center text-sm text-slate-400">
-                  Nenhuma variável encontrada.
+                <div className="flex flex-col items-center justify-center py-12 text-center">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-4">
+                    <FileCode2 className="w-6 h-6 text-slate-400" />
+                  </div>
+                  <p className="text-sm font-medium text-slate-600">Nenhuma variável encontrada</p>
+                  <p className="text-xs text-slate-400 mt-1 max-w-[200px] leading-relaxed">
+                    Tente buscar por outros termos ou verifique a ortografia.
+                  </p>
                 </div>
               )}
             </div>
           </ScrollArea>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
