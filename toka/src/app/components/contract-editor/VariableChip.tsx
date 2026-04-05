@@ -19,25 +19,25 @@ interface VariableChipProps {
 
 const statusConfig: Record<VariableChipStatus, { bg: string; text: string; border: string; hover: string; icon: React.ReactNode }> = {
   system: {
-    bg: "bg-slate-50",
-    text: "text-primary-700",
+    bg: "bg-white",
+    text: "text-slate-700",
     border: "border-slate-200",
-    hover: "hover:bg-primary-50 hover:border-primary-200",
+    hover: "hover:border-primary-300 hover:shadow-md hover:bg-primary-50/50",
     icon: null,
   },
   identified: {
-    bg: "bg-emerald-50",
+    bg: "bg-emerald-50/50",
     text: "text-emerald-700",
     border: "border-emerald-200",
-    hover: "hover:bg-emerald-100",
-    icon: <CheckCircle className="w-3 h-3 text-emerald-500 shrink-0" />,
+    hover: "hover:bg-emerald-50 hover:border-emerald-300 hover:shadow-sm",
+    icon: <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />,
   },
   unidentified: {
-    bg: "bg-amber-50",
+    bg: "bg-amber-50/50",
     text: "text-amber-700",
     border: "border-amber-200",
-    hover: "hover:bg-amber-100",
-    icon: <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />,
+    hover: "hover:bg-amber-50 hover:border-amber-300 hover:shadow-sm",
+    icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />,
   },
 };
 
@@ -95,26 +95,26 @@ export function VariableChip({
           onDragEnd={handleDragEnd}
           onClick={handleClick}
           className={cn(
-            "group inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium cursor-pointer transition-all select-none",
+            "group inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-all select-none shadow-sm",
             config.bg, config.text, config.border, config.hover,
             isDragging && "opacity-40 scale-95",
-            inDocument && status === "system" && "ring-1 ring-primary-300 bg-primary-50 border-primary-200"
+            inDocument && status === "system" && "ring-1 ring-primary-300 bg-primary-50 border-primary-200 shadow-none"
           )}
         >
-          <GripVertical className="w-3 h-3 opacity-25 group-hover:opacity-50 shrink-0 cursor-grab" />
+          <GripVertical className="w-3.5 h-3.5 opacity-30 group-hover:opacity-60 group-hover:text-primary-600 shrink-0 cursor-grab transition-colors" />
           {config.icon}
           <span className="truncate max-w-[130px] font-mono text-[11px] leading-tight">
             {variableKey}
           </span>
           {status === "system" && (
-            <Copy className="w-3 h-3 opacity-0 group-hover:opacity-50 shrink-0 ml-auto" />
+            <Copy className="w-3.5 h-3.5 opacity-0 group-hover:opacity-50 group-hover:text-primary-600 shrink-0 ml-auto transition-all" />
           )}
           {(status === "identified" || status === "unidentified") && (
             <button
               onClick={handleSecondaryAction}
-              className="opacity-0 group-hover:opacity-50 hover:!opacity-100 shrink-0 ml-auto p-0.5 -m-0.5 rounded"
+              className="opacity-0 group-hover:opacity-100 shrink-0 ml-auto p-1 -m-1 rounded-md hover:bg-black/5 transition-all text-current"
             >
-              <ArrowRightLeft className="w-3 h-3" />
+              <ArrowRightLeft className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
