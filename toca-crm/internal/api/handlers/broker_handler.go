@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-crm/internal/api/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
 )
@@ -52,7 +53,7 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 		return
 	}
 
-	response.Created(c, "Broker created successfully", b)
+	response.Created(c, "Broker created successfully", dto.MapBrokerToDTO(b))
 }
 
 func (h *BrokerHandler) List(c *gin.Context) {
@@ -68,7 +69,7 @@ func (h *BrokerHandler) List(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Brokers retrieved successfully", brokers)
+	response.Success(c, "Brokers retrieved successfully", dto.MapBrokersToDTO(brokers))
 }
 
 func (h *BrokerHandler) GetByID(c *gin.Context) {
@@ -78,7 +79,7 @@ func (h *BrokerHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, "broker not found")
 		return
 	}
-	response.Success(c, "Broker retrieved successfully", b)
+	response.Success(c, "Broker retrieved successfully", dto.MapBrokerToDTO(b))
 }
 
 func (h *BrokerHandler) Update(c *gin.Context) {
@@ -130,7 +131,7 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Broker updated successfully", existing)
+	response.Success(c, "Broker updated successfully", dto.MapBrokerToDTO(existing))
 }
 
 func (h *BrokerHandler) GetPerformance(c *gin.Context) {

@@ -37,9 +37,9 @@ const (
 )
 
 type AuthMetadata struct {
-	AuthProvider string `json:"auth_provider,omitempty" bson:"auth_provider,omitempty"`
-	AuthID       string `json:"auth_id,omitempty" bson:"auth_id,omitempty"`
-	PasswordHash string `json:"password_hash,omitempty" bson:"password_hash,omitempty"`
+	AuthProvider string `bson:"auth_provider,omitempty"`
+	AuthID       string `bson:"auth_id,omitempty"`
+	PasswordHash string `bson:"password_hash,omitempty"`
 }
 
 // ClientRole represents the role of a lead/client in the real estate process.
@@ -53,41 +53,41 @@ const (
 )
 
 type Lead struct {
-	ID              string     `json:"id" bson:"_id" validate:"required"`
-	DisplayID       string     `json:"display_id,omitempty" bson:"display_id,omitempty"`
-	Name            string     `json:"name" bson:"name" validate:"required"`
-	Email           string     `json:"email" bson:"email" validate:"required,email"`
-	Phone           string     `json:"phone" bson:"phone" validate:"required"`
-	Avatar          string     `json:"avatar,omitempty" bson:"avatar,omitempty"`
-	Source          LeadSource `json:"source" bson:"source" validate:"required"`
-	Status          LeadStatus `json:"status" bson:"status" validate:"required"`
-	CreatedAt       time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at" bson:"updated_at"`
-	LastInteraction *time.Time `json:"last_interaction,omitempty" bson:"last_interaction,omitempty"`
+	ID              string     `bson:"_id" validate:"required"`
+	DisplayID       string     `bson:"display_id,omitempty"`
+	Name            string     `bson:"name" validate:"required"`
+	Email           string     `bson:"email" validate:"required,email"`
+	Phone           string     `bson:"phone" validate:"required"`
+	Avatar          string     `bson:"avatar,omitempty"`
+	Source          LeadSource `bson:"source" validate:"required"`
+	Status          LeadStatus `bson:"status" validate:"required"`
+	CreatedAt       time.Time  `bson:"created_at"`
+	UpdatedAt       time.Time  `bson:"updated_at"`
+	LastInteraction *time.Time `bson:"last_interaction,omitempty"`
 
-	TenantID string `json:"tenant_id" bson:"tenant_id" validate:"omitempty"`
+	TenantID string `bson:"tenant_id" validate:"omitempty"`
 
-	AuthMetadata `json:",inline" bson:",inline"`
+	AuthMetadata `bson:",inline"`
 
-	PropertyInterest *LeadProperty `json:"property_interest,omitempty" bson:"property_interest,omitempty"`
-	PropertyIDs      []string      `json:"property_ids,omitempty" bson:"property_ids,omitempty"`
-	AssignedBrokerID string        `json:"assigned_broker_id,omitempty" bson:"assigned_broker_id,omitempty"`
-	History          []LeadHistory `json:"history,omitempty" bson:"history,omitempty"`
+	PropertyInterest *LeadProperty `bson:"property_interest,omitempty"`
+	PropertyIDs      []string      `bson:"property_ids,omitempty"`
+	AssignedBrokerID string        `bson:"assigned_broker_id,omitempty"`
+	History          []LeadHistory `bson:"history,omitempty"`
 
 	// Client segmentation — set when lead is converted to a client
 	// A lead keeps the same ID throughout its lifecycle (lead → client)
-	IsClient bool       `json:"is_client,omitempty" bson:"is_client,omitempty"`
-	Role     ClientRole `json:"role,omitempty" bson:"role,omitempty"` // owner, buyer, tenant, guarantor
+	IsClient bool       `bson:"is_client,omitempty"`
+	Role     ClientRole `bson:"role,omitempty"` // owner, buyer, tenant, guarantor
 
 	// Captação lead fields — set when this lead represents an owner from property acquisition
-	CaptacaoPropertyID string `json:"captacao_property_id,omitempty" bson:"captacao_property_id,omitempty"` // property being registered
-	OwnerLeadID        string `json:"owner_lead_id,omitempty" bson:"owner_lead_id,omitempty"`               // owner lead linked at captação
+	CaptacaoPropertyID string `bson:"captacao_property_id,omitempty"` // property being registered
+	OwnerLeadID        string `bson:"owner_lead_id,omitempty"`               // owner lead linked at captação
 
 	// ContractID is set when the lead is converted to a client via a signed contract
-	ContractID string `json:"contract_id,omitempty" bson:"contract_id,omitempty"`
+	ContractID string `bson:"contract_id,omitempty"`
 
 	// SLA retries por tier_id (controla redirecionamentos automáticos)
-	SLARetries map[string]int `json:"sla_retries,omitempty" bson:"sla_retries,omitempty"`
+	SLARetries map[string]int `bson:"sla_retries,omitempty"`
 }
 
 func (l *Lead) Validate() error {
