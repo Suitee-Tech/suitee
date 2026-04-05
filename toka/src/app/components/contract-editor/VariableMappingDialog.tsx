@@ -18,7 +18,8 @@ interface VariableMappingDialogProps {
   onOpenChange: (open: boolean) => void;
   variableKey: string;
   mode: "map" | "remap";
-  onSelect: (oldKey: string, newKey: string) => void;
+  mappingTarget?: { key: string; mode: "map" | "remap"; isSingleReplace?: boolean };
+  onSelect: (oldKey: string, newKey: string, isSingleReplace?: boolean) => void;
 }
 
 export function VariableMappingDialog({
@@ -26,6 +27,7 @@ export function VariableMappingDialog({
   onOpenChange,
   variableKey,
   mode,
+  mappingTarget,
   onSelect,
 }: VariableMappingDialogProps) {
   const [search, setSearch] = useState("");
@@ -44,7 +46,7 @@ export function VariableMappingDialog({
   }, [open, variableKey]);
 
   const handleSelect = (newKey: string) => {
-    onSelect(variableKey, newKey);
+    onSelect(variableKey, newKey, mappingTarget?.isSingleReplace);
     onOpenChange(false);
     setSearch("");
   };
@@ -54,7 +56,7 @@ export function VariableMappingDialog({
       toast.error("Nome da variável é obrigatório");
       return;
     }
-    onSelect(variableKey, customKey.trim());
+    onSelect(variableKey, customKey.trim(), mappingTarget?.isSingleReplace);
     onOpenChange(false);
   };
 
