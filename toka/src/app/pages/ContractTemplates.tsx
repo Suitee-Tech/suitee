@@ -59,7 +59,7 @@ export function ContractTemplates() {
 
   // Variable mapping dialog state
   const [mappingDialogOpen, setMappingDialogOpen] = useState(false);
-  const [mappingTarget, setMappingTarget] = useState<{ key: string; mode: "map" | "remap" }>({ key: "", mode: "map" });
+  const [mappingTarget, setMappingTarget] = useState<{ key: string; mode: "map" | "remap"; oldKey?: string; isSingleReplace?: boolean }>({ key: "", mode: "map" });
 
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
 
@@ -91,16 +91,31 @@ export function ContractTemplates() {
       // Show cursor position during drag
       const superdoc = editorRef.current?.getInstance();
       const editor = superdoc?.activeEditor || pmEditorRef.current;
-      if (editor) {
+      if (editor && editor.view) {
         try {
-          const posInfo = editor.posAtCoords({ left: e.clientX, top: e.clientY });
+          // Use PresentationEditor for accurate layout mapping if available
+          let posInfo;
+          if (editor.presentationEditor && typeof editor.presentationEditor.posAtCoords === 'function') {
+            posInfo = editor.presentationEditor.posAtCoords({ clientX: e.clientX, clientY: e.clientY });
+          } else {
+            posInfo = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+          }
+
           if (posInfo && posInfo.pos != null) {
-            editor.dispatch(
-              editor.state.tr.setSelection(
-                // @ts-ignore
-                editor.state.selection.constructor.create(editor.state.doc, posInfo.pos)
-              )
-            );
+            try {
+              const { TextSelection } = require("prosemirror-state");
+              editor.view.dispatch(
+                editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, posInfo.pos))
+              );
+            } catch (err) {
+              // Fallback if require is not available
+              editor.view.dispatch(
+                editor.view.state.tr.setSelection(
+                  // @ts-ignore
+                  editor.view.state.selection.constructor.create(editor.view.state.doc, posInfo.pos)
+                )
+              );
+            }
           }
         } catch (err) {
           console.error("Failed to set cursor position", err);
@@ -136,24 +151,28 @@ export function ContractTemplates() {
       const superdoc = editorRef.current?.getInstance();
       const editor = superdoc?.activeEditor || pmEditorRef.current;
       
-      if (editor) {
+      if (editor && editor.view) {
         try {
-          // Try to find the drop position from the event coordinates.
-          const posInfo = editor.posAtCoords({ left: e.clientX, top: e.clientY });
+          // Use PresentationEditor for accurate layout mapping if available
+          let posInfo;
+          if (editor.presentationEditor && typeof editor.presentationEditor.posAtCoords === 'function') {
+            posInfo = editor.presentationEditor.posAtCoords({ clientX: e.clientX, clientY: e.clientY });
+          } else {
+            posInfo = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+          }
           
           if (posInfo && posInfo.pos != null) {
-             editor.dispatch(
-               // @ts-ignore
-               editor.state.tr.insert(posInfo.pos, editor.state.schema.text(text))
+             editor.view.dispatch(
+               editor.view.state.tr.insert(posInfo.pos, editor.view.state.schema.text(text))
              );
           } else {
              // Fallback to inserting at the current cursor selection
-             editor.dispatch(
-               editor.state.tr.insertText(text)
+             editor.view.dispatch(
+               editor.view.state.tr.insertText(text)
              );
           }
           
-          superdoc?.focus();
+          editor.focus();
         } catch (err) {
           console.error("Failed to insert text", err);
         }
@@ -182,10 +201,91 @@ export function ContractTemplates() {
       setTimeout(() => detection.triggerScan(), 800);
     };
 
+    // Detect clicks on variables inside the editor
+    const onClick = (e: MouseEvent) => {
+      const superdoc = editorRef.current?.getInstance();
+      const editor = superdoc?.activeEditor || pmEditorRef.current;
+      if (!editor || !editor.view) return;
+
+      let posInfo;
+      if (editor.presentationEditor && typeof editor.presentationEditor.posAtCoords === 'function') {
+        posInfo = editor.presentationEditor.posAtCoords({ clientX: e.clientX, clientY: e.clientY });
+      } else {
+        posInfo = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+      }
+
+      if (posInfo && posInfo.pos != null) {
+        // Resolve the node at the clicked position
+        const $pos = editor.view.state.doc.resolve(posInfo.pos);
+        // Find the text node at that offset
+        const { node, offset } = $pos.parent.childAfter($pos.parentOffset);
+        
+        // If clicking precisely between nodes, it might be null, so check before
+        if (!node) {
+          const before = $pos.nodeBefore;
+          if (before && before.isText) {
+             const text = before.text || "";
+             const textOffset = $pos.parentOffset - ($pos.parentOffset - before.nodeSize); // which is before.nodeSize
+             checkAndOpenVariable(text, textOffset);
+          }
+          return;
+        }
+
+        if (node && node.isText) {
+          const text = node.text || "";
+          const textOffset = $pos.parentOffset - offset;
+          checkAndOpenVariable(text, textOffset);
+        }
+      }
+
+      function checkAndOpenVariable(text: string, textOffset: number) {
+        const varRegex = /\{\{([a-zA-Z0-9_]+)\}\}/g;
+        let match;
+        while ((match = varRegex.exec(text)) !== null) {
+          const matchStart = match.index;
+          const matchEnd = match.index + match[0].length;
+          
+          if (textOffset >= matchStart && textOffset <= matchEnd) {
+            const variableKey = match[1];
+            // Determine if identified or unidentified
+            // Also need to use the ref for detection to ensure we get latest state
+            const isIdentified = detection.identifiedVars.some(v => v.key === variableKey);
+            
+            // Set selection exactly over the variable
+            const varStartPos = posInfo.pos - textOffset + matchStart;
+            const varEndPos = varStartPos + match[0].length;
+            
+            try {
+              const { TextSelection } = require("prosemirror-state");
+              editor.view.dispatch(
+                editor.view.state.tr.setSelection(TextSelection.create(editor.view.state.doc, varStartPos, varEndPos))
+              );
+            } catch (err) {
+              editor.view.dispatch(
+                editor.view.state.tr.setSelection(
+                  // @ts-ignore
+                  editor.view.state.selection.constructor.create(editor.view.state.doc, varStartPos, varEndPos)
+                )
+              );
+            }
+
+            // Mark it as single replace because we clicked on a specific instance in the editor
+            setMappingTarget({ key: variableKey, mode: isIdentified ? "remap" : "map", isSingleReplace: true });
+            setMappingDialogOpen(true);
+            e.preventDefault();
+            e.stopPropagation();
+            return true;
+          }
+        }
+        return false;
+      }
+    };
+
     canvas.addEventListener("dragover", onDragOver, true);     // capture
     canvas.addEventListener("dragenter", onDragEnter, true);   // capture
     canvas.addEventListener("dragleave", onDragLeave, true);   // capture
     canvas.addEventListener("drop", onDropFallback, false);    // bubble (fallback)
+    canvas.addEventListener("click", onClick, false);
     window.addEventListener("dragend", onDragEnd, false);      // any drag end
 
     return () => {
@@ -193,6 +293,7 @@ export function ContractTemplates() {
       canvas.removeEventListener("dragenter", onDragEnter, true);
       canvas.removeEventListener("dragleave", onDragLeave, true);
       canvas.removeEventListener("drop", onDropFallback, false);
+      canvas.removeEventListener("click", onClick, false);
       window.removeEventListener("dragend", onDragEnd, false);
     };
   }, [detection, templateFile]);
@@ -297,13 +398,31 @@ export function ContractTemplates() {
     setMappingDialogOpen(true);
   }, []);
 
-  const handleReplaceVariable = useCallback(async (oldKey: string, newKey: string) => {
+  const handleReplaceVariable = useCallback(async (oldKey: string, newKey: string, isSingleReplace?: boolean) => {
     if (oldKey === newKey) return;
 
     const superdoc = editorRef.current?.getInstance();
-    if (!superdoc) return;
+    const editor = superdoc?.activeEditor || pmEditorRef.current;
+    if (!superdoc || !editor || !editor.view) return;
 
     try {
+      if (isSingleReplace) {
+        // Get the current selection which we set during click
+        const { state, dispatch } = editor.view;
+        const { from, to } = state.selection;
+        
+        // Ensure the selection contains the old variable before replacing
+        const textInSelection = state.doc.textBetween(from, to);
+        
+        if (textInSelection.includes(`{{${oldKey}}}`)) {
+          dispatch(state.tr.replaceWith(from, to, state.schema.text(`{{${newKey}}}`)));
+          toast.success(`Variável atualizada para {{${newKey}}}`);
+          setTimeout(() => detection.triggerScan(), 500);
+          return;
+        }
+      }
+
+      // Bulk replacement via docx XML
       const blobs = await superdoc.exportEditorsToDOCX();
       if (!blobs || blobs.length === 0) return;
 
@@ -570,6 +689,7 @@ export function ContractTemplates() {
             onOpenChange={setMappingDialogOpen}
             variableKey={mappingTarget.key}
             mode={mappingTarget.mode}
+            mappingTarget={mappingTarget}
             onSelect={handleReplaceVariable}
           />
         </div>
