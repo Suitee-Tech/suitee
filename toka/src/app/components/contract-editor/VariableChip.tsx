@@ -57,7 +57,7 @@ export function VariableChip({
     const text = `{{${variableKey}}}`;
     e.dataTransfer.setData("text/plain", text);
     e.dataTransfer.setData("text/html", `<span>${text}</span>`);
-    e.dataTransfer.effectAllowed = "copyMove";
+    e.dataTransfer.effectAllowed = "copy";
     setIsDragging(true);
   }, [variableKey]);
 
