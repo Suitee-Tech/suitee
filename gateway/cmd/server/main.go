@@ -83,7 +83,7 @@ func main() {
 	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
 
 	// Specialized Services (Specific Paths)
-	r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
+        r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/commissions/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/invoices", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/invoices/*path", reverseProxy(financialServiceURL))

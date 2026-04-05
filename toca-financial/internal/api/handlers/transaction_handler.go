@@ -21,10 +21,10 @@ func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler 
 }
 
 type CreateTransactionRequest struct {
-	ContractID            string             `json:"contract_id" binding:"required"`
+	ContractID            string             `json:"contract_id"`
 	Type                  transaction.Type   `json:"type" binding:"required"`
 	Description           string             `json:"description" binding:"required"`
-	Value                 float64            `json:"value" binding:"required,gt=0"`
+	Value                 float64            `json:"value"`
 	Date                  time.Time          `json:"date" binding:"required"`
 	Status                transaction.Status `json:"status"`
 	DueDate               *time.Time         `json:"due_date,omitempty"`
