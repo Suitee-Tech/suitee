@@ -47,6 +47,17 @@
 }
 
 /* Superdoc Toolbar Fix */
+.superdoc-toolbar-container {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 40 !important;
+    background-color: white !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-top-left-radius: 0.5rem;
+    border-top-right-radius: 0.5rem;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
 .superdoc-toolbar, 
 .superdoc-toolbar > div, 
 .superdoc-toolbar .button-group {

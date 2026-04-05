@@ -104,7 +104,7 @@ const EMPTY_FORM = {
 };
 
 export function Calendar() {
-  const { appointments, addAppointment, updateAppointment, deleteAppointment, agents, properties, leads } = useCRM();
+  const { appointments, addAppointment, updateAppointment, deleteAppointment, agents, properties, leads, deals } = useCRM();
 
   // === State ===
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -461,7 +461,7 @@ export function Calendar() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Detalhes do Evento</h3>
-                  <p className="text-xs font-medium text-slate-500">{detailApt.displayId || detailApt.id}</p>
+                  <p className="text-xs font-medium text-slate-500">{detailApt.displayId || (detailApt.id && detailApt.id.length > 8 ? detailApt.id.substring(0,8) : detailApt.id)}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -989,6 +989,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
   apt: Appointment; agents: any[]; onEdit: () => void; onDelete: () => void;
   onStatusChange: (s: AppointmentStatus) => void;
 }) {
+  const { deals, properties, leads } = useCRM();
   const cfg = TYPE_CONFIG[apt.type] || DEFAULT_TYPE_CONFIG;
   const Icon = cfg.icon;
   const agent = agents.find(a => a.id === apt.agentId);
@@ -1074,17 +1075,17 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
             <div className="flex flex-wrap gap-2">
               {apt.contractId && (
                 <span className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700">
-                  Contrato: {apt.contractId}
+                  Contrato: {deals?.find(d => d.id === apt.contractId)?.client || apt.contractId.substring(0,8)}
                 </span>
               )}
               {apt.propertyId && (
                 <span className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700">
-                  Imovel: {apt.propertyId}
+                  Imóvel: {properties?.find(p => p.id === apt.propertyId)?.title || apt.propertyId.substring(0,8)}
                 </span>
               )}
               {apt.leadId && (
                 <span className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700">
-                  Lead: {apt.leadId}
+                  Lead: {leads?.find(l => l.id === apt.leadId)?.name || apt.leadId.substring(0,8)}
                 </span>
               )}
             </div>

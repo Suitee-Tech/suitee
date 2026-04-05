@@ -62,6 +62,7 @@ import {
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
 import { useAuth } from "../context/AuthContext";
+import { useCRM } from "../context/CRMContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { getWsUrl, toGatewayUrl } from "../services/api";
@@ -169,7 +170,18 @@ function avatarColor(id: string): string {
 
 export function Messages() {
   const { user } = useAuth();
+  const { leads, agents } = useCRM();
   const userId = user?.id || "";
+
+  const resolveParticipantName = useCallback((id: string, name?: string) => {
+    if (name && name !== id) return name;
+    const lead = leads.find(l => l.id === id);
+    if (lead) return lead.name;
+    const agent = agents.find(a => a.id === id);
+    if (agent) return agent.name;
+    if (id === userId) return user?.name || "Você";
+    return id.length > 8 ? id.substring(0, 8) : id;
+  }, [leads, agents, userId, user]);
 
   // Channel state
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -293,7 +305,7 @@ export function Messages() {
 
             return {
               ...prev,
-              [user_id]: { userId: user_id, senderName: sender_name, timeoutId }
+              [user_id]: { userId: user_id, senderName: resolveParticipantName(user_id, sender_name), timeoutId }
             };
           });
         }
@@ -1163,7 +1175,7 @@ export function Messages() {
                           <AvatarImage src={getMediaUrl(channel.avatar_url)} alt="Avatar" />
                         )}
                         <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(channel.id))}>
-                          {getInitials(channel.name)}
+                          {getInitials(channel.type === 'direct' ? resolveParticipantName(channel.name) : channel.name)}
                         </AvatarFallback>
                       </Avatar>
                     ) : (
@@ -1183,11 +1195,11 @@ export function Messages() {
                     <div className="flex justify-between items-baseline mb-0.5">
                       <h3
                         className={clsx(
-                          "text-sm truncate",
+                          "text-sm truncate pr-2",
                           hasUnread ? "font-bold text-slate-900 dark:text-white" : "font-semibold text-slate-700 dark:text-slate-300"
                         )}
                       >
-                        {channel.name}
+                        {channel.type === 'direct' ? resolveParticipantName(channel.name) : channel.name}
                       </h3>
                       <span
                         className={clsx(
@@ -1377,7 +1389,7 @@ export function Messages() {
                 }}>
                   <div className="flex justify-between items-center mb-4">
                     <span className="font-bold text-sm text-slate-900 dark:text-white capitalize flex items-center gap-1">
-                      {highlightText(msg.sender_name || msg.sender_id || "", messageSearch)}
+                      {highlightText(resolveParticipantName(msg.sender_id, msg.sender_name), messageSearch)}
                       {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
                     </span>
                     <span className="text-xs text-slate-500 font-medium">{new Date(msg.sent_at).toLocaleString()}</span>
@@ -1401,7 +1413,7 @@ export function Messages() {
                     <AvatarImage src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" />
                   )}
                   <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
-                    {getInitials(activeChannel.name)}
+                    {getInitials(activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name) : activeChannel.name)}
                   </AvatarFallback>
                 </Avatar>
               ) : (
@@ -1413,7 +1425,9 @@ export function Messages() {
                 </div>
               )}
               <div className="min-w-0">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">{activeChannel.name}</h2>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name) : activeChannel.name}
+                </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <span
                     className={clsx(
@@ -1580,12 +1594,12 @@ export function Messages() {
                     <div className={clsx("flex items-end gap-2 max-w-[75%] lg:max-w-[65%]", isMe ? "flex-row-reverse" : "")}>
                       {/* Avatar */}
                       {!isMe && (
-                        <Avatar className="w-8 h-8 flex-shrink-0 mb-1" title={msg.sender_name}>
+                        <Avatar className="w-8 h-8 flex-shrink-0 mb-1" title={resolveParticipantName(msg.sender_id, msg.sender_name)}>
                           {(msg as any).sender_avatar_url && (
                             <AvatarImage src={getMediaUrl((msg as any).sender_avatar_url)} alt="Avatar" />
                           )}
                           <AvatarFallback className={clsx("text-white text-[11px] font-bold", avatarColor(msg.sender_id))}>
-                            {getInitials(msg.sender_name || "?")}
+                            {getInitials(resolveParticipantName(msg.sender_id, msg.sender_name))}
                           </AvatarFallback>
                         </Avatar>
                       )}
@@ -1618,7 +1632,7 @@ export function Messages() {
                           {/* Sender name */}
                           {!isMe && (
                             <div className="text-[11px] font-bold text-primary-600 dark:text-primary-400 mb-0.5 capitalize">
-                              {msg.sender_name || msg.sender_id || "Usuário"}
+                              {resolveParticipantName(msg.sender_id, msg.sender_name)}
                             </div>
                           )}
 
@@ -2092,11 +2106,13 @@ export function Messages() {
                     activeChannel.avatar_url ? (
                       <img src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
                     ) : (
-                      getInitials(activeChannel.name)
+                      getInitials(resolveParticipantName(activeChannel.name))
                     )
                   ) : (() => { const I = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash; return <I className="w-8 h-8" />; })()}
                 </div>
-                <h4 className="text-base font-bold text-slate-900 dark:text-white">{activeChannel.name}</h4>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                  {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name) : activeChannel.name}
+                </h4>
                 {activeChannel.description && (
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{activeChannel.description}</p>
                 )}
@@ -2151,7 +2167,7 @@ export function Messages() {
                   {activeChannel.participants?.map((p) => {
                     const participant = typeof p === "string" ? { id: p, name: p, role: "member" as const, joined_at: "" } : p;
                     const pId = participant.id;
-                    const pName = participant.name || pId;
+                    const pName = resolveParticipantName(pId, participant.name);
                     const pRole = participant.role;
                     const pEntityType = (participant as Participant).entity_type;
 
