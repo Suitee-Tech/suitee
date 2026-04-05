@@ -33,6 +33,9 @@ import { ContractStatus } from "../types";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
+import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
+import { NovoRepasseModal } from "../components/NovoRepasseModal";
+import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -482,6 +485,23 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
+        {/* Tab Flow Description */}
+        <div className="bg-primary-50/50 border border-primary-200 rounded-2xl p-5 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="p-2.5 bg-primary-100 rounded-xl shrink-0">
+              <DollarSign className="w-5 h-5 text-primary-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 mb-1">Fluxo de Lançamentos</h3>
+              <p className="text-sm text-slate-600">
+                1. Selecione a origem (Venda ou Locação) e o contrato. <br/>
+                2. Gere recebimentos ou configure o comissionamento. <br/>
+                3. Adicione corretores e participantes para distribuir a comissão.
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
@@ -1324,6 +1344,22 @@ export function Finance() {
 
     return (
       <div className="space-y-8 animate-in fade-in duration-300">
+        {/* Tab Flow Description */}
+        <div className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-5 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="p-2.5 bg-indigo-100 rounded-xl shrink-0">
+              <CreditCard className="w-5 h-5 text-indigo-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 mb-1">Gestão de Cobranças</h3>
+              <p className="text-sm text-slate-600">
+                Acompanhe e gerencie todos os recebimentos. Crie novas cobranças manuais para inquilinos,<br/>
+                monitore os pagamentos e registre a confirmação do valor recebido.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h2 className="text-2xl font-bold text-slate-900">Cobranças e Transações</h2>
@@ -1663,6 +1699,22 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
+        {/* Tab Flow Description */}
+        <div className="bg-rose-50/50 border border-rose-200 rounded-2xl p-5 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="p-2.5 bg-rose-100 rounded-xl shrink-0">
+              <Hand className="w-5 h-5 text-rose-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 mb-1">Controle de Repasses</h3>
+              <p className="text-sm text-slate-600">
+                Gerencie repasses aos proprietários de imóveis e parceiros.<br/>
+                Agende novos repasses com descontos de taxa administrativa e IRRF aplicados automaticamente.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <div className="flex items-center gap-3">
@@ -1980,6 +2032,22 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
+        {/* Tab Flow Description */}
+        <div className="bg-sky-50/50 border border-sky-200 rounded-2xl p-5 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
+              <Zap className="w-5 h-5 text-sky-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 mb-1">Contas de Consumo</h3>
+              <p className="text-sm text-slate-600">
+                Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
+                Aqui você acompanha quais contas são pagas automaticamente e quais requerem pagamento manual.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <div className="flex items-center gap-3">
@@ -2021,7 +2089,7 @@ export function Finance() {
         </div>
 
         <div className="flex bg-slate-100/50 p-1 rounded-xl w-fit border border-slate-200">
-          <button className="px-6 py-2 text-sm font-bold rounded-lg text-slate-500 hover:text-slate-700 transition-colors">Contas Pagas</button>
+          <button onClick={() => toast.info('Em breve: Visualização de contas pagas.')} className="px-6 py-2 text-sm font-bold rounded-lg text-slate-500 hover:text-slate-700 transition-colors">Contas Pagas</button>
           <button className="px-6 py-2 text-sm font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-colors">Contas Configuradas</button>
         </div>
 
@@ -2190,6 +2258,22 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
+        {/* Tab Flow Description */}
+        <div className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-5 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="p-2.5 bg-emerald-100 rounded-xl shrink-0">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 mb-1">Conciliação Bancária</h3>
+              <p className="text-sm text-slate-600">
+                Cruze as informações de cobranças pagas e repasses efetivados com o extrato da conta.<br/>
+                Identifique divergências (como pagamentos em atraso ou diferenças de valor) e marque como conciliado.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <h2 className="text-2xl font-bold text-slate-900">Conciliação</h2>
           <button
@@ -2396,7 +2480,7 @@ export function Finance() {
                         </button>
                       )}
                       {item.status === 'Divergência' && (
-                        <button className="text-sm font-bold text-rose-600 hover:text-rose-700 transition-colors flex items-center gap-1.5 ml-auto">
+                        <button onClick={() => toast.info('Resolução de divergências em breve.')} className="text-sm font-bold text-rose-600 hover:text-rose-700 transition-colors flex items-center gap-1.5 ml-auto">
                           <AlertCircle className="w-4 h-4" /> Resolver
                         </button>
                       )}
@@ -2587,6 +2671,14 @@ export function Finance() {
                       const txId = selectedTransaction.id;
                       const txDesc = selectedTransaction.desc || selectedTransaction.description || txId;
                       const txVal = selectedTransaction.valor || selectedTransaction.value;
+                      
+                      if (selectedTransaction._source === 'charge') {
+                        setMarkingPaidChargeId(selectedTransaction._chargeId);
+                        setMarkPaidForm({ payment_method: 'pix', paid_amount: txVal });
+                        setSelectedTransaction(null);
+                        return;
+                      }
+
                       openConfirm({
                         title: 'Registrar Pagamento',
                         description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
@@ -2628,6 +2720,43 @@ export function Finance() {
           transaction={editingTransaction}
           mode={editMode}
           onClose={() => setEditingTransaction(null)}
+        />
+      )}
+
+      {/* Nova Cobranca Modal */}
+      {showNovaCobranca && (
+        <NovaCobrancaModal
+          contracts={contracts}
+          onClose={() => setShowNovaCobranca(false)}
+          onSave={async (data) => {
+            await addCharge(data as any);
+            toast.success('Cobrança criada com sucesso');
+          }}
+        />
+      )}
+
+      {/* Novo Repasse Modal */}
+      {showNovoRepasse && (
+        <NovoRepasseModal
+          contracts={contracts}
+          onClose={() => setShowNovoRepasse(false)}
+          onSave={async (data) => {
+            await addTransfer(data as any);
+            toast.success('Repasse agendado com sucesso');
+          }}
+        />
+      )}
+
+      {/* Mark Paid Modal */}
+      {markingPaidChargeId && (
+        <MarkPaidModal
+          chargeId={markingPaidChargeId}
+          defaultAmount={markPaidForm.paid_amount || 0}
+          onClose={() => setMarkingPaidChargeId(null)}
+          onSave={async (chargeId, data) => {
+            await markChargePaid(chargeId, data);
+            toast.success('Pagamento registrado com sucesso');
+          }}
         />
       )}
 
