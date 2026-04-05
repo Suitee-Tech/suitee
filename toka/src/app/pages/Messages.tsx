@@ -174,12 +174,23 @@ export function Messages() {
   const userId = user?.id || "";
 
   const resolveParticipantName = useCallback((id: string, name?: string) => {
-    if (name && name !== id) return name;
+    // Check agents and leads from CRMContext
     const lead = leads.find(l => l.id === id);
     if (lead) return lead.name;
     const agent = agents.find(a => a.id === id);
     if (agent) return agent.name;
+    
+    // Check if it's the current user
     if (id === userId) return user?.name || "Você";
+
+    // Admin users fallback check
+    if (id === 'aaa000000000000000000001') return 'Admin (Suporte)';
+
+    // If a fallback name was provided and it doesn't look like a generated ID, use it
+    if (name && name !== id && !name.includes(id) && !name.startsWith("aaa") && !name.startsWith("bbb") && !name.startsWith("ccc")) {
+      return name;
+    }
+    
     return id.length > 8 ? id.substring(0, 8) : id;
   }, [leads, agents, userId, user]);
 
@@ -1175,8 +1186,8 @@ export function Messages() {
                           <AvatarImage src={getMediaUrl(channel.avatar_url)} alt="Avatar" />
                         )}
                         <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(channel.id))}>
-                          {getInitials(channel.type === 'direct' ? resolveParticipantName(channel.name) : channel.name)}
-                        </AvatarFallback>
+                    {getInitials(channel.type === 'direct' ? resolveParticipantName(channel.name, channel.name) : channel.name)}
+                  </AvatarFallback>
                       </Avatar>
                     ) : (
                       <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm", avatarColor(channel.id))}>
@@ -1199,7 +1210,7 @@ export function Messages() {
                           hasUnread ? "font-bold text-slate-900 dark:text-white" : "font-semibold text-slate-700 dark:text-slate-300"
                         )}
                       >
-                        {channel.type === 'direct' ? resolveParticipantName(channel.name) : channel.name}
+                        {channel.type === 'direct' ? resolveParticipantName(channel.name, channel.name) : channel.name}
                       </h3>
                       <span
                         className={clsx(
@@ -1413,7 +1424,7 @@ export function Messages() {
                     <AvatarImage src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" />
                   )}
                   <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
-                    {getInitials(activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name) : activeChannel.name)}
+                    {getInitials(activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name)}
                   </AvatarFallback>
                 </Avatar>
               ) : (
@@ -1426,7 +1437,7 @@ export function Messages() {
               )}
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name) : activeChannel.name}
+                  {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <span
@@ -2106,12 +2117,12 @@ export function Messages() {
                     activeChannel.avatar_url ? (
                       <img src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
                     ) : (
-                      getInitials(resolveParticipantName(activeChannel.name))
+                      getInitials(resolveParticipantName(activeChannel.name, activeChannel.name))
                     )
                   ) : (() => { const I = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash; return <I className="w-8 h-8" />; })()}
                 </div>
                 <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                  {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name) : activeChannel.name}
+                  {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
                 </h4>
                 {activeChannel.description && (
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{activeChannel.description}</p>
@@ -2167,7 +2178,8 @@ export function Messages() {
                   {activeChannel.participants?.map((p) => {
                     const participant = typeof p === "string" ? { id: p, name: p, role: "member" as const, joined_at: "" } : p;
                     const pId = participant.id;
-                    const pName = resolveParticipantName(pId, participant.name);
+                    const fallbackName = typeof p === "string" ? pId : participant.name;
+                    const pName = resolveParticipantName(pId, fallbackName);
                     const pRole = participant.role;
                     const pEntityType = (participant as Participant).entity_type;
 
