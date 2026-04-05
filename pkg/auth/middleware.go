@@ -1,12 +1,13 @@
 package auth
 
 import (
+	"context"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/oginoino/toca/pkg/context"
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 )
@@ -102,15 +103,15 @@ func Middleware(cfg Config) gin.HandlerFunc {
 
 			// Propagate context to request context for use in service/repository layers
 			reqCtx := c.Request.Context()
-			reqCtx = context.WithAccountID(reqCtx, claims.AccountID)
-			reqCtx = context.WithUserEmail(reqCtx, claims.Email)
-			reqCtx = context.WithUserName(reqCtx, claims.Name)
-			reqCtx = context.WithAvatarURL(reqCtx, claims.AvatarURL)
-			reqCtx = context.WithUserRole(reqCtx, claims.Role)
-			reqCtx = context.WithUserPermission(reqCtx, claims.Permission)
-			reqCtx = context.WithUserType(reqCtx, claims.Type)
-			reqCtx = context.WithTenantID(reqCtx, claims.TenantID)
-			reqCtx = context.WithPartnerTenantIDs(reqCtx, claims.PartnerTenantIDs)
+			reqCtx = appCtx.WithAccountID(reqCtx, claims.AccountID)
+			reqCtx = appCtx.WithUserEmail(reqCtx, claims.Email)
+			reqCtx = appCtx.WithUserName(reqCtx, claims.Name)
+			reqCtx = appCtx.WithAvatarURL(reqCtx, claims.AvatarURL)
+			reqCtx = appCtx.WithUserRole(reqCtx, claims.Role)
+			reqCtx = appCtx.WithUserPermission(reqCtx, claims.Permission)
+			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
+			reqCtx = appCtx.WithTenantID(reqCtx, claims.TenantID)
+			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, claims.PartnerTenantIDs)
 			c.Request = c.Request.WithContext(reqCtx)
 
 			c.Next()
@@ -142,28 +143,83 @@ func isPublicEndpoint(path string) bool {
 	return false
 }
 
-// RequireRole is a middleware to check if the user has the required role
+// RequireRole is a legacy middleware to check if the user has the required static role (AccountRole/Profile)
 func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userRole, exists := c.Get("role")
+		// Use the "permission" claim which maps to the AccountRole (Profile: admin, manager, member)
+		userProfile, exists := c.Get("permission")
 		if !exists {
-			response.Forbidden(c, "permission denied: role not found")
+			response.Forbidden(c, "permission denied: profile not found")
 			c.Abort()
 			return
 		}
 
-		roleStr, ok := userRole.(string)
+		profileStr, ok := userProfile.(string)
 		if !ok {
-			response.Forbidden(c, "permission denied: invalid role format")
+			response.Forbidden(c, "permission denied: invalid profile format")
 			c.Abort()
 			return
 		}
 
 		for _, role := range roles {
-			if roleStr == role {
+			if profileStr == role {
 				c.Next()
 				return
 			}
+		}
+
+		response.Forbidden(c, "permission denied: insufficient permissions")
+		c.Abort()
+	}
+}
+
+// PermissionProvider is an interface to fetch tenant permissions
+type PermissionProvider interface {
+	GetRolesMap(ctx context.Context, tenantID, requiredPermission string) (map[string]bool, error)
+}
+
+// RequirePermission is an ABAC/RBAC middleware that checks granular permissions
+func RequirePermission(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantIDVal, exists := c.Get("tenant_id")
+		if !exists {
+			response.Forbidden(c, "permission denied: tenant not found")
+			c.Abort()
+			return
+		}
+		tenantID := tenantIDVal.(string)
+
+		userProfileVal, exists := c.Get("permission")
+		if !exists {
+			response.Forbidden(c, "permission denied: profile not found")
+			c.Abort()
+			return
+		}
+		userProfile := userProfileVal.(string)
+
+		// Hardcoded fallback for owner/admin if they have implicit all access
+		if userProfile == "owner" || userProfile == "admin" {
+			c.Next()
+			return
+		}
+
+		// Fetch dynamic permissions for the tenant
+		if provider == nil {
+			response.Forbidden(c, "permission denied: permission provider not configured")
+			c.Abort()
+			return
+		}
+
+		rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, requiredPermission)
+		if err != nil || rolesMap == nil {
+			response.Forbidden(c, "permission denied: no permissions configured for tenant")
+			c.Abort()
+			return
+		}
+
+		if allowed, ok := rolesMap[userProfile]; ok && allowed {
+			c.Next()
+			return
 		}
 
 		response.Forbidden(c, "permission denied: insufficient permissions")
