@@ -86,11 +86,14 @@ const createVariableHighlightPlugin = (): PluginType => {
   
   // Require ProseMirror modules dynamically since they might not be in the global context
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { Plugin } = require("prosemirror-state");
+  const { Plugin, PluginKey } = require("prosemirror-state");
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Decoration, DecorationSet } = require("prosemirror-view");
 
+  const highlightKey = new PluginKey("variableHighlight");
+
   return new Plugin({
+    key: highlightKey,
     state: {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       init(_: any, instance: any) {
@@ -111,38 +114,22 @@ const createVariableHighlightPlugin = (): PluginType => {
       },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       handleClick(view: any, pos: number, event: any) {
-        const target = event.target as HTMLElement;
-        const highlight = target.closest('.variable-highlight') as HTMLElement | null;
-        if (highlight) {
-          const text = highlight.textContent || "";
+        // Find if we clicked on a decoration by reading the plugin state at the clicked position
+        const decos = highlightKey.getState(view.state);
+        const found = decos.find(pos, pos);
+        
+        if (found && found.length > 0) {
+          const start = found[0].from;
+          const end = found[0].to;
+          const text = view.state.doc.textBetween(start, end);
+          
           if (/^\{\{[a-zA-Z0-9_]+\}\}$/.test(text.trim())) {
              const key = text.trim().replace(/[{}]/g, "");
              
              try {
-                // Try to set selection exactly over the variable
                 // eslint-disable-next-line @typescript-eslint/no-var-requires
                 const { TextSelection } = require("prosemirror-state");
-                const $pos = view.state.doc.resolve(pos);
-                const parentText = $pos.parent.textContent;
-                
-                const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
-                let match;
-                let closestStart = -1;
-                
-                while ((match = regex.exec(parentText)) !== null) {
-                  const matchStart = match.index;
-                  const matchEnd = match.index + match[0].length;
-                  if ($pos.parentOffset >= matchStart && $pos.parentOffset <= matchEnd) {
-                    closestStart = matchStart;
-                    break;
-                  }
-                }
-                
-                if (closestStart !== -1) {
-                   const startPos = $pos.pos - $pos.parentOffset + closestStart;
-                   const endPos = startPos + text.trim().length;
-                   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, startPos, endPos)));
-                }
+                view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, end)));
              // eslint-disable-next-line no-empty
              } catch(e) {}
 
@@ -745,16 +732,12 @@ export function ContractTemplates() {
                       hideToolbar={false}
                       onEditorCreate={(e) => {
                         pmEditorRef.current = e.editor;
-                        // Delay the decoration slightly to ensure the document is fully mounted
-      setTimeout(() => {
-        if (pmEditorRef.current) {
-          try {
-            pmEditorRef.current.registerPlugin(createVariableHighlightPlugin());
-          } catch (e) {
-            console.error("Plugin register error", e);
-          }
-        }
-      }, 500);
+                        // Register the plugin immediately, do not wait for timeout
+                        try {
+                          e.editor.registerPlugin(createVariableHighlightPlugin());
+                        } catch (err) {
+                          console.error("Plugin register error", err);
+                        }
                       }}
                     />
                   </div>
