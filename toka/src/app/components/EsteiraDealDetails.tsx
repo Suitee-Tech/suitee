@@ -2,43 +2,43 @@ import { useState, useEffect } from "react";
 import { getMediaUrl } from "./Layout";
 import { motion, AnimatePresence } from "motion/react";
 import {
-  X,
-  FileText,
-  UploadCloud,
-  ShieldCheck,
-  PenTool,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  FileCheck,
-  Send,
-  MessageSquare,
-  History,
-  Lock,
-  Download,
-  Eye,
-  CheckCircle,
-  XCircle,
-  UserCheck,
-  Building,
-  Briefcase,
-  FileSignature,
-  Link as LinkIcon,
-  Plus,
-  Loader2,
-  Copy,
-  ClipboardCheck,
-  FileUp,
-  Search as SearchIcon,
-  UserCheck2,
-  ScrollText,
-  Trash2,
-  Maximize2,
-  Minimize2,
-  UserPlus,
-  ChevronsUpDown,
-  Check,
-  User
+ X,
+ FileText,
+ UploadCloud,
+ ShieldCheck,
+ PenTool,
+ CheckCircle2,
+ Clock,
+ AlertCircle,
+ FileCheck,
+ Send,
+ MessageSquare,
+ History,
+ Lock,
+ Download,
+ Eye,
+ CheckCircle,
+ XCircle,
+ UserCheck,
+ Building,
+ Briefcase,
+ FileSignature,
+ Link as LinkIcon,
+ Plus,
+ Loader2,
+ Copy,
+ ClipboardCheck,
+ FileUp,
+ Search as SearchIcon,
+ UserCheck2,
+ ScrollText,
+ Trash2,
+ Maximize2,
+ Minimize2,
+ UserPlus,
+ ChevronsUpDown,
+ Check,
+ User
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
@@ -61,699 +61,699 @@ import { useRef } from "react";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 
 interface EsteiraDealDetailsProps {
-  contract: EsteiraDeal;
-  onClose: () => void;
+ contract: EsteiraDeal;
+ onClose: () => void;
 }
 
 type TabType = 'proposta' | 'documentacao' | 'analise' | 'contrato';
 
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
-  const [activeTab, setActiveTab] = useState<TabType>('proposta');
-  const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
-  const [loading, setLoading] = useState(false);
+ const [activeTab, setActiveTab] = useState<TabType>('proposta');
+ const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
+ const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const fetchDetails = async () => {
-      // Skip fetching for mock IDs if they don't look like MongoDB ObjectIDs (24 hex chars)
-      // or just try and fail gracefully.
-      if (!contract.id) return;
+ useEffect(() => {
+ const fetchDetails = async () => {
+ // Skip fetching for mock IDs if they don't look like MongoDB ObjectIDs (24 hex chars)
+ // or just try and fail gracefully.
+ if (!contract.id) return;
 
-      setLoading(true);
-      try {
-        const response = await dealService.getById(contract.id);
-        const data = unwrapApiData<DealDTO>(response);
-        setDealDetails(data);
-      } catch (error) {
-        console.error("Erro ao buscar detalhes do negócio:", error);
-        // Don't show error toast for mock data to avoid annoyance
-        if (!contract.id.startsWith('NEG-')) {
-          toast.error("Não foi possível carregar os detalhes completos.");
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
+ setLoading(true);
+ try {
+ const response = await dealService.getById(contract.id);
+ const data = unwrapApiData<DealDTO>(response);
+ setDealDetails(data);
+ } catch (error) {
+ console.error("Erro ao buscar detalhes do negócio:", error);
+ // Don't show error toast for mock data to avoid annoyance
+ if (!contract.id.startsWith('NEG-')) {
+ toast.error("Não foi possível carregar os detalhes completos.");
+ }
+ } finally {
+ setLoading(false);
+ }
+ };
 
-    fetchDetails();
-  }, [contract.id]);
+ fetchDetails();
+ }, [contract.id]);
 
-  const refreshDetails = async () => {
-    if (!contract.id) return;
-    try {
-      const response = await dealService.getById(contract.id);
-      const data = unwrapApiData<DealDTO>(response);
-      setDealDetails(data);
-    } catch (error) {
-      console.error("Erro ao atualizar detalhes:", error);
-    }
-  };
+ const refreshDetails = async () => {
+ if (!contract.id) return;
+ try {
+ const response = await dealService.getById(contract.id);
+ const data = unwrapApiData<DealDTO>(response);
+ setDealDetails(data);
+ } catch (error) {
+ console.error("Erro ao atualizar detalhes:", error);
+ }
+ };
 
-  const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
+ const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
 
-  return (
-    <ExpandableSidePanel
-      open={true}
-      onClose={onClose}
-      defaultSize="4xl"
-      expandedSize="full"
-      renderHeader={({ expandButton, closeButton }) => (
-        <div className="flex-none px-6 py-5 border-b border-slate-200 bg-white">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              {contract.avatarUrl ? (
-                <img src={getMediaUrl(contract.avatarUrl)} alt={contract.client} className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm" />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold border-2 border-white shadow-sm">
-                  {contract.client?.charAt(0).toUpperCase() || 'C'}
-                </div>
-              )}
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold text-slate-900">{contract.client}</h2>
-                  <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                    {contract.id}
-                  </span>
-                  <span className={clsx(
-                    "text-[10px] font-bold px-2 py-0.5 rounded",
-                    contract.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-primary-100 text-primary-700"
-                  )}>
-                    {contract.type}
-                  </span>
-                </div>
-                <p className="text-sm text-slate-500 mt-0.5 flex items-center gap-2">
-                  <Building className="w-3.5 h-3.5" /> {contract.property} • <span className="font-bold text-slate-700">{formatCurrency(contract.value)}</span>
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {loading && <Loader2 className="w-4 h-4 animate-spin text-slate-400" />}
-              {expandButton}
-              {closeButton}
-            </div>
-          </div>
+ return (
+ <ExpandableSidePanel
+ open={true}
+ onClose={onClose}
+ defaultSize="4xl"
+ expandedSize="full"
+ renderHeader={({ expandButton, closeButton }) => (
+ <div className="flex-none px-6 py-5 border-b border-border bg-card">
+ <div className="flex items-center justify-between">
+ <div className="flex items-center gap-4">
+ {contract.avatarUrl ? (
+ <img src={getMediaUrl(contract.avatarUrl)} alt={contract.client} className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm" />
+ ) : (
+ <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold border-2 border-white shadow-sm">
+ {contract.client?.charAt(0).toUpperCase() || 'C'}
+ </div>
+ )}
+ <div>
+ <div className="flex items-center gap-2">
+ <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
+ <span className="text-[10px] font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
+ {contract.id}
+ </span>
+ <span className={clsx(
+ "text-[10px] font-bold px-2 py-0.5 rounded",
+ contract.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-primary-100 text-primary-700"
+ )}>
+ {contract.type}
+ </span>
+ </div>
+ <p className="text-sm text-muted-foreground mt-0.5 flex items-center gap-2">
+ <Building className="w-3.5 h-3.5" /> {contract.property} • <span className="font-bold text-foreground">{formatCurrency(contract.value)}</span>
+ </p>
+ </div>
+ </div>
+ <div className="flex items-center gap-2">
+ {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+ {expandButton}
+ {closeButton}
+ </div>
+ </div>
 
-          {/* Navigation Tabs */}
-          <div className="flex gap-1 mt-6 bg-slate-100/50 p-1 rounded-xl">
-            {[
-              { id: 'proposta', label: 'Gestao de Propostas', icon: FileCheck },
-              { id: 'documentacao', label: 'Checklist / Docs', icon: UploadCloud },
-              { id: 'analise', label: 'Due Diligence', icon: ShieldCheck },
-              { id: 'contrato', label: 'Assinatura', icon: PenTool }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as TabType)}
-                className={clsx(
-                  "flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-lg transition-all",
-                  activeTab === tab.id
-                    ? "bg-white text-primary-600 shadow-sm border border-slate-200"
-                    : "text-slate-500 hover:text-slate-700 hover:bg-slate-50"
-                )}
-              >
-                <tab.icon className="w-4 h-4" />
-                <span className="hidden sm:inline">{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    >
-      {/* Content Area */}
-      <div className="flex-1 overflow-y-auto bg-slate-50 p-6">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-            className="h-full"
-          >
-            {activeTab === 'proposta' && <TabProposta contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} />}
-            {activeTab === 'documentacao' && <TabDocumentacao dealDetails={dealDetails} />}
-            {activeTab === 'analise' && <TabAnalise dealDetails={dealDetails} onRefresh={refreshDetails} />}
-            {activeTab === 'contrato' && <TabContrato dealDetails={dealDetails} onRefresh={refreshDetails} />}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-    </ExpandableSidePanel>
-  );
+ {/* Navigation Tabs */}
+ <div className="flex gap-1 mt-6 bg-muted/50 p-1 rounded-xl">
+ {[
+ { id: 'proposta', label: 'Gestao de Propostas', icon: FileCheck },
+ { id: 'documentacao', label: 'Checklist / Docs', icon: UploadCloud },
+ { id: 'analise', label: 'Due Diligence', icon: ShieldCheck },
+ { id: 'contrato', label: 'Assinatura', icon: PenTool }
+ ].map(tab => (
+ <button
+ key={tab.id}
+ onClick={() => setActiveTab(tab.id as TabType)}
+ className={clsx(
+ "flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-lg transition-all",
+ activeTab === tab.id
+ ? "bg-card text-primary-600 shadow-sm border border-border"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted"
+ )}
+ >
+ <tab.icon className="w-4 h-4" />
+ <span className="hidden sm:inline">{tab.label}</span>
+ </button>
+ ))}
+ </div>
+ </div>
+ )}
+ >
+ {/* Content Area */}
+ <div className="flex-1 overflow-y-auto bg-muted p-6">
+ <AnimatePresence mode="wait">
+ <motion.div
+ key={activeTab}
+ initial={{ opacity: 0, y: 10 }}
+ animate={{ opacity: 1, y: 0 }}
+ exit={{ opacity: 0, y: -10 }}
+ transition={{ duration: 0.2 }}
+ className="h-full"
+ >
+ {activeTab === 'proposta' && <TabProposta contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} />}
+ {activeTab === 'documentacao' && <TabDocumentacao dealDetails={dealDetails} />}
+ {activeTab === 'analise' && <TabAnalise dealDetails={dealDetails} onRefresh={refreshDetails} />}
+ {activeTab === 'contrato' && <TabContrato dealDetails={dealDetails} onRefresh={refreshDetails} />}
+ </motion.div>
+ </AnimatePresence>
+ </div>
+ </ExpandableSidePanel>
+ );
 }
 
 function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDeal, dealDetails: DealDTO | null, onRefresh: () => void }) {
-  const [isAdding, setIsAdding] = useState(false);
-  const [newValue, setNewValue] = useState(contract.value);
-  const [paymentMethod, setPaymentMethod] = useState('À Vista');
-  const [notes, setNotes] = useState('');
+ const [isAdding, setIsAdding] = useState(false);
+ const [newValue, setNewValue] = useState(contract.value);
+ const [paymentMethod, setPaymentMethod] = useState('À Vista');
+ const [notes, setNotes] = useState('');
 
-  const handleAddProposal = async () => {
-    try {
-      await dealService.addProposal(contract.id, {
-        value: Number(newValue),
-        payment_method: paymentMethod,
-        notes,
-        installments: 1,
-        down_payment: 0
-      });
-      toast.success("Proposta adicionada com sucesso!");
-      setIsAdding(false);
-      onRefresh();
-    } catch (error) {
-      console.error(error);
-      toast.error("Erro ao adicionar proposta.");
-    }
-  };
+ const handleAddProposal = async () => {
+ try {
+ await dealService.addProposal(contract.id, {
+ value: Number(newValue),
+ payment_method: paymentMethod,
+ notes,
+ installments: 1,
+ down_payment: 0
+ });
+ toast.success("Proposta adicionada com sucesso!");
+ setIsAdding(false);
+ onRefresh();
+ } catch (error) {
+ console.error(error);
+ toast.error("Erro ao adicionar proposta.");
+ }
+ };
 
-  const proposals = dealDetails?.proposals || [];
-  const latestProposal = proposals.length > 0 ? proposals[proposals.length - 1] : null;
+ const proposals = dealDetails?.proposals || [];
+ const latestProposal = proposals.length > 0 ? proposals[proposals.length - 1] : null;
 
-  return (
-    <div className="space-y-6">
-      {/* Resumo e Ações Rápidas */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="col-span-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <FileCheck className="w-5 h-5 text-primary-600" />
-              Proposta Atual
-            </h3>
-            {latestProposal && (
-              <span className="bg-amber-100 text-amber-700 text-xs font-bold px-2 py-1 rounded-lg flex items-center gap-1">
-                <Clock className="w-3 h-3" /> {new Date(latestProposal.created_at).toLocaleDateString()}
-              </span>
-            )}
-          </div>
+ return (
+ <div className="space-y-6">
+ {/* Resumo e Ações Rápidas */}
+ <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+ <div className="col-span-2 bg-card p-5 rounded-2xl border border-border shadow-sm">
+ <div className="flex justify-between items-center mb-4">
+ <h3 className="font-bold text-foreground flex items-center gap-2">
+ <FileCheck className="w-5 h-5 text-primary-600" />
+ Proposta Atual
+ </h3>
+ {latestProposal && (
+ <span className="bg-amber-100 text-amber-700 text-xs font-bold px-2 py-1 rounded-lg flex items-center gap-1">
+ <Clock className="w-3 h-3" /> {new Date(latestProposal.created_at).toLocaleDateString()}
+ </span>
+ )}
+ </div>
 
-          {latestProposal ? (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-xs text-slate-500">Valor Ofertado</p>
-                <p className="text-lg font-bold text-slate-900">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(latestProposal.value)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500">Forma de Pagamento</p>
-                <p className="text-sm font-medium text-slate-700">{latestProposal.payment_method}</p>
-                {latestProposal.notes && <p className="text-xs text-slate-500 mt-1 italic">"{latestProposal.notes}"</p>}
-              </div>
-            </div>
-          ) : (
-            <div className="text-center py-4 text-slate-500 text-sm">
-              Nenhuma proposta registrada.
-            </div>
-          )}
+ {latestProposal ? (
+ <div className="grid grid-cols-2 gap-4">
+ <div>
+ <p className="text-xs text-muted-foreground">Valor Ofertado</p>
+ <p className="text-lg font-bold text-foreground">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(latestProposal.value)}</p>
+ </div>
+ <div>
+ <p className="text-xs text-muted-foreground">Forma de Pagamento</p>
+ <p className="text-sm font-medium text-foreground">{latestProposal.payment_method}</p>
+ {latestProposal.notes && <p className="text-xs text-muted-foreground mt-1 italic">"{latestProposal.notes}"</p>}
+ </div>
+ </div>
+ ) : (
+ <div className="text-center py-4 text-muted-foreground text-sm">
+ Nenhuma proposta registrada.
+ </div>
+ )}
 
-          <div className="mt-4 flex gap-2">
-            <button
-              onClick={() => setIsAdding(!isAdding)}
-              className="flex-1 bg-primary-600 text-white text-sm font-bold py-2 rounded-lg hover:bg-primary-700 transition-colors flex items-center justify-center gap-2"
-            >
-              <Plus className="w-4 h-4" /> Nova Proposta
-            </button>
-            <button className="flex-1 bg-white border border-slate-200 text-slate-700 text-sm font-bold py-2 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-center gap-2">
-              <History className="w-4 h-4" /> Histórico ({proposals.length})
-            </button>
-          </div>
+ <div className="mt-4 flex gap-2">
+ <button
+ onClick={() => setIsAdding(!isAdding)}
+ className="flex-1 bg-primary-600 text-white text-sm font-bold py-2 rounded-lg hover:bg-primary-700 transition-colors flex items-center justify-center gap-2"
+ >
+ <Plus className="w-4 h-4" /> Nova Proposta
+ </button>
+ <button className="flex-1 bg-card border border-border text-foreground text-sm font-bold py-2 rounded-lg hover:bg-muted transition-colors flex items-center justify-center gap-2">
+ <History className="w-4 h-4" /> Histórico ({proposals.length})
+ </button>
+ </div>
 
-          {isAdding && (
-            <div className="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200 animate-in fade-in slide-in-from-top-2">
-              <h4 className="font-bold text-sm text-slate-900 mb-3">Nova Proposta</h4>
-              <div className="space-y-3">
-                <div>
-                  <label className="text-xs font-medium text-slate-700">Valor</label>
-                  <input
-                    type="number"
-                    value={newValue}
-                    onChange={e => setNewValue(Number(e.target.value))}
-                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-slate-700">Forma de Pagamento</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={e => setPaymentMethod(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  >
-                    <option value="À Vista">À Vista</option>
-                    <option value="Financiamento">Financiamento</option>
-                    <option value="Permuta">Permuta</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-slate-700">Observações</label>
-                  <textarea
-                    value={notes}
-                    onChange={e => setNotes(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    rows={2}
-                  />
-                </div>
-                <div className="flex gap-2 pt-2">
-                  <button onClick={() => setIsAdding(false)} className="flex-1 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-                  <button onClick={handleAddProposal} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg">Salvar Proposta</button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+ {isAdding && (
+ <div className="mt-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
+ <h4 className="font-bold text-sm text-foreground mb-3">Nova Proposta</h4>
+ <div className="space-y-3">
+ <div>
+ <label className="text-xs font-medium text-foreground">Valor</label>
+ <input
+ type="number"
+ value={newValue}
+ onChange={e => setNewValue(Number(e.target.value))}
+ className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ />
+ </div>
+ <div>
+ <label className="text-xs font-medium text-foreground">Forma de Pagamento</label>
+ <select
+ value={paymentMethod}
+ onChange={e => setPaymentMethod(e.target.value)}
+ className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ >
+ <option value="À Vista">À Vista</option>
+ <option value="Financiamento">Financiamento</option>
+ <option value="Permuta">Permuta</option>
+ </select>
+ </div>
+ <div>
+ <label className="text-xs font-medium text-foreground">Observações</label>
+ <textarea
+ value={notes}
+ onChange={e => setNotes(e.target.value)}
+ className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ rows={2}
+ />
+ </div>
+ <div className="flex gap-2 pt-2">
+ <button onClick={() => setIsAdding(false)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">Cancelar</button>
+ <button onClick={handleAddProposal} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg">Salvar Proposta</button>
+ </div>
+ </div>
+ </div>
+ )}
+ </div>
 
-        {/* Status de Bloqueio do Imóvel */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-center items-center text-center relative overflow-hidden">
-          <div className="absolute -right-4 -top-4 w-20 h-20 bg-emerald-50 rounded-full blur-xl"></div>
-          <Lock className="w-8 h-8 text-emerald-500 mb-2 relative z-10" />
-          <h4 className="font-bold text-slate-900 relative z-10">Imóvel Bloqueado</h4>
-          <p className="text-xs text-slate-500 mt-1 relative z-10">Não visível no site durante a negociação.</p>
-          <button className="mt-3 text-xs font-bold text-primary-600 hover:text-primary-700">Configurar Duração</button>
-        </div>
-      </div>
+ {/* Status de Bloqueio do Imóvel */}
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col justify-center items-center text-center relative overflow-hidden">
+ <div className="absolute -right-4 -top-4 w-20 h-20 bg-emerald-50 rounded-full blur-xl"></div>
+ <Lock className="w-8 h-8 text-emerald-500 mb-2 relative z-10" />
+ <h4 className="font-bold text-foreground relative z-10">Imóvel Bloqueado</h4>
+ <p className="text-xs text-muted-foreground mt-1 relative z-10">Não visível no site durante a negociação.</p>
+ <button className="mt-3 text-xs font-bold text-primary-600 hover:text-primary-700">Configurar Duração</button>
+ </div>
+ </div>
 
-      {/* Fluxo de Aprovação (Mock Visual for now as backend doesn't have detailed approval flow yet) */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-        <h3 className="font-bold text-slate-900 mb-4">Fluxo de Aprovação</h3>
-        <div className="relative">
-          <div className="absolute left-6 top-4 bottom-4 w-0.5 bg-slate-100"></div>
-          <div className="space-y-4">
-            {/* Simple visualization of proposals */}
-            {proposals.map((p, i) => (
-              <div key={i} className="flex items-center gap-4 relative z-10">
-                <div className="w-12 h-12 rounded-full bg-primary-100 border-4 border-white shadow-sm flex items-center justify-center flex-shrink-0">
-                  <FileText className="w-6 h-6 text-primary-600" />
-                </div>
-                <div className="flex-1 bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <div className="flex justify-between items-center">
-                    <p className="text-sm font-bold text-slate-900">Proposta #{i + 1}</p>
-                    <span className="text-[10px] text-slate-400">{new Date(p.created_at).toLocaleDateString()}</span>
-                  </div>
-                  <p className="text-xs text-slate-500">Valor: {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(p.value)} ({p.payment_method})</p>
-                  {p.notes && <p className="text-xs text-slate-400 mt-1">"{p.notes}"</p>}
-                </div>
-              </div>
-            ))}
-            {proposals.length === 0 && <p className="text-sm text-slate-500 italic pl-14">Aguardando propostas...</p>}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+ {/* Fluxo de Aprovação (Mock Visual for now as backend doesn't have detailed approval flow yet) */}
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+ <h3 className="font-bold text-foreground mb-4">Fluxo de Aprovação</h3>
+ <div className="relative">
+ <div className="absolute left-6 top-4 bottom-4 w-0.5 bg-muted"></div>
+ <div className="space-y-4">
+ {/* Simple visualization of proposals */}
+ {proposals.map((p, i) => (
+ <div key={i} className="flex items-center gap-4 relative z-10">
+ <div className="w-12 h-12 rounded-full bg-primary-100 border-4 border-white shadow-sm flex items-center justify-center flex-shrink-0">
+ <FileText className="w-6 h-6 text-primary-600" />
+ </div>
+ <div className="flex-1 bg-muted border border-border rounded-xl p-3">
+ <div className="flex justify-between items-center">
+ <p className="text-sm font-bold text-foreground">Proposta #{i + 1}</p>
+ <span className="text-[10px] text-muted-foreground">{new Date(p.created_at).toLocaleDateString()}</span>
+ </div>
+ <p className="text-xs text-muted-foreground">Valor: {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(p.value)} ({p.payment_method})</p>
+ {p.notes && <p className="text-xs text-muted-foreground mt-1">"{p.notes}"</p>}
+ </div>
+ </div>
+ ))}
+ {proposals.length === 0 && <p className="text-sm text-muted-foreground italic pl-14">Aguardando propostas...</p>}
+ </div>
+ </div>
+ </div>
+ </div>
+ );
 }
 
 function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
-  const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
-  const [copied, setCopied] = useState(false);
-  const [isAddingItem, setIsAddingItem] = useState(false);
-  const [newItemName, setNewItemName] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>('pessoal');
-  const [newItemRequired, setNewItemRequired] = useState(true);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
+ const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
+ const [copied, setCopied] = useState(false);
+ const [isAddingItem, setIsAddingItem] = useState(false);
+ const [newItemName, setNewItemName] = useState('');
+ const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>('pessoal');
+ const [newItemRequired, setNewItemRequired] = useState(true);
+ const [rejectingId, setRejectingId] = useState<string | null>(null);
+ const [rejectReason, setRejectReason] = useState('');
 
-  const dealId = dealDetails?.id || '';
-  const checklist = dealChecklists[dealId] || [];
-  const approvedCount = checklist.filter(i => i.status === 'approved').length;
+ const dealId = dealDetails?.id || '';
+ const checklist = dealChecklists[dealId] || [];
+ const approvedCount = checklist.filter(i => i.status === 'approved').length;
 
-  const generatePortalLink = (tenantId: string, id: string) => {
-    const token = btoa(`${tenantId}:${id}`);
-    return `${window.location.origin}/portal/${token}`;
-  };
+ const generatePortalLink = (tenantId: string, id: string) => {
+ const token = btoa(`${tenantId}:${id}`);
+ return `${window.location.origin}/portal/${token}`;
+ };
 
-  const portalLink = dealId && dealDetails?.tenant_id ? generatePortalLink(dealDetails.tenant_id, dealId) : '';
+ const portalLink = dealId && dealDetails?.tenant_id ? generatePortalLink(dealDetails.tenant_id, dealId) : '';
 
-  const handleCopyLink = async () => {
-    if (!portalLink) {
-      toast.error("Nao foi possivel gerar o link. Aguarde o carregamento dos dados.");
-      return;
-    }
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(portalLink);
-      } else {
-        const textarea = document.createElement("textarea");
-        textarea.value = portalLink;
-        textarea.style.position = "fixed";
-        textarea.style.left = "-9999px";
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textarea);
-      }
-      setCopied(true);
-      toast.success("Link do portal copiado para a area de transferencia!");
-      setTimeout(() => setCopied(false), 3000);
-    } catch {
-      toast.error("Erro ao copiar o link. Tente novamente.");
-    }
-  };
+ const handleCopyLink = async () => {
+ if (!portalLink) {
+ toast.error("Nao foi possivel gerar o link. Aguarde o carregamento dos dados.");
+ return;
+ }
+ try {
+ if (navigator.clipboard && window.isSecureContext) {
+ await navigator.clipboard.writeText(portalLink);
+ } else {
+ const textarea = document.createElement("textarea");
+ textarea.value = portalLink;
+ textarea.style.position = "fixed";
+ textarea.style.left = "-9999px";
+ document.body.appendChild(textarea);
+ textarea.select();
+ document.execCommand("copy");
+ document.body.removeChild(textarea);
+ }
+ setCopied(true);
+ toast.success("Link do portal copiado para a area de transferencia!");
+ setTimeout(() => setCopied(false), 3000);
+ } catch {
+ toast.error("Erro ao copiar o link. Tente novamente.");
+ }
+ };
 
-  const handleAddItem = () => {
-    if (!newItemName.trim() || !dealId) return;
-    addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired });
-    setNewItemName('');
-    setNewItemCategory('pessoal');
-    setNewItemRequired(true);
-    setIsAddingItem(false);
-  };
+ const handleAddItem = () => {
+ if (!newItemName.trim() || !dealId) return;
+ addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired });
+ setNewItemName('');
+ setNewItemCategory('pessoal');
+ setNewItemRequired(true);
+ setIsAddingItem(false);
+ };
 
-  const handleReject = (itemId: string) => {
-    if (!rejectReason.trim()) { toast.error("Informe o motivo da rejeição."); return; }
-    updateChecklistItemStatus(dealId, itemId, 'rejected', rejectReason.trim());
-    setRejectingId(null);
-    setRejectReason('');
-    toast.success("Documento rejeitado.");
-  };
+ const handleReject = (itemId: string) => {
+ if (!rejectReason.trim()) { toast.error("Informe o motivo da rejeição."); return; }
+ updateChecklistItemStatus(dealId, itemId, 'rejected', rejectReason.trim());
+ setRejectingId(null);
+ setRejectReason('');
+ toast.success("Documento rejeitado.");
+ };
 
-  const portalFeatures = [
-    { icon: SearchIcon, label: "Acompanhamento do processo" },
-    { icon: AlertCircle, label: "Solucao de pendencias" },
-    { icon: FileUp, label: "Upload de documentos" },
-    { icon: ScrollText, label: "Aceite de termos" },
-    { icon: UserCheck2, label: "KYC - Verificacao de identidade" },
-  ];
+ const portalFeatures = [
+ { icon: SearchIcon, label: "Acompanhamento do processo" },
+ { icon: AlertCircle, label: "Solucao de pendencias" },
+ { icon: FileUp, label: "Upload de documentos" },
+ { icon: ScrollText, label: "Aceite de termos" },
+ { icon: UserCheck2, label: "KYC - Verificacao de identidade" },
+ ];
 
-  return (
-    <div className="space-y-6">
-      {/* Portal Cliente */}
-      <div className="bg-primary-600 rounded-2xl overflow-hidden shadow-md">
-        <div className="p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-              <ShieldCheck className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h3 className="font-bold text-lg">Portal Seguro do Cliente</h3>
-              <p className="text-primary-100 text-sm">Link individual e seguro para o cliente.</p>
-            </div>
-          </div>
-          <button
-            onClick={handleCopyLink}
-            disabled={!portalLink}
-            className={clsx(
-              "px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap",
-              copied ? "bg-emerald-500 text-white" : "bg-white text-primary-600 hover:bg-primary-50",
-              !portalLink && "opacity-50 cursor-not-allowed"
-            )}
-          >
-            {copied ? <ClipboardCheck className="w-4 h-4" /> : <LinkIcon className="w-4 h-4" />}
-            {copied ? "Link Copiado!" : "Copiar Link de Acesso"}
-          </button>
-        </div>
-        <div className="px-5 pb-4 flex flex-wrap gap-2">
-          {portalFeatures.map((feat, i) => (
-            <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white/10 rounded-lg text-xs text-primary-100 font-medium">
-              <feat.icon className="w-3.5 h-3.5" />
-              {feat.label}
-            </span>
-          ))}
-        </div>
-        {portalLink && (
-          <div className="px-5 pb-5">
-            <div className="flex items-center gap-2 bg-white/10 rounded-lg p-2 backdrop-blur-sm">
-              <input type="text" readOnly value={portalLink} className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-primary-200 select-all min-w-0" onClick={(e) => (e.target as HTMLInputElement).select()} />
-              <button onClick={handleCopyLink} className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded transition-colors flex-shrink-0" title="Copiar link">
-                {copied ? <ClipboardCheck className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+ return (
+ <div className="space-y-6">
+ {/* Portal Cliente */}
+ <div className="bg-primary-600 rounded-2xl overflow-hidden shadow-md">
+ <div className="p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+ <div className="flex items-center gap-4">
+ <div className="w-12 h-12 bg-card/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
+ <ShieldCheck className="w-6 h-6 text-white" />
+ </div>
+ <div>
+ <h3 className="font-bold text-lg">Portal Seguro do Cliente</h3>
+ <p className="text-primary-100 text-sm">Link individual e seguro para o cliente.</p>
+ </div>
+ </div>
+ <button
+ onClick={handleCopyLink}
+ disabled={!portalLink}
+ className={clsx(
+ "px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap",
+ copied ? "bg-emerald-500 text-white" : "bg-card text-primary-600 hover:bg-primary-50",
+ !portalLink && "opacity-50 cursor-not-allowed"
+ )}
+ >
+ {copied ? <ClipboardCheck className="w-4 h-4" /> : <LinkIcon className="w-4 h-4" />}
+ {copied ? "Link Copiado!" : "Copiar Link de Acesso"}
+ </button>
+ </div>
+ <div className="px-5 pb-4 flex flex-wrap gap-2">
+ {portalFeatures.map((feat, i) => (
+ <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-card/10 rounded-lg text-xs text-primary-100 font-medium">
+ <feat.icon className="w-3.5 h-3.5" />
+ {feat.label}
+ </span>
+ ))}
+ </div>
+ {portalLink && (
+ <div className="px-5 pb-5">
+ <div className="flex items-center gap-2 bg-card/10 rounded-lg p-2 backdrop-blur-sm">
+ <input type="text" readOnly value={portalLink} className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-primary-200 select-all min-w-0" onClick={(e) => (e.target as HTMLInputElement).select()} />
+ <button onClick={handleCopyLink} className="p-1.5 text-white/70 hover:text-white hover:bg-card/10 rounded transition-colors flex-shrink-0" title="Copiar link">
+ {copied ? <ClipboardCheck className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+ </button>
+ </div>
+ </div>
+ )}
+ </div>
 
-      {/* Checklist de Documentos */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-        {checklist.length === 0 ? (
-          /* Template selector when empty */
-          <div className="text-center py-8">
-            <UploadCloud className="w-10 h-10 mx-auto mb-3 text-slate-300" />
-            <h3 className="font-bold text-slate-900 mb-1">Checklist de Documentos</h3>
-            <p className="text-sm text-slate-500 mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
-            <div className="max-w-sm mx-auto space-y-2">
-              {DEFAULT_CHECKLIST_TEMPLATES.map(tpl => (
-                <button
-                  key={tpl.id}
-                  onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
-                  className="w-full text-left px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl hover:bg-primary-50 hover:border-primary-200 transition-colors group"
-                >
-                  <span className="text-sm font-bold text-slate-700 group-hover:text-primary-700">{tpl.label}</span>
-                  <span className="text-xs text-slate-400 ml-2">({tpl.items.length} docs)</span>
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => setIsAddingItem(true)}
-              className="mt-4 text-sm text-primary-600 font-medium hover:text-primary-700"
-            >
-              ou crie um checklist personalizado
-            </button>
-          </div>
-        ) : (
-          <>
-            {/* Header */}
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-bold text-slate-900">Checklist de Documentos</h3>
-                <p className="text-xs text-slate-500">Gerencie os documentos exigidos para este negócio.</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-slate-700">
-                  <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
-                </span>
-                <button
-                  onClick={() => dealId && solicitAllPending(dealId)}
-                  className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1"
-                >
-                  <Send className="w-3 h-3" /> Solicitar Todos
-                </button>
-                <button
-                  onClick={() => setIsAddingItem(true)}
-                  className="text-xs bg-slate-50 text-slate-700 px-3 py-1.5 rounded-lg font-bold border border-slate-200 hover:bg-slate-100 transition-colors flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Adicionar
-                </button>
-              </div>
-            </div>
+ {/* Checklist de Documentos */}
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+ {checklist.length === 0 ? (
+ /* Template selector when empty */
+ <div className="text-center py-8">
+ <UploadCloud className="w-10 h-10 mx-auto mb-3 text-slate-300" />
+ <h3 className="font-bold text-foreground mb-1">Checklist de Documentos</h3>
+ <p className="text-sm text-muted-foreground mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
+ <div className="max-w-sm mx-auto space-y-2">
+ {DEFAULT_CHECKLIST_TEMPLATES.map(tpl => (
+ <button
+ key={tpl.id}
+ onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
+ className="w-full text-left px-4 py-3 bg-muted border border-border rounded-xl hover:bg-primary-50 hover:border-primary-200 transition-colors group"
+ >
+ <span className="text-sm font-bold text-foreground group-hover:text-primary-700">{tpl.label}</span>
+ <span className="text-xs text-muted-foreground ml-2">({tpl.items.length} docs)</span>
+ </button>
+ ))}
+ </div>
+ <button
+ onClick={() => setIsAddingItem(true)}
+ className="mt-4 text-sm text-primary-600 font-medium hover:text-primary-700"
+ >
+ ou crie um checklist personalizado
+ </button>
+ </div>
+ ) : (
+ <>
+ {/* Header */}
+ <div className="flex items-center justify-between mb-4">
+ <div>
+ <h3 className="font-bold text-foreground">Checklist de Documentos</h3>
+ <p className="text-xs text-muted-foreground">Gerencie os documentos exigidos para este negócio.</p>
+ </div>
+ <div className="flex items-center gap-2">
+ <span className="text-sm font-bold text-foreground">
+ <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
+ </span>
+ <button
+ onClick={() => dealId && solicitAllPending(dealId)}
+ className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1"
+ >
+ <Send className="w-3 h-3" /> Solicitar Todos
+ </button>
+ <button
+ onClick={() => setIsAddingItem(true)}
+ className="text-xs bg-muted text-foreground px-3 py-1.5 rounded-lg font-bold border border-border hover:bg-muted transition-colors flex items-center gap-1"
+ >
+ <Plus className="w-3 h-3" /> Adicionar
+ </button>
+ </div>
+ </div>
 
-            {/* Add item form */}
-            {isAddingItem && (
-              <div className="mb-4 p-4 bg-slate-50 rounded-xl border border-slate-200 animate-in fade-in slide-in-from-top-2">
-                <h4 className="font-bold text-sm text-slate-900 mb-3">Novo Documento</h4>
-                <div className="space-y-3">
-                  <input
-                    value={newItemName}
-                    onChange={e => setNewItemName(e.target.value)}
-                    placeholder="Nome do documento"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  />
-                  <div className="flex gap-3">
-                    <select
-                      value={newItemCategory}
-                      onChange={e => setNewItemCategory(e.target.value as ChecklistItemCategory)}
-                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    >
-                      {(Object.entries(CHECKLIST_CATEGORY_LABELS) as [ChecklistItemCategory, string][]).map(([k, v]) => (
-                        <option key={k} value={k}>{v}</option>
-                      ))}
-                    </select>
-                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                      <input type="checkbox" checked={newItemRequired} onChange={e => setNewItemRequired(e.target.checked)} className="rounded border-slate-300 text-primary-600 focus:ring-primary-500" />
-                      Obrigatório
-                    </label>
-                  </div>
-                  <div className="flex gap-2 pt-1">
-                    <button onClick={() => setIsAddingItem(false)} className="flex-1 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg">Adicionar</button>
-                  </div>
-                </div>
-              </div>
-            )}
+ {/* Add item form */}
+ {isAddingItem && (
+ <div className="mb-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
+ <h4 className="font-bold text-sm text-foreground mb-3">Novo Documento</h4>
+ <div className="space-y-3">
+ <input
+ value={newItemName}
+ onChange={e => setNewItemName(e.target.value)}
+ placeholder="Nome do documento"
+ className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ />
+ <div className="flex gap-3">
+ <select
+ value={newItemCategory}
+ onChange={e => setNewItemCategory(e.target.value as ChecklistItemCategory)}
+ className="flex-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ >
+ {(Object.entries(CHECKLIST_CATEGORY_LABELS) as [ChecklistItemCategory, string][]).map(([k, v]) => (
+ <option key={k} value={k}>{v}</option>
+ ))}
+ </select>
+ <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+ <input type="checkbox" checked={newItemRequired} onChange={e => setNewItemRequired(e.target.checked)} className="rounded border-border text-primary-600 focus:ring-primary-500" />
+ Obrigatório
+ </label>
+ </div>
+ <div className="flex gap-2 pt-1">
+ <button onClick={() => setIsAddingItem(false)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">Cancelar</button>
+ <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg">Adicionar</button>
+ </div>
+ </div>
+ </div>
+ )}
 
-            {/* Checklist items */}
-            <div className="space-y-2">
-              {checklist.map(item => (
-                <div key={item.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors group">
-                  <div className="flex items-center gap-3">
-                    {item.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
-                    {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
-                    {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
-                    {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
-                    <div>
-                      <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-slate-700")}>{item.name}</p>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
-                        {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
-                        {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
-                        {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
-                        {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
-                        {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {/* Approve */}
-                    {(item.status === 'uploaded' || item.status === 'pending') && (
-                      <button
-                        onClick={() => updateChecklistItemStatus(dealId, item.id, 'approved')}
-                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Aprovar"
-                      >
-                        <CheckCircle className="w-4 h-4" />
-                      </button>
-                    )}
-                    {/* Reject */}
-                    {(item.status === 'uploaded' || item.status === 'pending') && (
-                      <button
-                        onClick={() => { setRejectingId(item.id); setRejectReason(''); }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Rejeitar"
-                      >
-                        <XCircle className="w-4 h-4" />
-                      </button>
-                    )}
-                    {/* Solicit */}
-                    {(item.status === 'pending' || item.status === 'rejected') && (
-                      <button
-                        onClick={() => solicitChecklistItem(dealId, item.id)}
-                        className="p-1.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Solicitar ao cliente"
-                      >
-                        <Send className="w-4 h-4" />
-                      </button>
-                    )}
-                    {/* Remove */}
-                    <button
-                      onClick={() => removeChecklistItem(dealId, item.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                      title="Remover"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+ {/* Checklist items */}
+ <div className="space-y-2">
+ {checklist.map(item => (
+ <div key={item.id} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
+ <div className="flex items-center gap-3">
+ {item.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
+ {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+ {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
+ {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
+ <div>
+ <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-foreground")}>{item.name}</p>
+ <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+ <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
+ {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
+ {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
+ {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
+ {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
+ {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
+ </div>
+ </div>
+ </div>
+ <div className="flex items-center gap-1">
+ {/* Approve */}
+ {(item.status === 'uploaded' || item.status === 'pending') && (
+ <button
+ onClick={() => updateChecklistItemStatus(dealId, item.id, 'approved')}
+ className="p-1.5 text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+ title="Aprovar"
+ >
+ <CheckCircle className="w-4 h-4" />
+ </button>
+ )}
+ {/* Reject */}
+ {(item.status === 'uploaded' || item.status === 'pending') && (
+ <button
+ onClick={() => { setRejectingId(item.id); setRejectReason(''); }}
+ className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+ title="Rejeitar"
+ >
+ <XCircle className="w-4 h-4" />
+ </button>
+ )}
+ {/* Solicit */}
+ {(item.status === 'pending' || item.status === 'rejected') && (
+ <button
+ onClick={() => solicitChecklistItem(dealId, item.id)}
+ className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+ title="Solicitar ao cliente"
+ >
+ <Send className="w-4 h-4" />
+ </button>
+ )}
+ {/* Remove */}
+ <button
+ onClick={() => removeChecklistItem(dealId, item.id)}
+ className="p-1.5 text-muted-foreground hover:text-rose-500 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+ title="Remover"
+ >
+ <Trash2 className="w-4 h-4" />
+ </button>
+ </div>
+ </div>
+ ))}
+ </div>
 
-            {/* Reject reason modal inline */}
-            {rejectingId && (
-              <div className="mt-3 p-4 bg-rose-50 rounded-xl border border-rose-200 animate-in fade-in">
-                <h4 className="text-sm font-bold text-rose-900 mb-2">Motivo da Rejeição</h4>
-                <input
-                  value={rejectReason}
-                  onChange={e => setRejectReason(e.target.value)}
-                  placeholder="Ex: Documento ilegível, fora da validade..."
-                  className="w-full px-3 py-2 bg-white border border-rose-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 mb-2"
-                  onKeyDown={e => e.key === 'Enter' && handleReject(rejectingId)}
-                />
-                <div className="flex gap-2">
-                  <button onClick={() => setRejectingId(null)} className="flex-1 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-                  <button onClick={() => handleReject(rejectingId)} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg">Rejeitar</button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
+ {/* Reject reason modal inline */}
+ {rejectingId && (
+ <div className="mt-3 p-4 bg-rose-50 rounded-xl border border-rose-200 animate-in fade-in">
+ <h4 className="text-sm font-bold text-rose-900 mb-2">Motivo da Rejeição</h4>
+ <input
+ value={rejectReason}
+ onChange={e => setRejectReason(e.target.value)}
+ placeholder="Ex: Documento ilegível, fora da validade..."
+ className="w-full px-3 py-2 bg-card border border-rose-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 mb-2"
+ onKeyDown={e => e.key === 'Enter' && handleReject(rejectingId)}
+ />
+ <div className="flex gap-2">
+ <button onClick={() => setRejectingId(null)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">Cancelar</button>
+ <button onClick={() => handleReject(rejectingId)} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg">Rejeitar</button>
+ </div>
+ </div>
+ )}
+ </>
+ )}
+ </div>
+ </div>
+ );
 }
 
 function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
-  const dd = dealDetails?.due_diligence;
+ const dd = dealDetails?.due_diligence;
 
-  const handleUpdateDD = async () => {
-    if (!dealDetails) return;
-    try {
-      // Simulate an update/check
-      await dealService.updateDueDiligence(dealDetails.id, {
-        score_serasa: 850,
-        cnd_status: 'OK',
-        legal_opinion: 'Documentação OK. Aprovado.',
-        status: 'APPROVED'
-      });
-      toast.success("Análise atualizada!");
-      onRefresh();
-    } catch (error) {
-      console.error(error);
-      toast.error("Erro ao atualizar análise.");
-    }
-  };
+ const handleUpdateDD = async () => {
+ if (!dealDetails) return;
+ try {
+ // Simulate an update/check
+ await dealService.updateDueDiligence(dealDetails.id, {
+ score_serasa: 850,
+ cnd_status: 'OK',
+ legal_opinion: 'Documentação OK. Aprovado.',
+ status: 'APPROVED'
+ });
+ toast.success("Análise atualizada!");
+ onRefresh();
+ } catch (error) {
+ console.error(error);
+ toast.error("Erro ao atualizar análise.");
+ }
+ };
 
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Bureaus de Crédito */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-primary-600" />
-              Consulta CPF/CNPJ
-            </h3>
-            <button
-              onClick={handleUpdateDD}
-              className="text-xs text-primary-600 font-bold bg-primary-50 px-2 py-1 rounded hover:bg-primary-100"
-            >
-              {dd ? 'Revalidar' : 'Executar Análise'}
-            </button>
-          </div>
+ return (
+ <div className="space-y-6">
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+ {/* Bureaus de Crédito */}
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+ <div className="flex justify-between items-center mb-4">
+ <h3 className="font-bold text-foreground flex items-center gap-2">
+ <UserCheck className="w-5 h-5 text-primary-600" />
+ Consulta CPF/CNPJ
+ </h3>
+ <button
+ onClick={handleUpdateDD}
+ className="text-xs text-primary-600 font-bold bg-primary-50 px-2 py-1 rounded hover:bg-primary-100"
+ >
+ {dd ? 'Revalidar' : 'Executar Análise'}
+ </button>
+ </div>
 
-          {dd?.score_serasa ? (
-            <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl mb-3">
-              <div className="flex items-center gap-2 mb-1">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <span className="font-bold text-emerald-900">Nada Consta (Serasa / SPC)</span>
-              </div>
-              <p className="text-xs text-emerald-700">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
-            </div>
-          ) : (
-            <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl mb-3 text-center">
-              <p className="text-sm text-slate-500">Nenhuma análise realizada.</p>
-            </div>
-          )}
-        </div>
+ {dd?.score_serasa ? (
+ <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl mb-3">
+ <div className="flex items-center gap-2 mb-1">
+ <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+ <span className="font-bold text-emerald-900">Nada Consta (Serasa / SPC)</span>
+ </div>
+ <p className="text-xs text-emerald-700">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
+ </div>
+ ) : (
+ <div className="p-4 bg-muted border border-border rounded-xl mb-3 text-center">
+ <p className="text-sm text-muted-foreground">Nenhuma análise realizada.</p>
+ </div>
+ )}
+ </div>
 
-        {/* Emissão de Certidões */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-primary-600" />
-              Certidões (Despachante)
-            </h3>
-            <span className={clsx("text-xs px-2 py-1 rounded font-bold", dd?.cnd_status === 'OK' ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700")}>
-              {dd?.cnd_status === 'OK' ? 'Concluído' : 'Pendente'}
-            </span>
-          </div>
-          <div className="space-y-2">
-            <div className="flex justify-between items-center text-sm border-b border-slate-100 pb-1">
-              <span className="text-slate-600">CND Federal</span>
-              <span className={clsx("font-bold text-xs flex items-center gap-1", dd?.cnd_status === 'OK' ? "text-emerald-600" : "text-slate-400")}>
-                {dd?.cnd_status === 'OK' ? <><CheckCircle className="w-3 h-3" /> Emitida</> : <><Clock className="w-3 h-3" /> Aguardando</>}
-              </span>
-            </div>
-            {/* ... other CNDs hardcoded for now or derived from status */}
-          </div>
-        </div>
-      </div>
+ {/* Emissão de Certidões */}
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+ <div className="flex justify-between items-center mb-4">
+ <h3 className="font-bold text-foreground flex items-center gap-2">
+ <Briefcase className="w-5 h-5 text-primary-600" />
+ Certidões (Despachante)
+ </h3>
+ <span className={clsx("text-xs px-2 py-1 rounded font-bold", dd?.cnd_status === 'OK' ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700")}>
+ {dd?.cnd_status === 'OK' ? 'Concluído' : 'Pendente'}
+ </span>
+ </div>
+ <div className="space-y-2">
+ <div className="flex justify-between items-center text-sm border-b border-border pb-1">
+ <span className="text-muted-foreground">CND Federal</span>
+ <span className={clsx("font-bold text-xs flex items-center gap-1", dd?.cnd_status === 'OK' ? "text-emerald-600" : "text-muted-foreground")}>
+ {dd?.cnd_status === 'OK' ? <><CheckCircle className="w-3 h-3" /> Emitida</> : <><Clock className="w-3 h-3" /> Aguardando</>}
+ </span>
+ </div>
+ {/* ... other CNDs hardcoded for now or derived from status */}
+ </div>
+ </div>
+ </div>
 
-      {/* Parecer Jurídico */}
-      <div className="bg-slate-900 p-5 rounded-2xl shadow-sm text-white">
-        <div className="flex justify-between items-center mb-3">
-          <h3 className="font-bold flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-primary-400" />
-            Parecer Jurídico
-          </h3>
-          <span className={clsx("text-xs px-2 py-1 rounded font-bold border", dd?.status === 'APPROVED' ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : "bg-slate-700 text-slate-400 border-slate-600")}>
-            {dd?.status === 'APPROVED' ? 'Viável' : 'Pendente'}
-          </span>
-        </div>
-        <p className="text-sm text-slate-300">
-          {dd?.legal_opinion || "Aguardando análise jurídica..."}
-        </p>
-      </div>
-    </div>
-  );
+ {/* Parecer Jurídico */}
+ <div className="bg-slate-900 p-5 rounded-2xl shadow-sm text-white">
+ <div className="flex justify-between items-center mb-3">
+ <h3 className="font-bold flex items-center gap-2">
+ <ShieldCheck className="w-5 h-5 text-primary-400" />
+ Parecer Jurídico
+ </h3>
+ <span className={clsx("text-xs px-2 py-1 rounded font-bold border", dd?.status === 'APPROVED' ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : "bg-slate-700 text-muted-foreground border-slate-600")}>
+ {dd?.status === 'APPROVED' ? 'Viável' : 'Pendente'}
+ </span>
+ </div>
+ <p className="text-sm text-slate-300">
+ {dd?.legal_opinion || "Aguardando análise jurídica..."}
+ </p>
+ </div>
+ </div>
+ );
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  DRAFT: { label: 'Rascunho', color: 'bg-slate-100 text-slate-600 border-slate-200' },
-  PENDING_SIGNATURE: { label: 'Aguardando Assinatura', color: 'bg-amber-50 text-amber-600 border-amber-200' },
-  SIGNED: { label: 'Assinado', color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
-  ACTIVE: { label: 'Ativo', color: 'bg-blue-50 text-blue-600 border-blue-200' },
+ DRAFT: { label: 'Rascunho', color: 'bg-muted text-muted-foreground border-border' },
+ PENDING_SIGNATURE: { label: 'Aguardando Assinatura', color: 'bg-amber-50 text-amber-600 border-amber-200' },
+ SIGNED: { label: 'Assinado', color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
+ ACTIVE: { label: 'Ativo', color: 'bg-blue-50 text-blue-600 border-blue-200' },
 };
 
 import { leadService, ApiLead } from "../services/lead.service";
@@ -761,898 +761,898 @@ import { leadService, ApiLead } from "../services/lead.service";
 // ... existing imports ...
 
 function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
-  const { createContractFromDeal } = useCRM();
-  const [isAdding, setIsAdding] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState(dealDetails?.type === 'SALE' ? 'comprador' : 'inquilino');
-  const [isFullScreen, setIsFullScreen] = useState(false);
+ const { createContractFromDeal } = useCRM();
+ const [isAdding, setIsAdding] = useState(false);
+ const [name, setName] = useState('');
+ const [email, setEmail] = useState('');
+ const [role, setRole] = useState(dealDetails?.type === 'SALE' ? 'comprador' : 'inquilino');
+ const [isFullScreen, setIsFullScreen] = useState(false);
 
-  const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
+ const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
 
-  const [contract, setContract] = useState<Contract | null>(null);
+ const [contract, setContract] = useState<Contract | null>(null);
 
-  // Fetch buyer lead for contract template data
-  useEffect(() => {
-    if (!dealDetails) return;
-    if (dealDetails.customer_id) {
-      leadService.getById(dealDetails.customer_id)
-        .then(data => setBuyerLead(data))
-        .catch(() => console.log("Could not fetch buyer lead details"));
-    }
-  }, [dealDetails]);
+ // Fetch buyer lead for contract template data
+ useEffect(() => {
+ if (!dealDetails) return;
+ if (dealDetails.customer_id) {
+ leadService.getById(dealDetails.customer_id)
+ .then(data => setBuyerLead(data))
+ .catch(() => console.log("Could not fetch buyer lead details"));
+ }
+ }, [dealDetails]);
 
-  const [loadingContract, setLoadingContract] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [templates, setTemplates] = useState<ContractTemplate[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
-  const [showPreview, setShowPreview] = useState(false);
-  const [previewFile, setPreviewFile] = useState<File | null>(null);
-  const [showVariableForm, setShowVariableForm] = useState(false);
-  const [autoFilledData, setAutoFilledData] = useState<Record<string, string>>({});
-  const editorRef = useRef<SuperDocRef>(null);
+ const [loadingContract, setLoadingContract] = useState(false);
+ const [generating, setGenerating] = useState(false);
+ const [templates, setTemplates] = useState<ContractTemplate[]>([]);
+ const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+ const [showPreview, setShowPreview] = useState(false);
+ const [previewFile, setPreviewFile] = useState<File | null>(null);
+ const [showVariableForm, setShowVariableForm] = useState(false);
+ const [autoFilledData, setAutoFilledData] = useState<Record<string, string>>({});
+ const editorRef = useRef<SuperDocRef>(null);
 
-  const signers = dealDetails?.signers || [];
+ const signers = dealDetails?.signers || [];
 
-  useEffect(() => {
-    // Load available templates
-    templateService.list().then(data => {
-      setTemplates(data || []);
-      if (data && data.length > 0) {
-        setSelectedTemplateId(data[0].id);
-      }
-    }).catch(err => console.error("Error loading templates", err));
-  }, []);
+ useEffect(() => {
+ // Load available templates
+ templateService.list().then(data => {
+ setTemplates(data || []);
+ if (data && data.length > 0) {
+ setSelectedTemplateId(data[0].id);
+ }
+ }).catch(err => console.error("Error loading templates", err));
+ }, []);
 
-  // Load existing contract for this deal
-  useEffect(() => {
-    if (!dealDetails?.id) return;
-    setLoadingContract(true);
-    contractService.listByDeal(dealDetails.id)
-      .then(contracts => {
-        setContract(contracts?.length > 0 ? contracts[0] : null);
-      })
-      .catch(() => setContract(null))
-      .finally(() => setLoadingContract(false));
-  }, [dealDetails?.id]);
+ // Load existing contract for this deal
+ useEffect(() => {
+ if (!dealDetails?.id) return;
+ setLoadingContract(true);
+ contractService.listByDeal(dealDetails.id)
+ .then(contracts => {
+ setContract(contracts?.length > 0 ? contracts[0] : null);
+ })
+ .catch(() => setContract(null))
+ .finally(() => setLoadingContract(false));
+ }, [dealDetails?.id]);
 
-  const [property, setProperty] = useState<PropertyDTO | null>(null);
+ const [property, setProperty] = useState<PropertyDTO | null>(null);
 
-  // Fetch Property Details
-  useEffect(() => {
-    if (!dealDetails?.property_id) return;
-    propertyService.getById(dealDetails.property_id)
-      .then(data => setProperty(unwrapApiData(data)))
-      .catch(err => console.error("Error loading property", err));
-  }, [dealDetails?.property_id]);
+ // Fetch Property Details
+ useEffect(() => {
+ if (!dealDetails?.property_id) return;
+ propertyService.getById(dealDetails.property_id)
+ .then(data => setProperty(unwrapApiData(data)))
+ .catch(err => console.error("Error loading property", err));
+ }, [dealDetails?.property_id]);
 
-  const buildVariableData = (): Record<string, string> => {
-    if (!dealDetails) return {};
+ const buildVariableData = (): Record<string, string> => {
+ if (!dealDetails) return {};
 
-    let formattedAddress = 'N/A';
-    if (property?.address) {
-      const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
-      formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
-    }
+ let formattedAddress = 'N/A';
+ if (property?.address) {
+ const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
+ formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
+ }
 
-    const buyerSigner = signers.find(s => s.role.toLowerCase() === 'comprador' || s.role.toLowerCase() === 'inquilino');
-    const sellerSigner = signers.find(s => s.role.toLowerCase() === 'vendedor' || s.role.toLowerCase() === 'proprietario');
+ const buyerSigner = signers.find(s => s.role.toLowerCase() === 'comprador' || s.role.toLowerCase() === 'inquilino');
+ const sellerSigner = signers.find(s => s.role.toLowerCase() === 'vendedor' || s.role.toLowerCase() === 'proprietario');
 
-    return {
-      buyer_name: buyerSigner?.name || buyerLead?.name || '______________________',
-      buyer_email: buyerSigner?.email || buyerLead?.email || '______________________',
-      buyer_document: '______________________',
-      buyer_phone: buyerLead?.phone || '______________________',
-      buyer_address: '______________________',
-      seller_name: sellerSigner?.name || '______________________',
-      seller_email: sellerSigner?.email || '______________________',
-      seller_document: '______________________',
-      seller_phone: '______________________',
-      seller_address: '______________________',
-      property_address: formattedAddress,
-      property_street: property?.address?.street || '',
-      property_number: property?.address?.number || '',
-      property_complement: property?.address?.complement || '',
-      property_neighborhood: property?.address?.neighborhood || '',
-      property_city: property?.address?.city || '',
-      property_state: property?.address?.state || '',
-      property_zip: property?.address?.postal_code || '',
-      property_registration: '______________________',
-      property_area: property?.areas?.total_area_m2?.toString() || '',
-      property_rooms: property?.features?.bedrooms?.toString() || '',
-      deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      deal_value_written: '______________________',
-      down_payment: (dealDetails.proposals?.[0]?.down_payment || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      installments: dealDetails.proposals?.[0]?.installments?.toString() || '1',
-      installment_value: '______________________',
-      commission_value: ((dealDetails.value || 0) * (dealDetails.commission || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      commission_pct: dealDetails.commission?.toString() || '0',
-      payment_method: dealDetails.proposals?.[0]?.payment_method || 'À Vista',
-      current_date: new Date().toLocaleDateString('pt-BR'),
-      current_day: new Date().getDate().toString(),
-      current_month: new Date().toLocaleString('pt-BR', { month: 'long' }),
-      current_year: new Date().getFullYear().toString(),
-      city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString('pt-BR')}` : new Date().toLocaleDateString('pt-BR'),
-    };
-  };
+ return {
+ buyer_name: buyerSigner?.name || buyerLead?.name || '______________________',
+ buyer_email: buyerSigner?.email || buyerLead?.email || '______________________',
+ buyer_document: '______________________',
+ buyer_phone: buyerLead?.phone || '______________________',
+ buyer_address: '______________________',
+ seller_name: sellerSigner?.name || '______________________',
+ seller_email: sellerSigner?.email || '______________________',
+ seller_document: '______________________',
+ seller_phone: '______________________',
+ seller_address: '______________________',
+ property_address: formattedAddress,
+ property_street: property?.address?.street || '',
+ property_number: property?.address?.number || '',
+ property_complement: property?.address?.complement || '',
+ property_neighborhood: property?.address?.neighborhood || '',
+ property_city: property?.address?.city || '',
+ property_state: property?.address?.state || '',
+ property_zip: property?.address?.postal_code || '',
+ property_registration: '______________________',
+ property_area: property?.areas?.total_area_m2?.toString() || '',
+ property_rooms: property?.features?.bedrooms?.toString() || '',
+ deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+ deal_value_written: '______________________',
+ down_payment: (dealDetails.proposals?.[0]?.down_payment || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+ installments: dealDetails.proposals?.[0]?.installments?.toString() || '1',
+ installment_value: '______________________',
+ commission_value: ((dealDetails.value || 0) * (dealDetails.commission || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+ commission_pct: dealDetails.commission?.toString() || '0',
+ payment_method: dealDetails.proposals?.[0]?.payment_method || 'À Vista',
+ current_date: new Date().toLocaleDateString('pt-BR'),
+ current_day: new Date().getDate().toString(),
+ current_month: new Date().toLocaleString('pt-BR', { month: 'long' }),
+ current_year: new Date().getFullYear().toString(),
+ city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString('pt-BR')}` : new Date().toLocaleDateString('pt-BR'),
+ };
+ };
 
-  const handlePreviewContract = () => {
-    if (!dealDetails) return;
-    const template = templates.find(t => t.id === selectedTemplateId);
-    if (!template) {
-      toast.error("Selecione um template");
-      return;
-    }
+ const handlePreviewContract = () => {
+ if (!dealDetails) return;
+ const template = templates.find(t => t.id === selectedTemplateId);
+ if (!template) {
+ toast.error("Selecione um template");
+ return;
+ }
 
-    const data = buildVariableData();
-    setAutoFilledData(data);
-    setShowVariableForm(true);
-  };
+ const data = buildVariableData();
+ setAutoFilledData(data);
+ setShowVariableForm(true);
+ };
 
-  const handleVariableFormConfirm = (finalData: Record<string, string>) => {
-    const template = templates.find(t => t.id === selectedTemplateId);
-    if (!template) return;
+ const handleVariableFormConfirm = (finalData: Record<string, string>) => {
+ const template = templates.find(t => t.id === selectedTemplateId);
+ if (!template) return;
 
-    setShowVariableForm(false);
+ setShowVariableForm(false);
 
-    try {
-      const base64Filled = fillDocxTemplate(template.content, finalData);
-      const file = base64ToFile(base64Filled, `Preview_${template.name}.docx`);
-      setPreviewFile(file);
-      setShowPreview(true);
-    } catch (e: any) {
-      if (e.properties && e.properties.errors) {
-        const errorMessages = e.properties.errors.map((err: any) => err.properties.explanation || err.message).join(", ");
-        toast.error(`Erro de formatação no template: ${errorMessages}`);
-      } else {
-        toast.error("Erro ao gerar preview. Verifique as variáveis do template.");
-      }
-      console.error(e);
-    }
-  };
+ try {
+ const base64Filled = fillDocxTemplate(template.content, finalData);
+ const file = base64ToFile(base64Filled, `Preview_${template.name}.docx`);
+ setPreviewFile(file);
+ setShowPreview(true);
+ } catch (e: any) {
+ if (e.properties && e.properties.errors) {
+ const errorMessages = e.properties.errors.map((err: any) => err.properties.explanation || err.message).join(", ");
+ toast.error(`Erro de formatação no template: ${errorMessages}`);
+ } else {
+ toast.error("Erro ao gerar preview. Verifique as variáveis do template.");
+ }
+ console.error(e);
+ }
+ };
 
 
-  const fileToBase64 = (file: File | Blob): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (error) => reject(error);
-    });
-  };
+ const fileToBase64 = (file: File | Blob): Promise<string> => {
+ return new Promise((resolve, reject) => {
+ const reader = new FileReader();
+ reader.readAsDataURL(file);
+ reader.onload = () => resolve(reader.result as string);
+ reader.onerror = (error) => reject(error);
+ });
+ };
 
-  const handleGenerateContract = async () => {
-    if (!dealDetails) return;
-    setGenerating(true);
-    try {
-      let finalContent = "";
+ const handleGenerateContract = async () => {
+ if (!dealDetails) return;
+ setGenerating(true);
+ try {
+ let finalContent = "";
 
-      if (showPreview && editorRef.current) {
-        // If preview is open, get modified docx
-        const superdoc = editorRef.current.getInstance();
-        if (superdoc) {
-          try {
-            const blobs = await superdoc.exportEditorsToDOCX();
-            if (blobs && blobs.length > 0) {
-              finalContent = await fileToBase64(blobs[0]);
-            }
-          } catch (e) {
-            console.error("Failed to export docx from editor, falling back to original preview file", e);
-          }
-        }
-      }
+ if (showPreview && editorRef.current) {
+ // If preview is open, get modified docx
+ const superdoc = editorRef.current.getInstance();
+ if (superdoc) {
+ try {
+ const blobs = await superdoc.exportEditorsToDOCX();
+ if (blobs && blobs.length > 0) {
+ finalContent = await fileToBase64(blobs[0]);
+ }
+ } catch (e) {
+ console.error("Failed to export docx from editor, falling back to original preview file", e);
+ }
+ }
+ }
 
-      if (!finalContent && previewFile) {
-        finalContent = await fileToBase64(previewFile);
-      }
+ if (!finalContent && previewFile) {
+ finalContent = await fileToBase64(previewFile);
+ }
 
-      if (!finalContent) {
-        toast.error("Gere o preview antes de salvar");
-        setGenerating(false);
-        return;
-      }
+ if (!finalContent) {
+ toast.error("Gere o preview antes de salvar");
+ setGenerating(false);
+ return;
+ }
 
-      const signatories = signers.map(s => ({
-        id: s.id || crypto.randomUUID(),
-        name: s.name,
-        email: s.email,
-        role: s.role,
-      }));
+ const signatories = signers.map(s => ({
+ id: s.id || crypto.randomUUID(),
+ name: s.name,
+ email: s.email,
+ role: s.role,
+ }));
 
-      const req: CreateContractRequest = {
-        deal_id: dealDetails.id,
-        content: finalContent, // Now passing Base64 DOCX
-        signatories,
-        start_date: new Date().toISOString(),
-        type: dealDetails.type === 'SALE' ? 'venda' : 'locacao',
-        property_id: dealDetails.property_id,
-        client: dealDetails.customer_id,
-        value: dealDetails.value,
-        commission_pct: dealDetails.commission,
-      };
+ const req: CreateContractRequest = {
+ deal_id: dealDetails.id,
+ content: finalContent, // Now passing Base64 DOCX
+ signatories,
+ start_date: new Date().toISOString(),
+ type: dealDetails.type === 'SALE' ? 'venda' : 'locacao',
+ property_id: dealDetails.property_id,
+ client: dealDetails.customer_id,
+ value: dealDetails.value,
+ commission_pct: dealDetails.commission,
+ };
 
-      const created = await createContractFromDeal(dealDetails.id, req);
-      if (created) {
-        setContract(created);
-        setShowPreview(false);
-        toast.success("Contrato gerado com sucesso!");
-      }
-    } catch (error: any) {
-      console.error("Erro ao gerar contrato:", error);
-      toast.error(error?.response?.data?.error || "Erro ao gerar contrato. Verifique os assinantes.");
-    } finally {
-      setGenerating(false);
-    }
-  };
+ const created = await createContractFromDeal(dealDetails.id, req);
+ if (created) {
+ setContract(created);
+ setShowPreview(false);
+ toast.success("Contrato gerado com sucesso!");
+ }
+ } catch (error: any) {
+ console.error("Erro ao gerar contrato:", error);
+ toast.error(error?.response?.data?.error || "Erro ao gerar contrato. Verifique os assinantes.");
+ } finally {
+ setGenerating(false);
+ }
+ };
 
-  const handleAddSigner = async () => {
-    if (!dealDetails) return;
-    try {
-      await dealService.addSigner(dealDetails.id, { name, email, role: role.toLowerCase() });
-      toast.success("Assinante adicionado com sucesso!");
-      setIsAdding(false);
-      setName('');
-      setEmail('');
-      setSearchLeadTerm('');
-      setManualEntryMode(false);
-      setSelectedLead(null);
-      setSuggestedLeads([]);
-      onRefresh();
-    } catch (error: any) {
-      console.error(error);
-      toast.error(error?.response?.data?.error || "Erro ao adicionar assinante. Verifique o tipo de negócio.");
-    }
-  };
+ const handleAddSigner = async () => {
+ if (!dealDetails) return;
+ try {
+ await dealService.addSigner(dealDetails.id, { name, email, role: role.toLowerCase() });
+ toast.success("Assinante adicionado com sucesso!");
+ setIsAdding(false);
+ setName('');
+ setEmail('');
+ setSearchLeadTerm('');
+ setManualEntryMode(false);
+ setSelectedLead(null);
+ setSuggestedLeads([]);
+ onRefresh();
+ } catch (error: any) {
+ console.error(error);
+ toast.error(error?.response?.data?.error || "Erro ao adicionar assinante. Verifique o tipo de negócio.");
+ }
+ };
 
-  const [searchLeadTerm, setSearchLeadTerm] = useState('');
-  const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
-  const [searchingLeads, setSearchingLeads] = useState(false);
-  const [manualEntryMode, setManualEntryMode] = useState(false);
-  const [selectedLead, setSelectedLead] = useState<ApiLead | null>(null);
-  const [leadComboOpen, setLeadComboOpen] = useState(false);
+ const [searchLeadTerm, setSearchLeadTerm] = useState('');
+ const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
+ const [searchingLeads, setSearchingLeads] = useState(false);
+ const [manualEntryMode, setManualEntryMode] = useState(false);
+ const [selectedLead, setSelectedLead] = useState<ApiLead | null>(null);
+ const [leadComboOpen, setLeadComboOpen] = useState(false);
 
-  const translateLeadRole = (role?: string): string => {
-    switch (role) {
-      case 'owner': return 'Proprietário';
-      case 'buyer': return 'Comprador';
-      case 'tenant': return 'Inquilino';
-      case 'guarantor': return 'Fiador';
-      default: return 'Lead';
-    }
-  };
+ const translateLeadRole = (role?: string): string => {
+ switch (role) {
+ case 'owner': return 'Proprietário';
+ case 'buyer': return 'Comprador';
+ case 'tenant': return 'Inquilino';
+ case 'guarantor': return 'Fiador';
+ default: return 'Lead';
+ }
+ };
 
-  const leadRoleToBadgeColor = (role?: string): string => {
-    switch (role) {
-      case 'owner': return 'bg-blue-100 text-blue-700';
-      case 'buyer': return 'bg-purple-100 text-purple-700';
-      case 'tenant': return 'bg-amber-100 text-amber-700';
-      case 'guarantor': return 'bg-rose-100 text-rose-700';
-      default: return 'bg-slate-100 text-slate-600';
-    }
-  };
+ const leadRoleToBadgeColor = (role?: string): string => {
+ switch (role) {
+ case 'owner': return 'bg-blue-100 text-blue-700';
+ case 'buyer': return 'bg-purple-100 text-purple-700';
+ case 'tenant': return 'bg-amber-100 text-amber-700';
+ case 'guarantor': return 'bg-rose-100 text-rose-700';
+ default: return 'bg-muted text-muted-foreground';
+ }
+ };
 
-  const mapLeadRoleToSignerRole = (leadRole: string, dealType?: string): string | null => {
-    switch (leadRole) {
-      case 'buyer': return dealType === 'SALE' ? 'comprador' : 'locatario';
-      case 'owner': return dealType === 'SALE' ? 'vendedor' : 'locador';
-      case 'tenant': return 'inquilino';
-      case 'guarantor': return dealType === 'SALE' ? 'avalista' : 'fiador';
-      default: return null;
-    }
-  };
+ const mapLeadRoleToSignerRole = (leadRole: string, dealType?: string): string | null => {
+ switch (leadRole) {
+ case 'buyer': return dealType === 'SALE' ? 'comprador' : 'locatario';
+ case 'owner': return dealType === 'SALE' ? 'vendedor' : 'locador';
+ case 'tenant': return 'inquilino';
+ case 'guarantor': return dealType === 'SALE' ? 'avalista' : 'fiador';
+ default: return null;
+ }
+ };
 
-  const getAutoRoleByContext = (dealType?: string): string => {
-    return dealType === 'SALE' ? 'comprador' : 'inquilino';
-  };
+ const getAutoRoleByContext = (dealType?: string): string => {
+ return dealType === 'SALE' ? 'comprador' : 'inquilino';
+ };
 
-  const handleSelectLead = (lead: ApiLead) => {
-    setSelectedLead(lead);
-    setName(lead.name);
-    setEmail(lead.email);
-    if (lead.role) {
-      const signerRole = mapLeadRoleToSignerRole(lead.role, dealDetails?.type);
-      if (signerRole) {
-        setRole(signerRole);
-      } else {
-        setRole(getAutoRoleByContext(dealDetails?.type));
-      }
-    } else {
-      setRole(getAutoRoleByContext(dealDetails?.type));
-    }
-    setLeadComboOpen(false);
-  };
+ const handleSelectLead = (lead: ApiLead) => {
+ setSelectedLead(lead);
+ setName(lead.name);
+ setEmail(lead.email);
+ if (lead.role) {
+ const signerRole = mapLeadRoleToSignerRole(lead.role, dealDetails?.type);
+ if (signerRole) {
+ setRole(signerRole);
+ } else {
+ setRole(getAutoRoleByContext(dealDetails?.type));
+ }
+ } else {
+ setRole(getAutoRoleByContext(dealDetails?.type));
+ }
+ setLeadComboOpen(false);
+ };
 
-  const handleClearSelection = () => {
-    setSelectedLead(null);
-    setName('');
-    setEmail('');
-    setManualEntryMode(false);
-  };
+ const handleClearSelection = () => {
+ setSelectedLead(null);
+ setName('');
+ setEmail('');
+ setManualEntryMode(false);
+ };
 
-  const handleEnterManualMode = () => {
-    setManualEntryMode(true);
-    setSelectedLead(null);
-    setLeadComboOpen(false);
-  };
+ const handleEnterManualMode = () => {
+ setManualEntryMode(true);
+ setSelectedLead(null);
+ setLeadComboOpen(false);
+ };
 
-  // Search leads for combobox
-  useEffect(() => {
-    if (!leadComboOpen) return;
+ // Search leads for combobox
+ useEffect(() => {
+ if (!leadComboOpen) return;
 
-    if (!searchLeadTerm || searchLeadTerm.length < 2) {
-      // Load initial leads when combobox opens
-      if (suggestedLeads.length === 0) {
-        setSearchingLeads(true);
-        leadService.getAll({ limit: 10 })
-          .then(data => setSuggestedLeads(data.data || []))
-          .catch(err => console.error("Error loading leads:", err))
-          .finally(() => setSearchingLeads(false));
-      }
-      return;
-    }
+ if (!searchLeadTerm || searchLeadTerm.length < 2) {
+ // Load initial leads when combobox opens
+ if (suggestedLeads.length === 0) {
+ setSearchingLeads(true);
+ leadService.getAll({ limit: 10 })
+ .then(data => setSuggestedLeads(data.data || []))
+ .catch(err => console.error("Error loading leads:", err))
+ .finally(() => setSearchingLeads(false));
+ }
+ return;
+ }
 
-    const timer = setTimeout(() => {
-      setSearchingLeads(true);
-      leadService.getAll({ search: searchLeadTerm, limit: 10 })
-        .then(data => setSuggestedLeads(data.data || []))
-        .catch(err => console.error("Error searching leads:", err))
-        .finally(() => setSearchingLeads(false));
-    }, 300);
+ const timer = setTimeout(() => {
+ setSearchingLeads(true);
+ leadService.getAll({ search: searchLeadTerm, limit: 10 })
+ .then(data => setSuggestedLeads(data.data || []))
+ .catch(err => console.error("Error searching leads:", err))
+ .finally(() => setSearchingLeads(false));
+ }, 300);
 
-    return () => clearTimeout(timer);
-  }, [searchLeadTerm, leadComboOpen]);
+ return () => clearTimeout(timer);
+ }, [searchLeadTerm, leadComboOpen]);
 
-  if (loadingContract) {
-    return (
-      <div className="flex items-center justify-center py-16 text-slate-400">
-        <Loader2 className="w-6 h-6 animate-spin mr-2" /> Carregando contrato...
-      </div>
-    );
-  }
+ if (loadingContract) {
+ return (
+ <div className="flex items-center justify-center py-16 text-muted-foreground">
+ <Loader2 className="w-6 h-6 animate-spin mr-2" /> Carregando contrato...
+ </div>
+ );
+ }
 
-  return (
-    <div className="space-y-6">
-      {/* Contract Generation / Status */}
-      {!contract ? (
-        /* No contract yet — show generation UI */
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-start gap-4 mb-5">
-            <div className="w-14 h-14 bg-primary-50 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileText className="w-7 h-7 text-primary-600" />
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-lg">Gerar Contrato</h3>
-              <p className="text-sm text-slate-500 mt-1">
-                Selecione o template e gere o contrato automaticamente com os dados da esteira.
-              </p>
-            </div>
-          </div>
+ return (
+ <div className="space-y-6">
+ {/* Contract Generation / Status */}
+ {!contract ? (
+ /* No contract yet — show generation UI */
+ <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
+ <div className="flex items-start gap-4 mb-5">
+ <div className="w-14 h-14 bg-primary-50 rounded-2xl flex items-center justify-center flex-shrink-0">
+ <FileText className="w-7 h-7 text-primary-600" />
+ </div>
+ <div>
+ <h3 className="font-bold text-foreground text-lg">Gerar Contrato</h3>
+ <p className="text-sm text-muted-foreground mt-1">
+ Selecione o template e gere o contrato automaticamente com os dados da esteira.
+ </p>
+ </div>
+ </div>
 
-          {/* Template Selection */}
-          <div className="mb-5">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">Template</label>
-            {templates.length === 0 ? (
-              <div className="text-sm text-slate-500 p-3 border border-slate-200 rounded-lg">
-                Nenhum template encontrado. Crie um em Configurações.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {templates.map(t => (
-                  <button
-                    key={t.id}
-                    onClick={() => setSelectedTemplateId(t.id)}
-                    className={clsx(
-                      "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
-                      selectedTemplateId === t.id
-                        ? "border-primary-500 bg-primary-50 text-primary-700"
-                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                    )}
-                  >
-                    <FileText className="w-4 h-4 mb-1" />
-                    {t.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+ {/* Template Selection */}
+ <div className="mb-5">
+ <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 block">Template</label>
+ {templates.length === 0 ? (
+ <div className="text-sm text-muted-foreground p-3 border border-border rounded-lg">
+ Nenhum template encontrado. Crie um em Configurações.
+ </div>
+ ) : (
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+ {templates.map(t => (
+ <button
+ key={t.id}
+ onClick={() => setSelectedTemplateId(t.id)}
+ className={clsx(
+ "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
+ selectedTemplateId === t.id
+ ? "border-primary-500 bg-primary-50 text-primary-700"
+ : "border-border bg-card text-muted-foreground hover:border-border"
+ )}
+ >
+ <FileText className="w-4 h-4 mb-1" />
+ {t.name}
+ </button>
+ ))}
+ </div>
+ )}
+ </div>
 
-          {/* Data Preview */}
-          <div className="bg-slate-50 rounded-xl p-4 mb-5 border border-slate-100">
-            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Dados do Contrato</h4>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div>
-                <span className="text-slate-400 text-xs">Tipo</span>
-                <p className="font-medium text-slate-700">{dealDetails?.type === 'SALE' ? 'Venda' : 'Locação'}</p>
-              </div>
-              <div>
-                <span className="text-slate-400 text-xs">Valor</span>
-                <p className="font-medium text-slate-700">
-                  {(dealDetails?.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-400 text-xs">Comissão</span>
-                <p className="font-medium text-slate-700">{dealDetails?.commission || 0}%</p>
-              </div>
-              <div>
-                <span className="text-slate-400 text-xs">Signatários</span>
-                <p className="font-medium text-slate-700">{signers.length} pessoa(s)</p>
-              </div>
-            </div>
-            {signers.length === 0 && (
-              <p className="text-xs text-amber-600 mt-3 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5" />
-                Adicione pelo menos um signatário antes de gerar o contrato.
-              </p>
-            )}
-          </div>
+ {/* Data Preview */}
+ <div className="bg-muted rounded-xl p-4 mb-5 border border-border">
+ <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">Dados do Contrato</h4>
+ <div className="grid grid-cols-2 gap-3 text-sm">
+ <div>
+ <span className="text-muted-foreground text-xs">Tipo</span>
+ <p className="font-medium text-foreground">{dealDetails?.type === 'SALE' ? 'Venda' : 'Locação'}</p>
+ </div>
+ <div>
+ <span className="text-muted-foreground text-xs">Valor</span>
+ <p className="font-medium text-foreground">
+ {(dealDetails?.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+ </p>
+ </div>
+ <div>
+ <span className="text-muted-foreground text-xs">Comissão</span>
+ <p className="font-medium text-foreground">{dealDetails?.commission || 0}%</p>
+ </div>
+ <div>
+ <span className="text-muted-foreground text-xs">Signatários</span>
+ <p className="font-medium text-foreground">{signers.length} pessoa(s)</p>
+ </div>
+ </div>
+ {signers.length === 0 && (
+ <p className="text-xs text-amber-600 mt-3 flex items-center gap-1">
+ <AlertCircle className="w-3.5 h-3.5" />
+ Adicione pelo menos um signatário antes de gerar o contrato.
+ </p>
+ )}
+ </div>
 
-          {/* Variable Fill Form */}
-          {showVariableForm && (
-            <div className="mb-5 border border-slate-200 rounded-xl bg-white overflow-hidden shadow-sm">
-              <PreviewVariableForm
-                templateVariables={templates.find(t => t.id === selectedTemplateId)?.variables || []}
-                autoFilledData={autoFilledData}
-                onConfirm={handleVariableFormConfirm}
-                onCancel={() => setShowVariableForm(false)}
-              />
-            </div>
-          )}
+ {/* Variable Fill Form */}
+ {showVariableForm && (
+ <div className="mb-5 border border-border rounded-xl bg-card overflow-hidden shadow-sm">
+ <PreviewVariableForm
+ templateVariables={templates.find(t => t.id === selectedTemplateId)?.variables || []}
+ autoFilledData={autoFilledData}
+ onConfirm={handleVariableFormConfirm}
+ onCancel={() => setShowVariableForm(false)}
+ />
+ </div>
+ )}
 
-          {/* Preview / Editor */}
-          {showPreview && previewFile && (
-            <div className={clsx(
-              "flex flex-col bg-white",
-              isFullScreen ? "fixed inset-0 z-50 p-4 bg-slate-100" : "mb-5 border border-slate-200 rounded-xl h-[500px]"
-            )}>
-              <div className="flex justify-between items-center px-4 py-2 border-b border-slate-100 bg-white">
-                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Editor de Contrato</h4>
-                <button
-                  onClick={() => setIsFullScreen(!isFullScreen)}
-                  className="p-1.5 text-slate-500 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
-                >
-                  {isFullScreen ? <><Minimize2 className="w-4 h-4" /> Sair da Tela Cheia</> : <><Maximize2 className="w-4 h-4" /> Tela Cheia</>}
-                </button>
-              </div>
-              <div className={clsx(
-                  "flex-1 overflow-hidden",
-                  isFullScreen ? "flex justify-center bg-[#f3f3f3]" : ""
-              )}>
-                <div className={clsx(
-                    "h-full overflow-y-auto",
-                    isFullScreen ? "w-full max-w-[850px] bg-white shadow-xl" : "w-full"
-                )}>
-                    <div className="min-h-full">
-                        <SuperDocEditor
-                          ref={editorRef}
-                          document={previewFile}
-                          user={{ name: "Admin", email: "admin@suitee.com" }}
-                          isInternal={true}
-                          hideToolbar={false}
-                        />
-                    </div>
-                </div>
-              </div>
-            </div>
-          )}
+ {/* Preview / Editor */}
+ {showPreview && previewFile && (
+ <div className={clsx(
+ "flex flex-col bg-card",
+ isFullScreen ? "fixed inset-0 z-50 p-4 bg-muted" : "mb-5 border border-border rounded-xl h-[500px]"
+ )}>
+ <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
+ <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Editor de Contrato</h4>
+ <button
+ onClick={() => setIsFullScreen(!isFullScreen)}
+ className="p-1.5 text-muted-foreground hover:bg-muted rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
+ >
+ {isFullScreen ? <><Minimize2 className="w-4 h-4" /> Sair da Tela Cheia</> : <><Maximize2 className="w-4 h-4" /> Tela Cheia</>}
+ </button>
+ </div>
+ <div className={clsx(
+ "flex-1 overflow-hidden",
+ isFullScreen ? "flex justify-center bg-[#f3f3f3]" : ""
+ )}>
+ <div className={clsx(
+ "h-full overflow-y-auto",
+ isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full"
+ )}>
+ <div className="min-h-full">
+ <SuperDocEditor
+ ref={editorRef}
+ document={previewFile}
+ user={{ name: "Admin", email: "admin@suitee.com" }}
+ isInternal={true}
+ hideToolbar={false}
+ />
+ </div>
+ </div>
+ </div>
+ </div>
+ )}
 
-          {/* Action Buttons */}
-          <div className="flex gap-3">
-            {!showPreview ? (
-              <button
-                onClick={handlePreviewContract}
-                disabled={templates.length === 0 || signers.length === 0}
-                className="flex-1 py-3 rounded-xl font-bold text-primary-600 bg-primary-50 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary-100 transition-all disabled:opacity-50"
-              >
-                <Eye className="w-4 h-4" /> Pré-visualizar Contrato
-              </button>
-            ) : (
-              <button
-                onClick={handleGenerateContract}
-                disabled={generating}
-                className={clsx(
-                  "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
-                  generating
-                    ? "bg-primary-400 cursor-not-allowed"
-                    : "bg-primary-600 hover:bg-primary-700 active:scale-[0.98]"
-                )}
-              >
-                {generating ? (
-                  <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
-                ) : (
-                  <><FileText className="w-4 h-4" /> Finalizar e Gerar Contrato</>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        /* Contract exists — show status */
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex flex-col sm:flex-row gap-5 items-start">
-            <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileCheck className="w-7 h-7 text-emerald-600" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-3 mb-1">
-                <h3 className="font-bold text-slate-900 text-lg">Minuta Gerada</h3>
-                <span className={clsx("text-xs font-bold px-2.5 py-1 rounded-lg border", STATUS_CONFIG[contract.status]?.color || STATUS_CONFIG.DRAFT.color)}>
-                  {STATUS_CONFIG[contract.status]?.label || contract.status}
-                </span>
-              </div>
-              <p className="text-sm text-slate-500">
-                Contrato gerado em {new Date(contract.created_at).toLocaleDateString('pt-BR')} usando template com dados validados na esteira.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  onClick={() => {
-                    if (!showPreview) {
-                      setIsFullScreen(true);
-                      setShowPreview(true);
-                    } else {
-                      setIsFullScreen(false);
-                      setShowPreview(false);
-                    }
-                  }}
-                  className="text-xs font-bold text-primary-600 bg-primary-50 px-3 py-1.5 rounded-lg hover:bg-primary-100 flex items-center gap-1.5"
-                >
-                  <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
-                </button>
-                <button
-                  onClick={() => {
-                    const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
-                    const url = URL.createObjectURL(file);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = file.name;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200 flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" /> Baixar DOCX
-                </button>
-                {contract.status === 'DRAFT' && (
-                  <button
-                    onClick={async () => {
-                      try {
-                        const updated = await contractService.update(contract.id, {
-                          ...({} as any),
-                        });
-                        // Optimistically set to PENDING_SIGNATURE
-                        setContract({ ...contract, status: ContractStatus.PENDING_SIGNATURE });
-                        toast.success("Contrato enviado para assinatura!");
-                      } catch {
-                        toast.error("Erro ao enviar para assinatura.");
-                      }
-                    }}
-                    className="text-xs font-bold text-white bg-emerald-600 px-3 py-1.5 rounded-lg hover:bg-emerald-700 flex items-center gap-1.5"
-                  >
-                    <Send className="w-3.5 h-3.5" /> Enviar para Assinatura
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+ {/* Action Buttons */}
+ <div className="flex gap-3">
+ {!showPreview ? (
+ <button
+ onClick={handlePreviewContract}
+ disabled={templates.length === 0 || signers.length === 0}
+ className="flex-1 py-3 rounded-xl font-bold text-primary-600 bg-primary-50 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary-100 transition-all disabled:opacity-50"
+ >
+ <Eye className="w-4 h-4" /> Pré-visualizar Contrato
+ </button>
+ ) : (
+ <button
+ onClick={handleGenerateContract}
+ disabled={generating}
+ className={clsx(
+ "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
+ generating
+ ? "bg-primary-400 cursor-not-allowed"
+ : "bg-primary-600 hover:bg-primary-700 active:scale-[0.98]"
+ )}
+ >
+ {generating ? (
+ <><Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...</>
+ ) : (
+ <><FileText className="w-4 h-4" /> Finalizar e Gerar Contrato</>
+ )}
+ </button>
+ )}
+ </div>
+ </div>
+ ) : (
+ /* Contract exists — show status */
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+ <div className="flex flex-col sm:flex-row gap-5 items-start">
+ <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center flex-shrink-0">
+ <FileCheck className="w-7 h-7 text-emerald-600" />
+ </div>
+ <div className="flex-1 min-w-0">
+ <div className="flex items-center gap-3 mb-1">
+ <h3 className="font-bold text-foreground text-lg">Minuta Gerada</h3>
+ <span className={clsx("text-xs font-bold px-2.5 py-1 rounded-lg border", STATUS_CONFIG[contract.status]?.color || STATUS_CONFIG.DRAFT.color)}>
+ {STATUS_CONFIG[contract.status]?.label || contract.status}
+ </span>
+ </div>
+ <p className="text-sm text-muted-foreground">
+ Contrato gerado em {new Date(contract.created_at).toLocaleDateString('pt-BR')} usando template com dados validados na esteira.
+ </p>
+ <div className="mt-3 flex flex-wrap gap-2">
+ <button
+ onClick={() => {
+ if (!showPreview) {
+ setIsFullScreen(true);
+ setShowPreview(true);
+ } else {
+ setIsFullScreen(false);
+ setShowPreview(false);
+ }
+ }}
+ className="text-xs font-bold text-primary-600 bg-primary-50 px-3 py-1.5 rounded-lg hover:bg-primary-100 flex items-center gap-1.5"
+ >
+ <Eye className="w-3.5 h-3.5" /> {showPreview ? 'Ocultar Preview' : 'Revisar Documento'}
+ </button>
+ <button
+ onClick={() => {
+ const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
+ const url = URL.createObjectURL(file);
+ const a = document.createElement('a');
+ a.href = url;
+ a.download = file.name;
+ a.click();
+ URL.revokeObjectURL(url);
+ }}
+ className="text-xs font-bold text-muted-foreground bg-muted px-3 py-1.5 rounded-lg hover:bg-muted flex items-center gap-1.5"
+ >
+ <Download className="w-3.5 h-3.5" /> Baixar DOCX
+ </button>
+ {contract.status === 'DRAFT' && (
+ <button
+ onClick={async () => {
+ try {
+ const updated = await contractService.update(contract.id, {
+ ...({} as any),
+ });
+ // Optimistically set to PENDING_SIGNATURE
+ setContract({ ...contract, status: ContractStatus.PENDING_SIGNATURE });
+ toast.success("Contrato enviado para assinatura!");
+ } catch {
+ toast.error("Erro ao enviar para assinatura.");
+ }
+ }}
+ className="text-xs font-bold text-white bg-emerald-600 px-3 py-1.5 rounded-lg hover:bg-emerald-700 flex items-center gap-1.5"
+ >
+ <Send className="w-3.5 h-3.5" /> Enviar para Assinatura
+ </button>
+ )}
+ </div>
+ </div>
+ </div>
 
-          {/* Contract Preview */}
-          <AnimatePresence>
-            {showPreview && contract.content && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                className={clsx(
-                  "overflow-hidden",
-                  isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-slate-100 p-4" : ""
-                )}
-              >
-                {isFullScreen && (
-                  <div className="flex justify-between items-center px-4 py-2 mb-4 border-b border-slate-200 bg-white rounded-xl shadow-sm">
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Visualização do Contrato</h4>
-                    <button
-                      onClick={() => setIsFullScreen(false)}
-                      className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
-                    >
-                      <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
-                    </button>
-                  </div>
-                )}
-                
-                <div className={clsx(
-                  "flex-1 overflow-hidden",
-                  isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "mt-4 border border-slate-200 rounded-xl h-[500px]"
-                )}>
-                  <div className={clsx(
-                      "h-full overflow-y-auto",
-                      isFullScreen ? "w-full max-w-[850px] bg-white shadow-xl" : "w-full"
-                  )}>
-                    <div className="min-h-full">
-                        <SuperDocEditor
-                          document={base64ToFile(contract.content, 'contrato.docx')}
-                          user={{ name: "Admin", email: "admin@suitee.com" }}
-                          isInternal={true}
-                          hideToolbar={true}
-                        />
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      )}
+ {/* Contract Preview */}
+ <AnimatePresence>
+ {showPreview && contract.content && (
+ <motion.div
+ initial={{ height: 0, opacity: 0 }}
+ animate={{ height: 'auto', opacity: 1 }}
+ exit={{ height: 0, opacity: 0 }}
+ className={clsx(
+ "overflow-hidden",
+ isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-muted p-4" : ""
+ )}
+ >
+ {isFullScreen && (
+ <div className="flex justify-between items-center px-4 py-2 mb-4 border-b border-border bg-card rounded-xl shadow-sm">
+ <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Visualização do Contrato</h4>
+ <button
+ onClick={() => setIsFullScreen(false)}
+ className="p-1.5 text-muted-foreground hover:bg-muted rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
+ >
+ <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+ </button>
+ </div>
+ )}
+ 
+ <div className={clsx(
+ "flex-1 overflow-hidden",
+ isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "mt-4 border border-border rounded-xl h-[500px]"
+ )}>
+ <div className={clsx(
+ "h-full overflow-y-auto",
+ isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full"
+ )}>
+ <div className="min-h-full">
+ <SuperDocEditor
+ document={base64ToFile(contract.content, 'contrato.docx')}
+ user={{ name: "Admin", email: "admin@suitee.com" }}
+ isInternal={true}
+ hideToolbar={true}
+ />
+ </div>
+ </div>
+ </div>
+ </motion.div>
+ )}
+ </AnimatePresence>
+ </div>
+ )}
 
-      {/* Assinatura Eletrônica */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-        <div className="bg-slate-50 border-b border-slate-200 p-4 flex justify-between items-center">
-          <h3 className="font-bold text-slate-900 flex items-center gap-2">
-            <FileSignature className="w-5 h-5 text-primary-600" />
-            Assinatura Eletrônica
-          </h3>
-          <button
-            onClick={() => setIsAdding(!isAdding)}
-            className="text-xs font-bold bg-white border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 flex items-center gap-1"
-          >
-            <Plus className="w-3 h-3" /> Adicionar Assinante
-          </button>
-        </div>
+ {/* Assinatura Eletrônica */}
+ <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
+ <div className="bg-muted border-b border-border p-4 flex justify-between items-center">
+ <h3 className="font-bold text-foreground flex items-center gap-2">
+ <FileSignature className="w-5 h-5 text-primary-600" />
+ Assinatura Eletrônica
+ </h3>
+ <button
+ onClick={() => setIsAdding(!isAdding)}
+ className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1"
+ >
+ <Plus className="w-3 h-3" /> Adicionar Assinante
+ </button>
+ </div>
 
-        {isAdding && (
-          <div className="p-4 bg-slate-100 border-b border-slate-200 animate-in fade-in slide-in-from-top-2">
-            <h4 className="font-bold text-sm text-slate-900 mb-3">Novo Assinante</h4>
+ {isAdding && (
+ <div className="p-4 bg-muted border-b border-border animate-in fade-in slide-in-from-top-2">
+ <h4 className="font-bold text-sm text-foreground mb-3">Novo Assinante</h4>
 
-            {/* Lead/Client Combobox */}
-            <div className="mb-4">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 block">
-                Contato
-              </label>
-              {!manualEntryMode ? (
-                <div className="flex gap-2">
-                  <Popover open={leadComboOpen} onOpenChange={(open) => {
-                    setLeadComboOpen(open);
-                    if (open) {
-                      setSearchLeadTerm('');
-                      setSuggestedLeads([]);
-                    }
-                  }}>
-                    <PopoverTrigger asChild>
-                      <button
-                        role="combobox"
-                        aria-expanded={leadComboOpen}
-                        className="flex-1 flex items-center justify-between px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-[38px]"
-                      >
-                        {selectedLead ? (
-                          <div className="flex items-center gap-2 truncate">
-                            <User className="w-4 h-4 text-slate-400 shrink-0" />
-                            <span className="font-medium text-slate-900 truncate">{selectedLead.name}</span>
-                            <span className="text-xs text-slate-400 truncate">{selectedLead.email}</span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${leadRoleToBadgeColor(selectedLead.role)}`}>
-                              {translateLeadRole(selectedLead.role)}
-                            </span>
-                            {selectedLead.is_client && (
-                              <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold shrink-0">
-                                Cliente
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">Buscar lead ou cliente...</span>
-                        )}
-                        <ChevronsUpDown className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-white border border-slate-200 shadow-xl rounded-lg z-50" align="start">
-                      <Command shouldFilter={false}>
-                        <CommandInput
-                          placeholder="Buscar por nome ou email..."
-                          onValueChange={setSearchLeadTerm}
-                        />
-                        <CommandList>
-                          {searchingLeads && (
-                            <div className="flex items-center justify-center py-4">
-                              <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
-                            </div>
-                          )}
-                          {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && (
-                            <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>
-                          )}
-                          {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length <= 1 && (
-                            <CommandEmpty>Digite para buscar...</CommandEmpty>
-                          )}
-                          {suggestedLeads.length > 0 && (
-                            <CommandGroup heading="Leads / Clientes">
-                              {suggestedLeads.map(lead => (
-                                <CommandItem
-                                  key={lead.id}
-                                  value={lead.id}
-                                  onSelect={() => handleSelectLead(lead)}
-                                  className="flex items-center justify-between cursor-pointer"
-                                >
-                                  <div className="flex items-center gap-2 truncate">
-                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
-                                    <div className="truncate">
-                                      <p className="font-medium text-slate-900 truncate text-sm">{lead.name}</p>
-                                      <p className="text-xs text-slate-500 truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>
-                                      {translateLeadRole(lead.role)}
-                                    </span>
-                                    {lead.is_client && (
-                                      <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">
-                                        Cliente
-                                      </span>
-                                    )}
-                                  </div>
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          )}
-                          <CommandSeparator />
-                          <CommandGroup>
-                            <CommandItem
-                              onSelect={handleEnterManualMode}
-                              className="cursor-pointer text-primary-600"
-                            >
-                              <UserPlus className="w-4 h-4 mr-2" />
-                              <span className="font-medium">Destinatário não cadastrado</span>
-                            </CommandItem>
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
-                  {selectedLead && (
-                    <button
-                      onClick={handleClearSelection}
-                      className="px-2 py-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg transition-colors"
-                      title="Limpar seleção"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
-                    <UserPlus className="w-4 h-4 shrink-0" />
-                    <span>Preenchimento manual — destinatário não cadastrado no sistema.</span>
-                    <button
-                      onClick={() => setManualEntryMode(false)}
-                      className="ml-auto text-amber-600 hover:text-amber-800 font-bold underline whitespace-nowrap"
-                    >
-                      Buscar existente
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      placeholder="Nome do destinatário"
-                      value={name}
-                      onChange={e => setName(e.target.value)}
-                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    />
-                    <input
-                      type="email"
-                      placeholder="Email"
-                      value={email}
-                      onChange={e => setEmail(e.target.value)}
-                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+ {/* Lead/Client Combobox */}
+ <div className="mb-4">
+ <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">
+ Contato
+ </label>
+ {!manualEntryMode ? (
+ <div className="flex gap-2">
+ <Popover open={leadComboOpen} onOpenChange={(open) => {
+ setLeadComboOpen(open);
+ if (open) {
+ setSearchLeadTerm('');
+ setSuggestedLeads([]);
+ }
+ }}>
+ <PopoverTrigger asChild>
+ <button
+ role="combobox"
+ aria-expanded={leadComboOpen}
+ className="flex-1 flex items-center justify-between px-3 py-2 bg-card border border-border rounded-lg text-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-[38px]"
+ >
+ {selectedLead ? (
+ <div className="flex items-center gap-2 truncate">
+ <User className="w-4 h-4 text-muted-foreground shrink-0" />
+ <span className="font-medium text-foreground truncate">{selectedLead.name}</span>
+ <span className="text-xs text-muted-foreground truncate">{selectedLead.email}</span>
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${leadRoleToBadgeColor(selectedLead.role)}`}>
+ {translateLeadRole(selectedLead.role)}
+ </span>
+ {selectedLead.is_client && (
+ <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold shrink-0">
+ Cliente
+ </span>
+ )}
+ </div>
+ ) : (
+ <span className="text-muted-foreground">Buscar lead ou cliente...</span>
+ )}
+ <ChevronsUpDown className="w-4 h-4 text-muted-foreground shrink-0 ml-2" />
+ </button>
+ </PopoverTrigger>
+ <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+ <Command shouldFilter={false}>
+ <CommandInput
+ placeholder="Buscar por nome ou email..."
+ onValueChange={setSearchLeadTerm}
+ />
+ <CommandList>
+ {searchingLeads && (
+ <div className="flex items-center justify-center py-4">
+ <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
+ </div>
+ )}
+ {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && (
+ <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>
+ )}
+ {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length <= 1 && (
+ <CommandEmpty>Digite para buscar...</CommandEmpty>
+ )}
+ {suggestedLeads.length > 0 && (
+ <CommandGroup heading="Leads / Clientes">
+ {suggestedLeads.map(lead => (
+ <CommandItem
+ key={lead.id}
+ value={lead.id}
+ onSelect={() => handleSelectLead(lead)}
+ className="flex items-center justify-between cursor-pointer"
+ >
+ <div className="flex items-center gap-2 truncate">
+ <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
+ <div className="truncate">
+ <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
+ </div>
+ </div>
+ <div className="flex items-center gap-1.5 shrink-0 ml-2">
+ <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>
+ {translateLeadRole(lead.role)}
+ </span>
+ {lead.is_client && (
+ <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">
+ Cliente
+ </span>
+ )}
+ </div>
+ </CommandItem>
+ ))}
+ </CommandGroup>
+ )}
+ <CommandSeparator />
+ <CommandGroup>
+ <CommandItem
+ onSelect={handleEnterManualMode}
+ className="cursor-pointer text-primary-600"
+ >
+ <UserPlus className="w-4 h-4 mr-2" />
+ <span className="font-medium">Destinatário não cadastrado</span>
+ </CommandItem>
+ </CommandGroup>
+ </CommandList>
+ </Command>
+ </PopoverContent>
+ </Popover>
+ {selectedLead && (
+ <button
+ onClick={handleClearSelection}
+ className="px-2 py-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+ title="Limpar seleção"
+ >
+ <X className="w-4 h-4" />
+ </button>
+ )}
+ </div>
+ ) : (
+ <div className="space-y-3">
+ <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+ <UserPlus className="w-4 h-4 shrink-0" />
+ <span>Preenchimento manual — destinatário não cadastrado no sistema.</span>
+ <button
+ onClick={() => setManualEntryMode(false)}
+ className="ml-auto text-amber-600 hover:text-amber-800 font-bold underline whitespace-nowrap"
+ >
+ Buscar existente
+ </button>
+ </div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+ <input
+ type="text"
+ placeholder="Nome do destinatário"
+ value={name}
+ onChange={e => setName(e.target.value)}
+ className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ />
+ <input
+ type="email"
+ placeholder="Email"
+ value={email}
+ onChange={e => setEmail(e.target.value)}
+ className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ />
+ </div>
+ </div>
+ )}
+ </div>
 
-            {/* Role selector */}
-            <div className="mb-4">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 block">
-                Papel na assinatura
-              </label>
-              <select
-                value={role}
-                onChange={e => setRole(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
-              >
-                {dealDetails?.type === 'SALE' ? (
-                  <>
-                    <option value="comprador">Comprador</option>
-                    <option value="vendedor">Vendedor</option>
-                    <option value="avalista">Avalista</option>
-                    <option value="testemunha">Testemunha</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="inquilino">Inquilino</option>
-                    <option value="proprietario">Proprietário</option>
-                    <option value="fiador">Fiador</option>
-                    <option value="locador">Locador</option>
-                    <option value="locatario">Locatário</option>
-                    <option value="testemunha">Testemunha</option>
-                  </>
-                )}
-              </select>
-            </div>
+ {/* Role selector */}
+ <div className="mb-4">
+ <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">
+ Papel na assinatura
+ </label>
+ <select
+ value={role}
+ onChange={e => setRole(e.target.value)}
+ className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+ >
+ {dealDetails?.type === 'SALE' ? (
+ <>
+ <option value="comprador">Comprador</option>
+ <option value="vendedor">Vendedor</option>
+ <option value="avalista">Avalista</option>
+ <option value="testemunha">Testemunha</option>
+ </>
+ ) : (
+ <>
+ <option value="inquilino">Inquilino</option>
+ <option value="proprietario">Proprietário</option>
+ <option value="fiador">Fiador</option>
+ <option value="locador">Locador</option>
+ <option value="locatario">Locatário</option>
+ <option value="testemunha">Testemunha</option>
+ </>
+ )}
+ </select>
+ </div>
 
-            {/* Selected lead info summary */}
-            {selectedLead && !manualEntryMode && (
-              <div className="mb-4 px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-lg text-sm text-slate-700">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 text-primary-600" />
-                  </div>
-                  <div className="truncate">
-                    <p className="font-medium text-slate-900">{selectedLead.name}</p>
-                    <p className="text-xs text-slate-500">{selectedLead.email}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</p>
-                  </div>
-                </div>
-              </div>
-            )}
+ {/* Selected lead info summary */}
+ {selectedLead && !manualEntryMode && (
+ <div className="mb-4 px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-lg text-sm text-foreground">
+ <div className="flex items-center gap-3">
+ <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center shrink-0">
+ <User className="w-4 h-4 text-primary-600" />
+ </div>
+ <div className="truncate">
+ <p className="font-medium text-foreground">{selectedLead.name}</p>
+ <p className="text-xs text-muted-foreground">{selectedLead.email}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</p>
+ </div>
+ </div>
+ </div>
+ )}
 
-            <div className="flex gap-2 pt-1 justify-end">
-              <button onClick={() => { setIsAdding(false); setManualEntryMode(false); setSelectedLead(null); setSuggestedLeads([]); }} className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg">Cancelar</button>
-              <button onClick={handleAddSigner} disabled={!name || !email} className={clsx("px-3 py-1.5 text-xs font-bold text-white rounded-lg", name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-slate-300 cursor-not-allowed")}>Adicionar</button>
-            </div>
-          </div>
-        )}
+ <div className="flex gap-2 pt-1 justify-end">
+ <button onClick={() => { setIsAdding(false); setManualEntryMode(false); setSelectedLead(null); setSuggestedLeads([]); }} className="px-3 py-1.5 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">Cancelar</button>
+ <button onClick={handleAddSigner} disabled={!name || !email} className={clsx("px-3 py-1.5 text-xs font-bold text-white rounded-lg", name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-slate-300 cursor-not-allowed")}>Adicionar</button>
+ </div>
+ </div>
+ )}
 
-        <div className="p-5">
-          <div className="space-y-4 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 before:to-transparent">
-            {signers.map((signer, i) => (
-              <div key={i} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                <div className={clsx(
-                  "flex items-center justify-center w-10 h-10 rounded-full border-4 border-white shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10",
-                  signer.status === 'SIGNED' ? "bg-emerald-100 text-emerald-600" : "bg-amber-100 text-amber-600"
-                )}>
-                  {signer.status === 'SIGNED' ? <CheckCircle2 className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
-                </div>
-                <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                  <div className="flex items-center justify-between space-x-2 mb-1">
-                    <div className="font-bold text-slate-900">{signer.role}</div>
-                    <time className={clsx("text-xs font-bold px-2 py-0.5 rounded", signer.status === 'SIGNED' ? "text-emerald-600 bg-emerald-50" : "text-amber-600 bg-amber-50")}>
-                      {signer.status === 'SIGNED' ? 'Assinado' : 'Pendente'}
-                    </time>
-                  </div>
-                  <div className="text-sm text-slate-500">{signer.name} ({signer.email})</div>
-                  {signer.status === 'PENDING' && (
-                    <div className="mt-2">
-                      <button className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded hover:bg-primary-100">Reenviar link</button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
+ <div className="p-5">
+ <div className="space-y-4 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 before:to-transparent">
+ {signers.map((signer, i) => (
+ <div key={i} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
+ <div className={clsx(
+ "flex items-center justify-center w-10 h-10 rounded-full border-4 border-white shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10",
+ signer.status === 'SIGNED' ? "bg-emerald-100 text-emerald-600" : "bg-amber-100 text-amber-600"
+ )}>
+ {signer.status === 'SIGNED' ? <CheckCircle2 className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+ </div>
+ <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-xl border border-border bg-card shadow-sm">
+ <div className="flex items-center justify-between space-x-2 mb-1">
+ <div className="font-bold text-foreground">{signer.role}</div>
+ <time className={clsx("text-xs font-bold px-2 py-0.5 rounded", signer.status === 'SIGNED' ? "text-emerald-600 bg-emerald-50" : "text-amber-600 bg-amber-50")}>
+ {signer.status === 'SIGNED' ? 'Assinado' : 'Pendente'}
+ </time>
+ </div>
+ <div className="text-sm text-muted-foreground">{signer.name} ({signer.email})</div>
+ {signer.status === 'PENDING' && (
+ <div className="mt-2">
+ <button className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded hover:bg-primary-100">Reenviar link</button>
+ </div>
+ )}
+ </div>
+ </div>
+ ))}
 
-            {signers.length === 0 && (
-              <div className="text-center py-4 text-slate-500 text-sm">Nenhum assinante adicionado.</div>
-            )}
-          </div>
-        </div>
-      </div>
+ {signers.length === 0 && (
+ <div className="text-center py-4 text-muted-foreground text-sm">Nenhum assinante adicionado.</div>
+ )}
+ </div>
+ </div>
+ </div>
 
-      {/* Cofre and Gatilhos */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center gap-4">
-          <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center">
-            <Lock className="w-6 h-6 text-primary-300" />
-          </div>
-          <div>
-            <h4 className="font-bold">Cofre Digital</h4>
-            <p className="text-xs text-slate-400 mt-0.5">Criptografia AES-256 ativa.</p>
-          </div>
-        </div>
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 flex items-center gap-4 shadow-sm">
-          <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6 text-emerald-600" />
-          </div>
-          <div>
-            <h4 className="font-bold text-slate-900">Gatilhos Pós-Assinatura</h4>
-            <p className="text-xs text-slate-500 mt-0.5">Financeiro e chaves configurados.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+ {/* Cofre and Gatilhos */}
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+ <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center gap-4">
+ <div className="w-12 h-12 bg-card/10 rounded-full flex items-center justify-center">
+ <Lock className="w-6 h-6 text-primary-300" />
+ </div>
+ <div>
+ <h4 className="font-bold">Cofre Digital</h4>
+ <p className="text-xs text-muted-foreground mt-0.5">Criptografia AES-256 ativa.</p>
+ </div>
+ </div>
+ <div className="bg-card rounded-2xl p-5 border border-border flex items-center gap-4 shadow-sm">
+ <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center">
+ <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+ </div>
+ <div>
+ <h4 className="font-bold text-foreground">Gatilhos Pós-Assinatura</h4>
+ <p className="text-xs text-muted-foreground mt-0.5">Financeiro e chaves configurados.</p>
+ </div>
+ </div>
+ </div>
+ </div>
+ );
 }
