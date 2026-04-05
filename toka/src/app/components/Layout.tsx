@@ -38,6 +38,7 @@ import { useAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { CompanyLogo } from "./CompanyLogo";
 import { UserAvatar } from "./UserAvatar";
+import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip";
 
 export const getMediaUrl = (url: string | null | undefined) => {
   if (!url) return "";
@@ -294,21 +295,29 @@ export function Layout() {
           </div>
 
           <div className="flex items-center gap-4">
-            <button
-              onClick={toggleFocusMode}
-              title="Modo Foco"
-              className={clsx(
-                "relative p-2 rounded-full transition-colors",
-                focusMode
-                  ? "bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400"
-                  : resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
-              )}
-            >
-              {focusMode
-                ? <Focus className="w-5 h-5" />
-                : <Focus className="w-5 h-5 opacity-40" />
-              }
-            </button>
+            <TooltipProvider delayDuration={200}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={toggleFocusMode}
+                    className={clsx(
+                      "relative p-2 rounded-full transition-colors",
+                      focusMode
+                        ? "bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400"
+                        : resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
+                    )}
+                  >
+                    {focusMode
+                      ? <Focus className="w-5 h-5" />
+                      : <Focus className="w-5 h-5 opacity-40" />
+                    }
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" sideOffset={8}>
+                  {focusMode ? 'Desativar Modo Foco' : 'Ativar Modo Foco'}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
             <button className={clsx(
               "relative p-2 rounded-full transition-colors",
               resolvedMode === "dark" ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-slate-100"
