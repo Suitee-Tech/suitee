@@ -18,12 +18,12 @@ const (
 )
 
 type Account struct {
-	ID         string           `json:"id" bson:"_id,omitempty"`
-	Type       AccountType      `json:"type" bson:"type" validate:"required,oneof=individual company"`
-	Individual *user.User       `json:"individual,omitempty" bson:"individual,omitempty" validate:"required_if=Type individual"`
-	Company    *company.Company `json:"company,omitempty" bson:"company,omitempty" validate:"required_if=Type company"`
-	CreatedAt  time.Time        `json:"created_at" bson:"created_at"`
-	UpdatedAt  time.Time        `json:"updated_at" bson:"updated_at"`
+	ID         string           `bson:"_id,omitempty"`
+	Type       AccountType      `bson:"type" validate:"required,oneof=individual company"`
+	Individual *user.User       `bson:"individual,omitempty" validate:"required_if=Type individual"`
+	Company    *company.Company `bson:"company,omitempty" validate:"required_if=Type company"`
+	CreatedAt  time.Time        `bson:"created_at"`
+	UpdatedAt  time.Time        `bson:"updated_at"`
 }
 
 func (a *Account) Validate() error {

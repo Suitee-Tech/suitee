@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-auth/internal/api/v1/dto"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
@@ -131,7 +132,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "User info retrieved successfully", userAcc.Individual)
+	response.Success(c, "User info retrieved successfully", dto.MapUserToDTO(userAcc.Individual))
 }
 
 // CreateCompany godoc
@@ -175,7 +176,7 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 		return
 	}
 
-	response.Created(c, "Company created successfully", account)
+	response.Created(c, "Company created successfully", dto.MapAccountToDTO(account))
 }
 
 // GetCompany godoc
@@ -210,7 +211,7 @@ func (h *AuthHandler) GetCompany(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Company retrieved successfully", compAcc)
+	response.Success(c, "Company retrieved successfully", dto.MapAccountToDTO(compAcc))
 }
 
 // UpdateCompany godoc
@@ -221,7 +222,7 @@ func (h *AuthHandler) GetCompany(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Company ID"
-// @Param        request body company.Company true "Update Company Request"
+// @Param        request body dto.UpdateCompanyRequest true "Update Company Request"
 // @Success      200  {object}  response.Response
 // @Failure      400  {object}  response.Response
 // @Failure      401  {object}  response.Response
@@ -230,7 +231,7 @@ func (h *AuthHandler) GetCompany(c *gin.Context) {
 func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 	companyID := c.Param("id")
 
-	var req company.Company
+	var req dto.UpdateCompanyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -241,7 +242,25 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.UpdateCompanyAccount(c.Request.Context(), companyID, &req); err != nil {
+	comp := company.Company{
+		Name:      req.Name,
+		LegalName: req.LegalName,
+		TaxID:     req.TaxID,
+		Email:     req.Email,
+		Phone:     req.Phone,
+		Type:      req.Type,
+		Address: company.Address{
+			Street:     req.Address.Street,
+			Number:     req.Address.Number,
+			Complement: req.Address.Complement,
+			District:   req.Address.District,
+			City:       req.Address.City,
+			State:      req.Address.State,
+			ZipCode:    req.Address.ZipCode,
+		},
+	}
+
+	if err := h.authService.UpdateCompanyAccount(c.Request.Context(), companyID, &comp); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -288,7 +307,7 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 		return
 	}
 
-	response.Created(c, "User added to company successfully", userAcc)
+	response.Created(c, "User added to company successfully", dto.MapAccountToDTO(userAcc))
 }
 
 // ListCompanies godoc
@@ -315,7 +334,7 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Companies retrieved successfully", companies)
+	response.Success(c, "Companies retrieved successfully", dto.MapAccountsToDTO(companies))
 }
 
 // SwitchContext godoc
