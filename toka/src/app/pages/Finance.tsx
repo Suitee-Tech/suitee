@@ -485,50 +485,83 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
-        {/* Tab Flow Description */}
-        <div className="bg-primary-50/50 border border-primary-200 rounded-2xl p-5 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-2.5 bg-primary-100 rounded-xl shrink-0">
-              <DollarSign className="w-5 h-5 text-primary-600" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 mb-1">Fluxo de Lançamentos</h3>
-              <p className="text-sm text-slate-600">
-                1. Selecione a origem (Venda ou Locação) e o contrato. <br/>
-                2. Gere recebimentos ou configure o comissionamento. <br/>
-                3. Adicione corretores e participantes para distribuir a comissão.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 className="text-2xl font-bold text-slate-900">Lancamentos e Comissoes</h2>
-              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-full border border-slate-200">{transactions.length} lancamentos</span>
-            </div>
-            <p className="text-sm text-slate-500 mt-1">Gere recebimentos de contratos e distribua comissionamentos</p>
-          </div>
-        </div>
-
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {summaryStats.map((stat, i) => (
-            <div key={i} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className={clsx("w-10 h-10 rounded-xl flex items-center justify-center", stat.iconBg)}>
-                  <stat.icon className={clsx("w-5 h-5", stat.iconColor)} />
-                </div>
-                <div>
-                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{stat.label}</p>
-                  <p className="text-xl font-bold text-slate-900 mt-0.5">{stat.value}</p>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              {/* Tab Flow Description */}
+              <div className="bg-primary-50/50 border border-primary-200 rounded-2xl p-5">
+                <div className="flex items-start gap-4">
+                  <div className="p-2.5 bg-primary-100 rounded-xl shrink-0">
+                    <DollarSign className="w-5 h-5 text-primary-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 mb-1">Fluxo de Lançamentos</h3>
+                    <p className="text-sm text-slate-600">
+                      1. Selecione a origem (Venda ou Locação) e o contrato. <br/>
+                      2. Gere recebimentos ou configure o comissionamento. <br/>
+                      3. Adicione corretores e participantes para distribuir a comissão.
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Header */}
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-2xl font-bold text-slate-900">Lancamentos e Comissoes</h2>
+                    <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-full border border-slate-200">{transactions.length} lancamentos</span>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1">Gere recebimentos de contratos e distribua comissionamentos</p>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Stats Cards */}
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                {summaryStats.map((stat, i) => (
+                  <div key={i} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <div className={clsx("w-10 h-10 rounded-xl flex items-center justify-center", stat.iconBg)}>
+                        <stat.icon className={clsx("w-5 h-5", stat.iconColor)} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{stat.label}</p>
+                        <p className="text-xl font-bold text-slate-900 mt-0.5">{stat.value}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Form Card */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1344,91 +1377,113 @@ export function Finance() {
 
     return (
       <div className="space-y-8 animate-in fade-in duration-300">
-        {/* Tab Flow Description */}
-        <div className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-5 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-2.5 bg-indigo-100 rounded-xl shrink-0">
-              <CreditCard className="w-5 h-5 text-indigo-600" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 mb-1">Gestão de Cobranças</h3>
-              <p className="text-sm text-slate-600">
-                Acompanhe e gerencie todos os recebimentos. Crie novas cobranças manuais para inquilinos,<br/>
-                monitore os pagamentos e registre a confirmação do valor recebido.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900">Cobranças e Transações</h2>
-            <p className="text-sm text-slate-500 mt-1">Visão geral do faturamento, incluindo cobranças de manutenções</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => setExportConfig({
-                title: "Relatorio de Cobrancas e Transacoes",
-                subtitle: "Modulo Financeiro - suitee",
-                filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutencoes'].filter(Boolean).join(' | ') || undefined,
-                columns: [
-                  { key: 'id', label: 'ID' },
-                  { key: 'pessoa', label: 'Pessoa / Contrato' },
-                  { key: 'imovel', label: 'Imovel' },
-                  { key: 'categoria', label: 'Categoria' },
-                  { key: 'desc', label: 'Descricao' },
-                  { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
-                  { key: 'data', label: 'Data' },
-                  { key: 'status', label: 'Status' },
-                ],
-                data: filteredList,
-                dateKey: 'data',
-                summaryRows: [
-                  { label: 'Total', value: formatCurrency(allTotal) },
-                  { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
-                  { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
-                  { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
-                ],
-                recalcSummary: (d) => {
-                  const paid = d.filter(t => t.status === 'Pago' || t.status === 'Concluído').reduce((a: number, c: any) => a + c.valor, 0);
-                  const pending = d.filter(t => t.status === 'Pendente').reduce((a: number, c: any) => a + c.valor, 0);
-                  const late = d.filter(t => t.status === 'Em Atraso').reduce((a: number, c: any) => a + c.valor, 0);
-                  return [
-                    { label: 'Total', value: formatCurrency(paid + pending + late) },
-                    { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
-                    { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
-                    { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
-                  ];
-                },
-              })}
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
             >
-              <Download className="w-4 h-4" /> Exportar
-            </button>
-            <button
-              onClick={() => { setAuditEntityId('__all__'); setAuditEntityLabel('Todas as Transacoes'); }}
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
-            >
-              <History className="w-4 h-4" /> Historico
-            </button>
-            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm">
-              <Settings className="w-4 h-4" /> Régua
-            </button>
-            <button
-              onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
-              className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
-            >
-              <Plus className="w-4 h-4" /> Nova Cobrança
-            </button>
-          </div>
-        </div>
+              {/* Tab Flow Description */}
+              <div className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-5">
+                <div className="flex items-start gap-4">
+                  <div className="p-2.5 bg-indigo-100 rounded-xl shrink-0">
+                    <CreditCard className="w-5 h-5 text-indigo-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 mb-1">Gestão de Cobranças</h3>
+                    <p className="text-sm text-slate-600">
+                      Acompanhe e gerencie todos os recebimentos. Crie novas cobranças manuais para inquilinos,<br/>
+                      monitore os pagamentos e registre a confirmação do valor recebido.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {!focusMode && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900">Cobranças e Transações</h2>
+                  <p className="text-sm text-slate-500 mt-1">Visão geral do faturamento, incluindo cobranças de manutenções</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    onClick={() => setExportConfig({
+                      title: "Relatorio de Cobrancas e Transacoes",
+                      subtitle: "Modulo Financeiro - suitee",
+                      filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutencoes'].filter(Boolean).join(' | ') || undefined,
+                      columns: [
+                        { key: 'id', label: 'ID' },
+                        { key: 'pessoa', label: 'Pessoa / Contrato' },
+                        { key: 'imovel', label: 'Imovel' },
+                        { key: 'categoria', label: 'Categoria' },
+                        { key: 'desc', label: 'Descricao' },
+                        { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
+                        { key: 'data', label: 'Data' },
+                        { key: 'status', label: 'Status' },
+                      ],
+                      data: filteredList,
+                      dateKey: 'data',
+                      summaryRows: [
+                        { label: 'Total', value: formatCurrency(allTotal) },
+                        { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
+                        { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
+                        { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
+                      ],
+                      recalcSummary: (d) => {
+                        const paid = d.filter(t => t.status === 'Pago' || t.status === 'Concluído').reduce((a: number, c: any) => a + c.valor, 0);
+                        const pending = d.filter(t => t.status === 'Pendente').reduce((a: number, c: any) => a + c.valor, 0);
+                        const late = d.filter(t => t.status === 'Em Atraso').reduce((a: number, c: any) => a + c.valor, 0);
+                        return [
+                          { label: 'Total', value: formatCurrency(paid + pending + late) },
+                          { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
+                          { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
+                          { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
+                        ];
+                      },
+                    })}
+                    className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+                  >
+                    <Download className="w-4 h-4" /> Exportar
+                  </button>
+                  <button
+                    onClick={() => { setAuditEntityId('__all__'); setAuditEntityLabel('Todas as Transacoes'); }}
+                    className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+                  >
+                    <History className="w-4 h-4" /> Historico
+                  </button>
+                  <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm">
+                    <Settings className="w-4 h-4" /> Régua
+                  </button>
+                  <button
+                    onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
+                    className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
+                  >
+                    <Plus className="w-4 h-4" /> Nova Cobrança
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
             >
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -1699,102 +1754,124 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
-        {/* Tab Flow Description */}
-        <div className="bg-rose-50/50 border border-rose-200 rounded-2xl p-5 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-2.5 bg-rose-100 rounded-xl shrink-0">
-              <Hand className="w-5 h-5 text-rose-600" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 mb-1">Controle de Repasses</h3>
-              <p className="text-sm text-slate-600">
-                Gerencie repasses aos proprietários de imóveis e parceiros.<br/>
-                Agende novos repasses com descontos de taxa administrativa e IRRF aplicados automaticamente.
-              </p>
-            </div>
-          </div>
-        </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              {/* Tab Flow Description */}
+              <div className="bg-rose-50/50 border border-rose-200 rounded-2xl p-5">
+                <div className="flex items-start gap-4">
+                  <div className="p-2.5 bg-rose-100 rounded-xl shrink-0">
+                    <Hand className="w-5 h-5 text-rose-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 mb-1">Controle de Repasses</h3>
+                    <p className="text-sm text-slate-600">
+                      Gerencie repasses aos proprietários de imóveis e parceiros.<br/>
+                      Agende novos repasses com descontos de taxa administrativa e IRRF aplicados automaticamente.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 className="text-2xl font-bold text-slate-900">Repasses</h2>
-              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-full border border-slate-200">{repassesList.length} repasses</span>
-            </div>
-            <p className="text-sm text-slate-500 mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setExportConfig({
-                title: "Relatorio de Repasses",
-                subtitle: "Repasses aos proprietarios - suitee",
-                filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
-                columns: [
-                  { key: 'id', label: 'Codigo' },
-                  { key: 'prop', label: 'Beneficiario' },
-                  { key: 'imovel', label: 'Origem' },
-                  { key: 'periodo', label: 'Referencia' },
-                  { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
-                  { key: 'taxa', label: 'Deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
-                  { key: 'liquido', label: 'Valor Liquido', align: 'right', format: (v: number) => formatCurrency(v) },
-                  { key: 'data', label: 'Data Repasse' },
-                  { key: 'status', label: 'Status' },
-                ],
-                data: filteredRepasses,
-                dateKey: 'sortDate',
-                summaryRows: [
-                  { label: 'Total Repasses', value: String(filteredRepasses.length) },
-                  { label: 'Valor Bruto Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.aluguel, 0)) },
-                  { label: 'Total Deducoes', value: `-${formatCurrency(filteredRepasses.reduce((a, r) => a + r.taxa, 0))}`, color: '#e11d48' },
-                  { label: 'Liquido Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.liquido, 0)), color: '#059669' },
-                ],
-                recalcSummary: (d) => [
-                  { label: 'Total Repasses', value: String(d.length) },
-                  { label: 'Valor Bruto Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.aluguel, 0)) },
-                  { label: 'Total Deducoes', value: `-${formatCurrency(d.reduce((a: number, r: any) => a + r.taxa, 0))}`, color: '#e11d48' },
-                  { label: 'Liquido Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
-                ],
-              })}
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
             >
-              <Download className="w-4 h-4" /> Exportar
-            </button>
-            <button
-              onClick={() => {
-                const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
-                if (pendingTransfers.length === 0) {
-                  toast.info('Nenhum repasse pendente para processar automaticamente.');
-                  return;
-                }
-                openConfirm({
-                  title: 'Processar Repasses Automáticos',
-                  description: `Deseja aprovar e processar ${pendingTransfers.length} repasse(s) pendente(s)?`,
-                  confirmLabel: 'Processar Todos',
-                  variant: 'warning',
-                  doubleConfirm: true,
-                  doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
-                  onConfirm: async () => {
-                    closeConfirm();
-                    let ok = 0;
-                    for (const tr of pendingTransfers) {
-                      try { await processTransfer(tr.id); ok++; } catch { }
-                    }
-                    toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
-                  },
-                });
-              }}
-              className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
-            >
-              Processar Repasses Automáticos
-            </button>
-            <button
-              onClick={() => { setNovoRepasseForm({}); setShowNovoRepasse(true); }}
-              className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
-            >
-              <Plus className="w-4 h-4" /> Novo Repasse
-            </button>
-          </div>
-        </div>
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-2xl font-bold text-slate-900">Repasses</h2>
+                    <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-full border border-slate-200">{repassesList.length} repasses</span>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setExportConfig({
+                      title: "Relatorio de Repasses",
+                      subtitle: "Repasses aos proprietarios - suitee",
+                      filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
+                      columns: [
+                        { key: 'id', label: 'Codigo' },
+                        { key: 'prop', label: 'Beneficiario' },
+                        { key: 'imovel', label: 'Origem' },
+                        { key: 'periodo', label: 'Referencia' },
+                        { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
+                        { key: 'taxa', label: 'Deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
+                        { key: 'liquido', label: 'Valor Liquido', align: 'right', format: (v: number) => formatCurrency(v) },
+                        { key: 'data', label: 'Data Repasse' },
+                        { key: 'status', label: 'Status' },
+                      ],
+                      data: filteredRepasses,
+                      dateKey: 'sortDate',
+                      summaryRows: [
+                        { label: 'Total Repasses', value: String(filteredRepasses.length) },
+                        { label: 'Valor Bruto Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.aluguel, 0)) },
+                        { label: 'Total Deducoes', value: `-${formatCurrency(filteredRepasses.reduce((a, r) => a + r.taxa, 0))}`, color: '#e11d48' },
+                        { label: 'Liquido Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.liquido, 0)), color: '#059669' },
+                      ],
+                      recalcSummary: (d) => [
+                        { label: 'Total Repasses', value: String(d.length) },
+                        { label: 'Valor Bruto Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.aluguel, 0)) },
+                        { label: 'Total Deducoes', value: `-${formatCurrency(d.reduce((a: number, r: any) => a + r.taxa, 0))}`, color: '#e11d48' },
+                        { label: 'Liquido Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
+                      ],
+                    })}
+                    className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+                  >
+                    <Download className="w-4 h-4" /> Exportar
+                  </button>
+                  <button
+                    onClick={() => {
+                      const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
+                      if (pendingTransfers.length === 0) {
+                        toast.info('Nenhum repasse pendente para processar automaticamente.');
+                        return;
+                      }
+                      openConfirm({
+                        title: 'Processar Repasses Automáticos',
+                        description: `Deseja aprovar e processar ${pendingTransfers.length} repasse(s) pendente(s)?`,
+                        confirmLabel: 'Processar Todos',
+                        variant: 'warning',
+                        doubleConfirm: true,
+                        doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
+                        onConfirm: async () => {
+                          closeConfirm();
+                          let ok = 0;
+                          for (const tr of pendingTransfers) {
+                            try { await processTransfer(tr.id); ok++; } catch { }
+                          }
+                          toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
+                        },
+                      });
+                    }}
+                    className="px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+                  >
+                    Processar Repasses Automáticos
+                  </button>
+                  <button
+                    onClick={() => { setNovoRepasseForm({}); setShowNovoRepasse(true); }}
+                    className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" /> Novo Repasse
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-4 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
@@ -2032,76 +2109,109 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
-        {/* Tab Flow Description */}
-        <div className="bg-sky-50/50 border border-sky-200 rounded-2xl p-5 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
-              <Zap className="w-5 h-5 text-sky-600" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 mb-1">Contas de Consumo</h3>
-              <p className="text-sm text-slate-600">
-                Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
-                Aqui você acompanha quais contas são pagas automaticamente e quais requerem pagamento manual.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 className="text-2xl font-bold text-slate-900">Gestão de Contas</h2>
-              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-full border border-slate-200">{dynamicContas.length} contas configuradas</span>
-            </div>
-            <p className="text-sm text-slate-500 mt-1">Gerencie pagamentos realizados e contas configuradas dos contratos de locação</p>
-          </div>
-          <button
-            onClick={() => {
-              const filteredContas = dynamicContas.filter(item => {
-                if (!contasSearch) return true;
-                const q = contasSearch.toLowerCase();
-                return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
-              });
-              setExportConfig({
-                title: "Relatorio de Contas de Consumo",
-                subtitle: "Contas configuradas por imovel - suitee",
-                filterDescription: contasSearch ? `Busca: "${contasSearch}"` : undefined,
-                columns: [
-                  { key: 'imovel', label: 'Imovel' },
-                  { key: 'inquilino', label: 'Inquilino' },
-                  { key: 'tipo', label: 'Tipo de Conta' },
-                  { key: 'valor', label: 'Valor Estimado', align: 'right', format: (v: number) => formatCurrency(v) },
-                  { key: 'status', label: 'Status' },
-                ],
-                data: filteredContas,
-                summaryRows: [
-                  { label: 'Total Estimado', value: formatCurrency(filteredContas.reduce((a, c) => a + c.valor, 0)) },
-                  { label: 'Automaticas', value: String(filteredContas.filter(c => c.status === 'Automático').length) },
-                  { label: 'Manuais', value: String(filteredContas.filter(c => c.status === 'Manual').length) },
-                ],
-              });
-            }}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
-          >
-            <Download className="w-4 h-4" /> Exportar
-          </button>
-        </div>
-
-        <div className="flex bg-slate-100/50 p-1 rounded-xl w-fit border border-slate-200">
-          <button onClick={() => toast.info('Em breve: Visualização de contas pagas.')} className="px-6 py-2 text-sm font-bold rounded-lg text-slate-500 hover:text-slate-700 transition-colors">Contas Pagas</button>
-          <button className="px-6 py-2 text-sm font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-colors">Contas Configuradas</button>
-        </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              {/* Tab Flow Description */}
+              <div className="bg-sky-50/50 border border-sky-200 rounded-2xl p-5">
+                <div className="flex items-start gap-4">
+                  <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
+                    <Zap className="w-5 h-5 text-sky-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 mb-1">Contas de Consumo</h3>
+                    <p className="text-sm text-slate-600">
+                      Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
+                      Aqui você acompanha quais contas são pagas automaticamente e quais requerem pagamento manual.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {!focusMode && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-2xl font-bold text-slate-900">Gestão de Contas</h2>
+                    <span className="px-2.5 py-0.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-full border border-slate-200">{dynamicContas.length} contas configuradas</span>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1">Gerencie pagamentos realizados e contas configuradas dos contratos de locação</p>
+                </div>
+                <button
+                  onClick={() => {
+                    const filteredContas = dynamicContas.filter(item => {
+                      if (!contasSearch) return true;
+                      const q = contasSearch.toLowerCase();
+                      return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
+                    });
+                    setExportConfig({
+                      title: "Relatorio de Contas de Consumo",
+                      subtitle: "Contas configuradas por imovel - suitee",
+                      filterDescription: contasSearch ? `Busca: "${contasSearch}"` : undefined,
+                      columns: [
+                        { key: 'imovel', label: 'Imovel' },
+                        { key: 'inquilino', label: 'Inquilino' },
+                        { key: 'tipo', label: 'Tipo de Conta' },
+                        { key: 'valor', label: 'Valor Estimado', align: 'right', format: (v: number) => formatCurrency(v) },
+                        { key: 'status', label: 'Status' },
+                      ],
+                      data: filteredContas,
+                      summaryRows: [
+                        { label: 'Total Estimado', value: formatCurrency(filteredContas.reduce((a, c) => a + c.valor, 0)) },
+                        { label: 'Automaticas', value: String(filteredContas.filter(c => c.status === 'Automático').length) },
+                        { label: 'Manuais', value: String(filteredContas.filter(c => c.status === 'Manual').length) },
+                      ],
+                    });
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+                >
+                  <Download className="w-4 h-4" /> Exportar
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="flex bg-slate-100/50 p-1 rounded-xl w-fit border border-slate-200 mb-6">
+                <button onClick={() => toast.info('Em breve: Visualização de contas pagas.')} className="px-6 py-2 text-sm font-bold rounded-lg text-slate-500 hover:text-slate-700 transition-colors">Contas Pagas</button>
+                <button className="px-6 py-2 text-sm font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-colors">Contas Configuradas</button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
                 {dynamicStatsContas.map((stat, idx) => (
                   <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
                     <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center border border-slate-100", stat.bgClass)}>
@@ -2258,73 +2368,98 @@ export function Finance() {
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
-        {/* Tab Flow Description */}
-        <div className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-5 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-2.5 bg-emerald-100 rounded-xl shrink-0">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 mb-1">Conciliação Bancária</h3>
-              <p className="text-sm text-slate-600">
-                Cruze as informações de cobranças pagas e repasses efetivados com o extrato da conta.<br/>
-                Identifique divergências (como pagamentos em atraso ou diferenças de valor) e marque como conciliado.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <h2 className="text-2xl font-bold text-slate-900">Conciliação</h2>
-          <button
-            onClick={() => {
-              const filteredConciliacao = conciliacaoItems.filter(item => {
-                const matchesSearch = !conciliacaoSearch ||
-                  item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
-                  item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
-                const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
-                return matchesSearch && matchesStatus;
-              });
-              setExportConfig({
-                title: "Relatorio de Conciliacao Bancaria",
-                subtitle: "Movimentacoes conciliadas e pendentes - suitee",
-                filterDescription: [conciliacaoSearch && `Busca: "${conciliacaoSearch}"`, conciliacaoStatusFilter !== 'Todos' && `Status: ${conciliacaoStatusFilter}`].filter(Boolean).join(' | ') || undefined,
-                columns: [
-                  { key: 'data', label: 'Data' },
-                  { key: 'tipo', label: 'Tipo' },
-                  { key: 'desc', label: 'Descricao' },
-                  { key: 'contrato', label: 'Contrato' },
-                  { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => v >= 0 ? formatCurrency(v) : `-${formatCurrency(v)}` },
-                  { key: 'status', label: 'Status' },
-                ],
-                data: filteredConciliacao,
-                dateKey: 'data',
-                summaryRows: [
-                  { label: 'Movimentacoes', value: String(filteredConciliacao.length) },
-                  { label: 'Conciliadas', value: String(filteredConciliacao.filter(i => i.status === 'Conciliado').length), color: '#059669' },
-                  { label: 'Pendentes', value: String(filteredConciliacao.filter(i => i.status === 'Pendente').length), color: '#d97706' },
-                  { label: 'Divergencias', value: String(filteredConciliacao.filter(i => i.status === 'Divergência').length), color: '#e11d48' },
-                ],
-                recalcSummary: (d) => [
-                  { label: 'Movimentacoes', value: String(d.length) },
-                  { label: 'Conciliadas', value: String(d.filter((i: any) => i.status === 'Conciliado').length), color: '#059669' },
-                  { label: 'Pendentes', value: String(d.filter((i: any) => i.status === 'Pendente').length), color: '#d97706' },
-                  { label: 'Divergencias', value: String(d.filter((i: any) => i.status === 'Divergência').length), color: '#e11d48' },
-                ],
-              });
-            }}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
-          >
-            <Download className="w-4 h-4" /> Exportar
-          </button>
-        </div>
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              {/* Tab Flow Description */}
+              <div className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-5">
+                <div className="flex items-start gap-4">
+                  <div className="p-2.5 bg-emerald-100 rounded-xl shrink-0">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 mb-1">Conciliação Bancária</h3>
+                    <p className="text-sm text-slate-600">
+                      Cruze as informações de cobranças pagas e repasses efetivados com o extrato da conta.<br/>
+                      Identifique divergências (como pagamentos em atraso ou diferenças de valor) e marque como conciliado.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {!focusMode && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
+              exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-900">Conciliação Bancária</h2>
+                  <p className="text-sm text-slate-500 mt-1">Cruze informações financeiras com o extrato para resolver pendências</p>
+                </div>
+                <button
+                  onClick={() => {
+                    const filteredConciliacao = conciliacaoItems.filter(item => {
+                      const matchesSearch = !conciliacaoSearch ||
+                        item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
+                        item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
+                      const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
+                      return matchesSearch && matchesStatus;
+                    });
+                    setExportConfig({
+                      title: "Relatorio de Conciliacao Bancaria",
+                      subtitle: "Movimentacoes conciliadas e pendentes - suitee",
+                      filterDescription: [conciliacaoSearch && `Busca: "${conciliacaoSearch}"`, conciliacaoStatusFilter !== 'Todos' && `Status: ${conciliacaoStatusFilter}`].filter(Boolean).join(' | ') || undefined,
+                      columns: [
+                        { key: 'data', label: 'Data' },
+                        { key: 'tipo', label: 'Tipo' },
+                        { key: 'desc', label: 'Descricao' },
+                        { key: 'contrato', label: 'Contrato' },
+                        { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => v >= 0 ? formatCurrency(v) : `-${formatCurrency(v)}` },
+                        { key: 'status', label: 'Status' },
+                      ],
+                      data: filteredConciliacao,
+                      dateKey: 'data',
+                      summaryRows: [
+                        { label: 'Movimentacoes', value: String(filteredConciliacao.length) },
+                        { label: 'Conciliadas', value: String(filteredConciliacao.filter(i => i.status === 'Conciliado').length), color: '#059669' },
+                        { label: 'Pendentes', value: String(filteredConciliacao.filter(i => i.status === 'Pendente').length), color: '#d97706' },
+                        { label: 'Divergencias', value: String(filteredConciliacao.filter(i => i.status === 'Divergência').length), color: '#e11d48' },
+                      ],
+                      recalcSummary: (d) => [
+                        { label: 'Movimentacoes', value: String(d.length) },
+                        { label: 'Conciliadas', value: String(d.filter((i: any) => i.status === 'Conciliado').length), color: '#059669' },
+                        { label: 'Pendentes', value: String(d.filter((i: any) => i.status === 'Pendente').length), color: '#d97706' },
+                        { label: 'Divergencias', value: String(d.filter((i: any) => i.status === 'Divergência').length), color: '#e11d48' },
+                      ],
+                    });
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+                >
+                  <Download className="w-4 h-4" /> Exportar
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
             >
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
@@ -2547,11 +2682,21 @@ export function Finance() {
       </div>
 
       <div className="flex-1 p-6 lg:p-8">
-        {activeModule === 'lancamentos' && renderLancamentos()}
-        {activeModule === 'cobrancas' && renderCobrancas()}
-        {activeModule === 'repasses' && renderRepasses()}
-        {activeModule === 'contas' && renderContas()}
-        {activeModule === 'conciliacao' && renderConciliacao()}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeModule}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+          >
+            {activeModule === 'lancamentos' && renderLancamentos()}
+            {activeModule === 'cobrancas' && renderCobrancas()}
+            {activeModule === 'repasses' && renderRepasses()}
+            {activeModule === 'contas' && renderContas()}
+            {activeModule === 'conciliacao' && renderConciliacao()}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {/* Slide-over Detail Modal for Cobranças */}
