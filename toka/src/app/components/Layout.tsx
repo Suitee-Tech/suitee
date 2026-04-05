@@ -40,6 +40,7 @@ import { CompanyLogo } from "./CompanyLogo";
 import { UserAvatar } from "./UserAvatar";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip";
 import { Button } from "./ui/button";
+import { AIChat } from "./ai/AIChat";
 
 export const getMediaUrl = (url: string | null | undefined) => {
  if (!url) return "";
@@ -333,11 +334,15 @@ export function Layout() {
  </header>
 
  {/* Page Content */}
- <main className="flex-1 overflow-auto relative">
- <Outlet />
- </main>
- </div>
- <Toaster position="bottom-right" richColors closeButton />
- </div>
- );
+        <main className="flex-1 overflow-auto relative">
+          <Outlet />
+        </main>
+      </div>
+      
+      {/* AI Assistant */}
+      <AIChat />
+
+      <Toaster position="bottom-right" richColors closeButton />
+    </div>
+  );
 }
