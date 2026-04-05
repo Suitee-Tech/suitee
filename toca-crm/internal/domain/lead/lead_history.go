@@ -19,14 +19,14 @@ const (
 )
 
 type LeadHistory struct {
-	ID        string     `json:"id" bson:"_id" validate:"required,uuid"`
-	LeadID    string     `json:"lead_id" bson:"lead_id" validate:"required,uuid"`
-	Action    LeadAction `json:"action" bson:"action" validate:"required"`
-	Timestamp time.Time  `json:"timestamp" bson:"timestamp" validate:"required"`
+	ID        string     `bson:"_id" validate:"required,uuid"`
+	LeadID    string     `bson:"lead_id" validate:"required,uuid"`
+	Action    LeadAction `bson:"action" validate:"required"`
+	Timestamp time.Time  `bson:"timestamp" validate:"required"`
 	
-	PreviousStatus *LeadStatus `json:"previous_status,omitempty" bson:"previous_status,omitempty"`
-	NewStatus      *LeadStatus `json:"new_status,omitempty" bson:"new_status,omitempty"`
+	PreviousStatus *LeadStatus `bson:"previous_status,omitempty"`
+	NewStatus      *LeadStatus `bson:"new_status,omitempty"`
 	
-	Details string `json:"details,omitempty" bson:"details,omitempty"`
-	UserID  string `json:"user_id,omitempty" bson:"user_id,omitempty" validate:"omitempty,uuid"`
+	Details string `bson:"details,omitempty"`
+	UserID  string `bson:"user_id,omitempty" validate:"omitempty,uuid"`
 }

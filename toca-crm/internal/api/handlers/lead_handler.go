@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-crm/internal/api/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/service"
 )
@@ -90,7 +91,7 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
-	response.Created(c, "Lead created successfully", l)
+	response.Created(c, "Lead created successfully", dto.MapLeadToDTO(l))
 }
 
 type UpdateLeadRequest struct {
@@ -182,7 +183,7 @@ func (h *LeadHandler) Update(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Lead updated successfully", l)
+	response.Success(c, "Lead updated successfully", dto.MapLeadToDTO(l))
 }
 
 // List godoc
@@ -250,7 +251,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 	}
 
 	page := int((offset / limit) + 1)
-	response.Paginated(c, "Leads retrieved successfully", leads, page, int(limit), total)
+	response.Paginated(c, "Leads retrieved successfully", dto.MapLeadsToDTO(leads), page, int(limit), total)
 }
 
 // GetByID godoc
@@ -271,7 +272,7 @@ func (h *LeadHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, err.Error())
 		return
 	}
-	response.Success(c, "Lead retrieved successfully", l)
+	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
 // GetStats godoc
@@ -338,7 +339,7 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Roulette config retrieved successfully", config)
+	response.Success(c, "Roulette config retrieved successfully", dto.MapRouletteConfigToDTO(config))
 }
 
 // UpdateRouletteConfig godoc
@@ -365,19 +366,19 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	var dto lead.UpdateRouletteConfigDTO
-	if err := c.ShouldBindJSON(&dto); err != nil {
+	var req lead.UpdateRouletteConfigDTO
+	if err := c.ShouldBindJSON(&req); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	config, err := h.service.UpdateRouletteConfig(c.Request.Context(), tenantID, dto)
+	config, err := h.service.UpdateRouletteConfig(c.Request.Context(), tenantID, req)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Roulette config updated successfully", config)
+	response.Success(c, "Roulette config updated successfully", dto.MapRouletteConfigToDTO(config))
 }
 
 type SimulateRouletteRequest struct {
@@ -470,7 +471,7 @@ func (h *LeadHandler) AddNote(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Note added successfully", l)
+	response.Success(c, "Note added successfully", dto.MapLeadToDTO(l))
 }
 
 // ConvertToClient godoc
@@ -512,5 +513,5 @@ func (h *LeadHandler) ConvertToClient(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Lead converted to client successfully", l)
+	response.Success(c, "Lead converted to client successfully", dto.MapLeadToDTO(l))
 }

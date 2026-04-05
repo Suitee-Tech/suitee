@@ -7,18 +7,18 @@ import (
 )
 
 type Broker struct {
-	ID        string    `json:"id" bson:"_id"`
-	Name      string    `json:"name" bson:"name"`
-	Role      string    `json:"role" bson:"role"`
-	Email     string    `json:"email,omitempty" bson:"email,omitempty"`
-	Avatar    string    `json:"avatar,omitempty" bson:"avatar,omitempty"`
-	Active    bool      `json:"active" bson:"active"`
+	ID        string    `bson:"_id"`
+	Name      string    `bson:"name"`
+	Role      string    `bson:"role"`
+	Email     string    `bson:"email,omitempty"`
+	Avatar    string    `bson:"avatar,omitempty"`
+	Active    bool      `bson:"active"`
 	// MaxActiveLeads define a capacidade máxima de leads "ativos" atribuídos ao corretor.
 	// 0 = sem limite (recomendado para não bloquear distribuição por engano).
-	MaxActiveLeads int `json:"max_active_leads,omitempty" bson:"max_active_leads,omitempty"`
-	TenantID  string    `json:"tenant_id" bson:"tenant_id"`
-	CreatedAt time.Time `json:"created_at" bson:"created_at"`
-	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
+	MaxActiveLeads int `bson:"max_active_leads,omitempty"`
+	TenantID  string    `bson:"tenant_id"`
+	CreatedAt time.Time `bson:"created_at"`
+	UpdatedAt time.Time `bson:"updated_at"`
 }
 
 func New(name, role, email, tenantID string) *Broker {
