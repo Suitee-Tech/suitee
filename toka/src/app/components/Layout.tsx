@@ -27,7 +27,8 @@ import {
  Eye,
  EyeOff,
  Focus,
- Slash
+ Slash,
+ Sparkles
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -107,6 +108,7 @@ const navGroups = [
 
 export function Layout() {
  const [sidebarOpen, setSidebarOpen] = useState(false);
+ const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
  const { theme, resolvedMode } = useTheme();
  const { user, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
@@ -263,13 +265,13 @@ export function Layout() {
  </div>
  </aside>
 
- {/* Main Content */}
- <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
- {/* Header */}
- <header className={clsx(
- "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-10",
- resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border"
- )}>
+ {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+        {/* Header */}
+        <header className={clsx(
+          "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-10 shrink-0",
+          resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border"
+        )}>
  <div className="flex items-center gap-4 flex-1">
  <button
  className={clsx(
@@ -297,6 +299,28 @@ export function Layout() {
  </div>
 
  <div className="flex items-center gap-4">
+ <TooltipProvider delayDuration={200}>
+ <Tooltip>
+ <TooltipTrigger asChild>
+ <button
+ onClick={() => setIsAIPanelOpen(!isAIPanelOpen)}
+ className={clsx(
+ "relative p-2 rounded-full transition-colors flex items-center justify-center",
+ isAIPanelOpen
+ ? "bg-primary/20 text-primary"
+ : "text-muted-foreground hover:bg-muted dark:hover:bg-slate-700",
+ !isAIPanelOpen && "animate-living-glow text-primary"
+ )}
+ >
+ <Sparkles className="w-5 h-5" />
+ </button>
+ </TooltipTrigger>
+ <TooltipContent side="bottom" sideOffset={8}>
+ Toca AI Assistant
+ </TooltipContent>
+ </Tooltip>
+ </TooltipProvider>
+
  <TooltipProvider delayDuration={200}>
  <Tooltip>
  <TooltipTrigger asChild>
@@ -333,15 +357,17 @@ export function Layout() {
  </div>
  </header>
 
- {/* Page Content */}
-        <main className="flex-1 overflow-auto relative">
-          <Outlet />
-        </main>
+ {/* Page Content & AI Chat Wrapper */}
+        <div className="flex-1 flex overflow-hidden relative">
+          <main className="flex-1 overflow-auto relative">
+            <Outlet />
+          </main>
+          
+          {/* AI Assistant Side Panel */}
+          <AIChat isOpen={isAIPanelOpen} onClose={() => setIsAIPanelOpen(false)} />
+        </div>
       </div>
       
-      {/* AI Assistant */}
-      <AIChat />
-
       <Toaster position="bottom-right" richColors closeButton />
     </div>
   );
