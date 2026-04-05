@@ -15,7 +15,8 @@ ENV VITE_WS_URL=$VITE_WS_URL
 
 # Copy source files (exclude node_modules via .dockerignore)
 COPY src ./src
-COPY index.html vite.config.ts tsconfig.json tsconfig.node.json tsconfig.app.json ./
+COPY public ./public
+COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.json tsconfig.app.json ./
 
 # Build
 RUN npm run build
