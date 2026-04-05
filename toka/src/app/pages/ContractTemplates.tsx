@@ -16,7 +16,12 @@ const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
 
 const base64ToFile = (base64: string, filename: string): File => {
   try {
-    const base64Data = base64.includes(',') ? base64.split(',')[1] : base64;
+    let base64Data = base64.includes(',') ? base64.split(',')[1] : base64;
+    // Normalize base64 string (URL-safe, whitespace, missing padding)
+    base64Data = base64Data.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '');
+    while (base64Data.length % 4 > 0) {
+      base64Data += '=';
+    }
     const bstr = atob(base64Data);
     let n = bstr.length;
     const u8arr = new Uint8Array(n);
@@ -471,7 +476,7 @@ export function ContractTemplates() {
           {/* Editor workspace */}
           <div className="flex-1 overflow-hidden flex">
             {/* Sidebar */}
-            <div className="w-72 shrink-0 border-r border-slate-200 bg-white overflow-hidden">
+            <div className="w-72 shrink-0 border-r border-slate-200 bg-white flex flex-col overflow-hidden">
               <VariableSidebar
                 detection={detection}
                 onTriggerScan={detection.triggerScan}
