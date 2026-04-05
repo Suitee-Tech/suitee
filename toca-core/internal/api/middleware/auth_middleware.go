@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/domain/auth"
 	appCtx "github.com/oginoino/toca-core/internal/domain/core/context"
+	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca-core/pkg/logger"
 	"github.com/oginoino/toca-core/pkg/response"
 )
@@ -123,25 +125,31 @@ func isPublicEndpoint(path string) bool {
 	return false
 }
 
-// RequireRole is a middleware to check if the user has the required role
+// PermissionProvider is an interface to fetch tenant permissions
+type PermissionProvider interface {
+	GetPermissions(ctx context.Context, tenantID string) (*settings.RolePermissions, error)
+}
+
+// RequireRole is a legacy middleware to check if the user has the required static role (AccountRole/Profile)
 func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userRole, exists := c.Get("role")
+		// Use the "permission" claim which maps to the AccountRole (Profile: admin, manager, member)
+		userProfile, exists := c.Get("permission")
 		if !exists {
-			response.Forbidden(c, "permission denied: role not found")
+			response.Forbidden(c, "permission denied: profile not found")
 			c.Abort()
 			return
 		}
 
-		roleStr, ok := userRole.(string)
+		profileStr, ok := userProfile.(string)
 		if !ok {
-			response.Forbidden(c, "permission denied: invalid role format")
+			response.Forbidden(c, "permission denied: invalid profile format")
 			c.Abort()
 			return
 		}
 
 		for _, role := range roles {
-			if roleStr == role {
+			if profileStr == role {
 				c.Next()
 				return
 			}
@@ -149,5 +157,58 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 
 		response.Forbidden(c, "permission denied: insufficient permissions")
 		c.Abort()
+	}
+}
+
+// RequirePermission is an ABAC/RBAC middleware that checks granular permissions
+func RequirePermission(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantIDVal, exists := c.Get("tenant_id")
+		if !exists {
+			response.Forbidden(c, "permission denied: tenant not found")
+			c.Abort()
+			return
+		}
+		tenantID := tenantIDVal.(string)
+
+		userProfileVal, exists := c.Get("permission")
+		if !exists {
+			response.Forbidden(c, "permission denied: profile not found")
+			c.Abort()
+			return
+		}
+		userProfile := userProfileVal.(string)
+
+		// Hardcoded fallback for owner/admin if they have implicit all access
+		if userProfile == "owner" || userProfile == "admin" {
+			c.Next()
+			return
+		}
+
+		// Fetch dynamic permissions for the tenant
+		rolePerms, err := provider.GetPermissions(c.Request.Context(), tenantID)
+		if err != nil || rolePerms == nil {
+			response.Forbidden(c, "permission denied: no permissions configured for tenant")
+			c.Abort()
+			return
+		}
+
+		hasAccess := false
+		for _, p := range rolePerms.Permissions {
+			if p.ID == requiredPermission {
+				if allowed, ok := p.Roles[userProfile]; ok && allowed {
+					hasAccess = true
+				}
+				break
+			}
+		}
+
+		if !hasAccess {
+			response.Forbidden(c, "permission denied: insufficient permissions")
+			c.Abort()
+			return
+		}
+
+		c.Next()
 	}
 }

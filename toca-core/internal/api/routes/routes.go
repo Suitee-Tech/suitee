@@ -55,11 +55,12 @@ func SetupRouter(
 
 		properties := v1.Group("/properties")
 		{
-			properties.POST("", propertyHandler.Create)
-			properties.GET("/:id", propertyHandler.GetByID)
-			properties.GET("", propertyHandler.GetAll)
-			properties.PUT("/:id", propertyHandler.Update)
-			properties.DELETE("/:id", propertyHandler.Delete)
+			// Exemplo de aplicação do middleware ABAC (RequirePermission)
+			properties.POST("", middleware.RequirePermission(settingsService, "properties:write"), propertyHandler.Create)
+			properties.GET("/:id", middleware.RequirePermission(settingsService, "properties:read"), propertyHandler.GetByID)
+			properties.GET("", middleware.RequirePermission(settingsService, "properties:read"), propertyHandler.GetAll)
+			properties.PUT("/:id", middleware.RequirePermission(settingsService, "properties:write"), propertyHandler.Update)
+			properties.DELETE("/:id", middleware.RequirePermission(settingsService, "properties:delete"), propertyHandler.Delete)
 
 			// Cross-entity linking — single source of truth
 			properties.POST("/:id/interested-leads", propertyHandler.AddInterestedLead)
