@@ -60,7 +60,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, assistantMessage]);
-    }, 1500);
+    }, 2500);
   };
 
   return (
@@ -75,9 +75,13 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border/50 bg-background/50 backdrop-blur-sm px-4 py-3 shrink-0 h-16">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary to-accent text-primary-foreground shadow-sm animate-living-glow">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary overflow-visible group border border-primary/20">
+                <div className="absolute inset-[-2px] rounded-full border border-primary/30 animate-ai-pulse" />
+                <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full animate-ai-core" />
+                <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
+                <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/50 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 rounded-full z-10" />
+                <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
+              </div>
             <div>
               <h3 className="text-sm font-semibold tracking-tight">Suitee Intelligence</h3>
               <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5 uppercase tracking-wider font-medium">
@@ -119,13 +123,22 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
               className={`flex gap-4 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
             >
               <div
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${
                   msg.role === "user"
-                    ? "bg-secondary text-secondary-foreground"
-                    : "bg-gradient-to-br from-primary to-accent text-primary-foreground shadow-sm"
+                    ? "bg-secondary text-secondary-foreground overflow-hidden"
+                    : "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group"
                 }`}
               >
-                {msg.role === "user" ? <User className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+                {msg.role === "user" ? (
+                  <User className="h-4 w-4 relative z-10" />
+                ) : (
+                  <>
+                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 group-hover:animate-ai-pulse transition-opacity" />
+                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
+                    <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
+                    <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
+                  </>
+                )}
               </div>
               <div
                 className={`max-w-[85%] text-sm leading-relaxed ${
@@ -141,9 +154,12 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
           
           {isTyping && (
             <div className="flex gap-4">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-accent text-primary-foreground shadow-sm animate-pulse">
-                <Sparkles className="h-4 w-4" />
-              </div>
+                  <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible">
+                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 animate-ai-pulse" />
+                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full animate-ai-core" />
+                    <div className="absolute inset-0 bg-white/40 dark:bg-white/10 rounded-full z-10" />
+                    <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
+                  </div>
               <div className="pt-3 text-sm flex gap-1.5 items-center">
                 <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "0ms" }}></span>
                 <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "150ms" }}></span>
