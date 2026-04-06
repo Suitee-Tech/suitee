@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { resetPassword, verifyResetToken } from '../services/auth.service';
 
-const ResetPassword = () => {
+export const ResetPassword = () => {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
   const navigate = useNavigate();
@@ -131,5 +131,3 @@ const ResetPassword = () => {
     </div>
   );
 };
-
-export default ResetPassword;
