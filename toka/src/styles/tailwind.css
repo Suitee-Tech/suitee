@@ -7,8 +7,11 @@
 @theme {
   --animate-living-glow: living-glow 3s ease-in-out infinite;
   --animate-float: float 6s ease-in-out infinite;
-  --animate-pill-drop: pill-drop 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  --animate-aurora: aurora 10s linear infinite;
+  
+  --animate-aurora-1: aurora-1 12s ease-in-out infinite alternate;
+  --animate-aurora-2: aurora-2 14s ease-in-out infinite alternate;
+  --animate-aurora-3: aurora-3 16s ease-in-out infinite alternate;
+  --animate-aurora-4: aurora-4 18s ease-in-out infinite alternate;
   
   @keyframes living-glow {
     0%, 100% {
@@ -22,28 +25,43 @@
   }
 
   @keyframes float {
-    0%, 100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-6px);
-    }
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
   }
 
-  @keyframes pill-drop {
-    0% { transform: translate(-50%, -20px) scale(0.95); opacity: 0; filter: blur(4px); }
-    100% { transform: translate(-50%, 0) scale(1); opacity: 1; filter: blur(0); }
+  @keyframes aurora-1 {
+    0% { transform: translate(-10%, -10%) rotate(0deg) scale(1); border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%; }
+    50% { transform: translate(15%, 15%) rotate(45deg) scale(1.3); border-radius: 60% 40% 30% 70% / 50% 60% 50% 40%; }
+    100% { transform: translate(-10%, -10%) rotate(90deg) scale(1); border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%; }
   }
 
-  @keyframes aurora {
-    0%, 100% {
-      transform: rotate(0deg) scale(1);
-      opacity: 0.6;
-    }
-    50% {
-      transform: rotate(180deg) scale(1.2);
-      opacity: 0.8;
-    }
+  @keyframes aurora-2 {
+    0% { transform: translate(10%, -10%) rotate(0deg) scale(1.2); border-radius: 60% 40% 30% 70% / 50% 60% 50% 40%; }
+    50% { transform: translate(-15%, 10%) rotate(-45deg) scale(0.9); border-radius: 50% 50% 60% 40% / 60% 40% 70% 30%; }
+    100% { transform: translate(10%, -10%) rotate(-90deg) scale(1.2); border-radius: 60% 40% 30% 70% / 50% 60% 50% 40%; }
+  }
+
+  @keyframes aurora-3 {
+    0% { transform: translate(-10%, 10%) rotate(0deg) scale(0.9); border-radius: 50% 50% 60% 40% / 60% 40% 70% 30%; }
+    50% { transform: translate(15%, -15%) rotate(45deg) scale(1.2); border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%; }
+    100% { transform: translate(-10%, 10%) rotate(90deg) scale(0.9); border-radius: 50% 50% 60% 40% / 60% 40% 70% 30%; }
+  }
+
+  @keyframes aurora-4 {
+    0% { transform: translate(10%, 10%) rotate(0deg) scale(1.1); border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%; }
+    50% { transform: translate(-15%, -15%) rotate(-45deg) scale(0.8); border-radius: 50% 50% 60% 40% / 60% 40% 70% 30%; }
+    100% { transform: translate(10%, 10%) rotate(-90deg) scale(1.1); border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%; }
+  }
+
+  @keyframes siri-border {
+    0% { background-position: 0% 50%; opacity: 0.5; }
+    50% { background-position: 100% 50%; opacity: 1; }
+    100% { background-position: 0% 50%; opacity: 0.5; }
+  }
+  
+  @keyframes edge-sweep {
+    0% { transform: translateX(-100%) translateY(-100%) rotate(0deg); }
+    100% { transform: translateX(100%) translateY(100%) rotate(360deg); }
   }
 }
 

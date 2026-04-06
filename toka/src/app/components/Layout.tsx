@@ -126,16 +126,16 @@ export function Layout() {
  const isMinimal = theme.sidebarStyle === "minimal";
 
  const handleAIToggle = () => {
-   if (!isAIPanelOpen && !isScanning) {
-     setIsScanning(true);
-     setTimeout(() => {
-       setIsScanning(false);
-       setIsAIPanelOpen(true);
-     }, 1500);
-   } else if (isAIPanelOpen) {
-     setIsAIPanelOpen(false);
-   }
- };
+    if (!isAIPanelOpen && !isScanning) {
+      setIsScanning(true);
+      setTimeout(() => {
+        setIsScanning(false);
+        setIsAIPanelOpen(true);
+      }, 2500);
+    } else if (isAIPanelOpen) {
+      setIsAIPanelOpen(false);
+    }
+  };
 
  return (
  <div className={clsx(
@@ -378,38 +378,47 @@ export function Layout() {
             <Outlet />
             
             {/* AI Scanning Overlay - Sophisticated Aurora/Apple Intelligence Style */}
-            {isScanning && (
-              <div className="absolute inset-0 z-50 pointer-events-none overflow-hidden transition-all duration-700 ease-in-out">
-                {/* Subtle dark/light wash with soft blur over the main content */}
-                <div className="absolute inset-0 bg-background/30 dark:bg-background/20 backdrop-blur-[2px] transition-all duration-700" />
-                
-                {/* Organic Edge Glows (Aurora Effect) */}
-                <div className="absolute -top-32 left-[10%] w-[40%] h-[200px] bg-indigo-500/30 dark:bg-indigo-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '3s' }} />
-                <div className="absolute -top-32 right-[10%] w-[40%] h-[200px] bg-purple-500/30 dark:bg-purple-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '4s' }} />
-                
-                <div className="absolute -bottom-32 left-[10%] w-[40%] h-[200px] bg-teal-500/30 dark:bg-teal-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '3.5s' }} />
-                <div className="absolute -bottom-32 right-[10%] w-[40%] h-[200px] bg-emerald-500/30 dark:bg-emerald-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '4.5s' }} />
-                
-                <div className="absolute top-[20%] -left-32 w-[200px] h-[60%] bg-blue-500/20 dark:bg-blue-500/10 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '4s' }} />
-                <div className="absolute top-[20%] -right-32 w-[200px] h-[60%] bg-pink-500/20 dark:bg-pink-500/10 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '3.8s' }} />
-                
-                {/* Inner border glass frame effect */}
-                <div className="absolute inset-2 rounded-2xl border border-white/20 dark:border-white/10 shadow-[inset_0_0_30px_rgba(255,255,255,0.05)] transition-all duration-700" />
+            <div className={clsx(
+              "absolute inset-0 z-50 pointer-events-none overflow-hidden transition-opacity duration-1000 ease-in-out",
+              isScanning ? "opacity-100" : "opacity-0"
+            )}>
+              {/* Extremely subtle backdrop blur, giving a frosted glass feel without darkening the screen too much */}
+              <div className="absolute inset-0 bg-background/5 dark:bg-background/2 backdrop-blur-[2px]" />
+              
+              {/* Full screen edge glow */}
+              <div className="absolute inset-0 shadow-[inset_0_0_100px_rgba(139,92,246,0.3)] dark:shadow-[inset_0_0_120px_rgba(139,92,246,0.2)] animate-pulse" style={{ animationDuration: '3s' }} />
+              
+              {/* Organic Gradient Orbs - Apple Intelligence / Gemini Style */}
+              <div className="absolute inset-0 opacity-80 dark:opacity-60 mix-blend-screen dark:mix-blend-lighten">
+                {/* Top Right Aura */}
+                <div className="absolute -top-[20%] -right-[10%] w-[60%] h-[60%] bg-gradient-to-b from-blue-500 via-indigo-500 to-purple-500 rounded-full blur-[100px] animate-aurora-1" />
+                {/* Top Left Aura */}
+                <div className="absolute -top-[10%] -left-[10%] w-[50%] h-[50%] bg-gradient-to-br from-violet-500 via-fuchsia-500 to-pink-500 rounded-full blur-[120px] animate-aurora-2" />
+                {/* Bottom Left Aura */}
+                <div className="absolute -bottom-[20%] -left-[10%] w-[60%] h-[60%] bg-gradient-to-tr from-emerald-400 via-cyan-500 to-blue-500 rounded-full blur-[100px] animate-aurora-3" />
+                {/* Bottom Right Aura */}
+                <div className="absolute -bottom-[10%] -right-[10%] w-[50%] h-[50%] bg-gradient-to-tl from-rose-400 via-orange-500 to-amber-500 rounded-full blur-[120px] animate-aurora-4" />
+              </div>
+              
+              {/* Inner border glass frame effect */}
+              <div className="absolute inset-2 rounded-[2rem] border border-white/40 dark:border-white/10 shadow-[inset_0_0_60px_rgba(255,255,255,0.2)] dark:shadow-[inset_0_0_60px_rgba(255,255,255,0.05)]" />
 
-                {/* Elegant Floating Pill Indicator (Dynamic Island style) */}
-                <div className="absolute top-8 left-1/2 animate-pill-drop">
-                  <div className="flex items-center gap-3 px-5 py-2.5 bg-background/90 dark:bg-card/90 backdrop-blur-xl border border-border/50 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)]">
-                    <div className="relative flex items-center justify-center">
-                      <Sparkles className="w-4 h-4 text-primary animate-spin" style={{ animationDuration: '3s' }} />
-                      <div className="absolute inset-0 bg-primary/40 blur-md rounded-full animate-pulse" />
-                    </div>
-                    <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
-                      Analisando contexto...
-                    </span>
+              {/* Elegant Floating Pill Indicator (Dynamic Island style) */}
+              <div className={clsx(
+                "absolute top-10 left-1/2 -translate-x-1/2 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                isScanning ? "opacity-100 translate-y-0 scale-100 blur-none" : "opacity-0 -translate-y-4 scale-95 blur-sm"
+              )}>
+                <div className="flex items-center gap-3.5 px-6 py-3 bg-white/70 dark:bg-slate-900/70 backdrop-blur-2xl border border-white/40 dark:border-white/10 rounded-full shadow-[0_16px_40px_-12px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_-12px_rgba(0,0,0,0.5)]">
+                  <div className="relative flex items-center justify-center">
+                    <Sparkles className="w-4 h-4 text-indigo-500 dark:text-indigo-400 animate-spin" style={{ animationDuration: '4s' }} />
+                    <div className="absolute inset-0 bg-indigo-500/30 blur-md rounded-full animate-pulse" />
                   </div>
+                  <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 dark:from-indigo-300 dark:via-purple-300 dark:to-pink-300 bg-clip-text text-transparent">
+                    Analisando o contexto da tela...
+                  </span>
                 </div>
               </div>
-            )}
+            </div>
           </main>
           
           {/* AI Assistant Side Panel */}

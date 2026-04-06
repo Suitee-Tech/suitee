@@ -65,7 +65,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
 
   return (
     <aside
-      className={`flex flex-col h-full bg-card transition-all duration-300 ease-in-out shrink-0 z-50 fixed md:relative right-0 top-0 ${
+      className={`flex flex-col h-full bg-card transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] shrink-0 z-50 fixed md:relative right-0 top-0 ${
         isOpen 
           ? isExpanded ? "w-full md:w-[600px] border-l border-border opacity-100" : "w-full md:w-[400px] border-l border-border opacity-100" 
           : "w-0 border-transparent opacity-0 overflow-hidden"
