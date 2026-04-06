@@ -16,6 +16,7 @@ build:
 	$(DOCKER_COMPOSE) build toca-ops
 	$(DOCKER_COMPOSE) build toca-calendar
 	$(DOCKER_COMPOSE) build toca-portal
+	$(DOCKER_COMPOSE) build toca-mcp
 
 # Run the full stack detached
 run: build
