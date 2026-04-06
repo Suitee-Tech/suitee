@@ -363,8 +363,8 @@ services:
   # MCP Server for AI Integration
   toca-mcp:
     build:
-      context: ./toca-mcp
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: toca-mcp/Dockerfile
     container_name: toca-mcp
     ports:
       - "8090:8090"
