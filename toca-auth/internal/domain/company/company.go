@@ -7,13 +7,13 @@ import (
 var validate = validator.New()
 
 type Address struct {
-	Street     string `bson:"street" validate:"required"`
-	Number     string `bson:"number" validate:"required"`
-	Complement string `bson:"complement"`
-	District   string `bson:"district" validate:"required"`
-	City       string `bson:"city" validate:"required"`
-	State      string `bson:"state" validate:"required"`
-	ZipCode    string `bson:"zip_code" validate:"required"`
+	Street     string `bson:"street" json:"street" validate:"required"`
+	Number     string `bson:"number" json:"number" validate:"required"`
+	Complement string `bson:"complement" json:"complement"`
+	District   string `bson:"district" json:"district" validate:"required"`
+	City       string `bson:"city" json:"city" validate:"required"`
+	State      string `bson:"state" json:"state" validate:"required"`
+	ZipCode    string `bson:"zip_code" json:"zip_code" validate:"required"`
 }
 
 type Company struct {
