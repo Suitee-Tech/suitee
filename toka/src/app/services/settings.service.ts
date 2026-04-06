@@ -159,8 +159,21 @@ export const settingsService = {
  },
 
  createInvitation: async (companyId: string, email: string, role: string): Promise<void> => {
- await api.post(`/companies/${companyId}/invite`, { email, role });
- },
+    await api.post(`/companies/${companyId}/invite`, { email, role });
+  },
+
+  listInvitations: async (companyId: string): Promise<any[]> => {
+    const response = await api.get(`/companies/${companyId}/invitations`);
+    return unwrapApiData<any[]>(response);
+  },
+
+  resendInvitation: async (companyId: string, invitationId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/invitations/${invitationId}/resend`, {});
+  },
+
+  cancelInvitation: async (companyId: string, invitationId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/invitations/${invitationId}/cancel`, {});
+  },
 
  // Company Settings
  getCompanySettings: async (): Promise<CompanySettings> => {

@@ -760,30 +760,68 @@ interface CompanyFormState {
 }
 
 const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
- const { user, companies } = useAuth();
- const [showInviteModal, setShowInviteModal] = useState(false);
- const [inviteEmail, setInviteEmail] = useState("");
- const [inviteRole, setInviteRole] = useState("corretor");
+  const { user, companies } = useAuth();
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("corretor");
+  const [invitations, setInvitations] = useState<any[]>([]);
 
- const handleInviteUser = async () => {
- if (!inviteEmail) return;
- const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
- if (!currentCompany) {
- toast.error("Empresa não encontrada.");
- return;
- }
- try {
- await settingsService.createInvitation(currentCompany.id, inviteEmail, inviteRole);
- toast.success(`Convite enviado para ${inviteEmail}`);
- setShowInviteModal(false);
- setInviteEmail("");
- setInviteRole("corretor");
-      } catch (error: any) {
-        toast.error(error.response?.data?.message || error.message || "Erro ao enviar convite");
+  const loadInvitations = async () => {
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (currentCompany) {
+      try {
+        const data = await settingsService.listInvitations(currentCompany.id);
+        setInvitations(data || []);
+      } catch (err) {
+        console.error("Failed to load invitations", err);
       }
-    };
- 
- const [company, setCompany] = useState<CompanyFormState>({
+    }
+  };
+
+  const handleInviteUser = async () => {
+    if (!inviteEmail) return;
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (!currentCompany) {
+      toast.error("Empresa não encontrada.");
+      return;
+    }
+    try {
+      await settingsService.createInvitation(currentCompany.id, inviteEmail, inviteRole);
+      toast.success(`Convite enviado para ${inviteEmail}`);
+      setShowInviteModal(false);
+      setInviteEmail("");
+      setInviteRole("corretor");
+      loadInvitations();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || error.message || "Erro ao enviar convite");
+    }
+  };
+
+  const handleResendInvite = async (invitationId: string) => {
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (!currentCompany) return;
+    try {
+      await settingsService.resendInvitation(currentCompany.id, invitationId);
+      toast.success("Convite reenviado com sucesso!");
+      loadInvitations();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || error.message || "Erro ao reenviar convite");
+    }
+  };
+
+  const handleCancelInvite = async (invitationId: string) => {
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (!currentCompany) return;
+    try {
+      await settingsService.cancelInvitation(currentCompany.id, invitationId);
+      toast.success("Convite cancelado!");
+      loadInvitations();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || error.message || "Erro ao cancelar convite");
+    }
+  };
+
+  const [company, setCompany] = useState<CompanyFormState>({
  razaoSocial: "",
  nomeFantasia: "",
  cnpj: "",
@@ -825,20 +863,22 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
  }));
 
  // Load extra settings
- settingsService.getCompanySettings().then(settings => {
- setCompany(prev => ({
- ...prev,
- creci: settings.creci || prev.creci,
- website: settings.website || prev.website,
- horarioAbertura: settings.horarioAbertura || prev.horarioAbertura,
- horarioFechamento: settings.horarioFechamento || prev.horarioFechamento,
- diasOperacao: settings.diasOperacao?.length ? settings.diasOperacao : prev.diasOperacao,
- logoPreview: settings.logoPreview || prev.logoPreview,
- }));
- }).catch(err => console.error("Error loading company settings:", err));
- }
- }
- }, [user, companies]);
+      settingsService.getCompanySettings().then(settings => {
+        setCompany(prev => ({
+          ...prev,
+          creci: settings.creci || prev.creci,
+          website: settings.website || prev.website,
+          horarioAbertura: settings.horarioAbertura || prev.horarioAbertura,
+          horarioFechamento: settings.horarioFechamento || prev.horarioFechamento,
+          diasOperacao: settings.diasOperacao?.length ? settings.diasOperacao : prev.diasOperacao,
+          logoPreview: settings.logoPreview || prev.logoPreview,
+        }));
+      }).catch(err => console.error("Error loading company settings:", err));
+
+      loadInvitations();
+    }
+  }
+}, [user, companies]);
 
  useImperativeHandle(ref, () => ({
       save: async () => {
