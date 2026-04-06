@@ -82,8 +82,8 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
               <h3 className="text-sm font-semibold tracking-tight">Suitee Intelligence</h3>
               <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5 uppercase tracking-wider font-medium">
                 <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/70 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
                 </span>
                 Conectado ao MCP
               </p>

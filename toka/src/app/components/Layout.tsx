@@ -267,7 +267,7 @@ export function Layout() {
  <button
  onClick={() => logout()}
  className={clsx(
- "p-2 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0 flex items-center justify-center",
+ "p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors shrink-0 flex items-center justify-center",
  !isExpanded && "lg:w-full"
  )}
  title="Sair"
@@ -364,7 +364,7 @@ export function Layout() {
  resolvedMode === "dark" ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
  )}>
  <Bell className="w-5 h-5" />
- <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full border-2 border-white"></span>
+ <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-destructive rounded-full border-2 border-background"></span>
  </button>
  <Button onClick={() => navigate('/leads')} className="hidden sm:flex">
  + Novo Lead
@@ -386,34 +386,34 @@ export function Layout() {
               <div className="absolute inset-0 bg-background/5 dark:bg-background/2 backdrop-blur-[2px]" />
               
               {/* Full screen edge glow */}
-              <div className="absolute inset-0 shadow-[inset_0_0_100px_rgba(139,92,246,0.3)] dark:shadow-[inset_0_0_120px_rgba(139,92,246,0.2)] animate-pulse" style={{ animationDuration: '3s' }} />
+              <div className="absolute inset-0 shadow-[inset_0_0_100px_hsl(var(--primary)_/_0.2)] dark:shadow-[inset_0_0_120px_hsl(var(--primary)_/_0.15)] animate-pulse" style={{ animationDuration: '3s' }} />
               
-              {/* Organic Gradient Orbs - Apple Intelligence / Gemini Style */}
+              {/* Organic Gradient Orbs - Apple Intelligence / Gemini Style but using Design System Colors */}
               <div className="absolute inset-0 opacity-80 dark:opacity-60 mix-blend-screen dark:mix-blend-lighten">
                 {/* Top Right Aura */}
-                <div className="absolute -top-[20%] -right-[10%] w-[60%] h-[60%] bg-gradient-to-b from-blue-500 via-indigo-500 to-purple-500 rounded-full blur-[100px] animate-aurora-1" />
+                <div className="absolute -top-[20%] -right-[10%] w-[60%] h-[60%] bg-gradient-to-b from-primary/80 via-accent/80 to-primary/40 rounded-full blur-[100px] animate-aurora-1" />
                 {/* Top Left Aura */}
-                <div className="absolute -top-[10%] -left-[10%] w-[50%] h-[50%] bg-gradient-to-br from-violet-500 via-fuchsia-500 to-pink-500 rounded-full blur-[120px] animate-aurora-2" />
+                <div className="absolute -top-[10%] -left-[10%] w-[50%] h-[50%] bg-gradient-to-br from-accent/80 via-primary/80 to-accent/40 rounded-full blur-[120px] animate-aurora-2" />
                 {/* Bottom Left Aura */}
-                <div className="absolute -bottom-[20%] -left-[10%] w-[60%] h-[60%] bg-gradient-to-tr from-emerald-400 via-cyan-500 to-blue-500 rounded-full blur-[100px] animate-aurora-3" />
+                <div className="absolute -bottom-[20%] -left-[10%] w-[60%] h-[60%] bg-gradient-to-tr from-primary/80 via-secondary/80 to-accent/80 rounded-full blur-[100px] animate-aurora-3" />
                 {/* Bottom Right Aura */}
-                <div className="absolute -bottom-[10%] -right-[10%] w-[50%] h-[50%] bg-gradient-to-tl from-rose-400 via-orange-500 to-amber-500 rounded-full blur-[120px] animate-aurora-4" />
+                <div className="absolute -bottom-[10%] -right-[10%] w-[50%] h-[50%] bg-gradient-to-tl from-accent/80 via-primary/80 to-primary/40 rounded-full blur-[120px] animate-aurora-4" />
               </div>
               
               {/* Inner border glass frame effect */}
-              <div className="absolute inset-2 rounded-[2rem] border border-white/40 dark:border-white/10 shadow-[inset_0_0_60px_rgba(255,255,255,0.2)] dark:shadow-[inset_0_0_60px_rgba(255,255,255,0.05)]" />
+              <div className="absolute inset-2 rounded-[2rem] border border-primary/20 dark:border-primary/10 shadow-[inset_0_0_60px_hsl(var(--primary)_/_0.1)] dark:shadow-[inset_0_0_60px_hsl(var(--primary)_/_0.05)]" />
 
               {/* Elegant Floating Pill Indicator (Dynamic Island style) */}
               <div className={clsx(
                 "absolute top-10 left-1/2 -translate-x-1/2 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
                 isScanning ? "opacity-100 translate-y-0 scale-100 blur-none" : "opacity-0 -translate-y-4 scale-95 blur-sm"
               )}>
-                <div className="flex items-center gap-3.5 px-6 py-3 bg-white/70 dark:bg-slate-900/70 backdrop-blur-2xl border border-white/40 dark:border-white/10 rounded-full shadow-[0_16px_40px_-12px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_-12px_rgba(0,0,0,0.5)]">
+                <div className="flex items-center gap-3.5 px-6 py-3 bg-background/80 dark:bg-card/80 backdrop-blur-2xl border border-border/50 rounded-full shadow-[0_16px_40px_-12px_hsl(var(--primary)_/_0.2)] dark:shadow-[0_16px_40px_-12px_hsl(var(--primary)_/_0.3)]">
                   <div className="relative flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 text-indigo-500 dark:text-indigo-400 animate-spin" style={{ animationDuration: '4s' }} />
-                    <div className="absolute inset-0 bg-indigo-500/30 blur-md rounded-full animate-pulse" />
+                    <Sparkles className="w-4 h-4 text-primary animate-spin" style={{ animationDuration: '4s' }} />
+                    <div className="absolute inset-0 bg-primary/30 blur-md rounded-full animate-pulse" />
                   </div>
-                  <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 dark:from-indigo-300 dark:via-purple-300 dark:to-pink-300 bg-clip-text text-transparent">
+                  <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
                     Analisando o contexto da tela...
                   </span>
                 </div>
