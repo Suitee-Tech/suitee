@@ -65,6 +65,8 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_auth
       - JWT_SECRET=${JWT_SECRET}
+      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - FRONTEND_URL=https://suitee.com.br
       - REDIS_URI=${REDIS_URI}
     depends_on:
       mongo:
@@ -207,6 +209,10 @@ services:
       - DATABASE_NAME=toca_comm
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
       - STORAGE_DIR=/uploads
+      # Email / Resend settings
+      - RESEND_API_KEY=${EMAIL_API_KEY}
+      - EMAIL_FROM=update@suitee.com.br
+      - FRONTEND_URL=https://suitee.com.br
       # URL pública usada para gerar links (ex.: anexos em /uploads)
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:

@@ -74,14 +74,20 @@ const (
 )
 
 type Config struct {
-	AppEnv   string
-	AppMode  string
-	Port     string
-	Database DatabaseConfig
-	Logger   logger.Config
-	CORS     CORSConfig
-	JWT      JWTConfig
-	RateLimit RateLimitConfig
+	AppEnv     string
+	AppMode    string
+	Port       string
+	Database   DatabaseConfig
+	Logger     logger.Config
+	CORS       CORSConfig
+	JWT        JWTConfig
+	RateLimit  RateLimitConfig
+	RabbitMQ   RabbitMQConfig
+	FrontendURL string
+}
+
+type RabbitMQConfig struct {
+	URI string
 }
 
 type DatabaseConfig struct {
@@ -139,6 +145,10 @@ func LoadAppConfig() *Config {
 			RPS:   getEnvFloat(EnvironmentRateLimitRPS, DefaultRateLimitRPS),
 			Burst: getEnvInt(EnvironmentRateLimitBurst, DefaultRateLimitBurst),
 		},
+		RabbitMQ: RabbitMQConfig{
+			URI: getEnv("RABBITMQ_URI", "amqp://guest:guest@localhost:5672/"),
+		},
+		FrontendURL: getEnv("FRONTEND_URL", "https://suitee.com.br"),
 	}
 
 	return config

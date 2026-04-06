@@ -107,6 +107,13 @@ func main() {
 		eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
 		// Portal integration events — real-time lead notifications from portals
 		eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
+
+		// Auth Events
+		emailService := service.NewEmailService(cfg.Email)
+		authEventHandler := service.NewAuthEventHandler(emailService)
+		eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
+		eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
+		eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
 	}
 
 	// Setup Router

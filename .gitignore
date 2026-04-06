@@ -154,3 +154,4 @@ suitee/pnpm-lock.yaml
 AWS_ARCHITECTURE.md
 Makefile.aws
 suitee/node_modules
+resend_mcp.yaml

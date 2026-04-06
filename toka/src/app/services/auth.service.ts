@@ -141,6 +141,33 @@ export const logout = async (): Promise<void> => {
  localStorage.removeItem('current_company_id');
 };
 
+export const forgotPassword = async (email: string): Promise<void> => {
+  await api.post('/auth/forgot-password', { email });
+};
+
+export const resetPassword = async (token: string, password: string): Promise<void> => {
+  await api.post('/auth/reset-password', { token, new_password: password });
+};
+
+export const verifyResetToken = async (token: string): Promise<boolean> => {
+  try {
+    await api.get(`/auth/reset-password/verify?token=${token}`);
+    return true;
+  } catch (error) {
+    return false;
+  }
+};
+
+export const getInvitation = async (token: string): Promise<any> => {
+  const response = await api.get(`/auth/invitations/${token}`);
+  return extractData(response);
+};
+
+export const acceptPublicInvitation = async (token: string, data?: Partial<RegisterRequest>): Promise<LoginResponse> => {
+  const response = await api.post(`/auth/invitations/${token}/accept`, data || {});
+  return extractData<LoginResponse>(response);
+};
+
 export const getCurrentUser = async (): Promise<User> => {
  const response = await api.get<any>('/auth/me');
  return extractData<User>(response);
