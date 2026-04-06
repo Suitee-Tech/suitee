@@ -80,6 +80,9 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			companies.PUT("/:id", authHandler.UpdateCompany)
 			companies.POST("/:id/users", authHandler.AddUserToCompany)
 			companies.POST("/:id/invite", authHandler.CreateInvitation)
+			companies.GET("/:id/invitations", authHandler.ListInvitations)
+			companies.POST("/:id/invitations/:invitation_id/resend", authHandler.ResendInvitation)
+			companies.POST("/:id/invitations/:invitation_id/cancel", authHandler.CancelInvitation)
 		}
 
 		settings := v1.Group("/settings")

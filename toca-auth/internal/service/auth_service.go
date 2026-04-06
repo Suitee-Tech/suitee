@@ -535,8 +535,19 @@ func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, company
 	if err != nil {
 		return nil, err
 	}
-	if existingInvite != nil {
+	if existingInvite != nil && existingInvite.Status == "pending" {
 		return nil, errors.New("invitation already pending")
+	}
+
+	// 3.1 Check if user is already a member
+	cred, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if err == nil && cred != nil {
+		// User exists, let's check if they are in the company
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == cred.AccountID {
+				return nil, errors.New("user is already a member")
+			}
+		}
 	}
 
 	// 4. Create Invitation
@@ -576,6 +587,164 @@ func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, company
 	}
 
 	return invite, nil
+}
+
+func (s *AuthService) ListInvitations(ctx context.Context, requestorID, companyID string) ([]*invitation.Invitation, error) {
+	// Verify Company and Permissions
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return nil, errors.New("unauthorized")
+	}
+
+	return s.invitationRepo.ListByCompany(ctx, companyID)
+}
+
+func (s *AuthService) ResendInvitation(ctx context.Context, requestorID, companyID, invitationID string) error {
+	// Verify Company and Permissions
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return errors.New("company not found")
+	}
+
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return errors.New("unauthorized")
+	}
+
+	// Fetch invitation (need a way to fetch by ID or we just fetch by Company and filter)
+	invites, err := s.invitationRepo.ListByCompany(ctx, companyID)
+	if err != nil {
+		return err
+	}
+
+	var invite *invitation.Invitation
+	for _, inv := range invites {
+		if inv.ID == invitationID {
+			invite = inv
+			break
+		}
+	}
+
+	if invite == nil {
+		return errors.New("invitation not found")
+	}
+
+	if invite.Status == "accepted" {
+		return errors.New("invitation already accepted")
+	}
+
+	// Create new token
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return err
+	}
+	newToken := hex.EncodeToString(tokenBytes)
+
+	// We can cheat here: create a new invitation and cancel the old one, or just update it.
+	// Since we only have UpdateStatus in repo, let's create a new one and cancel the old one.
+	
+	newInvite := &invitation.Invitation{
+		Email:     invite.Email,
+		CompanyID: companyID,
+		Role:      invite.Role,
+		Status:    "pending",
+		Token:     newToken,
+		CreatedBy: requestorID,
+		ExpiresAt: time.Now().Add(48 * time.Hour),
+	}
+
+	if err := s.invitationRepo.Create(ctx, newInvite); err != nil {
+		return err
+	}
+
+	// Cancel old one
+	_ = s.invitationRepo.UpdateStatus(ctx, invite.ID, "canceled")
+
+	// Publish event
+	if s.eventBus != nil {
+		eventPayload := domainevents.InvitationCreatedEvent{
+			Email:       newInvite.Email,
+			CompanyID:   newInvite.CompanyID,
+			CompanyName: compAcc.Company.Name,
+			Role:        newInvite.Role,
+			Token:       newInvite.Token,
+			InviteURL:   fmt.Sprintf("%s/invite?token=%s", s.config.FrontendURL, newInvite.Token),
+		}
+		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
+			logger.Error("Failed to publish invitation created event", "error", err)
+		}
+	}
+
+	return nil
+}
+
+func (s *AuthService) CancelInvitation(ctx context.Context, requestorID, companyID, invitationID string) error {
+	// Verify Company and Permissions
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return errors.New("company not found")
+	}
+
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return errors.New("unauthorized")
+	}
+
+	// Fetch invitation to ensure it belongs to the company
+	invites, err := s.invitationRepo.ListByCompany(ctx, companyID)
+	if err != nil {
+		return err
+	}
+
+	var invite *invitation.Invitation
+	for _, inv := range invites {
+		if inv.ID == invitationID {
+			invite = inv
+			break
+		}
+	}
+
+	if invite == nil {
+		return errors.New("invitation not found")
+	}
+
+	if invite.Status == "accepted" {
+		return errors.New("cannot cancel an accepted invitation")
+	}
+
+	return s.invitationRepo.UpdateStatus(ctx, invitationID, "canceled")
 }
 
 func (s *AuthService) GetInvitation(ctx context.Context, token string) (*invitation.Invitation, error) {
@@ -710,18 +879,22 @@ func (s *AuthService) AcceptInvitation(ctx context.Context, userID string, req *
 	}
 
 	// Check if already member
+	isMember := false
 	for _, m := range compAcc.Company.Members {
 		if m.AccountID == userID {
-			return errors.New("already a member")
+			isMember = true
+			break
 		}
 	}
 
-	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
-		AccountID: userID,
-		Profile:   invite.Role, // or whatever permission it holds
-	})
-	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
-		return err
+	if !isMember {
+		compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
+			AccountID: userID,
+			Profile:   invite.Role, // or whatever permission it holds
+		})
+		if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+			return err
+		}
 	}
 
 	// 4. Update Invitation Status

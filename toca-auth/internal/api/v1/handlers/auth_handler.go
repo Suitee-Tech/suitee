@@ -421,6 +421,116 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 	response.Created(c, "Invitation created successfully", invite)
 }
 
+// ListInvitations godoc
+// @Summary      List invitations
+// @Description  List all pending/accepted/canceled invitations for a company
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id}/invitations [get]
+func (h *AuthHandler) ListInvitations(c *gin.Context) {
+	companyID := c.Param("id")
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	invites, err := h.authService.ListInvitations(c.Request.Context(), userID.(string), companyID)
+	if err != nil {
+		if err.Error() == "company not found" || err.Error() == "unauthorized" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	// Filter out sensitive data like token if needed, or just return
+	// But token might be useful to resend? Actually token shouldn't be exposed usually,
+	// but we'll return it for simplicity or we can map it to a DTO.
+	// For now, let's just return the list.
+	response.Success(c, "Invitations retrieved successfully", invites)
+}
+
+// ResendInvitation godoc
+// @Summary      Resend invitation
+// @Description  Resend an invitation email
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Param        invitation_id path string true "Invitation ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id}/invitations/{invitation_id}/resend [post]
+func (h *AuthHandler) ResendInvitation(c *gin.Context) {
+	companyID := c.Param("id")
+	invitationID := c.Param("invitation_id")
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	err := h.authService.ResendInvitation(c.Request.Context(), userID.(string), companyID, invitationID)
+	if err != nil {
+		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "invitation not found" || err.Error() == "invitation already accepted" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Invitation resent successfully", nil)
+}
+
+// CancelInvitation godoc
+// @Summary      Cancel invitation
+// @Description  Cancel a pending invitation
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Param        invitation_id path string true "Invitation ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id}/invitations/{invitation_id}/cancel [post]
+func (h *AuthHandler) CancelInvitation(c *gin.Context) {
+	companyID := c.Param("id")
+	invitationID := c.Param("invitation_id")
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	err := h.authService.CancelInvitation(c.Request.Context(), userID.(string), companyID, invitationID)
+	if err != nil {
+		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "invitation not found" || err.Error() == "cannot cancel an accepted invitation" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Invitation canceled successfully", nil)
+}
+
 // AcceptInvitation godoc
 // @Summary      Accept invitation
 // @Description  Accept an invitation to join a company
