@@ -130,7 +130,8 @@ export function Layout() {
       setIsScanning(true);
       setTimeout(() => {
         setIsScanning(false);
-        setIsAIPanelOpen(true);
+        // Pequeno atraso para a luz sumir antes do painel começar a deslizar
+        setTimeout(() => setIsAIPanelOpen(true), 300);
       }, 2500);
     } else if (isAIPanelOpen) {
       setIsAIPanelOpen(false);
