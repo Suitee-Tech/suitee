@@ -500,35 +500,35 @@ func main() {
 	// ==========================================
 
 	s.AddResource(
-		mcp.NewResource("toca://crm/dashboard", "CRM Dashboard Summary", mcp.WithMIMEType("application/json"), mcp.WithDescription("High-level dashboard metrics for the active tenant")),
-		func(ctx context.Context, request mcp.ReadResourceRequest) ([]interface{}, error) {
+		mcp.NewResource("toca://crm/dashboard", "CRM Dashboard Summary", mcp.WithMIMEType("application/json"), mcp.WithResourceDescription("High-level dashboard metrics for the active tenant")),
+		func(ctx context.Context, request mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			req, err := http.NewRequestWithContext(ctx, "GET", gatewayURL+"/api/v1/dashboard", nil)
 			if err != nil {
 				return nil, err
 			}
-			
+
 			if tenantID, ok := ctx.Value(tenantIDKey).(string); ok && tenantID != "" {
 				req.Header.Set("X-Tenant-Id", tenantID)
 			}
 			if auth, ok := ctx.Value(authKey).(string); ok && auth != "" {
 				req.Header.Set("Authorization", auth)
 			}
-	
+
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				return nil, err
 			}
 			defer resp.Body.Close()
-	
+
 			body, _ := io.ReadAll(resp.Body)
-			
-			return []interface{}{
-				mcp.TextResourceContents{
-					ResourceContents: mcp.ResourceContents{
-						Uri:      request.Params.URI,
-						MimeType: "application/json",
+
+			return &mcp.ReadResourceResult{
+				Contents: []mcp.ResourceContent{
+					{
+						URI:      request.Params.URI,
+						MIMEType: "application/json",
+						Text:     string(body),
 					},
-					Text: string(body),
 				},
 			}, nil
 		},
