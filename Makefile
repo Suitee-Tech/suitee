@@ -57,7 +57,15 @@ test-e2e-isolated:
 	@echo "Stopping test environment..."
 	docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
 
-# Frontend (opcional em Docker)
+# Frontend dev server (local)
+.PHONY: frontend
+frontend:
+	@echo "Installing frontend dependencies..."
+	@cd toka && pnpm install
+	@echo "Starting frontend dev server..."
+	@cd toka && pnpm dev
+
+# Frontend (Docker profile)
 .PHONY: run-frontend
 run-frontend:
 	@echo "Starting frontend (Docker profile: frontend)..."
