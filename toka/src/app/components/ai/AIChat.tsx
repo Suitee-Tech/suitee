@@ -65,13 +65,19 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
 
   return (
     <aside
-      className={`flex flex-col h-full bg-card transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] shrink-0 z-50 fixed md:relative right-0 top-0 ${
+      className={`shrink-0 z-50 h-full transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
         isOpen 
-          ? isExpanded ? "w-full md:w-[600px] border-l border-border opacity-100" : "w-full md:w-[400px] border-l border-border opacity-100" 
-          : "w-0 border-transparent opacity-0 overflow-hidden"
+          ? isExpanded ? "w-0 md:w-[600px]" : "w-0 md:w-[400px]" 
+          : "w-0"
       }`}
     >
-      <div className={`h-full flex flex-col w-full ${isExpanded ? "md:w-[600px]" : "md:w-[400px]"}`}>
+      <div 
+        className={`fixed md:absolute top-0 right-0 h-full bg-card border-l border-border/50 shadow-2xl md:shadow-none transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col z-50 ${
+          isExpanded ? "w-full md:w-[600px]" : "w-full md:w-[400px]"
+        } ${
+          isOpen ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border/50 bg-background/50 backdrop-blur-sm px-4 py-3 shrink-0 h-16">
           <div className="flex items-center gap-3">
@@ -171,7 +177,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         </div>
 
         {/* Input Area */}
-        <div className="border-t border-border/50 p-4 bg-background shrink-0">
+        <div className={`border-t border-border/50 p-4 bg-background shrink-0 transition-opacity duration-700 delay-300 ${isOpen ? "opacity-100" : "opacity-0"}`}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
