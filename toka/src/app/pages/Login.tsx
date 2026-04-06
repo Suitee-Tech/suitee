@@ -51,19 +51,24 @@ const step3Schema = z.object({
  path: ["confirmPassword"],
 });
 
+import { forgotPassword } from "../services/auth.service";
+
 const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) return;
     
     setStatus("loading");
-    // Simulate API call
-    setTimeout(() => {
+    try {
+      await forgotPassword(email);
       setStatus("success");
-    }, 1500);
+    } catch (err) {
+      console.error(err);
+      setStatus("error");
+    }
   };
 
   return (
