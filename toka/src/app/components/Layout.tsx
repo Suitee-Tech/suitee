@@ -109,6 +109,7 @@ const navGroups = [
 export function Layout() {
  const [sidebarOpen, setSidebarOpen] = useState(false);
  const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
+ const [isScanning, setIsScanning] = useState(false);
  const { theme, resolvedMode } = useTheme();
  const { user, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
@@ -123,6 +124,18 @@ export function Layout() {
  const navigate = useNavigate();
 
  const isMinimal = theme.sidebarStyle === "minimal";
+
+ const handleAIToggle = () => {
+   if (!isAIPanelOpen && !isScanning) {
+     setIsScanning(true);
+     setTimeout(() => {
+       setIsScanning(false);
+       setIsAIPanelOpen(true);
+     }, 1500);
+   } else if (isAIPanelOpen) {
+     setIsAIPanelOpen(false);
+   }
+ };
 
  return (
  <div className={clsx(
@@ -303,20 +316,22 @@ export function Layout() {
  <Tooltip>
  <TooltipTrigger asChild>
  <button
- onClick={() => setIsAIPanelOpen(!isAIPanelOpen)}
+ onClick={handleAIToggle}
+ disabled={isScanning}
  className={clsx(
  "relative p-2 rounded-full transition-colors flex items-center justify-center",
- isAIPanelOpen
+ isAIPanelOpen || isScanning
  ? "bg-primary/20 text-primary"
  : "text-muted-foreground hover:bg-muted dark:hover:bg-slate-700",
- !isAIPanelOpen && "animate-living-glow text-primary"
+ (!isAIPanelOpen && !isScanning) && "animate-living-glow text-primary",
+ isScanning && "animate-pulse"
  )}
  >
- <Sparkles className="w-5 h-5" />
+ <Sparkles className={clsx("w-5 h-5", isScanning && "animate-spin")} />
  </button>
  </TooltipTrigger>
  <TooltipContent side="bottom" sideOffset={8}>
- Suitee Intelligence
+ {isScanning ? 'Analisando tela...' : 'Suitee Intelligence'}
  </TooltipContent>
  </Tooltip>
  </TooltipProvider>
@@ -361,6 +376,40 @@ export function Layout() {
         <div className="flex-1 flex overflow-hidden relative">
           <main className="flex-1 overflow-auto relative">
             <Outlet />
+            
+            {/* AI Scanning Overlay - Sophisticated Aurora/Apple Intelligence Style */}
+            {isScanning && (
+              <div className="absolute inset-0 z-50 pointer-events-none overflow-hidden transition-all duration-700 ease-in-out">
+                {/* Subtle dark/light wash with soft blur over the main content */}
+                <div className="absolute inset-0 bg-background/30 dark:bg-background/20 backdrop-blur-[2px] transition-all duration-700" />
+                
+                {/* Organic Edge Glows (Aurora Effect) */}
+                <div className="absolute -top-32 left-[10%] w-[40%] h-[200px] bg-indigo-500/30 dark:bg-indigo-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '3s' }} />
+                <div className="absolute -top-32 right-[10%] w-[40%] h-[200px] bg-purple-500/30 dark:bg-purple-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '4s' }} />
+                
+                <div className="absolute -bottom-32 left-[10%] w-[40%] h-[200px] bg-teal-500/30 dark:bg-teal-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '3.5s' }} />
+                <div className="absolute -bottom-32 right-[10%] w-[40%] h-[200px] bg-emerald-500/30 dark:bg-emerald-500/20 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '4.5s' }} />
+                
+                <div className="absolute top-[20%] -left-32 w-[200px] h-[60%] bg-blue-500/20 dark:bg-blue-500/10 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '4s' }} />
+                <div className="absolute top-[20%] -right-32 w-[200px] h-[60%] bg-pink-500/20 dark:bg-pink-500/10 blur-[60px] rounded-[100%] animate-pulse" style={{ animationDuration: '3.8s' }} />
+                
+                {/* Inner border glass frame effect */}
+                <div className="absolute inset-2 rounded-2xl border border-white/20 dark:border-white/10 shadow-[inset_0_0_30px_rgba(255,255,255,0.05)] transition-all duration-700" />
+
+                {/* Elegant Floating Pill Indicator (Dynamic Island style) */}
+                <div className="absolute top-8 left-1/2 animate-pill-drop">
+                  <div className="flex items-center gap-3 px-5 py-2.5 bg-background/90 dark:bg-card/90 backdrop-blur-xl border border-border/50 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)]">
+                    <div className="relative flex items-center justify-center">
+                      <Sparkles className="w-4 h-4 text-primary animate-spin" style={{ animationDuration: '3s' }} />
+                      <div className="absolute inset-0 bg-primary/40 blur-md rounded-full animate-pulse" />
+                    </div>
+                    <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
+                      Analisando contexto...
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </main>
           
           {/* AI Assistant Side Panel */}
