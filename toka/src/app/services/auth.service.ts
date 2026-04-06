@@ -273,6 +273,6 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
 };
 
 export const refreshToken = async (refreshToken: string): Promise<LoginResponse> => {
- const response = await api.post<any>('/auth/refresh', { refresh_token: refreshToken });
- return extractData<LoginResponse>(response);
+  const response = await api.post<any>('/auth/refresh', { refresh_token: refreshToken });
+  return extractData<LoginResponse>(response);
 };
