@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { getInvitation, acceptPublicInvitation } from '../services/auth.service';
 
-const AcceptInvite = () => {
+export const AcceptInvite = () => {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
   const navigate = useNavigate();
@@ -104,8 +104,6 @@ const AcceptInvite = () => {
               />
             </div>
             
-            {/* If user does not exist, we require first name and password. In a real app we'd check if user exists first. We'll show the fields anyway for simplicity, and if they exist, the backend can ignore them or we handle it gracefully. */}
-            
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <input
@@ -157,5 +155,3 @@ const AcceptInvite = () => {
     </div>
   );
 };
-
-export default AcceptInvite;
