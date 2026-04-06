@@ -1,30 +1,40 @@
-FROM golang:1.23-alpine AS builder
+# Build stage
+FROM golang:1.25-alpine AS builder
 
 WORKDIR /app
 
-# Cache dependencies
-COPY go.mod ./
-# RUN go mod download # We'll run go mod tidy instead if no go.sum exists
-RUN go mod tidy
+# Copy dependencies first (better layer caching)
+COPY pkg/go.mod pkg/go.sum* ./pkg/
+COPY toca-mcp/go.mod ./toca-mcp/
+COPY toca-mcp/go.sum* ./toca-mcp/
 
-# Copy source
-COPY . .
+# Download dependencies
+WORKDIR /app/toca-mcp
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-# Build binary
-RUN CGO_ENABLED=0 GOOS=linux go build -o toca-mcp main.go
+# Copy source code
+WORKDIR /app
+COPY pkg/ ./pkg/
+COPY toca-mcp/ ./toca-mcp/
 
-# Production stage
+# Build with optimizations
+WORKDIR /app/toca-mcp
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags="-w -s" \
+    -o /server main.go
+
+# Runtime stage
 FROM alpine:latest
-
-WORKDIR /app
 
 RUN apk --no-cache add ca-certificates tzdata
 
-COPY --from=builder /app/toca-mcp /app/toca-mcp
+COPY --from=builder /server /server
 
 ENV PORT=8090
 ENV GATEWAY_URL=http://toca-gateway:8080
 
 EXPOSE ${PORT}
 
-CMD ["/app/toca-mcp"]
+ENTRYPOINT ["/server"]
