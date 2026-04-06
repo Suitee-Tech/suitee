@@ -134,7 +134,12 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "User info retrieved successfully", dto.MapUserToDTO(userAcc.Individual))
+	res := dto.MapUserToDTO(userAcc.Individual)
+	if res != nil {
+		res.ID = userAcc.ID // ensure we return the Account ID
+	}
+
+	response.Success(c, "User info retrieved successfully", res)
 }
 
 // CreateCompany godoc

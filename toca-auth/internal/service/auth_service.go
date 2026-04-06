@@ -815,6 +815,14 @@ func (s *AuthService) AcceptPublicInvitation(ctx context.Context, token string, 
 		userID = newCred.AccountID
 	} else {
 		userID = cred.AccountID
+		// VERIFY PASSWORD BEFORE ACCEPTING INVITATION FOR EXISTING USER
+		if req.Password == "" {
+			return nil, errors.New("password is required to accept invitation for an existing account")
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(req.Password)); err != nil {
+			return nil, errors.New("invalid credentials: password does not match the existing account")
+		}
+
 		// Generate tokens for existing user since they just accepted via public link
 		// Or we can just let them login later. Let's provide tokens anyway.
 		// Need to get user details
