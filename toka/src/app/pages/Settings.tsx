@@ -1338,8 +1338,8 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   </tr>
                 ))}
 
-                {/* Lista de Convites */}
-                {invitations.map((inv) => (
+                {/* Convites Pendentes */}
+                {invitations.filter((inv: any) => inv.status === 'pending').map((inv: any) => (
                   <tr key={inv.id} className="bg-card">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">

@@ -189,23 +189,28 @@ export const AcceptInvite = () => {
                 )}
               </div>
 
-              {!isRegistered && (
-                <div>
-                  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Crie uma Senha</label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                    <input
-                      name="password"
-                      type="password"
-                      required={!isRegistered}
-                      placeholder="Mínimo de 8 caracteres"
-                      className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </div>
+              <div>
+                <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
+                  {isRegistered ? 'Sua Senha' : 'Crie uma Senha'}
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    placeholder={isRegistered ? 'Sua senha atual' : 'Mínimo de 8 caracteres'}
+                    className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
                 </div>
-              )}
+                {isRegistered && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Como você já possui uma conta, insira sua senha para confirmar sua identidade e ingressar na empresa.
+                  </p>
+                )}
+              </div>
 
               <button
                 type="submit"
