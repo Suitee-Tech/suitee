@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/api/routes"
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -89,7 +90,14 @@ func main() {
 		logger.Error("Failed to initialize storage", "error", err)
 	}
 
-	r := routes.SetupRouter(cfg, db, storageService)
+	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+	if err != nil {
+		logger.Warn("Failed to connect to RabbitMQ", "error", err)
+	} else {
+		defer eventBus.Close()
+	}
+
+	r := routes.SetupRouter(cfg, db, storageService, eventBus)
 
 	// Create server
 	srv := &http.Server{

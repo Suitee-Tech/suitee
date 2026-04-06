@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
@@ -453,6 +455,69 @@ func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 	}
 
 	response.Success(c, "Invitation accepted successfully", nil)
+}
+
+// VerifyResetPassword checks if token is valid
+func (h *AuthHandler) VerifyResetPassword(c *gin.Context) {
+	token := c.Query("token")
+	if token == "" {
+		response.ValidationError(c, "token is required")
+		return
+	}
+	valid, err := h.authService.VerifyPasswordResetToken(c.Request.Context(), token)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	if !valid {
+		response.Error(c, http.StatusBadRequest, "invalid or expired token")
+		return
+	}
+	response.Success(c, "Token is valid", nil)
+}
+
+// GetInvitation fetches public invite info
+func (h *AuthHandler) GetInvitation(c *gin.Context) {
+	token := c.Param("token")
+	if token == "" {
+		response.ValidationError(c, "token is required")
+		return
+	}
+	invite, err := h.authService.GetInvitation(c.Request.Context(), token)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Return safe data
+	res := map[string]interface{}{
+		"email":      invite.Email,
+		"company_id": invite.CompanyID,
+		"role":       invite.Role,
+		"status":     invite.Status,
+		"expires_at": invite.ExpiresAt,
+	}
+	response.Success(c, "Invitation found", res)
+}
+
+// AcceptPublicInvitation accepts an invitation from public link and registers if needed
+func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
+	token := c.Param("token")
+	if token == "" {
+		response.ValidationError(c, "token is required")
+		return
+	}
+	var req auth.RegisterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		// Ignore bind error if body is empty (e.g. existing user accepting)
+	}
+
+	pair, err := h.authService.AcceptPublicInvitation(c.Request.Context(), token, &req)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	response.Success(c, "Invitation accepted", pair)
 }
 
 // ForgotPassword godoc

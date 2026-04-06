@@ -29,11 +29,17 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { ClientPortal } from "./pages/ClientPortal";
 import { ContractTemplates } from "./pages/ContractTemplates";
 import { FiscalReports } from "./pages/FiscalReports";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+import AcceptInvite from "./pages/AcceptInvite";
 
 const routeError = <RouteErrorFallback />;
 
 export const router = createBrowserRouter([
  { path: "/login", Component: Login },
+ { path: "/forgot-password", Component: ForgotPassword },
+ { path: "/reset-password", Component: ResetPassword },
+ { path: "/invite", Component: AcceptInvite },
  { path: "/company-selection", Component: CompanySelection },
  { path: "/onboarding", Component: Onboarding },
  { path: "/portal/:token", Component: ClientPortal },

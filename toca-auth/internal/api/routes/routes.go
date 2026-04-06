@@ -10,13 +10,14 @@ import (
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/storage"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	_ "github.com/oginoino/toca-auth/docs"
 )
 
-func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.Service) *gin.Engine {
+func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.Service, eventBus events.EventBus) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -40,7 +41,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	invitationRepo := repository.NewInvitationRepository(db.DB)
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
 	preferencesRepo := repository.NewPreferencesRepository(db.DB)
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, cfg)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, eventBus, cfg)
 	authHandler := handlers.NewAuthHandler(authService)
 	settingsHandler := handlers.NewSettingsHandler(authService)
 
@@ -57,6 +58,9 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			auth.POST("/refresh", authHandler.RefreshToken)
 			auth.POST("/forgot-password", authHandler.ForgotPassword)
 			auth.POST("/reset-password", authHandler.ResetPassword)
+			auth.GET("/reset-password/verify", authHandler.VerifyResetPassword)
+			auth.GET("/invitations/:token", authHandler.GetInvitation)
+			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
 			
 			// Protected routes
 			auth.Use(middleware.AuthMiddleware(cfg))

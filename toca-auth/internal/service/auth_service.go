@@ -16,11 +16,14 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
+	domainevents "github.com/oginoino/toca-auth/internal/domain/events"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -31,6 +34,7 @@ type AuthService struct {
 	passwordResetRepo auth.PasswordResetRepository
 	preferencesRepo   preferences.Repository
 	storage           storage.Service
+	eventBus          events.EventBus
 	config            *app.Config
 }
 
@@ -41,6 +45,7 @@ func NewAuthService(
 	pwdResetRepo auth.PasswordResetRepository,
 	prefsRepo preferences.Repository,
 	storageService storage.Service,
+	eventBus events.EventBus,
 	cfg *app.Config,
 ) *AuthService {
 	return &AuthService{
@@ -50,6 +55,7 @@ func NewAuthService(
 		passwordResetRepo: pwdResetRepo,
 		preferencesRepo:   prefsRepo,
 		storage:           storageService,
+		eventBus:          eventBus,
 		config:            cfg,
 	}
 }
@@ -144,7 +150,26 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 	} else if acc.Company != nil {
 		name = acc.Company.Name
 	}
-	return s.GenerateTokenPair(acc.ID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
+
+	pair, err := s.GenerateTokenPair(acc.ID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
+	if err != nil {
+		return nil, err
+	}
+
+	// Publish event if eventBus is configured
+	if s.eventBus != nil && acc.Individual != nil {
+		eventPayload := domainevents.UserRegisteredEvent{
+			Email:     cred.Email,
+			FirstName: acc.Individual.FirstName,
+			TenantID:  acc.ID,
+			AppURL:    s.config.FrontendURL,
+		}
+		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
+			logger.Error("Failed to publish user registered event", "error", err)
+		}
+	}
+
+	return pair, nil
 }
 
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
@@ -515,8 +540,11 @@ func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, company
 	}
 
 	// 4. Create Invitation
-	// Generate random token (simplified for now)
-	token := bson.NewObjectID().Hex() // Ideally use crypto/rand
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return nil, err
+	}
+	token := hex.EncodeToString(tokenBytes)
 
 	invite := &invitation.Invitation{
 		Email:     req.Email,
@@ -532,9 +560,109 @@ func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, company
 		return nil, err
 	}
 
-	// TODO: Send email with invite link
+	// Publish event
+	if s.eventBus != nil {
+		eventPayload := domainevents.InvitationCreatedEvent{
+			Email:       invite.Email,
+			CompanyID:   invite.CompanyID,
+			CompanyName: compAcc.Company.Name,
+			Role:        invite.Role,
+			Token:       invite.Token,
+			InviteURL:   fmt.Sprintf("%s/invite?token=%s", s.config.FrontendURL, invite.Token),
+		}
+		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
+			logger.Error("Failed to publish invitation created event", "error", err)
+		}
+	}
 
 	return invite, nil
+}
+
+func (s *AuthService) GetInvitation(ctx context.Context, token string) (*invitation.Invitation, error) {
+	invite, err := s.invitationRepo.GetByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if invite == nil {
+		return nil, errors.New("invalid invitation token")
+	}
+	if invite.Status != "pending" {
+		return nil, errors.New("invitation is not pending")
+	}
+	if time.Now().After(invite.ExpiresAt) {
+		return nil, errors.New("invitation expired")
+	}
+	return invite, nil
+}
+
+func (s *AuthService) AcceptPublicInvitation(ctx context.Context, token string, req *auth.RegisterRequest) (*auth.TokenPair, error) {
+	// 1. Get Invitation
+	invite, err := s.GetInvitation(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+
+	// 2. Check if user already exists
+	cred, err := s.credentialRepo.GetByEmail(ctx, invite.Email)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, err
+	}
+
+	var userID string
+	var pair *auth.TokenPair
+
+	if cred == nil {
+		// Create new user
+		if req.Password == "" || req.FirstName == "" {
+			return nil, errors.New("password and firstname are required to create account")
+		}
+		
+		// Use Register logic or duplicate it. To keep it simple, we can call Register
+		registerReq := &auth.RegisterRequest{
+			Email:       invite.Email,
+			Password:    req.Password,
+			Type:        string(account.AccountTypeIndividual),
+			FirstName:   req.FirstName,
+			LastName:    req.LastName,
+		}
+		newPair, err := s.Register(ctx, registerReq)
+		if err != nil {
+			return nil, err
+		}
+		pair = newPair
+		
+		// Get the newly created user to find ID
+		newCred, err := s.credentialRepo.GetByEmail(ctx, invite.Email)
+		if err != nil {
+			return nil, err
+		}
+		userID = newCred.AccountID
+	} else {
+		userID = cred.AccountID
+		// Generate tokens for existing user since they just accepted via public link
+		// Or we can just let them login later. Let's provide tokens anyway.
+		// Need to get user details
+		userAcc, err := s.accountRepo.GetByID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		name := ""
+		if userAcc.Individual != nil {
+			name = userAcc.Individual.FullName
+		}
+		pair, err = s.GenerateTokenPair(userID, cred.Email, name, "", cred.Role, "admin", string(userAcc.Type), "")
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// 3. Use existing AcceptInvitation logic
+	acceptReq := &invitation.AcceptInvitationRequest{Token: token}
+	if err := s.AcceptInvitation(ctx, userID, acceptReq); err != nil {
+		return nil, err
+	}
+
+	return pair, nil
 }
 
 func (s *AuthService) AcceptInvitation(ctx context.Context, userID string, req *invitation.AcceptInvitationRequest) error {
@@ -634,10 +762,19 @@ func (s *AuthService) ForgotPassword(ctx context.Context, req *auth.ForgotPasswo
 		return err
 	}
 
-	// 4. Send Email (Mock for now)
 	logger.Info("Password reset token generated", "email", req.Email, "token", token)
-	// In production, send via email service
-	fmt.Printf("TODO: Send email to %s with token %s\n", req.Email, token)
+
+	// Publish event
+	if s.eventBus != nil {
+		eventPayload := domainevents.PasswordResetRequestedEvent{
+			Email:    resetToken.Email,
+			Token:    resetToken.Token,
+			ResetURL: fmt.Sprintf("%s/reset-password?token=%s", s.config.FrontendURL, resetToken.Token),
+		}
+		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
+			logger.Error("Failed to publish password reset event", "error", err)
+		}
+	}
 
 	return nil
 }

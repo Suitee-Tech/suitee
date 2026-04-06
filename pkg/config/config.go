@@ -20,6 +20,12 @@ type BaseConfig struct {
 	JWT       JWTConfig
 	RateLimit RateLimitConfig
 	RabbitMQ  RabbitMQConfig
+	Email     EmailConfig
+}
+
+type EmailConfig struct {
+	ResendAPIKey string
+	FromAddress  string
 }
 
 type DatabaseConfig struct {
@@ -82,6 +88,10 @@ func LoadBaseConfig() BaseConfig {
 		},
 		RabbitMQ: RabbitMQConfig{
 			URI: GetEnv("RABBITMQ_URI", ""),
+		},
+		Email: EmailConfig{
+			ResendAPIKey: GetEnv("RESEND_API_KEY", ""),
+			FromAddress:  GetEnv("EMAIL_FROM", "update@suitee.com.br"),
 		},
 	}
 }
