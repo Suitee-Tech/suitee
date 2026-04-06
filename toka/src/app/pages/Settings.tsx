@@ -765,15 +765,20 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
   const [invitations, setInvitations] = useState<any[]>([]);
+  const [teamMembers, setTeamMembers] = useState<any[]>([]);
 
   const loadInvitations = async () => {
     const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
     if (currentCompany) {
       try {
-        const data = await settingsService.listInvitations(currentCompany.id);
-        setInvitations(data || []);
+        const [invData, memData] = await Promise.all([
+          settingsService.listInvitations(currentCompany.id),
+          settingsService.listCompanyMembers(currentCompany.id)
+        ]);
+        setInvitations(invData || []);
+        setTeamMembers(memData || []);
       } catch (err) {
-        console.error("Failed to load invitations", err);
+        console.error("Failed to load invitations or members", err);
       }
     }
   };
@@ -818,6 +823,19 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       loadInvitations();
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message || "Erro ao cancelar convite");
+    }
+  };
+
+  const handleRemoveMember = async (memberId: string) => {
+    if (!window.confirm("Tem certeza que deseja remover este membro da empresa?")) return;
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (!currentCompany) return;
+    try {
+      await settingsService.removeCompanyMember(currentCompany.id, memberId);
+      toast.success("Membro removido com sucesso!");
+      loadInvitations();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
     }
   };
 

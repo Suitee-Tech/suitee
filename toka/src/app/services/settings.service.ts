@@ -167,6 +167,15 @@ export const settingsService = {
     return unwrapApiData<any[]>(response);
   },
 
+  listCompanyMembers: async (companyId: string): Promise<any[]> => {
+    const response = await api.get(`/companies/${companyId}/members`);
+    return unwrapApiData<any[]>(response);
+  },
+
+  removeCompanyMember: async (companyId: string, memberId: string): Promise<void> => {
+    await api.delete(`/companies/${companyId}/members/${memberId}`);
+  },
+
   resendInvitation: async (companyId: string, invitationId: string): Promise<void> => {
     await api.post(`/companies/${companyId}/invitations/${invitationId}/resend`, {});
   },

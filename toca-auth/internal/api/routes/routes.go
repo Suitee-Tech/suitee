@@ -79,6 +79,8 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			companies.GET("/:id", authHandler.GetCompany)
 			companies.PUT("/:id", authHandler.UpdateCompany)
 			companies.POST("/:id/users", authHandler.AddUserToCompany)
+			companies.GET("/:id/members", authHandler.ListCompanyMembers)
+			companies.DELETE("/:id/members/:member_id", authHandler.RemoveMemberFromCompany)
 			companies.POST("/:id/invite", authHandler.CreateInvitation)
 			companies.GET("/:id/invitations", authHandler.ListInvitations)
 			companies.POST("/:id/invitations/:invitation_id/resend", authHandler.ResendInvitation)

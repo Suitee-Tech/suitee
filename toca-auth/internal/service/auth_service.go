@@ -1073,6 +1073,109 @@ func (s *AuthService) GetPreferences(ctx context.Context, accountID string) (*pr
 	return prefs, nil
 }
 
+type CompanyMemberDetail struct {
+	AccountID string `json:"account_id"`
+	Email     string `json:"email"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
+	Profile   string `json:"profile"`
+}
+
+func (s *AuthService) ListCompanyMembers(ctx context.Context, requestorID, companyID string) ([]CompanyMemberDetail, error) {
+	// Verify company
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	// Verify requestor is member
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return nil, errors.New("unauthorized")
+	}
+
+	var details []CompanyMemberDetail
+	for _, m := range compAcc.Company.Members {
+		userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+		if err != nil || userAcc == nil || userAcc.Individual == nil {
+			continue // Skip if corrupted
+		}
+		
+		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
+		email := ""
+		if err == nil && cred != nil {
+			email = cred.Email
+		}
+
+		details = append(details, CompanyMemberDetail{
+			AccountID: m.AccountID,
+			Email:     email,
+			Name:      userAcc.Individual.FullName,
+			AvatarURL: userAcc.Individual.AvatarURL,
+			Profile:   m.Profile,
+		})
+	}
+	return details, nil
+}
+
+func (s *AuthService) RemoveMemberFromCompany(ctx context.Context, requestorID, companyID, memberID string) error {
+	// Verify company
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return errors.New("company not found")
+	}
+
+	// Verify requestor is admin/owner
+	isAdmin := false
+	if compAcc.Company.OwnerID == requestorID {
+		isAdmin = true
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID && m.Profile == "admin" {
+				isAdmin = true
+				break
+			}
+		}
+	}
+	if !isAdmin {
+		return errors.New("unauthorized")
+	}
+
+	if requestorID == memberID {
+		return errors.New("cannot remove yourself")
+	}
+
+	// Filter out the member
+	var newMembers []company.CompanyMember
+	found := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == memberID {
+			found = true
+			continue
+		}
+		newMembers = append(newMembers, m)
+	}
+
+	if !found {
+		return errors.New("member not found in company")
+	}
+
+	compAcc.Company.Members = newMembers
+	return s.accountRepo.Update(ctx, compAcc)
+}
+
 // UpdatePreferences updates the user preferences
 func (s *AuthService) UpdatePreferences(ctx context.Context, accountID string, req *preferences.UserPreferences) error {
 	req.AccountID = accountID

@@ -421,6 +421,76 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 	response.Created(c, "Invitation created successfully", invite)
 }
 
+// ListCompanyMembers godoc
+// @Summary      List company members
+// @Description  List all active members with details for a company
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id}/members [get]
+func (h *AuthHandler) ListCompanyMembers(c *gin.Context) {
+	companyID := c.Param("id")
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	members, err := h.authService.ListCompanyMembers(c.Request.Context(), userID.(string), companyID)
+	if err != nil {
+		if err.Error() == "company not found" || err.Error() == "unauthorized" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Members retrieved successfully", members)
+}
+
+// RemoveMemberFromCompany godoc
+// @Summary      Remove member
+// @Description  Remove a member from the company
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Param        member_id path string true "Member ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id}/members/{member_id} [delete]
+func (h *AuthHandler) RemoveMemberFromCompany(c *gin.Context) {
+	companyID := c.Param("id")
+	memberID := c.Param("member_id")
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	err := h.authService.RemoveMemberFromCompany(c.Request.Context(), userID.(string), companyID, memberID)
+	if err != nil {
+		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "member not found in company" || err.Error() == "cannot remove yourself" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Member removed successfully", nil)
+}
+
 // ListInvitations godoc
 // @Summary      List invitations
 // @Description  List all pending/accepted/canceled invitations for a company
