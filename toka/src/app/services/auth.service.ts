@@ -19,6 +19,7 @@ export interface Company {
  type: string;
  is_active: boolean;
  profile?: string; // Profile/Permission of the user in this company
+ members?: Array<{ account_id: string, profile: string }>;
 }
 
 // Internal interface to match backend Account structure
@@ -195,9 +196,10 @@ export const getUserCompanies = async (): Promise<Company[]> => {
  address: acc.company!.address,
  type: acc.type,
  is_active: acc.company!.is_active,
- profile: member?.profile || (acc.company!.owner_id === currentUser.id ? 'owner' : 'member'),
- };
- });
+      profile: member?.profile || (acc.company!.owner_id === currentUser.id ? 'owner' : 'member'),
+      members: acc.company!.members,
+    };
+  });
 };
 
 export interface CreateCompanyRequest {
@@ -232,10 +234,11 @@ export const createCompany = async (data: CreateCompanyRequest): Promise<Company
  phone: acc.company.phone,
  address: acc.company.address,
  type: acc.type,
- is_active: acc.company.is_active,
- profile: 'owner'
- };
- }
+      is_active: acc.company.is_active,
+      profile: 'owner',
+      members: acc.company.members,
+    };
+  }
  throw new Error("Invalid company response");
 };
 
@@ -258,9 +261,10 @@ export const getCompany = async (id: string): Promise<Company> => {
  address: acc.company.address,
  type: acc.type,
  is_active: acc.company.is_active,
- profile: member?.profile || (acc.company.owner_id === currentUser.id ? 'owner' : 'member'),
- };
- }
+    profile: member?.profile || (acc.company.owner_id === currentUser.id ? 'owner' : 'member'),
+    members: acc.company.members,
+  };
+}
  throw new Error("Invalid company response");
 };
 

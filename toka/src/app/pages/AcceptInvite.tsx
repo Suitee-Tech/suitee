@@ -102,7 +102,7 @@ export const AcceptInvite = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-white dark:bg-slate-950">
+    <div className="min-h-screen flex flex-col md:flex-row bg-background">
       {/* Left Side - Form */}
       <div className="flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-20 xl:px-24">
         <div className="mx-auto w-full max-w-sm lg:max-w-md">
@@ -112,12 +112,12 @@ export const AcceptInvite = () => {
             transition={{ duration: 0.5 }}
             className="flex flex-col items-center sm:items-start"
           >
-            <img src={suiteeLogo} alt="Suitee Logo" className="h-10 w-auto mb-8" />
-            <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            <img src={suiteeLogo} alt="Suitee Logo" className="h-8 w-auto mb-8" />
+            <h2 className="text-3xl font-extrabold text-foreground tracking-tight">
               Você foi convidado!
             </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-              Crie sua conta para acessar como <span className="font-bold text-blue-600 capitalize">{invite.role}</span>.
+            <p className="mt-2 text-sm text-muted-foreground">
+              Crie sua conta para acessar como <span className="font-bold text-primary-600 capitalize">{invite.role}</span>.
             </p>
           </motion.div>
 
@@ -128,72 +128,66 @@ export const AcceptInvite = () => {
             className="mt-8"
           >
             {error && (
-              <div className="mb-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-xl p-4 flex items-start">
-                <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 mt-0.5 mr-3 flex-shrink-0" />
-                <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <p className="font-medium">{error}</p>
               </div>
             )}
 
             <form onSubmit={handleAccept} className="space-y-5">
-              <div className="space-y-1">
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">E-mail (Convite)</label>
+              <div>
+                <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail (Convite)</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Mail className="h-5 w-5 text-slate-400" />
-                  </div>
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <input
                     disabled
                     value={invite.email}
-                    className="block w-full pl-10 pr-3 py-3 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800/50 sm:text-sm cursor-not-allowed opacity-70"
+                    className="w-full pl-10 pr-4 py-3 bg-muted border border-border rounded-xl text-sm outline-none cursor-not-allowed font-medium text-muted-foreground"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Nome</label>
+                <div>
+                  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <User className="h-5 w-5 text-slate-400" />
-                    </div>
+                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                     <input
                       name="firstName"
                       type="text"
                       required
                       placeholder="Ex: João"
-                      className="block w-full pl-10 pr-3 py-3 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white transition-shadow"
+                      className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
                       value={firstName}
                       onChange={(e) => setFirstName(e.target.value)}
                     />
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Sobrenome</label>
+                <div>
+                  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
                   <input
                     name="lastName"
                     type="text"
                     required
                     placeholder="Ex: Silva"
-                    className="block w-full px-3 py-3 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white transition-shadow"
+                    className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                   />
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Crie uma Senha</label>
+              <div>
+                <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Crie uma Senha</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Lock className="h-5 w-5 text-slate-400" />
-                  </div>
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <input
                     name="password"
                     type="password"
                     required
                     placeholder="Mínimo de 8 caracteres"
-                    className="block w-full pl-10 pr-3 py-3 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white transition-shadow"
+                    className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
@@ -203,7 +197,7 @@ export const AcceptInvite = () => {
               <button
                 type="submit"
                 disabled={accepting}
-                className="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-70 disabled:cursor-not-allowed transition-all mt-6"
+                className="w-full py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-sm font-bold transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
               >
                 {accepting ? (
                   <span className="flex items-center">
@@ -226,27 +220,27 @@ export const AcceptInvite = () => {
       </div>
 
       {/* Right Side - Visual */}
-      <div className="hidden md:flex flex-1 bg-slate-50 dark:bg-slate-900 relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20" />
+      <div className="hidden md:flex flex-1 bg-muted relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-primary-50 to-primary-100/50" />
         
         {/* Decorative elements */}
-        <div className="absolute -top-24 -right-24 w-96 h-96 bg-blue-400/10 dark:bg-blue-500/5 rounded-full blur-3xl" />
-        <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-indigo-400/10 dark:bg-indigo-500/5 rounded-full blur-3xl" />
+        <div className="absolute -top-24 -right-24 w-96 h-96 bg-primary-400/10 rounded-full blur-3xl" />
+        <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl" />
         
         <div className="relative w-full flex flex-col justify-center items-center p-12 text-center">
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.6, delay: 0.2 }}
-            className="w-full max-w-md bg-white/60 dark:bg-slate-800/40 backdrop-blur-xl border border-white/50 dark:border-slate-700/50 p-8 rounded-3xl shadow-2xl"
+            className="w-full max-w-md bg-card/60 backdrop-blur-xl border border-border/50 p-8 rounded-3xl shadow-2xl"
           >
-            <div className="w-16 h-16 bg-blue-100 dark:bg-blue-900/50 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-inner">
-              <Building2 className="h-8 w-8 text-blue-600 dark:text-blue-400" />
+            <div className="w-16 h-16 bg-primary-100 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-inner">
+              <Building2 className="h-8 w-8 text-primary-600" />
             </div>
-            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">
+            <h3 className="text-2xl font-bold text-foreground mb-2">
               Junte-se à Equipe
             </h3>
-            <p className="text-slate-600 dark:text-slate-400 mb-8 leading-relaxed">
+            <p className="text-muted-foreground mb-8 leading-relaxed">
               Você está a um passo de acessar a plataforma imobiliária que vai transformar o seu dia a dia.
             </p>
             
@@ -262,10 +256,10 @@ export const AcceptInvite = () => {
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.4, delay: 0.4 + i * 0.1 }}
-                  className="flex items-center space-x-3 bg-white/80 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-100 dark:border-slate-700/50"
+                  className="flex items-center space-x-3 bg-card/80 p-3 rounded-xl border border-border/50"
                 >
                   <CheckCircle className="h-5 w-5 text-emerald-500 flex-shrink-0" />
-                  <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{feature}</span>
+                  <span className="text-sm font-semibold text-foreground">{feature}</span>
                 </motion.div>
               ))}
             </div>

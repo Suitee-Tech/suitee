@@ -4,19 +4,20 @@ import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
 import InputMask from "react-input-mask";
 import {
- ArrowRight,
- ArrowLeft,
- Mail,
- Lock,
- User,
- Phone,
- Briefcase,
- CheckCircle,
- Building2,
- ChevronRight,
- Eye,
- EyeOff,
- AlertCircle
+  ArrowRight,
+  ArrowLeft,
+  Mail,
+  Lock,
+  User,
+  Phone,
+  Briefcase,
+  CheckCircle,
+  CheckCircle2,
+  Building2,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  AlertCircle
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useTheme } from "../context/ThemeContext";
@@ -50,13 +51,107 @@ const step3Schema = z.object({
  path: ["confirmPassword"],
 });
 
+const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
+  const [email, setEmail] = useState("");
+  const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email) return;
+    
+    setStatus("loading");
+    // Simulate API call
+    setTimeout(() => {
+      setStatus("success");
+    }, 1500);
+  };
+
+  return (
+    <motion.div
+      key="forgot-password"
+      initial={{ opacity: 0, x: 20 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 20 }}
+      transition={{ duration: 0.2 }}
+    >
+      <div className="text-center mb-8">
+        <h1 className="text-2xl font-bold text-foreground mb-2">Recuperar Senha</h1>
+        <p className="text-sm text-muted-foreground">Informe seu e-mail e enviaremos um link para redefinir sua senha.</p>
+      </div>
+
+      {status === "success" ? (
+        <div className="text-center space-y-6">
+          <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
+            <CheckCircle2 className="w-8 h-8" />
+          </div>
+          <h3 className="text-lg font-bold text-foreground">E-mail enviado!</h3>
+          <p className="text-sm text-muted-foreground">
+            Verifique sua caixa de entrada para o endereço <span className="font-semibold text-foreground">{email}</span> e siga as instruções.
+          </p>
+          <button
+            onClick={onBack}
+            className="w-full py-3.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors mt-6"
+          >
+            Voltar para o Login
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {status === "error" && (
+            <div className="p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              Ocorreu um erro ao enviar o e-mail.
+            </div>
+          )}
+          
+          <div>
+            <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail da Conta</label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nome@imobiliaria.com.br"
+                className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={status === "loading"}
+            className="w-full py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
+          >
+            {status === "loading" ? (
+              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              "Enviar Link de Recuperação"
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-full py-3.5 bg-transparent text-muted-foreground text-sm font-bold hover:text-foreground transition-colors flex items-center justify-center mt-2"
+          >
+            Voltar para o Login
+          </button>
+        </form>
+      )}
+    </motion.div>
+  );
+};
+
 export function Login() {
- const navigate = useNavigate();
- const { login, register } = useAuth();
- const { theme: themeSettings } = useTheme();
- const [isLogin, setIsLogin] = useState(true);
- const [error, setError] = useState("");
- const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const navigate = useNavigate();
+  const { login, register } = useAuth();
+  const { theme: themeSettings } = useTheme();
+  const [isLogin, setIsLogin] = useState(true);
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
  const [isLoading, setIsLoading] = useState(false);
 
  // Login State
@@ -247,7 +342,7 @@ export function Login() {
  </div>
 
  <div className="w-full max-w-md">
- {/* Toggle Switch */}
+ {!isForgotPassword && (
  <div className="bg-muted p-1.5 rounded-xl flex mb-10 relative shadow-inner">
  <div
  className={clsx(
@@ -274,9 +369,12 @@ export function Login() {
  Cadastre-se
  </button>
  </div>
+ )}
 
  <AnimatePresence mode="wait">
- {isLogin ? (
+ {isForgotPassword ? (
+ <ForgotPasswordForm onBack={() => setIsForgotPassword(false)} />
+ ) : isLogin ? (
  <motion.div
  key="login"
  initial={{ opacity: 0, x: -20 }}
@@ -318,9 +416,15 @@ export function Login() {
 
  <div>
  <div className="flex items-center justify-between mb-2">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider">Senha</label>
- <button type="button" className="text-xs font-bold text-primary-600 hover:text-primary-700">Esqueci minha senha</button>
- </div>
+                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider">Senha</label>
+                      <button 
+                        type="button" 
+                        onClick={() => setIsForgotPassword(true)}
+                        className="text-xs font-bold text-primary-600 hover:text-primary-700"
+                      >
+                        Esqueci minha senha
+                      </button>
+                    </div>
  <div className="relative">
  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
