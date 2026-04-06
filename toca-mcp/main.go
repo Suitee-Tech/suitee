@@ -501,7 +501,7 @@ func main() {
 
 	s.AddResource(
 		mcp.NewResource("toca://crm/dashboard", "CRM Dashboard Summary", mcp.WithMIMEType("application/json"), mcp.WithResourceDescription("High-level dashboard metrics for the active tenant")),
-		func(ctx context.Context, request mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 			req, err := http.NewRequestWithContext(ctx, "GET", gatewayURL+"/api/v1/dashboard", nil)
 			if err != nil {
 				return nil, err
@@ -522,13 +522,11 @@ func main() {
 
 			body, _ := io.ReadAll(resp.Body)
 
-			return &mcp.ReadResourceResult{
-				Contents: []mcp.ResourceContent{
-					{
-						URI:      request.Params.URI,
-						MIMEType: "application/json",
-						Text:     string(body),
-					},
+			return []mcp.ResourceContents{
+				mcp.TextResourceContents{
+					URI:      request.Params.URI,
+					MIMEType: "application/json",
+					Text:     string(body),
 				},
 			}, nil
 		},
