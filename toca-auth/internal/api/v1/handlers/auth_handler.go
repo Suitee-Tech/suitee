@@ -410,7 +410,11 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 
 	invite, err := h.authService.CreateInvitation(c.Request.Context(), userID.(string), companyID, &req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "user is already a member" || err.Error() == "invitation already pending" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
 		return
 	}
 
@@ -450,7 +454,11 @@ func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 
 	err := h.authService.AcceptInvitation(c.Request.Context(), userID.(string), &req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		if err.Error() == "invalid invitation token" || err.Error() == "invitation is not pending" || err.Error() == "invitation expired" || err.Error() == "already a member" || err.Error() == "email mismatch" {
+			response.Error(c, http.StatusBadRequest, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
 		return
 	}
 

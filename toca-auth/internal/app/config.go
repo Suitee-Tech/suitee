@@ -148,7 +148,7 @@ func LoadAppConfig() *Config {
 		RabbitMQ: RabbitMQConfig{
 			URI: getEnv("RABBITMQ_URI", "amqp://guest:guest@localhost:5672/"),
 		},
-		FrontendURL: getEnv("FRONTEND_URL", "https://suitee.com.br"),
+		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:5173"),
 	}
 
 	return config
