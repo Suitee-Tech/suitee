@@ -671,18 +671,19 @@ func (h *AuthHandler) GetInvitation(c *gin.Context) {
 		response.ValidationError(c, "token is required")
 		return
 	}
-	invite, err := h.authService.GetInvitation(c.Request.Context(), token)
+	invite, isRegistered, err := h.authService.GetInvitation(c.Request.Context(), token)
 	if err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	// Return safe data
 	res := map[string]interface{}{
-		"email":      invite.Email,
-		"company_id": invite.CompanyID,
-		"role":       invite.Role,
-		"status":     invite.Status,
-		"expires_at": invite.ExpiresAt,
+		"email":         invite.Email,
+		"company_id":    invite.CompanyID,
+		"role":          invite.Role,
+		"status":        invite.Status,
+		"expires_at":    invite.ExpiresAt,
+		"is_registered": isRegistered,
 	}
 	response.Success(c, "Invitation found", res)
 }

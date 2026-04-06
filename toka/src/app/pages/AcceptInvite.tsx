@@ -13,6 +13,7 @@ export const AcceptInvite = () => {
   const [loading, setLoading] = useState(true);
   const [invite, setInvite] = useState<any>(null);
   const [error, setError] = useState('');
+  const [isRegistered, setIsRegistered] = useState(false);
   
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -29,6 +30,9 @@ export const AcceptInvite = () => {
     getInvitation(token)
       .then((data) => {
         setInvite(data);
+        if (data.is_registered) {
+          setIsRegistered(true);
+        }
       })
       .catch((err) => {
         setError('O link do convite é inválido ou já expirou.');
@@ -117,7 +121,10 @@ export const AcceptInvite = () => {
               Você foi convidado!
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Crie sua conta para acessar como <span className="font-bold text-primary-600 capitalize">{invite.role}</span>.
+              {isRegistered 
+                ? `Aceite o convite para acessar a empresa como ` 
+                : `Crie sua conta para acessar como `}
+              <span className="font-bold text-primary-600 capitalize">{invite.role}</span>.
             </p>
           </motion.div>
 
@@ -148,51 +155,57 @@ export const AcceptInvite = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-4">
+                {!isRegistered && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
+                      <div className="relative">
+                        <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                        <input
+                          name="firstName"
+                          type="text"
+                          required={!isRegistered}
+                          placeholder="Ex: João"
+                          className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+                          value={firstName}
+                          onChange={(e) => setFirstName(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
+                      <input
+                        name="lastName"
+                        type="text"
+                        required={!isRegistered}
+                        placeholder="Ex: Silva"
+                        className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {!isRegistered && (
                 <div>
-                  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
+                  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Crie uma Senha</label>
                   <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                     <input
-                      name="firstName"
-                      type="text"
-                      required
-                      placeholder="Ex: João"
+                      name="password"
+                      type="password"
+                      required={!isRegistered}
+                      placeholder="Mínimo de 8 caracteres"
                       className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
-                  <input
-                    name="lastName"
-                    type="text"
-                    required
-                    placeholder="Ex: Silva"
-                    className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Crie uma Senha</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                  <input
-                    name="password"
-                    type="password"
-                    required
-                    placeholder="Mínimo de 8 caracteres"
-                    className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-              </div>
+              )}
 
               <button
                 type="submit"
@@ -209,7 +222,7 @@ export const AcceptInvite = () => {
                   </span>
                 ) : (
                   <span className="flex items-center">
-                    Criar conta e Acessar
+                    {isRegistered ? 'Aceitar Convite e Acessar' : 'Criar conta e Acessar'}
                     <ChevronRight className="ml-2 h-4 w-4" />
                   </span>
                 )}
