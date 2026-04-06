@@ -319,15 +319,33 @@ export function Layout() {
  onClick={handleAIToggle}
  disabled={isScanning}
  className={clsx(
- "relative p-2 rounded-full transition-colors flex items-center justify-center",
+ "relative p-2.5 rounded-full transition-all duration-500 flex items-center justify-center overflow-visible group",
  isAIPanelOpen || isScanning
- ? "bg-primary/20 text-primary"
- : "text-muted-foreground hover:bg-muted dark:hover:bg-slate-700",
- (!isAIPanelOpen && !isScanning) && "animate-living-glow text-primary",
- isScanning && "animate-pulse"
+ ? "text-primary scale-105"
+ : "text-muted-foreground hover:text-primary",
+ (!isAIPanelOpen && !isScanning) && "hover:animate-living-glow",
+ isScanning && "animate-ai-pulse"
  )}
  >
- <Sparkles className={clsx("w-5 h-5", isScanning && "animate-spin")} />
+ {/* Outer Glow Ring */}
+ <div className={clsx(
+ "absolute inset-0 rounded-full border border-primary/30 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+ (isAIPanelOpen || isScanning) ? "scale-100 opacity-100" : "scale-50 opacity-0 group-hover:scale-100 group-hover:opacity-100"
+ )} />
+ 
+ {/* Core Gradient Sphere */}
+ <div className={clsx(
+ "absolute inset-1 rounded-full transition-all duration-500",
+ isScanning ? "bg-gradient-to-tr from-primary via-accent to-secondary animate-ai-core blur-[2px]" : 
+ isAIPanelOpen ? "bg-primary/20 blur-sm" : 
+ "bg-primary/0 group-hover:bg-primary/10 blur-sm"
+ )} />
+
+ <Sparkles className={clsx(
+                "w-5 h-5 relative z-10 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                isScanning ? "text-primary drop-shadow-[0_0_8px_rgba(var(--primary),0.5)] scale-95" : 
+                isAIPanelOpen ? "text-primary scale-105" : ""
+              )} />
  </button>
  </TooltipTrigger>
  <TooltipContent side="bottom" sideOffset={8}>
@@ -410,8 +428,9 @@ export function Layout() {
               )}>
                 <div className="flex items-center gap-3.5 px-6 py-3 bg-background/80 dark:bg-card/80 backdrop-blur-2xl border border-border/50 rounded-full shadow-[0_16px_40px_-12px_hsl(var(--primary)_/_0.2)] dark:shadow-[0_16px_40px_-12px_hsl(var(--primary)_/_0.3)]">
                   <div className="relative flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 text-primary animate-spin" style={{ animationDuration: '4s' }} />
-                    <div className="absolute inset-0 bg-primary/30 blur-md rounded-full animate-pulse" />
+                    <Sparkles className="w-4 h-4 text-primary relative z-10" />
+                    <div className="absolute inset-[-4px] rounded-full border border-primary/30 animate-ai-pulse" />
+                    <div className="absolute inset-0 bg-primary/20 blur-md rounded-full animate-ai-core" />
                   </div>
                   <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
                     Analisando o contexto da tela...

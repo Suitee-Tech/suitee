@@ -7,21 +7,40 @@
 @theme {
   --animate-living-glow: living-glow 3s ease-in-out infinite;
   --animate-float: float 6s ease-in-out infinite;
+  --animate-pulse-slow: pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-ai-pulse: ai-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-ai-core: ai-core 3s ease-in-out infinite alternate;
   
   --animate-aurora-1: aurora-1 12s ease-in-out infinite alternate;
   --animate-aurora-2: aurora-2 14s ease-in-out infinite alternate;
   --animate-aurora-3: aurora-3 16s ease-in-out infinite alternate;
   --animate-aurora-4: aurora-4 18s ease-in-out infinite alternate;
   
+  @keyframes ai-pulse {
+    0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(var(--primary), 0.4); opacity: 1; }
+    50% { transform: scale(1.2); box-shadow: 0 0 0 10px rgba(var(--primary), 0.1); opacity: 0.8; }
+    100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(var(--primary), 0); opacity: 1; }
+  }
+
+  @keyframes ai-core {
+    0% { transform: scale(0.9); filter: brightness(0.9) hue-rotate(-5deg); }
+    100% { transform: scale(1.1); filter: brightness(1.1) hue-rotate(5deg); }
+  }
+
   @keyframes living-glow {
     0%, 100% {
       box-shadow: 0 0 15px -3px var(--primary), 0 0 30px -5px var(--accent);
-      filter: brightness(1);
+      filter: brightness(1) drop-shadow(0 0 8px var(--primary));
     }
     50% {
       box-shadow: 0 0 25px 2px var(--primary), 0 0 50px 5px var(--accent);
-      filter: brightness(1.2);
+      filter: brightness(1.2) drop-shadow(0 0 16px var(--accent));
     }
+  }
+
+  @keyframes pulse-slow {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .5; transform: scale(0.95); }
   }
 
   @keyframes float {
