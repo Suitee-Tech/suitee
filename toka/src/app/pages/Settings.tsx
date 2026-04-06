@@ -778,10 +778,10 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
  setShowInviteModal(false);
  setInviteEmail("");
  setInviteRole("corretor");
- } catch (error: any) {
- toast.error(error.message || "Erro ao enviar convite");
- }
- };
+      } catch (error: any) {
+        toast.error(error.response?.data?.message || error.message || "Erro ao enviar convite");
+      }
+    };
  
  const [company, setCompany] = useState<CompanyFormState>({
  razaoSocial: "",
