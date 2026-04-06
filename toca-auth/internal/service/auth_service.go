@@ -747,26 +747,33 @@ func (s *AuthService) CancelInvitation(ctx context.Context, requestorID, company
 	return s.invitationRepo.UpdateStatus(ctx, invitationID, "canceled")
 }
 
-func (s *AuthService) GetInvitation(ctx context.Context, token string) (*invitation.Invitation, error) {
+func (s *AuthService) GetInvitation(ctx context.Context, token string) (*invitation.Invitation, bool, error) {
 	invite, err := s.invitationRepo.GetByToken(ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if invite == nil {
-		return nil, errors.New("invalid invitation token")
+		return nil, false, errors.New("invalid invitation token")
 	}
 	if invite.Status != "pending" {
-		return nil, errors.New("invitation is not pending")
+		return nil, false, errors.New("invitation is not pending")
 	}
 	if time.Now().After(invite.ExpiresAt) {
-		return nil, errors.New("invitation expired")
+		return nil, false, errors.New("invitation expired")
 	}
-	return invite, nil
+
+	isRegistered := false
+	cred, err := s.credentialRepo.GetByEmail(ctx, invite.Email)
+	if err == nil && cred != nil {
+		isRegistered = true
+	}
+
+	return invite, isRegistered, nil
 }
 
 func (s *AuthService) AcceptPublicInvitation(ctx context.Context, token string, req *auth.RegisterRequest) (*auth.TokenPair, error) {
 	// 1. Get Invitation
-	invite, err := s.GetInvitation(ctx, token)
+	invite, _, err := s.GetInvitation(ctx, token)
 	if err != nil {
 		return nil, err
 	}
