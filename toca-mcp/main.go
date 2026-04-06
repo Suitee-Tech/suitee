@@ -108,7 +108,7 @@ func main() {
 		mcp.WithString("status", mcp.Description("Filter by lead status (e.g. novo, contato, agendado)")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of leads to return")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		status, _ := args["status"].(string)
 		limit, ok := args["limit"].(float64)
 		if !ok {
@@ -124,7 +124,7 @@ func main() {
 		mcp.WithString("type", mcp.Description("Filter by property type (e.g. apartment, house, commercial)")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of properties to return")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		status, _ := args["status"].(string)
 		pType, _ := args["type"].(string)
 		limit, ok := args["limit"].(float64)
@@ -139,7 +139,7 @@ func main() {
 		mcp.WithDescription("Fetch upcoming appointments, visits, and meetings from the calendar."),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of events to return")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 10
@@ -152,7 +152,7 @@ func main() {
 		mcp.WithDescription("Fetch the active deals (Esteira Digital) in the negotiation pipeline."),
 		mcp.WithString("status", mcp.Description("Filter by deal stage (e.g. proposal, due_diligence, contract)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		status, _ := args["status"].(string)
 		endpoint := fmt.Sprintf("/api/v1/deals?status=%s", status)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
@@ -167,7 +167,7 @@ func main() {
 		mcp.WithString("contract_id", mcp.Description("Filter by a specific contract ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of transactions to return (default 50)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 50
@@ -187,7 +187,7 @@ func main() {
 		mcp.WithString("contract_id", mcp.Description("Filter by contract ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of charges to return (default 50)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 50
@@ -210,7 +210,7 @@ func main() {
 		mcp.WithString("owner_id", mcp.Description("Filter by property owner ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of transfers to return (default 50)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 50
@@ -238,7 +238,7 @@ func main() {
 		mcp.WithString("status", mcp.Description("Filter by invoice status")),
 		mcp.WithString("reference_id", mcp.Description("Filter by a specific reference ID")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		endpoint := "/api/v1/invoices?"
 		if status, ok := args["status"].(string); ok && status != "" {
 			endpoint += fmt.Sprintf("status=%s&", status)
@@ -253,7 +253,7 @@ func main() {
 		mcp.WithDescription("Fetch the consolidated fiscal and tax reports history."),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of reports to return (default 20)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 20
@@ -276,7 +276,7 @@ func main() {
 		mcp.WithDescription("Fetch the list of contracts, optionally filtering by deal ID."),
 		mcp.WithString("deal_id", mcp.Description("Filter contracts by a specific deal/negotiation ID")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		endpoint := "/api/v1/contracts"
 		if dealID, ok := args["deal_id"].(string); ok && dealID != "" {
 			endpoint = fmt.Sprintf("/api/v1/deals/%s/contracts", dealID)
@@ -289,7 +289,7 @@ func main() {
 		mcp.WithString("entity_type", mcp.Description("Filter by entity type (e.g. property, lead, deal)")),
 		mcp.WithString("entity_id", mcp.Description("Filter by specific entity ID")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		endpoint := "/api/v1/documents"
 		eType, typeOk := args["entity_type"].(string)
 		eID, idOk := args["entity_id"].(string)
@@ -314,7 +314,7 @@ func main() {
 		mcp.WithDescription("Fetch performance metrics and statistics for a specific broker."),
 		mcp.WithString("broker_id", mcp.Required(), mcp.Description("The ID of the broker")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		brokerID := args["broker_id"].(string)
 		endpoint := fmt.Sprintf("/api/v1/brokers/%s/performance", brokerID)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
@@ -343,7 +343,7 @@ func main() {
 		mcp.WithString("owner_id", mcp.Required(), mcp.Description("The ID of the lead who owns the property")),
 		mcp.WithNumber("percentage", mcp.Description("Ownership percentage (default 100)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		propertyID := args["property_id"].(string)
 		payload := map[string]interface{}{
 			"owner_id": args["owner_id"],
@@ -377,7 +377,7 @@ func main() {
 		mcp.WithString("responsible_party", mcp.Required(), mcp.Description("Who must provide it (buyer, seller, broker)")),
 		mcp.WithBoolean("is_required", mcp.Description("Whether the document is strictly required to close the deal")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		dealID := args["deal_id"].(string)
 		body, _ := json.Marshal(args)
 		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", dealID)
@@ -410,7 +410,7 @@ func main() {
 		mcp.WithString("lead_id", mcp.Required(), mcp.Description("The ID of the lead")),
 		mcp.WithString("content", mcp.Required(), mcp.Description("The content of the note")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		leadID := args["lead_id"].(string)
 		body, _ := json.Marshal(map[string]string{"content": args["content"].(string)})
 		endpoint := fmt.Sprintf("/api/v1/leads/%s/notes", leadID)
@@ -434,7 +434,7 @@ func main() {
 		mcp.WithString("deal_id", mcp.Required(), mcp.Description("The ID of the deal")),
 		mcp.WithString("status", mcp.Required(), mcp.Description("New status (e.g. proposal, due_diligence, contract, won, lost)")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		dealID := args["deal_id"].(string)
 		body, _ := json.Marshal(map[string]string{"status": args["status"].(string)})
 		endpoint := fmt.Sprintf("/api/v1/deals/%s/status", dealID)
@@ -454,7 +454,7 @@ func main() {
 		mcp.WithString("status", mcp.Description("New status (e.g. Agendado, Confirmado, Cancelado, Concluido)")),
 		mcp.WithString("description", mcp.Description("New description or notes for the event")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		appointmentID := args["appointment_id"].(string)
 		
 		// Remove the ID from the payload so we only send the fields to update
@@ -486,7 +486,7 @@ func main() {
 		mcp.WithString("completed_date", mcp.Description("Date and time when the inspection was completed (ISO format)")),
 		mcp.WithString("notes", mcp.Description("Updated notes or final remarks")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments
+		args := request.Params.Arguments.(map[string]interface{})
 		inspectionID := args["inspection_id"].(string)
 		
 		delete(args, "inspection_id")
