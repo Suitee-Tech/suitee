@@ -21,6 +21,7 @@ COPY toca-mcp/ ./toca-mcp/
 WORKDIR /app/toca-mcp
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    go mod tidy && \
     CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
     -o /server main.go
