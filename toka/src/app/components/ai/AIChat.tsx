@@ -63,20 +63,38 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     }, 2500);
   };
 
+  // Evitar animações na primeira renderização (montagem) para que não deslize acidentalmente no refresh
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
   return (
     <aside
-      className={`shrink-0 z-50 h-full transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
+      className={`shrink-0 z-50 h-full relative ${
+        isMounted ? "transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""
+      } ${
         isOpen 
           ? isExpanded ? "w-0 md:w-[600px]" : "w-0 md:w-[400px]" 
           : "w-0"
       }`}
+      aria-hidden={!isOpen}
+      style={{ display: isMounted ? 'block' : 'none' }}
     >
       <div 
-        className={`fixed md:absolute top-0 right-0 h-full bg-card border-l border-border/50 shadow-2xl md:shadow-none transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col z-50 ${
+        className={`fixed md:absolute top-0 right-0 h-full bg-card border-l border-border/50 shadow-2xl md:shadow-none flex flex-col z-50 ${
+          isMounted ? "transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""
+        } ${
           isExpanded ? "w-full md:w-[600px]" : "w-full md:w-[400px]"
         } ${
           isOpen ? "translate-x-0" : "translate-x-full"
         }`}
+        style={{ 
+          visibility: isOpen || isMounted === false ? 'visible' : 'hidden',
+          transitionDelay: isOpen || !isMounted ? '0ms' : '700ms',
+          display: isMounted ? 'flex' : 'none'
+        }}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border/50 bg-background/50 backdrop-blur-sm px-4 py-3 shrink-0 h-16">
@@ -177,7 +195,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         </div>
 
         {/* Input Area */}
-        <div className={`border-t border-border/50 p-4 bg-background shrink-0 transition-opacity duration-700 delay-300 ${isOpen ? "opacity-100" : "opacity-0"}`}>
+        <div className={`border-t border-border/50 p-4 bg-background shrink-0 transition-opacity duration-700 ${isOpen ? "opacity-100 delay-300" : "opacity-0 delay-0"}`}>
           <form
             onSubmit={(e) => {
               e.preventDefault();

@@ -841,40 +841,49 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
  }, [user, companies]);
 
  useImperativeHandle(ref, () => ({
- save: async () => {
- const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
- if (!currentCompany) return;
+      save: async () => {
+        const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+        if (!currentCompany) return;
 
- // Update basic company data
- await settingsService.updateCompanyAccount(currentCompany.id, {
- name: company.nomeFantasia,
- legal_name: company.razaoSocial,
- tax_id: company.cnpj,
- email: company.email || "contato@empresa.com", // fallback para evitar validation error
- phone: company.phone,
- address: {
- street: company.endereco,
- number: company.numero,
- complement: company.complemento,
- district: company.bairro,
- city: company.cidade,
- state: company.estado,
- zip_code: company.cep,
- country: "BR"
- }
- });
+        // Check validation before saving
+        const hasErrors = REQUIRED_FIELDS.some((f) => getFieldError(f.key));
+        if (hasErrors) {
+          setShowAllErrors(true);
+          const allTouched: Record<string, boolean> = {};
+          REQUIRED_FIELDS.forEach((f) => { allTouched[f.key] = true; });
+          setTouched((prev) => ({ ...prev, ...allTouched }));
+          throw new Error("Preencha todos os campos obrigatorios do Perfil da Empresa antes de salvar.");
+        }
 
- // Update extra settings
- await settingsService.updateCompanySettings({
- creci: company.creci,
- website: company.website,
- horarioAbertura: company.horarioAbertura,
- horarioFechamento: company.horarioFechamento,
- diasOperacao: company.diasOperacao,
- logoPreview: company.logoPreview || undefined,
- });
- }
- }));
+        // Update basic company data
+        await settingsService.updateCompanyAccount(currentCompany.id, {
+          name: company.nomeFantasia,
+          legal_name: company.razaoSocial,
+          tax_id: company.cnpj,
+          email: company.email || "contato@empresa.com", // fallback para evitar validation error
+          phone: company.phone,
+          address: {
+            street: company.endereco,
+            number: company.numero,
+            complement: company.complemento,
+            district: company.bairro,
+            city: company.cidade,
+            state: company.estado,
+            zip_code: company.cep,
+          }
+        });
+
+        // Update extra settings
+        await settingsService.updateCompanySettings({
+          creci: company.creci,
+          website: company.website,
+          horarioAbertura: company.horarioAbertura,
+          horarioFechamento: company.horarioFechamento,
+          diasOperacao: company.diasOperacao,
+          logoPreview: company.logoPreview || "", // Send empty string instead of undefined to clear it on backend if needed
+        });
+      }
+    }));
 
  const [touched, setTouched] = useState<Record<string, boolean>>({});
  const [showAllErrors, setShowAllErrors] = useState(false);
