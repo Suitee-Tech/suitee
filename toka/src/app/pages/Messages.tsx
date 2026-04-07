@@ -455,29 +455,34 @@ export function Messages() {
  // ── Data fetching ──
 
  const fetchChannels = useCallback(async () => {
- try {
- const data = await messageService.listChannels();
- const mapped = (data || []).map(c => ({
- ...c,
- is_pinned: c.pinned_by?.includes(userId) || false,
- is_muted: c.muted_by?.includes(userId) || false,
- }));
- setChannels(mapped);
- } catch {
- // silent
- }
- }, [userId]);
+    try {
+      const data = await messageService.listChannels();
+      const mapped = (data || []).map(c => ({
+        ...c,
+        is_pinned: c.pinned_by?.includes(userId) || false,
+        is_muted: c.muted_by?.includes(userId) || false,
+      }));
+      setChannels(mapped);
+      return mapped;
+    } catch {
+      // silent
+      return [];
+    }
+  }, [userId]);
 
  const fetchMessages = useCallback(async (channelId: string) => {
- try {
- const data = await messageService.getMessages(channelId, 100, 0);
- // The backend returns oldest first now. We don't need to reverse them here anymore.
- // If the backend was returning newest first, we would reverse them so oldest is at the top and newest at the bottom.
- setMessages(data?.messages || []);
- } catch {
- // silent
- }
- }, []);
+    try {
+      const data = await messageService.getMessages(channelId, 100, 0);
+      setMessages(prev => {
+        // If we fetched messages for the currently active channel, use them.
+        // It's possible the user clicked another channel while fetching,
+        // but if we are manually calling fetchMessages, we want the result.
+        return data?.messages || [];
+      });
+    } catch {
+      // silent
+    }
+  }, []);
 
  const fetchMetrics = useCallback(async () => {
  try {
@@ -489,19 +494,59 @@ export function Messages() {
  }, []);
 
  // Initial load
- useEffect(() => {
- setIsLoading(true);
- fetchChannels().finally(() => setIsLoading(false));
- fetchMetrics();
- }, [fetchChannels, fetchMetrics]);
+  useEffect(() => {
+    let isMounted = true;
+    setIsLoading(true);
+    
+    // Fetch channels and handle initial selection
+    fetchChannels().then((loadedChannels) => {
+      if (isMounted) {
+        setIsLoading(false);
+        // If we don't have an active channel but we loaded some channels, auto-select the first valid one
+        if (!activeChannelId && loadedChannels.length > 0) {
+          const firstActive = loadedChannels.find(c => c.status !== "archived" && c.status !== "closed");
+          if (firstActive) {
+            setActiveChannelId(firstActive.id);
+          }
+        }
+      }
+    }).catch(() => {
+      if (isMounted) setIsLoading(false);
+    });
+    
+    fetchMetrics();
+    
+    return () => {
+      isMounted = false;
+    };
+  }, [fetchChannels, fetchMetrics]); // activeChannelId removed intentionally to avoid re-running
 
- // Poll messages for active channel
- useEffect(() => {
- if (!activeChannelId) return;
- fetchMessages(activeChannelId);
- messageService.markRead(activeChannelId).catch(() => {});
- // Polling removed in favor of WebSockets
- }, [activeChannelId, fetchMessages]);
+  // Handle active channel changing
+  useEffect(() => {
+    // Se não há um activeChannelId, não fazemos nada
+    if (!activeChannelId) return;
+    
+    let isMounted = true;
+    
+    // Always fetch messages when channel changes to ensure we have the latest
+    messageService.getMessages(activeChannelId, 100, 0)
+      .then(data => {
+        if (isMounted) {
+          setMessages(data?.messages || []);
+          // Use setTimeout to ensure DOM has updated with new messages before scrolling
+          setTimeout(() => {
+            messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
+          }, 50);
+        }
+      })
+      .catch(() => {});
+      
+    messageService.markRead(activeChannelId).catch(() => {});
+    
+    return () => {
+      isMounted = false;
+    };
+  }, [activeChannelId]);
 
  // Autocomplete Logic
  useEffect(() => {
@@ -862,6 +907,7 @@ export function Messages() {
       });
       
       setActiveChannelId(newChannel.id);
+      setMessages([]);
       toast.success("Canal criado!");
     } catch {
  toast.error("Erro ao criar canal");
@@ -989,17 +1035,22 @@ export function Messages() {
  };
 
  const handleSelectChannel = (id: string) => {
- // If clicking the currently active channel, do nothing instead of toggling it off
- if (id === activeChannelId) return;
- 
- setActiveChannelId(id);
- setMessages([]);
- setReplyTo(null);
- setEditingMessage(null);
- setMessageText("");
- setShowScrollButton(false);
- setShowMetrics(false); // Fechar métricas ao abrir canal
- };
+    // Se estiver clicando no canal atual, não fazemos nada
+    if (id === activeChannelId) return;
+    
+    // Set to new active channel
+    setActiveChannelId(id);
+    
+    // We clear messages temporarily to avoid flashing previous chat
+    // The useEffect will trigger fetchMessages right away
+    setMessages([]); 
+    
+    setReplyTo(null);
+    setEditingMessage(null);
+    setMessageText("");
+    setShowScrollButton(false);
+    setShowMetrics(false); // Fechar métricas ao abrir canal
+  };
 
  // ── Channel type filter chips ──
 
