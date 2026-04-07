@@ -349,8 +349,8 @@ type visitorEntry struct {
 var limiter = &ipLimiter{visitors: make(map[string]*visitorEntry)}
 
 const (
-	generalRateLimit = 100 // requests per minute
-	authRateLimit    = 10  // requests per minute for auth endpoints
+	generalRateLimit = 300 // requests per minute (increased from 100 to support heavy SPA loads)
+	authRateLimit    = 20  // requests per minute for auth endpoints
 	refillInterval   = time.Minute
 )
 
