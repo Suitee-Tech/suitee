@@ -7,10 +7,13 @@ import (
 	"github.com/oginoino/toca-auth/internal/api/middleware"
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
 	"github.com/oginoino/toca-auth/internal/app"
+	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
+	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -35,14 +38,25 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-auth"})
 	})
 
-	// Dependencies
+	// Dependencies — Redis-backed session management (graceful degradation if Redis unavailable)
+	var sessionStore *session.Store
+	var blacklist *session.Blacklist
+	rdb, err := redisclient.New(cfg.Redis.URI)
+	if err != nil {
+		logger.Warn("Redis unavailable — sessions and token blacklist disabled", "error", err)
+	} else {
+		sessionStore = session.NewStore(rdb, cfg.JWT.RefreshTokenExpiration)
+		blacklist = session.NewBlacklist(rdb)
+		logger.Info("Redis connected — session management enabled")
+	}
+
 	accountRepo := repository.NewAccountRepository(db.DB)
 	credentialRepo := repository.NewCredentialRepository(db.DB)
 	invitationRepo := repository.NewInvitationRepository(db.DB)
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
 	preferencesRepo := repository.NewPreferencesRepository(db.DB)
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, eventBus, cfg)
-	authHandler := handlers.NewAuthHandler(authService)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, eventBus, cfg, sessionStore, blacklist)
+	authHandler := handlers.NewAuthHandler(authService, cfg)
 	settingsHandler := handlers.NewSettingsHandler(authService)
 
 	// API Versioning
@@ -69,6 +83,8 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 				auth.GET("/companies", authHandler.ListCompanies)
 				auth.POST("/switch-context", authHandler.SwitchContext)
 				auth.POST("/accept-invite", authHandler.AcceptInvitation)
+				auth.POST("/logout", authHandler.Logout)
+				auth.POST("/logout-all", authHandler.LogoutAll)
 			}
 		}
 

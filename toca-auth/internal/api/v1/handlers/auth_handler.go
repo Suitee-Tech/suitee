@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
+	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
@@ -14,11 +16,62 @@ import (
 
 type AuthHandler struct {
 	authService *service.AuthService
+	config      *app.Config
 }
 
-func NewAuthHandler(authService *service.AuthService) *AuthHandler {
+func NewAuthHandler(authService *service.AuthService, cfg *app.Config) *AuthHandler {
 	return &AuthHandler{
 		authService: authService,
+		config:      cfg,
+	}
+}
+
+const refreshTokenCookieName = "refresh_token"
+const refreshTokenCookiePath = "/api/v1/auth"
+
+// setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
+func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string) {
+	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
+	secure := h.config.AppEnv != "development"
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(refreshTokenCookieName, refreshToken, maxAge, refreshTokenCookiePath, "", secure, true)
+}
+
+// clearRefreshTokenCookie removes the refresh token cookie.
+func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context) {
+	secure := h.config.AppEnv != "development"
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(refreshTokenCookieName, "", -1, refreshTokenCookiePath, "", secure, true)
+}
+
+// getRefreshToken reads the refresh token from cookie (priority) or request body (legacy fallback).
+func getRefreshToken(c *gin.Context) string {
+	// Try cookie first
+	if token, err := c.Cookie(refreshTokenCookieName); err == nil && token != "" {
+		return token
+	}
+	// Fallback: JSON body (legacy clients)
+	var body struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	return body.RefreshToken
+}
+
+// respondWithTokens sends the access token in the JSON body and refresh token as HTTP-only cookie.
+// For legacy clients (X-Auth-Version: legacy), also includes refresh_token in the body.
+func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth.TokenPair, statusCode int) {
+	h.setRefreshTokenCookie(c, tokens.RefreshToken)
+
+	body := gin.H{"access_token": tokens.AccessToken}
+	if c.GetHeader("X-Auth-Version") == "legacy" {
+		body["refresh_token"] = tokens.RefreshToken
+	}
+
+	if statusCode == http.StatusCreated {
+		response.Created(c, msg, body)
+	} else {
+		response.Success(c, msg, body)
 	}
 }
 
@@ -51,7 +104,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	response.Created(c, "User registered successfully", tokens)
+	h.respondWithTokens(c, "User registered successfully", tokens, http.StatusCreated)
 }
 
 // Login godoc
@@ -83,7 +136,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Login successful", tokens)
+	h.respondWithTokens(c, "Login successful", tokens, http.StatusOK)
 }
 
 // RefreshToken godoc
@@ -98,19 +151,20 @@ func (h *AuthHandler) Login(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
-	var req auth.RefreshTokenRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	refreshToken := getRefreshToken(c)
+	if refreshToken == "" {
+		response.ValidationError(c, "refresh token is required")
 		return
 	}
 
-	tokens, err := h.authService.RefreshToken(c.Request.Context(), req.RefreshToken)
+	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken)
 	if err != nil {
+		h.clearRefreshTokenCookie(c)
 		response.Unauthorized(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Token refreshed successfully", tokens)
+	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK)
 }
 
 // Me godoc
@@ -377,7 +431,7 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Context switched successfully", tokens)
+	h.respondWithTokens(c, "Context switched successfully", tokens, http.StatusOK)
 }
 
 // CreateInvitation godoc
@@ -711,7 +765,7 @@ func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Invitation accepted", pair)
+	h.respondWithTokens(c, "Invitation accepted", pair, http.StatusOK)
 }
 
 // ForgotPassword godoc
@@ -762,4 +816,50 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	}
 
 	response.Success(c, "Password reset successfully", nil)
+}
+
+// Logout godoc
+// @Summary      Logout current session
+// @Description  Invalidates the current session and clears the refresh token cookie
+// @Tags         auth
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Router       /auth/logout [post]
+func (h *AuthHandler) Logout(c *gin.Context) {
+	sessionID, _ := c.Get("session_id")
+	accessJTI, _ := c.Get("jti")
+
+	sid, _ := sessionID.(string)
+	jti, _ := accessJTI.(string)
+
+	// Best-effort logout even if claims are from legacy tokens (no session_id)
+	if sid != "" {
+		accessExp := time.Now().Add(h.config.JWT.AccessTokenExpiration)
+		_ = h.authService.Logout(c.Request.Context(), sid, jti, accessExp)
+	}
+
+	h.clearRefreshTokenCookie(c)
+	response.Success(c, "Logged out successfully", nil)
+}
+
+// LogoutAll godoc
+// @Summary      Logout all sessions
+// @Description  Invalidates all sessions for the current user across all devices
+// @Tags         auth
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Router       /auth/logout-all [post]
+func (h *AuthHandler) LogoutAll(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	_ = h.authService.LogoutAll(c.Request.Context(), userID.(string))
+
+	h.clearRefreshTokenCookie(c)
+	response.Success(c, "All sessions logged out successfully", nil)
 }

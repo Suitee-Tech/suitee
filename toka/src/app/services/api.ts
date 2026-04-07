@@ -50,19 +50,30 @@ export const unwrapApiData = <T>(input: any): T => {
  return input;
 };
 
+// --- In-memory token management ---
+// Access tokens are NEVER stored in localStorage — only in memory.
+// Refresh tokens are sent via HTTP-only cookie by the backend.
+let accessToken: string | null = null;
+
+export const setAccessToken = (token: string | null) => {
+ accessToken = token;
+};
+
+export const getAccessToken = (): string | null => accessToken;
+
 const api = axios.create({
  baseURL: API_URL,
  headers: {
  'Content-Type': 'application/json',
  },
+ withCredentials: true, // Send HTTP-only cookies (refresh_token) with every request
 });
 
-// Request interceptor to add auth token
+// Request interceptor to add auth token from memory
 api.interceptors.request.use(
  (config) => {
- const token = localStorage.getItem('token');
- if (token) {
- config.headers.Authorization = `Bearer ${token}`;
+ if (accessToken) {
+ config.headers.Authorization = `Bearer ${accessToken}`;
  }
  return config;
  },
@@ -86,38 +97,29 @@ api.interceptors.response.use(
  originalRequest._retry = true;
 
  try {
- const refreshToken = localStorage.getItem('refreshToken');
- if (!refreshToken) {
- localStorage.removeItem('token');
- localStorage.removeItem('refreshToken');
- window.location.href = '/login';
- return Promise.reject(error);
- }
-
  if (!refreshPromise) {
+ // Refresh token is sent automatically as HTTP-only cookie (withCredentials: true)
+ // No need to send it in the body
  refreshPromise = axios
- .post(`${API_URL}/auth/refresh`, { refresh_token: refreshToken })
+ .post(`${API_URL}/auth/refresh`, {}, { withCredentials: true })
  .then((response) => {
- const { access_token, refresh_token } = response.data.data || response.data;
- localStorage.setItem('token', access_token);
- if (refresh_token) {
- localStorage.setItem('refreshToken', refresh_token);
- }
- api.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
- return access_token as string;
+ const data = response.data.data || response.data;
+ const newAccessToken = data.access_token;
+ setAccessToken(newAccessToken);
+ return newAccessToken as string;
  })
  .finally(() => {
  refreshPromise = null;
  });
  }
 
- const accessToken = await refreshPromise;
+ const newToken = await refreshPromise;
  originalRequest.headers = originalRequest.headers ?? {};
- originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+ originalRequest.headers.Authorization = `Bearer ${newToken}`;
  return api(originalRequest);
  } catch (refreshError) {
- localStorage.removeItem('token');
- localStorage.removeItem('refreshToken');
+ setAccessToken(null);
+ localStorage.removeItem('current_company_id');
  window.location.href = '/login';
  return Promise.reject(refreshError);
  }
