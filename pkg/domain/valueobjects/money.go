@@ -1,6 +1,7 @@
 package valueobjects
 
 import (
+	"encoding/json"
 	"math"
 )
 
@@ -53,4 +54,19 @@ return m.cents == 0
 // IsNegative returns true if the value is less than zero.
 func (m Money) IsNegative() bool {
 return m.cents < 0
+}
+
+// MarshalJSON implements the json.Marshaler interface.
+func (m Money) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.Float())
+}
+
+// UnmarshalJSON implements the json.Unmarshaler interface.
+func (m *Money) UnmarshalJSON(data []byte) error {
+	var f float64
+	if err := json.Unmarshal(data, &f); err != nil {
+		return err
+	}
+	m.cents = int64(math.Round(f * 100))
+	return nil
 }

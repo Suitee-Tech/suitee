@@ -74,8 +74,13 @@ func main() {
 	if allowedOrigins != "" {
 		corsConfig.AllowOrigins = strings.Split(allowedOrigins, ",")
 	} else {
-		// Fallback: deny everything if ALLOWED_ORIGINS is not explicitly set
-		corsConfig.AllowOrigins = []string{}
+		// Fallback: use FRONTEND_URL or allow all in dev
+		frontendURL := os.Getenv("FRONTEND_URL")
+		if frontendURL != "" {
+			corsConfig.AllowOrigins = []string{frontendURL}
+		} else {
+			corsConfig.AllowAllOrigins = true
+		}
 	}
 	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version"}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
