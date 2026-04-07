@@ -41,9 +41,9 @@ type UpdateChargeRequest struct {
 	Description    string          `json:"description"`
 	Type           charge.ChargeType `json:"type"`
 	Amount         float64         `json:"amount"`
-	LateFee        float64         `json:"late_fee"`
-	Interest       float64         `json:"interest"`
-	Discount       float64         `json:"discount"`
+	LateFee        *float64        `json:"late_fee,omitempty"`
+	Interest       *float64        `json:"interest,omitempty"`
+	Discount       *float64        `json:"discount,omitempty"`
 	DueDate        *time.Time      `json:"due_date,omitempty"`
 	Status         charge.Status   `json:"status"`
 }
@@ -236,14 +236,14 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 	if req.Amount > 0 {
 		existing.Amount = valueobjects.NewMoneyFromFloat(req.Amount)
 	}
-	if req.LateFee >= 0 {
-		existing.LateFee = valueobjects.NewMoneyFromFloat(req.LateFee)
+	if req.LateFee != nil {
+		existing.LateFee = valueobjects.NewMoneyFromFloat(*req.LateFee)
 	}
-	if req.Interest >= 0 {
-		existing.Interest = valueobjects.NewMoneyFromFloat(req.Interest)
+	if req.Interest != nil {
+		existing.Interest = valueobjects.NewMoneyFromFloat(*req.Interest)
 	}
-	if req.Discount >= 0 {
-		existing.Discount = valueobjects.NewMoneyFromFloat(req.Discount)
+	if req.Discount != nil {
+		existing.Discount = valueobjects.NewMoneyFromFloat(*req.Discount)
 	}
 	if req.DueDate != nil {
 		existing.DueDate = *req.DueDate
