@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	appCtx "github.com/oginoino/toca-core/internal/domain/core/context"
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository"
 )
