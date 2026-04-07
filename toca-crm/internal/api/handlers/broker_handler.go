@@ -18,6 +18,7 @@ func NewBrokerHandler(repo *mongodb.BrokerRepository) *BrokerHandler {
 }
 
 type CreateBrokerRequest struct {
+	ID             string `json:"id,omitempty"`
 	Name           string `json:"name" binding:"required"`
 	Role           string `json:"role" binding:"required"`
 	Email          string `json:"email,omitempty"`
@@ -40,6 +41,9 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 	}
 
 	b := broker.New(req.Name, req.Role, req.Email, tenantID)
+	if req.ID != "" {
+		b.ID = req.ID
+	}
 	b.Avatar = req.Avatar
 	if req.Active != nil {
 		b.Active = *req.Active

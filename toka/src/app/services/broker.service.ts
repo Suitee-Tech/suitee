@@ -14,6 +14,7 @@ export interface BrokerDTO {
 }
 
 export interface CreateBrokerDTO {
+ id?: string;
  name: string;
  role: string;
  email?: string;
