@@ -1209,23 +1209,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>> = async (action) => {
- // Calculate new state
- let newAgents: string[];
- if (typeof action === 'function') {
- newAgents = action(activeRouletteAgents);
- } else {
- newAgents = action;
- }
-
- setActiveRouletteAgentsState(newAgents);
- try {
- await leadService.updateRouletteConfig({ active_brokers: newAgents });
- } catch (error) {
- console.error("Erro ao atualizar agentes da roleta:", error);
- fetchRouletteConfig(); // Revert on error
- }
- };
+ const setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>> = (action) => {
+    setActiveRouletteAgentsState(prev => {
+      const newAgents = typeof action === 'function' ? action(prev) : action;
+      
+      // Update backend optimistically without awaiting
+      leadService.updateRouletteConfig({ active_brokers: newAgents }).catch(error => {
+        console.error("Erro ao atualizar agentes da roleta:", error);
+        fetchRouletteConfig(); // Revert on error
+      });
+      
+      return newAgents;
+    });
+  };
 
  const addLead = async (lead: Omit<Lead, 'agentId'>) => {
  // Logic moved to backend. Frontend only sends data.

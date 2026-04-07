@@ -345,7 +345,7 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Roulette config retrieved successfully", config)
+	response.Success(c, "Roulette config retrieved successfully", dto.MapRouletteConfigToDTO(config))
 }
 
 // UpdateRouletteConfig godoc
@@ -384,7 +384,7 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Roulette config updated successfully", config)
+	response.Success(c, "Roulette config updated successfully", dto.MapRouletteConfigToDTO(config))
 }
 
 type SimulateRouletteRequest struct {

@@ -220,14 +220,17 @@ export function LeadRoulette() {
  }, [activeTab, leads, agents]);
 
  const toggleBrokerStatus = (brokerId: string, currentStatus: string) => {
- if (currentStatus === 'paused') {
- // Activate
- setActiveRouletteAgents(prev => [...prev, brokerId]);
- } else {
- // Pause
- setActiveRouletteAgents(prev => prev.filter(id => id !== brokerId));
- }
- };
+    if (currentStatus === 'paused') {
+      // Activate
+      setActiveRouletteAgents(prev => {
+        if (prev.includes(brokerId)) return prev;
+        return [...prev, brokerId];
+      });
+    } else {
+      // Pause
+      setActiveRouletteAgents(prev => prev.filter(id => id !== brokerId));
+    }
+  };
 
  const getStatusColor = (status: string) => {
  switch(status) {
