@@ -41,12 +41,28 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
+	// Ensure sender is in participants
+	hasSender := false
+	for _, p := range participants {
+		if p == senderID {
+			hasSender = true
+			break
+		}
+	}
+	if !hasSender {
+		participants = append(participants, senderID)
+	}
+
 	ch := message.NewChannel(tenantID, name, channelType, senderID, participants)
 	ch.EntityID = entityID
 	ch.EntityType = entityType
 
 	if err := s.repo.CreateChannel(ctx, ch); err != nil {
 		return nil, err
+	}
+
+	if s.hub != nil && len(ch.Participants) > 0 {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
 	}
 
 	return ch, nil
@@ -59,7 +75,25 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 		return nil, errors.New("tenant ID is required")
 	}
 
-	return s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Self-healing: ensure creator is in participants
+	hasCreator := false
+	for _, p := range ch.Participants {
+		if p == ch.CreatedBy {
+			hasCreator = true
+			break
+		}
+	}
+	if !hasCreator && ch.CreatedBy != "" {
+		ch.Participants = append(ch.Participants, ch.CreatedBy)
+		go s.repo.UpdateChannelParticipants(context.Background(), channelID, ch.Participants)
+	}
+
+	return ch, nil
 }
 
 // ListChannels returns all channels for the current tenant, optionally filtered by entity
@@ -69,7 +103,27 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 		return nil, errors.New("tenant ID is required")
 	}
 
-	return s.repo.ListChannels(ctx, tenantID, entityID)
+	channels, err := s.repo.ListChannels(ctx, tenantID, entityID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Self-healing: ensure creator is in participants
+	for _, ch := range channels {
+		hasCreator := false
+		for _, p := range ch.Participants {
+			if p == ch.CreatedBy {
+				hasCreator = true
+				break
+			}
+		}
+		if !hasCreator && ch.CreatedBy != "" {
+			ch.Participants = append(ch.Participants, ch.CreatedBy)
+			go s.repo.UpdateChannelParticipants(context.Background(), ch.ID, ch.Participants)
+		}
+	}
+
+	return channels, nil
 }
 
 // UpdateChannel updates channel metadata (name, description)
