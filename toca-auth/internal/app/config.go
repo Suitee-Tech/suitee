@@ -54,6 +54,13 @@ const (
 )
 
 const (
+	EnvironmentRedisURI                = "REDIS_URI"
+	EnvironmentAccessTokenExpiration   = "ACCESS_TOKEN_EXPIRATION"
+	EnvironmentRefreshTokenExpiration  = "REFRESH_TOKEN_EXPIRATION"
+	EnvironmentBcryptCost              = "BCRYPT_COST"
+)
+
+const (
 	DefaultHTTPPort      = "8090"
 	DefaultAppMode       = gin.ReleaseMode
 	DefaultDatabaseURI   = "mongodb://localhost:27017"
@@ -71,6 +78,11 @@ const (
 	DefaultCORSOrigins = "*"
 	DefaultCORSMethods = "GET,POST,PUT,PATCH,DELETE,OPTIONS"
 	DefaultCORSHeaders = "Authorization,Content-Type,Accept,Origin"
+
+	DefaultRedisURI                = "redis://localhost:6379"
+	DefaultAccessTokenExpiration   = 15 * time.Minute
+	DefaultRefreshTokenExpiration  = 7 * 24 * time.Hour
+	DefaultBcryptCost              = 12
 )
 
 type Config struct {
@@ -83,7 +95,13 @@ type Config struct {
 	JWT        JWTConfig
 	RateLimit  RateLimitConfig
 	RabbitMQ   RabbitMQConfig
+	Redis      RedisConfig
 	FrontendURL string
+	BcryptCost  int
+}
+
+type RedisConfig struct {
+	URI string
 }
 
 type RabbitMQConfig struct {
@@ -103,10 +121,12 @@ type CORSConfig struct {
 }
 
 type JWTConfig struct {
-	Secret     string
-	Issuer     string
-	Audience   string
-	Expiration time.Duration
+	Secret               string
+	Issuer               string
+	Audience             string
+	Expiration           time.Duration // kept for backward compat; prefer AccessTokenExpiration
+	AccessTokenExpiration  time.Duration
+	RefreshTokenExpiration time.Duration
 }
 
 type RateLimitConfig struct {
@@ -136,10 +156,12 @@ func LoadAppConfig() *Config {
 			AllowCredentials: getEnvBool(EnvironmentCORSAllowCredentials, true),
 		},
 		JWT: JWTConfig{
-			Secret:     getEnv(EnvironmentJWTSecret, "secret"), // Should be changed in production
-			Issuer:     getEnv(EnvironmentJWTIssuer, DefaultJWTIssuer),
-			Audience:   getEnv(EnvironmentJWTAudience, DefaultJWTAudience),
-			Expiration: getEnvDuration(EnvironmentJWTExpiration, DefaultJWTExpiration),
+			Secret:                 getEnv(EnvironmentJWTSecret, "secret"), // Should be changed in production
+			Issuer:                 getEnv(EnvironmentJWTIssuer, DefaultJWTIssuer),
+			Audience:               getEnv(EnvironmentJWTAudience, DefaultJWTAudience),
+			Expiration:             getEnvDuration(EnvironmentJWTExpiration, DefaultJWTExpiration),
+			AccessTokenExpiration:  getEnvDuration(EnvironmentAccessTokenExpiration, DefaultAccessTokenExpiration),
+			RefreshTokenExpiration: getEnvDuration(EnvironmentRefreshTokenExpiration, DefaultRefreshTokenExpiration),
 		},
 		RateLimit: RateLimitConfig{
 			RPS:   getEnvFloat(EnvironmentRateLimitRPS, DefaultRateLimitRPS),
@@ -148,7 +170,11 @@ func LoadAppConfig() *Config {
 		RabbitMQ: RabbitMQConfig{
 			URI: getEnv("RABBITMQ_URI", "amqp://guest:guest@localhost:5672/"),
 		},
+		Redis: RedisConfig{
+			URI: getEnv(EnvironmentRedisURI, DefaultRedisURI),
+		},
 		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:5173"),
+		BcryptCost:  getEnvInt(EnvironmentBcryptCost, DefaultBcryptCost),
 	}
 
 	return config

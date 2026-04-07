@@ -47,6 +47,12 @@ func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
 			if claims.TenantID != "" {
 				c.Set("tenant_id", claims.TenantID)
 			}
+			if claims.SessionID != "" {
+				c.Set("session_id", claims.SessionID)
+			}
+			if claims.ID != "" { // RegisteredClaims.ID = JTI
+				c.Set("jti", claims.ID)
+			}
 			c.Next()
 		} else {
 			response.Unauthorized(c, "invalid token claims")

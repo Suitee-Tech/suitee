@@ -13,4 +13,7 @@ type Claims struct {
 	Type             string   `json:"type"` // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
+	TokenType        string   `json:"token_type,omitempty"`
+	SessionID        string   `json:"session_id,omitempty"`
+	FamilyID         string   `json:"family_id,omitempty"`
 }
