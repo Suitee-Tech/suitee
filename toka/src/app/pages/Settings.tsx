@@ -617,8 +617,8 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Cargo / Papel</label>
-              <div className="px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-muted-foreground font-medium">
-                {user?.permission === 'admin' ? 'Administrador' : user?.permission || 'Usuário'}
+              <div className="px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-muted-foreground font-medium capitalize">
+                {user?.permission === 'admin' || user?.permission === 'owner' ? 'Administrador' : user?.permission || user?.role || 'Usuário'}
               </div>
             </div>
             <div className="space-y-1.5 md:col-span-2">
@@ -1272,9 +1272,13 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                 <tr className="bg-card">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
-                        {(user?.fullname || (user as any)?.name) ? ((user?.fullname || (user as any)?.name) as string).charAt(0).toUpperCase() : 'U'}
-                      </div>
+                      {user?.avatar_url ? (
+                        <img src={user.avatar_url} alt={user?.fullname || (user as any)?.name} className="w-8 h-8 rounded-full object-cover" />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
+                          {(user?.fullname || (user as any)?.name) ? ((user?.fullname || (user as any)?.name) as string).charAt(0).toUpperCase() : 'U'}
+                        </div>
+                      )}
                       <div>
                         <p className="font-bold text-foreground">{user?.fullname || (user as any)?.name} (Você)</p>
                         <p className="text-xs text-muted-foreground">{user?.email}</p>
@@ -1282,8 +1286,8 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium">
-                      {user?.permission === 'admin' ? 'Administrador' : 'Corretor'}
+                    <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium capitalize">
+                      {user?.permission === 'admin' || user?.permission === 'owner' ? 'Administrador' : user?.permission || 'Corretor'}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -1318,7 +1322,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </td>
                     <td className="px-4 py-3">
                       <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium capitalize">
-                        {member.profile || "Corretor"}
+                        {member.profile === 'owner' || member.profile === 'admin' ? 'Administrador' : member.profile || 'Corretor'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
