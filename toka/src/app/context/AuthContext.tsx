@@ -50,7 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  return () => authChannel.removeEventListener('message', handler);
  }, [performLogout]);
 
- const fetchUserData = async () => {
+ const fetchUserData = async (retryCount = 0) => {
     try {
       // Execute os requests sequencialmente ou reduza o número de requests paralelos
       // para evitar o erro 429 (Too Many Requests)
@@ -100,8 +100,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  });
  setCompanies(companyList);
  setIsAuthenticated(true);
- } catch (error) {
+ } catch (error: any) {
  console.error('Failed to fetch user data:', error);
+
+ // Sophisticated retry logic for 429 Too Many Requests
+ if (error?.response?.status === 429 && retryCount < 3) {
+ // Exponential backoff: wait 1s, 2s, 4s before retrying
+ const delay = Math.pow(2, retryCount) * 1000;
+ console.log(`Rate limited. Retrying user data fetch in ${delay}ms...`);
+ 
+ await new Promise(resolve => setTimeout(resolve, delay));
+ await fetchUserData(retryCount + 1);
+ return; // Important: exit current execution if retrying
+ }
  }
  };
 

@@ -747,33 +747,32 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         try {
           if (!isMounted) return;
           // Batch 1: Core CRM data
-          await Promise.allSettled([
-            fetchLeads(),
-            fetchProperties(),
-            fetchDeals()
-          ]);
+          await fetchLeads();
+          await fetchProperties();
+          await fetchDeals();
           
           if (!isMounted) return;
+          // Wait briefly between batches to allow API rate limits to reset
+          await new Promise(resolve => setTimeout(resolve, 100));
+          
           // Batch 2: Secondary data
-          await Promise.allSettled([
-            fetchTickets(),
-            fetchAppointments(),
-            fetchBrokers(),
-            fetchContracts(),
-            fetchTransactions()
-          ]);
+          await fetchTickets();
+          await fetchAppointments();
+          await fetchBrokers();
+          await fetchContracts();
+          await fetchTransactions();
           
           if (!isMounted) return;
+          await new Promise(resolve => setTimeout(resolve, 100));
+          
           // Batch 3: Financial and Operational
-          await Promise.allSettled([
-            fetchCharges(),
-            fetchOverdueCharges(),
-            fetchTransfers(),
-            fetchCollections(),
-            fetchKeys(),
-            fetchInspections(),
-            fetchDocuments()
-          ]);
+          await fetchCharges();
+          await fetchOverdueCharges();
+          await fetchTransfers();
+          await fetchCollections();
+          await fetchKeys();
+          await fetchInspections();
+          await fetchDocuments();
         } catch (e) {
           console.error("Error loading CRM data batches", e);
         }
