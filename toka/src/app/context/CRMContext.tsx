@@ -6,6 +6,7 @@ import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, Pro
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
 import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmentDTO } from "../services/calendar.service";
 import { brokerService, BrokerDTO } from "../services/broker.service";
+import settingsService from "../services/settings.service";
 import { getWsUrl, unwrapApiData, getAccessToken } from "../services/api";
 import { useAuth } from "./AuthContext";
 import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO } from "../services/deal.service";
@@ -1040,20 +1041,54 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  const fetchBrokers = async () => {
- try {
- const response = await brokerService.getAll();
- const brokersData: BrokerDTO[] = response.data?.data || [];
- const mappedAgents: Agent[] = brokersData.map((b) => ({
- id: b.id,
- name: b.name,
- role: b.role,
- avatar: b.avatar,
- }));
- setAgents(mappedAgents);
- } catch (error) {
- console.error("Erro ao buscar corretores:", error);
- }
- };
+    try {
+      const response = await brokerService.getAll();
+      const brokersData: BrokerDTO[] = response.data?.data || [];
+      
+      let mappedAgents: Agent[] = brokersData.map((b) => ({
+        id: b.id,
+        name: b.name,
+        role: b.role,
+        avatar: b.avatar,
+      }));
+
+      if (user?.current_company_id || user?.companies?.[0]?.id) {
+        const companyId = user.current_company_id || user.companies[0].id;
+        try {
+          const members = await settingsService.listCompanyMembers(companyId);
+          const missingMembers = members.filter(m => !brokersData.find(b => b.id === m.account_id));
+          
+          for (const m of missingMembers) {
+            await brokerService.create({
+              id: m.account_id,
+              name: m.name || m.email,
+              role: m.profile || 'corretor',
+              email: m.email,
+              avatar: m.avatar_url,
+              active: true
+            });
+          }
+          
+          if (missingMembers.length > 0) {
+            const newRes = await brokerService.getAll();
+            const newBrokersData = newRes.data?.data || [];
+            mappedAgents = newBrokersData.map((b) => ({
+              id: b.id,
+              name: b.name,
+              role: b.role,
+              avatar: b.avatar,
+            }));
+          }
+        } catch (e) {
+          console.error("Failed to sync auth members to crm brokers", e);
+        }
+      }
+
+      setAgents(mappedAgents);
+    } catch (error) {
+      console.error("Erro ao buscar corretores:", error);
+    }
+  };
 
  const [transactions, setTransactions] = useState<Transaction[]>([]);
  const [documents, setDocuments] = useState<ContractDocument[]>([]);
