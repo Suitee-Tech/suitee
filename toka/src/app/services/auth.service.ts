@@ -83,17 +83,23 @@ const shouldFallbackEndpoint = (error: any) => {
 };
 
 const tryGet = async <T>(paths: string[]): Promise<T> => {
- let lastError: unknown;
- for (const path of paths) {
- try {
- const response = await api.get<any>(path);
- return extractData<T>(response);
- } catch (error: any) {
- lastError = error;
- if (!shouldFallbackEndpoint(error)) throw error;
- }
- }
- throw lastError;
+  let lastError: unknown;
+  for (const path of paths) {
+    try {
+      const response = await api.get<any>(path);
+      return extractData<T>(response);
+    } catch (error: any) {
+      lastError = error;
+      const status = error?.response?.status;
+      // If it's a 429, we should immediately fail and not try fallback endpoints
+      // to avoid making the rate limiting even worse
+      if (status === 429) {
+        throw error;
+      }
+      if (!shouldFallbackEndpoint(error)) throw error;
+    }
+  }
+  throw lastError;
 };
 
 const tryPost = async <T>(paths: string[], body: unknown): Promise<T> => {
