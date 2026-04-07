@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -12,7 +16,77 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
+
+var rdb *redis.Client
+
+func initRedis() {
+	redisURI := os.Getenv("REDIS_URI")
+	if redisURI == "" {
+		redisURI = "redis://localhost:6379"
+	}
+	opts, err := redis.ParseURL(redisURI)
+	if err != nil {
+		log.Printf("Failed to parse Redis URI: %v", err)
+	} else {
+		rdb = redis.NewClient(opts)
+	}
+}
+
+type responseBodyWriter struct {
+	gin.ResponseWriter
+	body *bytes.Buffer
+}
+
+func (w responseBodyWriter) Write(b []byte) (int, error) {
+	w.body.Write(b)
+	return w.ResponseWriter.Write(b)
+}
+
+func redisCacheMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if rdb == nil || c.Request.Method != "GET" {
+			c.Next()
+			return
+		}
+
+		authHeader := c.GetHeader("Authorization")
+		if authHeader == "" {
+			authHeader = c.Query("token")
+		}
+
+		// Prevent caching for auth validation routes to ensure fresh sessions
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/me") {
+			c.Next()
+			return
+		}
+
+		rawKey := c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "|" + authHeader
+		hash := sha256.Sum256([]byte(rawKey))
+		cacheKey := "gateway:cache:" + hex.EncodeToString(hash[:])
+
+		ctx := context.Background()
+		cachedResp, err := rdb.Get(ctx, cacheKey).Result()
+		if err == nil && cachedResp != "" {
+			c.Header("X-Cache", "HIT")
+			c.Header("Content-Type", "application/json")
+			c.String(http.StatusOK, cachedResp)
+			c.Abort()
+			return
+		}
+
+		w := &responseBodyWriter{body: bytes.NewBufferString(""), ResponseWriter: c.Writer}
+		c.Writer = w
+
+		c.Next()
+
+		if c.Writer.Status() == http.StatusOK {
+			// Cache successful GET responses for 10 seconds
+			rdb.Set(ctx, cacheKey, w.body.String(), 10*time.Second)
+		}
+	}
+}
 
 func main() {
 	port := os.Getenv("PORT")
@@ -90,6 +164,11 @@ func main() {
 
 	// Security headers
 	r.Use(securityHeaders())
+
+	initRedis()
+	// Use Redis cache BEFORE rate limiting. This way, cached responses are served immediately 
+	// without consuming the user's rate limit budget!
+	r.Use(redisCacheMiddleware())
 
 	// Rate limiting
 	r.Use(rateLimitMiddleware())
