@@ -14,12 +14,20 @@ import (
 )
 
 type SettingsHandler struct {
-	authService *service.AuthService
+	authService     *service.AuthService
+	prefsService    *service.PreferencesService
+	passwordService *service.PasswordService
 }
 
-func NewSettingsHandler(authService *service.AuthService) *SettingsHandler {
+func NewSettingsHandler(
+	authService *service.AuthService,
+	prefsService *service.PreferencesService,
+	passwordService *service.PasswordService,
+) *SettingsHandler {
 	return &SettingsHandler{
-		authService: authService,
+		authService:     authService,
+		prefsService:    prefsService,
+		passwordService: passwordService,
 	}
 }
 
@@ -62,7 +70,7 @@ func (h *SettingsHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.ChangePassword(c.Request.Context(), accountID, req.CurrentPassword, req.NewPassword); err != nil {
+	if err := h.passwordService.ChangePassword(c.Request.Context(), accountID, req.CurrentPassword, req.NewPassword); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -77,7 +85,7 @@ func (h *SettingsHandler) GetPreferences(c *gin.Context) {
 		return
 	}
 
-	prefs, err := h.authService.GetPreferences(c.Request.Context(), accountID)
+	prefs, err := h.prefsService.GetPreferences(c.Request.Context(), accountID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -99,7 +107,7 @@ func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.UpdatePreferences(c.Request.Context(), accountID, &req); err != nil {
+	if err := h.prefsService.UpdatePreferences(c.Request.Context(), accountID, &req); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

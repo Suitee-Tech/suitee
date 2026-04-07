@@ -57,8 +57,44 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
 	preferencesRepo := repository.NewPreferencesRepository(db.DB)
 	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, eventBus, cfg, sessionStore, blacklist)
-	authHandler := handlers.NewAuthHandler(authService, cfg)
-	settingsHandler := handlers.NewSettingsHandler(authService)
+
+	regService := service.NewRegistrationService(
+		accountRepo,
+		credentialRepo,
+		authService,
+		eventBus,
+		cfg,
+	)
+
+	companyService := service.NewCompanyService(
+		accountRepo,
+		credentialRepo,
+	)
+
+	invitationService := service.NewInvitationService(
+		accountRepo,
+		credentialRepo,
+		invitationRepo,
+		authService,
+		regService,
+		eventBus,
+		cfg,
+		sessionStore,
+	)
+
+	prefsService := service.NewPreferencesService(
+		preferencesRepo,
+	)
+
+	passwordService := service.NewPasswordService(
+		credentialRepo,
+		passwordResetRepo,
+		authService,
+		eventBus,
+		cfg,
+	)// Handlers
+	authHandler := handlers.NewAuthHandler(authService, regService, companyService, invitationService, prefsService, passwordService, cfg)
+	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
 
 	// API Versioning
 	v1 := r.Group("/api/v1")

@@ -15,14 +15,32 @@ import (
 )
 
 type AuthHandler struct {
-	authService *service.AuthService
-	config      *app.Config
+	authService       *service.AuthService
+	regService        *service.RegistrationService
+	companyService    *service.CompanyService
+	invitationService *service.InvitationService
+	prefsService      *service.PreferencesService
+	passwordService   *service.PasswordService
+	config            *app.Config
 }
 
-func NewAuthHandler(authService *service.AuthService, cfg *app.Config) *AuthHandler {
+func NewAuthHandler(
+	authService *service.AuthService,
+	regService *service.RegistrationService,
+	companyService *service.CompanyService,
+	invitationService *service.InvitationService,
+	prefsService *service.PreferencesService,
+	passwordService *service.PasswordService,
+	cfg *app.Config,
+) *AuthHandler {
 	return &AuthHandler{
-		authService: authService,
-		config:      cfg,
+		authService:       authService,
+		regService:        regService,
+		companyService:    companyService,
+		invitationService: invitationService,
+		prefsService:      prefsService,
+		passwordService:   passwordService,
+		config:            cfg,
 	}
 }
 
@@ -98,7 +116,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.Register(c.Request.Context(), &req)
+	tokens, err := h.regService.Register(c.Request.Context(), &req)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -227,7 +245,7 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 		return
 	}
 
-	account, err := h.authService.CreateCompany(c.Request.Context(), userID.(string), &req)
+	account, err := h.companyService.CreateCompany(c.Request.Context(), userID.(string), &req)
 	if err != nil {
 		if err.Error() == "company with this tax_id or email already exists" {
 			response.Conflict(c, err.Error())
@@ -262,7 +280,7 @@ func (h *AuthHandler) GetCompany(c *gin.Context) {
 	// Access control (is member?) should probably be in service or middleware
 	// For now, let's assume if you have ID and valid token you can see basic info or service restricts it
 
-	compAcc, err := h.authService.GetCompany(c.Request.Context(), companyID)
+	compAcc, err := h.companyService.GetCompany(c.Request.Context(), companyID)
 	if err != nil {
 		if err.Error() == "company not found" {
 			response.NotFound(c, err.Error())
@@ -321,7 +339,7 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 		},
 	}
 
-	if err := h.authService.UpdateCompanyAccount(c.Request.Context(), companyID, &comp); err != nil {
+	if err := h.companyService.UpdateCompanyAccount(c.Request.Context(), companyID, &comp); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -362,7 +380,7 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 		return
 	}
 
-	userAcc, err := h.authService.AddUserToCompany(c.Request.Context(), companyID, userID.(string), &req)
+	userAcc, err := h.companyService.AddUserToCompany(c.Request.Context(), companyID, userID.(string), &req)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -389,7 +407,7 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 		return
 	}
 
-	companies, err := h.authService.GetUserCompanies(c.Request.Context(), userID.(string))
+	companies, err := h.companyService.GetUserCompanies(c.Request.Context(), userID.(string))
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -467,7 +485,7 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 		return
 	}
 
-	invite, err := h.authService.CreateInvitation(c.Request.Context(), userID.(string), companyID, &req)
+	invite, err := h.invitationService.CreateInvitation(c.Request.Context(), userID.(string), companyID, &req)
 	if err != nil {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "user is already a member" || err.Error() == "invitation already pending" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -501,7 +519,7 @@ func (h *AuthHandler) ListCompanyMembers(c *gin.Context) {
 		return
 	}
 
-	members, err := h.authService.ListCompanyMembers(c.Request.Context(), userID.(string), companyID)
+	members, err := h.companyService.ListCompanyMembers(c.Request.Context(), userID.(string), companyID)
 	if err != nil {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -537,7 +555,7 @@ func (h *AuthHandler) RemoveMemberFromCompany(c *gin.Context) {
 		return
 	}
 
-	err := h.authService.RemoveMemberFromCompany(c.Request.Context(), userID.(string), companyID, memberID)
+	err := h.companyService.RemoveMemberFromCompany(c.Request.Context(), userID.(string), companyID, memberID)
 	if err != nil {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "member not found in company" || err.Error() == "cannot remove yourself" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -571,7 +589,7 @@ func (h *AuthHandler) ListInvitations(c *gin.Context) {
 		return
 	}
 
-	invites, err := h.authService.ListInvitations(c.Request.Context(), userID.(string), companyID)
+	invites, err := h.invitationService.ListInvitations(c.Request.Context(), userID.(string), companyID)
 	if err != nil {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -611,7 +629,7 @@ func (h *AuthHandler) ResendInvitation(c *gin.Context) {
 		return
 	}
 
-	err := h.authService.ResendInvitation(c.Request.Context(), userID.(string), companyID, invitationID)
+	err := h.invitationService.ResendInvitation(c.Request.Context(), userID.(string), companyID, invitationID)
 	if err != nil {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "invitation not found" || err.Error() == "invitation already accepted" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -647,7 +665,7 @@ func (h *AuthHandler) CancelInvitation(c *gin.Context) {
 		return
 	}
 
-	err := h.authService.CancelInvitation(c.Request.Context(), userID.(string), companyID, invitationID)
+	err := h.invitationService.CancelInvitation(c.Request.Context(), userID.(string), companyID, invitationID)
 	if err != nil {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "invitation not found" || err.Error() == "cannot cancel an accepted invitation" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -691,7 +709,7 @@ func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 		return
 	}
 
-	err := h.authService.AcceptInvitation(c.Request.Context(), userID.(string), &req)
+	err := h.invitationService.AcceptInvitation(c.Request.Context(), userID.(string), &req)
 	if err != nil {
 		if err.Error() == "invalid invitation token" || err.Error() == "invitation is not pending" || err.Error() == "invitation expired" || err.Error() == "already a member" || err.Error() == "email mismatch" {
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -711,7 +729,7 @@ func (h *AuthHandler) VerifyResetPassword(c *gin.Context) {
 		response.ValidationError(c, "token is required")
 		return
 	}
-	valid, err := h.authService.VerifyPasswordResetToken(c.Request.Context(), token)
+	valid, err := h.passwordService.VerifyPasswordResetToken(c.Request.Context(), token)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -730,7 +748,7 @@ func (h *AuthHandler) GetInvitation(c *gin.Context) {
 		response.ValidationError(c, "token is required")
 		return
 	}
-	invite, isRegistered, err := h.authService.GetInvitation(c.Request.Context(), token)
+	invite, isRegistered, err := h.invitationService.GetInvitation(c.Request.Context(), token)
 	if err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
@@ -759,7 +777,7 @@ func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 		// Ignore bind error if body is empty (e.g. existing user accepting)
 	}
 
-	pair, err := h.authService.AcceptPublicInvitation(c.Request.Context(), token, &req)
+	pair, err := h.invitationService.AcceptPublicInvitation(c.Request.Context(), token, &req)
 	if err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
@@ -786,7 +804,7 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	}
 
 	// Always return success to avoid user enumeration
-	if err := h.authService.ForgotPassword(c.Request.Context(), &req); err != nil {
+	if err := h.passwordService.ForgotPassword(c.Request.Context(), &req); err != nil {
 		// Log error internally
 	}
 
@@ -810,7 +828,7 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.ResetPassword(c.Request.Context(), &req); err != nil {
+	if err := h.passwordService.ResetPassword(c.Request.Context(), &req); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}

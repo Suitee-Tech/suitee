@@ -29,8 +29,10 @@ type EmailConfig struct {
 }
 
 type DatabaseConfig struct {
-	URI  string
-	Name string
+	URI         string
+	Name        string
+	MaxPoolSize uint64
+	MinPoolSize uint64
 }
 
 type RabbitMQConfig struct {
@@ -45,10 +47,12 @@ type CORSConfig struct {
 }
 
 type JWTConfig struct {
-	Secret     string
-	Issuer     string
-	Audience   string
-	Expiration time.Duration
+	Secret                 string
+	Issuer                 string
+	Audience               string
+	Expiration             time.Duration
+	AccessTokenExpiration  time.Duration
+	RefreshTokenExpiration time.Duration
 }
 
 type RateLimitConfig struct {
@@ -63,8 +67,10 @@ func LoadBaseConfig() BaseConfig {
 		AppMode: GetEnv("APP_MODE", "debug"),
 		Port:    GetEnv("PORT", "8080"),
 		Database: DatabaseConfig{
-			URI:  GetEnv("DATABASE_URI", "mongodb://localhost:27017"),
-			Name: GetEnv("DATABASE_NAME", "toca"),
+			URI:         GetEnv("DATABASE_URI", "mongodb://localhost:27017"),
+			Name:        GetEnv("DATABASE_NAME", "toca"),
+			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 100)),
+			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 10)),
 		},
 		Logger: logger.Config{
 			Level:  GetEnv("LOG_LEVEL", "info"),
@@ -77,10 +83,12 @@ func LoadBaseConfig() BaseConfig {
 			AllowCredentials: GetEnvBool("CORS_ALLOW_CREDENTIALS", true),
 		},
 		JWT: JWTConfig{
-			Secret:     GetEnv("JWT_SECRET", "secret"),
-			Issuer:     GetEnv("JWT_ISSUER", "toca-api"),
-			Audience:   GetEnv("JWT_AUDIENCE", "toca-audience"),
-			Expiration: GetEnvDuration("JWT_EXPIRATION", 24*time.Hour),
+			Secret:                 GetEnv("JWT_SECRET", "secret"),
+			Issuer:                 GetEnv("JWT_ISSUER", "toca-api"),
+			Audience:               GetEnv("JWT_AUDIENCE", "toca-audience"),
+			Expiration:             GetEnvDuration("JWT_EXPIRATION", 24*time.Hour),
+			AccessTokenExpiration:  GetEnvDuration("ACCESS_TOKEN_EXPIRATION", 15*time.Minute),
+			RefreshTokenExpiration: GetEnvDuration("REFRESH_TOKEN_EXPIRATION", 7*24*time.Hour),
 		},
 		RateLimit: RateLimitConfig{
 			RPS:   GetEnvFloat("RATE_LIMIT_RPS", 10.0),

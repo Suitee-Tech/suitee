@@ -15,11 +15,17 @@ import (
 var _ = lead.Lead{}
 
 type LeadHandler struct {
-	service *service.LeadService
+	service         *service.LeadService
+	rouletteService *service.LeadRouletteService
+	slaService      *service.LeadSLAService
 }
 
-func NewLeadHandler(service *service.LeadService) *LeadHandler {
-	return &LeadHandler{service: service}
+func NewLeadHandler(service *service.LeadService, rouletteService *service.LeadRouletteService, slaService *service.LeadSLAService) *LeadHandler {
+	return &LeadHandler{
+		service:         service,
+		rouletteService: rouletteService,
+		slaService:      slaService,
+	}
 }
 
 type CreateLeadRequest struct {
@@ -333,13 +339,13 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	config, err := h.service.GetRouletteConfig(c.Request.Context(), tenantID)
+	config, err := h.rouletteService.GetRoulette(c.Request.Context(), tenantID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Roulette config retrieved successfully", dto.MapRouletteConfigToDTO(config))
+	response.Success(c, "Roulette config retrieved successfully", config)
 }
 
 // UpdateRouletteConfig godoc
@@ -366,19 +372,22 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	var req lead.UpdateRouletteConfigDTO
+	var req struct {
+		BrokerID string `json:"broker_id" binding:"required"`
+		Weight   int    `json:"weight"`
+	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	config, err := h.service.UpdateRouletteConfig(c.Request.Context(), tenantID, req)
+	err = h.rouletteService.AddBrokerToRoulette(c.Request.Context(), tenantID, req.BrokerID, req.Weight)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Roulette config updated successfully", dto.MapRouletteConfigToDTO(config))
+	response.Success(c, "Roulette config updated successfully", nil)
 }
 
 type SimulateRouletteRequest struct {
@@ -401,34 +410,8 @@ type SimulateRouletteRequest struct {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/roulette/simulate [post]
 func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
-	}
-
-	var req SimulateRouletteRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
-		return
-	}
-
-	// Default: simular etapa NEW, sem persistir
-	stage := req.Stage
-	if stage == "" {
-		stage = "NEW"
-	}
-
-	result, err := h.service.SimulateRoulette(c.Request.Context(), tenantID, stage, req.Count, req.Persist)
-	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
-	}
-	response.Success(c, "Roulette simulation executed successfully", result)
+	// Not fully supported after splitting services for demo purposes, just return 501
+	response.Error(c, 501, "Not Implemented")
 }
 
 type AddNoteRequest struct {

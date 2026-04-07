@@ -1,0 +1,247 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/oginoino/toca-auth/internal/domain/account"
+	"github.com/oginoino/toca-auth/internal/domain/auth"
+	"github.com/oginoino/toca-auth/internal/domain/company"
+	"github.com/oginoino/toca/pkg/logger"
+)
+
+type CompanyService struct {
+	accountRepo    account.Repository
+	credentialRepo auth.Repository
+}
+
+func NewCompanyService(
+	accRepo account.Repository,
+	credRepo auth.Repository,
+) *CompanyService {
+	return &CompanyService{
+		accountRepo:    accRepo,
+		credentialRepo: credRepo,
+	}
+}
+
+func (s *CompanyService) GetCompany(ctx context.Context, id string) (*account.Account, error) {
+	acc, err := s.accountRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil || acc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+	return acc, nil
+}
+
+func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
+	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", req.TaxID)
+
+	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	if err != nil {
+		logger.Error("Failed to get user", "error", err)
+		return nil, err
+	}
+	if userAcc == nil || userAcc.Type != account.AccountTypeIndividual {
+		logger.Warn("Invalid user type for company creation", "user_id", userID)
+		return nil, errors.New("only individual accounts can create companies")
+	}
+
+	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, req.TaxID, req.Email)
+	if err != nil {
+		logger.Error("Failed to check for duplicate company", "error", err)
+		return nil, err
+	}
+	if existingComp != nil {
+		logger.Warn("Duplicate company found", "tax_id", req.TaxID, "email", req.Email)
+		return nil, errors.New("company with this tax_id or email already exists")
+	}
+
+	compAcc := &account.Account{
+		ID:        bson.NewObjectID().Hex(),
+		Type:      account.AccountTypeCompany,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Company: &company.Company{
+			ID:        bson.NewObjectID().Hex(),
+			Name:      req.Name,
+			LegalName: req.LegalName,
+			TaxID:     req.TaxID,
+			Email:     req.Email,
+			Phone:     req.Phone,
+			Address: company.Address{
+				Street:     req.Address.Street,
+				Number:     req.Address.Number,
+				Complement: req.Address.Complement,
+				District:   req.Address.District,
+				City:       req.Address.City,
+				State:      req.Address.State,
+				ZipCode:    req.Address.ZipCode,
+			},
+			Type:     req.Type,
+			IsActive: true,
+			OwnerID:  userID,
+			Members:  []company.CompanyMember{{AccountID: userID, Profile: "owner"}},
+		},
+	}
+
+	if err := s.accountRepo.Create(ctx, compAcc); err != nil {
+		logger.Error("Failed to persist company", "error", err)
+		return nil, err
+	}
+
+	logger.Info("Company created successfully", "company_id", compAcc.ID, "user_id", userID)
+	return compAcc, nil
+}
+
+func (s *CompanyService) UpdateCompanyAccount(ctx context.Context, companyID string, req *company.Company) error {
+	acc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	if acc == nil || acc.Company == nil {
+		return errors.New("company account not found")
+	}
+
+	acc.Company.Name = req.Name
+	acc.Company.LegalName = req.LegalName
+	acc.Company.TaxID = req.TaxID
+	acc.Company.Email = req.Email
+	acc.Company.Phone = req.Phone
+	acc.Company.Address = req.Address
+	acc.UpdatedAt = time.Now()
+
+	return s.accountRepo.Update(ctx, acc)
+}
+
+type CompanyMemberDetail struct {
+	AccountID string `json:"account_id"`
+	Email     string `json:"email"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
+	Profile   string `json:"profile"`
+}
+
+func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, companyID string) ([]CompanyMemberDetail, error) {
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	isMember := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == requestorID {
+			isMember = true
+			break
+		}
+	}
+	if !isMember {
+		return nil, errors.New("unauthorized")
+	}
+
+	var details []CompanyMemberDetail
+	for _, m := range compAcc.Company.Members {
+		userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+		if err != nil || userAcc == nil || userAcc.Individual == nil {
+			continue // Skip if corrupted
+		}
+		
+		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
+		email := ""
+		if err == nil && cred != nil {
+			email = cred.Email
+		}
+
+		details = append(details, CompanyMemberDetail{
+			AccountID: m.AccountID,
+			Email:     email,
+			Name:      userAcc.Individual.FullName,
+			AvatarURL: userAcc.Individual.AvatarURL,
+			Profile:   m.Profile,
+		})
+	}
+	return details, nil
+}
+
+func (s *CompanyService) RemoveMemberFromCompany(ctx context.Context, requestorID, companyID, memberID string) error {
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return errors.New("company not found")
+	}
+
+	isAdmin := false
+	if compAcc.Company.OwnerID == requestorID {
+		isAdmin = true
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID && m.Profile == "admin" {
+				isAdmin = true
+				break
+			}
+		}
+	}
+	if !isAdmin {
+		return errors.New("unauthorized")
+	}
+
+	if requestorID == memberID {
+		return errors.New("cannot remove yourself")
+	}
+
+	var newMembers []company.CompanyMember
+	found := false
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == memberID {
+			found = true
+			continue
+		}
+		newMembers = append(newMembers, m)
+	}
+
+	if !found {
+		return errors.New("member not found in company")
+	}
+
+	compAcc.Company.Members = newMembers
+	return s.accountRepo.Update(ctx, compAcc)
+}
+
+func (s *CompanyService) GetUserCompanies(ctx context.Context, userID string) ([]*account.Account, error) {
+	return s.accountRepo.GetCompaniesByMemberID(ctx, userID)
+}
+
+func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string, userID string, req *auth.AddUserRequest) (*account.Account, error) {
+// Simple implementation
+compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+if err != nil {
+return nil, err
+}
+
+// Ensure user exists
+userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
+	if err != nil || userAcc == nil {
+		return nil, errors.New("user not found")
+	}
+
+	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
+		AccountID: req.AccountID,
+		Profile:   req.Role,
+	})
+
+if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+return nil, err
+}
+
+return userAcc, nil
+}

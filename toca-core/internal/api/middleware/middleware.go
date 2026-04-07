@@ -9,16 +9,16 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 )
 
-func SetupCORS(cfg app.CORSConfig) gin.HandlerFunc {
+func SetupCORS(cfg app.Config) gin.HandlerFunc {
 	config := cors.DefaultConfig()
-	config.AllowOrigins = cfg.AllowedOrigins
-	config.AllowMethods = cfg.AllowedMethods
-	config.AllowHeaders = cfg.AllowedHeaders
-	config.AllowCredentials = cfg.AllowCredentials
+	config.AllowOrigins = cfg.CORS.AllowedOrigins
+	config.AllowMethods = cfg.CORS.AllowedMethods
+	config.AllowHeaders = cfg.CORS.AllowedHeaders
+	config.AllowCredentials = cfg.CORS.AllowCredentials
 	config.MaxAge = 12 * time.Hour
 
 	// If AllowOrigins is ["*"], we need to use AllowAllOrigins: true for better compatibility
-	if len(cfg.AllowedOrigins) == 1 && cfg.AllowedOrigins[0] == "*" {
+	if len(cfg.CORS.AllowedOrigins) == 1 && cfg.CORS.AllowedOrigins[0] == "*" {
 		config.AllowAllOrigins = true
 		config.AllowOrigins = nil // AllowAllOrigins overrides AllowOrigins
 	}

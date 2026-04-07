@@ -55,7 +55,7 @@ func main() {
 	}
 
 	// Connect to Database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name)
+	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
