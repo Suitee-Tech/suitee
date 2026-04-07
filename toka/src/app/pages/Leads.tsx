@@ -319,12 +319,13 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
  const { isRouletteEnabled, setIsRouletteEnabled, agents, activeRouletteAgents, setActiveRouletteAgents } = useCRM();
 
  const toggleAgent = (agentId: string) => {
- if (activeRouletteAgents.includes(agentId)) {
- setActiveRouletteAgents(prev => prev.filter(id => id !== agentId));
- } else {
- setActiveRouletteAgents(prev => [...prev, agentId]);
- }
- };
+    setActiveRouletteAgents(prev => {
+      if (prev.includes(agentId)) {
+        return prev.filter(id => id !== agentId);
+      }
+      return [...prev, agentId];
+    });
+  };
 
  return (
  <div className="relative z-50">
