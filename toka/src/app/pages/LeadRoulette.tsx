@@ -60,21 +60,29 @@ export function LeadRoulette() {
 
  // Load brokers from backend and map roulette status from context
  useEffect(() => {
- brokerService.getAll().then(res => {
- const data = res.data?.data || [];
- setBrokers(data.map(b => ({
- id: b.id,
- name: b.name,
- avatar: b.avatar || '',
- status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
- load: 0,
- maxLoad: 10,
- specialty: [b.role || 'Geral'],
- region: 'Todas',
- lastAssigned: 'Nunca',
- })));
- }).catch(err => console.error("Erro ao carregar corretores:", err));
- }, []);
+    brokerService.getAll().then(res => {
+      const data = res.data?.data || [];
+      const validBrokers = data.filter(b => ['corretor', 'gerente'].includes((b.role || '').toLowerCase()));
+      
+      const uniqueBrokers = validBrokers.filter((b, index, self) =>
+        index === self.findIndex((t) => (
+          t.id === b.id || (t.name === b.name && t.name)
+        ))
+      );
+      
+      setBrokers(uniqueBrokers.map(b => ({
+        id: b.id,
+        name: b.name,
+        avatar: b.avatar || '',
+        status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+        load: 0,
+        maxLoad: 10,
+        specialty: [b.role || 'Geral'],
+        region: 'Todas',
+        lastAssigned: 'Nunca',
+      })));
+    }).catch(err => console.error("Erro ao carregar corretores:", err));
+  }, []);
 
  // Sync roulette status when activeRouletteAgents changes
  useEffect(() => {
