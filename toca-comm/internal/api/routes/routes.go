@@ -12,7 +12,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
@@ -37,6 +37,15 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	notifications := v1.Group("/notifications")
 	{
 		notifications.POST("/send", notifHandler.Send)
+	}
+
+	// In-app notifications
+	inappNotifs := v1.Group("/notifications/inapp", authMiddleware)
+	{
+		inappNotifs.GET("", inappNotifHandler.List)
+		inappNotifs.GET("/unread-count", inappNotifHandler.GetUnreadCount)
+		inappNotifs.PUT("/read-all", inappNotifHandler.MarkAllAsRead)
+		inappNotifs.PUT("/:id/read", inappNotifHandler.MarkAsRead)
 	}
 
 	// WebSocket endpoint

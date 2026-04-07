@@ -89,8 +89,12 @@ func main() {
 		log.Fatalf("Failed to initialize storage: %v", err)
 	}
 
+	inAppRepo := repository.NewMongoInAppNotificationRepository(mongoDB.DB)
+	inAppService := service.NewInAppNotificationService(inAppRepo, hub)
+	inAppHandler := handlers.NewInAppNotificationHandler(inAppService)
+
 	msgRepo := repository.NewMongoMessageRepository(mongoDB.DB)
-	msgService := service.NewMessageService(msgRepo, hub, storageService)
+	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
 	msgHandler := handlers.NewMessageHandler(msgService)
 
 	// Event Bus Setup
@@ -99,7 +103,7 @@ func main() {
 		log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
 	} else {
 		defer eventBus.Close()
-		commEventHandler := service.NewCommEventHandler(msgService)
+		commEventHandler := service.NewCommEventHandler(msgService, inAppService)
 		
 		// Subscribe to domain events with durable named queues
 		eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
@@ -117,7 +121,7 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, msgHandler, notifHandler, wsHandler)
+	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
 	r.Static("/uploads", storageDir)
 
 	// Start Server
