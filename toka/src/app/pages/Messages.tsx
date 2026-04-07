@@ -355,11 +355,57 @@ export function Messages() {
  return { ...m, reactions };
  }
  return m;
- }));
- }
- }
- });
- }, [activeChannelId, userId, setMessageHandler]);
+        }));
+      }
+    } else if (event.type === 'channel_created') {
+          const ch = event.payload as Channel;
+          setChannels(prev => {
+            if (!prev.find(c => c.id === ch.id)) {
+              return [ch, ...prev];
+            }
+            return prev;
+          });
+        } else if (event.type === 'message_edited') {
+          const { channel_id, message_id, content } = event.payload;
+          if (channel_id === activeChannelId) {
+            setMessages(prev => prev.map(m => m.id === message_id ? { ...m, content, is_edited: true } : m));
+          }
+        } else if (event.type === 'message_deleted') {
+          const { channel_id, message_id } = event.payload;
+          if (channel_id === activeChannelId) {
+            setMessages(prev => prev.filter(m => m.id !== message_id));
+          }
+        } else if (event.type === 'channel_removed') {
+          const { channel_id } = event.payload;
+          setChannels(prev => prev.filter(c => c.id !== channel_id));
+          if (channel_id === activeChannelId) {
+            setActiveChannelId(null);
+            setMessages([]);
+          }
+        } else if (event.type === 'channel_updated') {
+          const { channel_id, status } = event.payload;
+          if (status) {
+            setChannels(prev => prev.map(c => c.id === channel_id ? { ...c, status } : c));
+          }
+        } else if (event.type === 'participant_added') {
+          const { channel_id, participant_id } = event.payload;
+          setChannels(prev => prev.map(c => {
+            if (c.id === channel_id && !c.participants.includes(participant_id)) {
+              return { ...c, participants: [...c.participants, participant_id] };
+            }
+            return c;
+          }));
+        } else if (event.type === 'participant_removed') {
+          const { channel_id, participant_id } = event.payload;
+          setChannels(prev => prev.map(c => {
+            if (c.id === channel_id) {
+              return { ...c, participants: c.participants.filter(p => p !== participant_id) };
+            }
+            return c;
+          }));
+        }
+      });
+    }, [activeChannelId, userId, setMessageHandler]);
 
  // ── Filtered channels ──
 
@@ -696,14 +742,26 @@ export function Messages() {
  setIsUploading(false);
  }
 
- await messageService.sendMessage(activeChannelId, {
- content: text || (finalAttachments.length > 0 ? "Arquivo enviado" : ""),
- reply_to_id: replyTo?.id,
- content_type: finalAttachments.length > 0 ? "file" : "text",
- attachments: finalAttachments.length > 0 ? finalAttachments : undefined
- });
- fetchMessages(activeChannelId);
- } catch {
+ const sentMsg = await messageService.sendMessage(activeChannelId, {
+        content: text || (finalAttachments.length > 0 ? "Arquivo enviado" : ""),
+        reply_to_id: replyTo?.id,
+        content_type: finalAttachments.length > 0 ? "file" : "text",
+        attachments: finalAttachments.length > 0 ? finalAttachments : undefined
+      });
+      // Replace optimistic message with the actual sent message
+      setMessages((prev) => prev.map((m) => m.id === optimistic.id ? sentMsg : m));
+      
+      // Update channel list immediately
+      setChannels(prev => {
+        const newChannels = [...prev];
+        const chIndex = newChannels.findIndex(c => c.id === activeChannelId);
+        if (chIndex >= 0) {
+          newChannels[chIndex].last_message = sentMsg;
+          newChannels[chIndex].updated_at = sentMsg.sent_at;
+        }
+        return newChannels;
+      });
+    } catch {
  toast.error("Erro ao enviar mensagem");
  setMessageText(tempText);
  setAttachments(currentAttachments);
@@ -787,17 +845,25 @@ export function Messages() {
  setIsLoading(true);
  try {
  const newChannel = await messageService.createChannel({
- name: newChannelName.trim(),
- type: newChannelType,
- description: newChannelDescription.trim() || undefined,
- });
- setNewChannelName("");
- setNewChannelDescription("");
- setIsCreating(false);
- await fetchChannels();
- setActiveChannelId(newChannel.id);
- toast.success("Canal criado!");
- } catch {
+        name: newChannelName.trim(),
+        type: newChannelType,
+        description: newChannelDescription.trim() || undefined,
+      });
+      setNewChannelName("");
+      setNewChannelDescription("");
+      setIsCreating(false);
+      
+      // Optimistically add the new channel
+      setChannels(prev => {
+        if (!prev.find(c => c.id === newChannel.id)) {
+          return [newChannel, ...prev];
+        }
+        return prev;
+      });
+      
+      setActiveChannelId(newChannel.id);
+      toast.success("Canal criado!");
+    } catch {
  toast.error("Erro ao criar canal");
  } finally {
  setIsLoading(false);

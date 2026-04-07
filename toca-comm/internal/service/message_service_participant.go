@@ -28,7 +28,22 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 	}
 
 	ch.Participants = append(ch.Participants, participantID)
-	return s.repo.UpdateChannelParticipants(ctx, channelID, ch.Participants)
+	err = s.repo.UpdateChannelParticipants(ctx, channelID, ch.Participants)
+	if err != nil {
+		return err
+	}
+
+	if s.hub != nil {
+		// Broadcast to all participants (including the new one)
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "participant_added", map[string]interface{}{
+			"channel_id": channelID,
+			"participant_id": participantID,
+		})
+		// For the new participant, they also need to know the channel exists
+		s.hub.BroadcastEvent(tenantID, []string{participantID}, "channel_created", ch)
+	}
+
+	return nil
 }
 
 // RemoveParticipant removes a participant from a channel
@@ -51,8 +66,26 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 	}
 	
 	if len(newParticipants) != len(ch.Participants) {
-		return s.repo.UpdateChannelParticipants(ctx, channelID, newParticipants)
+		err = s.repo.UpdateChannelParticipants(ctx, channelID, newParticipants)
+		if err != nil {
+			return err
+		}
+		if s.hub != nil {
+			// Notify remaining participants
+			if len(newParticipants) > 0 {
+				s.hub.BroadcastEvent(tenantID, newParticipants, "participant_removed", map[string]interface{}{
+					"channel_id": channelID,
+					"participant_id": participantID,
+				})
+			}
+			// Notify the removed participant to close the channel
+			s.hub.BroadcastEvent(tenantID, []string{participantID}, "channel_removed", map[string]interface{}{
+				"channel_id": channelID,
+			})
+		}
+		return nil
 	}
+
 	return nil
 }
 
