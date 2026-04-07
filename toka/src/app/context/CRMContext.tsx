@@ -1045,39 +1045,68 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const response = await brokerService.getAll();
       const brokersData: BrokerDTO[] = response.data?.data || [];
       
-      let mappedAgents: Agent[] = brokersData.map((b) => ({
-        id: b.id,
-        name: b.name,
-        role: b.role,
-        avatar: b.avatar,
-      }));
-
-      if (user?.current_company_id || user?.companies?.[0]?.id) {
-        const companyId = user.current_company_id || user.companies[0].id;
-        try {
-          const members = await settingsService.listCompanyMembers(companyId);
-          const missingMembers = members.filter(m => !brokersData.find(b => b.id === m.account_id));
-          
-          for (const m of missingMembers) {
-            await brokerService.create({
-              id: m.account_id,
-              name: m.name || m.email,
-              role: m.profile || 'corretor',
-              email: m.email,
-              avatar: m.avatar_url,
-              active: true
-            });
-          }
-          
-          if (missingMembers.length > 0) {
-            const newRes = await brokerService.getAll();
-            const newBrokersData = newRes.data?.data || [];
-            mappedAgents = newBrokersData.map((b) => ({
+      let mappedAgents: Agent[] = brokersData
+            .filter((b) => ['corretor', 'gerente'].includes((b.role || '').toLowerCase()))
+            .map((b) => ({
               id: b.id,
               name: b.name,
               role: b.role,
               avatar: b.avatar,
             }));
+            
+          // If we had duplicate users with same email or something, deduplicate them
+          mappedAgents = mappedAgents.filter((agent, index, self) =>
+            index === self.findIndex((t) => (
+              t.id === agent.id || (t.name === agent.name && t.name)
+            ))
+          );
+
+      if (user?.current_company_id || user?.companies?.[0]?.id) {
+        const companyId = user.current_company_id || user.companies[0].id;
+        try {
+          const members = await settingsService.listCompanyMembers(companyId);
+          let needsRefetch = false;
+          
+          // Sync profile changes and check for duplicates by email
+          for (const m of members) {
+            const existingBroker = brokersData.find(b => b.id === m.account_id || b.email === m.email);
+            
+            // Sync roles and names if they changed in Auth
+            if (existingBroker) {
+              const roleMatches = ['corretor', 'gerente'].includes(m.profile?.toLowerCase() || '');
+              if (existingBroker.role !== m.profile || existingBroker.name !== (m.name || m.email)) {
+                await brokerService.update(existingBroker.id, {
+                  name: m.name || m.email,
+                  role: roleMatches ? m.profile : existingBroker.role, // Only override if valid CRM role
+                });
+              }
+            } else if (
+              m.account_id !== user.id && 
+              ['corretor', 'gerente'].includes(m.profile?.toLowerCase() || '')
+            ) {
+              await brokerService.create({
+                id: m.account_id,
+                name: m.name || m.email,
+                role: m.profile || 'corretor',
+                email: m.email,
+                avatar: m.avatar_url,
+                active: true
+              });
+              needsRefetch = true;
+            }
+          }
+          
+          if (needsRefetch) {
+            const newRes = await brokerService.getAll();
+            const newBrokersData = newRes.data?.data || [];
+            mappedAgents = newBrokersData
+              .filter((b) => ['corretor', 'gerente'].includes((b.role || '').toLowerCase()))
+              .map((b) => ({
+                id: b.id,
+                name: b.name,
+                role: b.role,
+                avatar: b.avatar,
+              }));
           }
         } catch (e) {
           console.error("Failed to sync auth members to crm brokers", e);
