@@ -1,6 +1,8 @@
 package service
 
 import (
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
+
 	"context"
 	"errors"
 	"testing"
@@ -118,13 +120,13 @@ func TestChargeService_Update(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
-		ch.Amount = 1500.0
+		ch.Amount = valueobjects.NewMoneyFromFloat(1500.0)
 		err := svc.Update(ctx, ch)
 		if err != nil {
 			t.Fatalf("expected no error, got %v", err)
 		}
-		if repo.ch.Amount != 1500.0 {
-			t.Errorf("expected 1500.0, got %f", repo.ch.Amount)
+		if repo.ch.Amount.Float() != 1500.0 {
+			t.Errorf("expected 1500.0, got %f", repo.ch.Amount.Float())
 		}
 	})
 

@@ -113,18 +113,18 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
 		
 		var event contract.ContractSignedEvent
-		event.ContractID = c.ID
-		event.DealID = c.DealID
-		event.TenantID = c.TenantID
-		event.SignedAt = now.Format(time.RFC3339)
+		event.Data.ContractID = c.ID
+		event.Data.DealID = c.DealID
+		event.Data.TenantID = c.TenantID
+		event.Data.SignedAt = now.Format(time.RFC3339)
 		
 		if d != nil {
-			event.Type = string(d.Type)
-			event.Value = d.Value
-			event.CommissionPct = d.Commission
-			event.CustomerID = d.CustomerID
-			event.OwnerID = d.OwnerID
-			event.PropertyID = d.PropertyID
+			event.Data.Type = string(d.Type)
+			event.Data.Value = d.Value
+			event.Data.CommissionPct = d.Commission
+			event.Data.CustomerID = d.CustomerID
+			event.Data.OwnerID = d.OwnerID
+			event.Data.PropertyID = d.PropertyID
 			
 			var bps []contract.BrokerParticipationPayload
 			for _, bp := range d.BrokerParticipations {
@@ -134,7 +134,7 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 					Percentage: bp.Percentage,
 				})
 			}
-			event.BrokerParticipations = bps
+			event.Data.BrokerParticipations = bps
 		}
 
 		// Fire and forget or handle error? For now log error if fails but return success

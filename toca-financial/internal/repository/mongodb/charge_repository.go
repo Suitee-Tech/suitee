@@ -23,7 +23,8 @@ func NewChargeRepository(db *mongo.Database) charge.RepositoryInterface {
 }
 
 func (r *chargeRepository) Create(ctx context.Context, c *charge.Charge) error {
-	_, err := r.collection.InsertOne(ctx, c)
+	model := toChargeModel(c)
+	_, err := r.collection.InsertOne(ctx, model)
 	if err != nil {
 		return fmt.Errorf("failed to create charge: %w", err)
 	}
@@ -31,21 +32,22 @@ func (r *chargeRepository) Create(ctx context.Context, c *charge.Charge) error {
 }
 
 func (r *chargeRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
-	var c charge.Charge
-	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&c)
+	var m ChargeModel
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&m)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("failed to get charge: %w", err)
 	}
-	return &c, nil
+	return fromChargeModel(&m), nil
 }
 
 func (r *chargeRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
+	model := toChargeModel(c)
 	filter := bson.M{"_id": c.ID, "tenant_id": c.TenantID}
-	update := bson.M{"$set": c}
+	update := bson.M{"$set": model}
 
 	result, err := r.collection.UpdateOne(ctx, filter, update)
 	if err != nil {
@@ -81,9 +83,14 @@ func (r *chargeRepository) List(ctx context.Context, tenantID, contractID, statu
 	}
 	defer cursor.Close(ctx)
 
-	var charges []*charge.Charge
-	if err := cursor.All(ctx, &charges); err != nil {
+	var models []*ChargeModel
+	if err := cursor.All(ctx, &models); err != nil {
 		return nil, 0, fmt.Errorf("failed to decode charges: %w", err)
+	}
+	
+	var charges []*charge.Charge
+	for _, m := range models {
+		charges = append(charges, fromChargeModel(m))
 	}
 	return charges, total, nil
 }
@@ -108,9 +115,14 @@ func (r *chargeRepository) ListOverdue(ctx context.Context, tenantID string) ([]
 	}
 	defer cursor.Close(ctx)
 
-	var charges []*charge.Charge
-	if err := cursor.All(ctx, &charges); err != nil {
+	var models []*ChargeModel
+	if err := cursor.All(ctx, &models); err != nil {
 		return nil, fmt.Errorf("failed to decode overdue charges: %w", err)
+	}
+	
+	var charges []*charge.Charge
+	for _, m := range models {
+		charges = append(charges, fromChargeModel(m))
 	}
 	return charges, nil
 }
@@ -138,9 +150,13 @@ func (r *chargeRepository) ListByIDs(ctx context.Context, tenantID string, ids [
 		return nil, fmt.Errorf("failed to list charges by IDs: %w", err)
 	}
 	defer cursor.Close(ctx)
-	var charges []*charge.Charge
-	if err := cursor.All(ctx, &charges); err != nil {
+	var models []*ChargeModel
+	if err := cursor.All(ctx, &models); err != nil {
 		return nil, fmt.Errorf("failed to decode charges: %w", err)
+	}
+	var charges []*charge.Charge
+	for _, m := range models {
+		charges = append(charges, fromChargeModel(m))
 	}
 	return charges, nil
 }
@@ -158,9 +174,13 @@ func (r *chargeRepository) ListPendingPastDue(ctx context.Context, tenantID stri
 		return nil, fmt.Errorf("failed to list pending past due charges: %w", err)
 	}
 	defer cursor.Close(ctx)
-	var charges []*charge.Charge
-	if err := cursor.All(ctx, &charges); err != nil {
+	var models []*ChargeModel
+	if err := cursor.All(ctx, &models); err != nil {
 		return nil, fmt.Errorf("failed to decode charges: %w", err)
+	}
+	var charges []*charge.Charge
+	for _, m := range models {
+		charges = append(charges, fromChargeModel(m))
 	}
 	return charges, nil
 }
