@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useLocation } from "react-router";
 import {
  Search,
  Send,
@@ -520,6 +521,17 @@ export function Messages() {
       isMounted = false;
     };
   }, [fetchChannels, fetchMetrics]); // activeChannelId removed intentionally to avoid re-running
+
+  const location = useLocation();
+
+  // Parse query params to optionally auto-select a channel
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const channelIdFromUrl = params.get("channel");
+    if (channelIdFromUrl) {
+      setActiveChannelId(channelIdFromUrl);
+    }
+  }, [location.search]);
 
   // Handle active channel changing
   useEffect(() => {

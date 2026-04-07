@@ -12,12 +12,14 @@ import (
 
 // CommEventHandler handles incoming domain events and automates communication tasks
 type CommEventHandler struct {
-	msgService *MessageService
+	msgService   *MessageService
+	inAppService *InAppNotificationService
 }
 
-func NewCommEventHandler(msgService *MessageService) *CommEventHandler {
+func NewCommEventHandler(msgService *MessageService, inAppService *InAppNotificationService) *CommEventHandler {
 	return &CommEventHandler{
-		msgService: msgService,
+		msgService:   msgService,
+		inAppService: inAppService,
 	}
 }
 
@@ -120,6 +122,23 @@ func (h *CommEventHandler) HandleLeadAssigned(ctx context.Context, event events.
 		connectedUsers := hub.GetTenantUserIDs(tenantID)
 		if len(connectedUsers) > 0 {
 			hub.BroadcastEvent(tenantID, connectedUsers, "lead_assigned", broadcastPayload)
+		}
+	}
+
+	if h.inAppService != nil {
+		err := h.inAppService.Create(
+			ctx,
+			tenantID,
+			brokerID,
+			"lead_assigned", // Assuming InAppTypeLeadAssigned is just a string alias
+			"important",
+			"Novo Lead Atribuído",
+			"Um novo lead foi atribuído a você.",
+			"/leads/"+leadID,
+			broadcastPayload,
+		)
+		if err != nil {
+			log.Printf("Failed to create in-app notification for lead assigned: %v", err)
 		}
 	}
 

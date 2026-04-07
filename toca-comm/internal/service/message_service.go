@@ -15,16 +15,18 @@ import (
 
 // MessageService handles channel and message operations.
 type MessageService struct {
-	repo    repository.MessageRepository
-	hub     *Hub
-	storage storage.Service
+	repo         repository.MessageRepository
+	hub          *Hub
+	storage      storage.Service
+	inAppService *InAppNotificationService
 }
 
-func NewMessageService(repo repository.MessageRepository, hub *Hub, storageService storage.Service) *MessageService {
+func NewMessageService(repo repository.MessageRepository, hub *Hub, storageService storage.Service, inAppService *InAppNotificationService) *MessageService {
 	return &MessageService{
-		repo:    repo,
-		hub:     hub,
-		storage: storageService,
+		repo:         repo,
+		hub:          hub,
+		storage:      storageService,
+		inAppService: inAppService,
 	}
 }
 
@@ -302,6 +304,28 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	// Broadcast the new message via WebSockets to all channel participants
 	if s.hub != nil && len(ch.Participants) > 0 {
 		s.hub.BroadcastMessage(tenantID, ch.Participants, msg)
+	}
+
+	// Create in-app notifications for other participants
+	if s.inAppService != nil {
+		for _, p := range ch.Participants {
+			if p != senderID {
+				_ = s.inAppService.Create(
+					ctx,
+					tenantID,
+					p,
+					"chat_message", // notification.InAppTypeChatMessage
+					"normal",
+					"Nova mensagem",
+					senderName+": "+content,
+					"/messages/"+channelID,
+					map[string]interface{}{
+						"channel_id": channelID,
+						"message_id": msg.ID,
+					},
+				)
+			}
+		}
 	}
 
 	// Update last message on channel

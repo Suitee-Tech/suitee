@@ -42,6 +42,7 @@ import { UserAvatar } from "./UserAvatar";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip";
 import { Button } from "./ui/button";
 import { AIChat } from "./ai/AIChat";
+import { NotificationBell } from "./NotificationBell";
 
 export const getMediaUrl = (url: string | null | undefined) => {
  if (!url) return "";
@@ -378,13 +379,7 @@ export function Layout() {
  </TooltipContent>
  </Tooltip>
  </TooltipProvider>
- <button className={clsx(
- "relative p-2 rounded-full transition-colors",
- resolvedMode === "dark" ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
- )}>
- <Bell className="w-5 h-5" />
- <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-destructive rounded-full border-2 border-background"></span>
- </button>
+ <NotificationBell />
  <Button onClick={() => navigate('/leads')} className="hidden sm:flex">
  + Novo Lead
  </Button>
