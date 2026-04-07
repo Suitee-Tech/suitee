@@ -740,24 +740,48 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  useEffect(() => {
- if (isAuthenticated && user?.current_company_id) {
- fetchLeads();
- fetchProperties();
- fetchDeals();
- fetchTickets();
- fetchAppointments();
- fetchBrokers();
- fetchCharges();
- fetchOverdueCharges();
- fetchTransfers();
- fetchCollections();
- fetchKeys();
- fetchInspections();
- fetchContracts();
- fetchDocuments();
- fetchTransactions();
- } else {
- setLeads([]);
+    let isMounted = true;
+    if (isAuthenticated && user?.current_company_id) {
+      // Execute in batches to prevent overwhelming the API (HTTP 429 Too Many Requests)
+      const loadInitialData = async () => {
+        try {
+          if (!isMounted) return;
+          // Batch 1: Core CRM data
+          await Promise.allSettled([
+            fetchLeads(),
+            fetchProperties(),
+            fetchDeals()
+          ]);
+          
+          if (!isMounted) return;
+          // Batch 2: Secondary data
+          await Promise.allSettled([
+            fetchTickets(),
+            fetchAppointments(),
+            fetchBrokers(),
+            fetchContracts(),
+            fetchTransactions()
+          ]);
+          
+          if (!isMounted) return;
+          // Batch 3: Financial and Operational
+          await Promise.allSettled([
+            fetchCharges(),
+            fetchOverdueCharges(),
+            fetchTransfers(),
+            fetchCollections(),
+            fetchKeys(),
+            fetchInspections(),
+            fetchDocuments()
+          ]);
+        } catch (e) {
+          console.error("Error loading CRM data batches", e);
+        }
+      };
+      
+      loadInitialData();
+    } else {
+      setLeads([]);
  setProperties([]);
  setDeals([]);
  setTickets([]);
@@ -770,11 +794,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  setCollections([]);
  setTransactions([]);
  setKeys([]);
- setInspections([]);
- }
- }, [isAuthenticated, user?.current_company_id]);
+    setInspections([]);
+    }
+    
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, user?.current_company_id]);
 
- const appointmentTypes: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
+  const appointmentTypes: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
  const appointmentStatuses: AppointmentStatus[] = ["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"];
  const defaultPriority: AppointmentPriority = "Media";
 
