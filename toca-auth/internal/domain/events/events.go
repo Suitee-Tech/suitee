@@ -30,3 +30,15 @@ type InvitationCreatedEvent struct {
 
 func (e InvitationCreatedEvent) Name() string { return "auth.invitation.created" }
 func (e InvitationCreatedEvent) Payload() interface{} { return e }
+
+func (e InvitationCreatedEvent) EventID() string {
+	return ""
+}
+
+func (e PasswordResetRequestedEvent) EventID() string {
+	return ""
+}
+
+func (e UserRegisteredEvent) EventID() string {
+	return ""
+}

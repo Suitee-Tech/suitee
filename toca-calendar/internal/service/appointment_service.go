@@ -141,3 +141,7 @@ func (s *AppointmentService) publishEvent(ctx context.Context, name string, payl
 
 // ErrConflict is returned when an appointment conflicts with an existing one
 var ErrConflict = fmt.Errorf("scheduling conflict: agent already has an appointment at this time")
+
+func (e *appointmentEvent) EventID() string {
+	return ""
+}

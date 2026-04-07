@@ -90,7 +90,7 @@ func main() {
 		logger.Error("Failed to initialize storage", "error", err)
 	}
 
-	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 	if err != nil {
 		logger.Warn("Failed to connect to RabbitMQ", "error", err)
 	} else {

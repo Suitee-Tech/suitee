@@ -8,8 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -34,6 +38,7 @@ type RabbitMQEventBus struct {
 	conn          *amqp.Connection
 	channel       *amqp.Channel
 	uri           string
+	db            *mongo.Database
 	mu            sync.Mutex
 	subscriptions []subscription
 	closed        bool
@@ -41,9 +46,10 @@ type RabbitMQEventBus struct {
 }
 
 // NewRabbitMQEventBus creates a new RabbitMQEventBus
-func NewRabbitMQEventBus(uri string) (*RabbitMQEventBus, error) {
+func NewRabbitMQEventBus(uri string, db *mongo.Database) (*RabbitMQEventBus, error) {
 	bus := &RabbitMQEventBus{
 		uri:     uri,
+		db:      db,
 		closeCh: make(chan struct{}),
 	}
 
@@ -53,6 +59,20 @@ func NewRabbitMQEventBus(uri string) (*RabbitMQEventBus, error) {
 
 	// Start reconnect monitor
 	go bus.monitorConnection()
+
+	// Ensure processed_events index for deduplication
+	if db != nil {
+		collection := db.Collection("processed_events")
+		// 7 days TTL index
+		indexModel := mongo.IndexModel{
+			Keys: bson.D{{Key: "processed_at", Value: 1}},
+			Options: options.Index().SetExpireAfterSeconds(int32(7 * 24 * 60 * 60)),
+		}
+		_, err := collection.Indexes().CreateOne(context.Background(), indexModel)
+		if err != nil {
+			log.Printf("Warning: failed to create processed_events TTL index: %v", err)
+		}
+	}
 
 	return bus, nil
 }
@@ -206,6 +226,13 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 		}
 	}
 
+	msgID := ""
+	if event.EventID() != "" {
+		msgID = event.EventID()
+	} else {
+		msgID = uuid.NewString()
+	}
+
 	err = b.channel.PublishWithContext(ctx,
 		ExchangeName, // exchange
 		event.Name(), // routing key
@@ -218,6 +245,7 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 			Type:         event.Name(),
 			DeliveryMode: amqp.Persistent,
 			Headers:      headers,
+			MessageId:    msgID,
 		})
 
 	if err != nil {
@@ -329,6 +357,26 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 
 	go func() {
 		for d := range msgs {
+			msgID := d.MessageId
+
+			if msgID != "" && b.db != nil {
+				collection := b.db.Collection("processed_events")
+				filter := bson.M{"_id": msgID}
+				update := bson.M{"$setOnInsert": bson.M{"processed_at": time.Now()}}
+				opts := options.UpdateOne().SetUpsert(true)
+				res, err := collection.UpdateOne(context.Background(), filter, update, opts)
+				if err != nil {
+					log.Printf("Error checking deduplication for event %s (ID: %s): %v", eventName, msgID, err)
+					d.Nack(false, true) // Requeue to try again
+					continue
+				}
+				if res.UpsertedID == nil && res.MatchedCount > 0 {
+					log.Printf("Event %s (ID: %s) already processed, skipping", eventName, msgID)
+					d.Ack(false)
+					continue
+				}
+			}
+
 			var payload interface{}
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				log.Printf("Error unmarshalling event body: %v", err)
@@ -375,4 +423,8 @@ func (e *SimpleEvent) Name() string {
 
 func (e *SimpleEvent) Payload() interface{} {
 	return e.payload
+}
+
+func (e *SimpleEvent) EventID() string {
+	return ""
 }

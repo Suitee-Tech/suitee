@@ -461,3 +461,11 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 
 	return s.collectionRepo.Update(ctx, coll)
 }
+
+func (e ChargeOverdueEvent) EventID() string {
+	return ""
+}
+
+func (e CollectionCreatedEvent) EventID() string {
+	return ""
+}

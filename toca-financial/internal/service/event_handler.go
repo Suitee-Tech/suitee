@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
@@ -53,7 +54,7 @@ func (e ContractSignedEvent) Payload() interface{} {
 	return e
 }
 
-func NewContractSignedEventHandler(chargeService *ChargeService, transferService *TransferService, txService *TransactionService) events.EventHandler {
+func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payload, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -97,59 +98,62 @@ func NewContractSignedEventHandler(chargeService *ChargeService, transferService
 		// Audit Log
 		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n", contractID, dealType, value, commissionPct, tenantID)
 
-		// 1. Generate Charge
-		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
-		chargeType := charge.TypeRent
-		desc := "Aluguel + Encargos"
-		if dealType == "SALE" || dealType == "venda" {
-			chargeType = charge.TypeSale
-			desc = "Parcela Inicial / Sinal"
-		}
-		
-		refMonth := time.Now().Format("2006-01")
-		_, err := chargeService.Create(ctx, contractID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
-		if err != nil {
-			return fmt.Errorf("failed to create charge: %v", err)
-		}
+		// Execute as an atomic transaction
+		return db.WithTransaction(ctx, func(txCtx context.Context) error {
+			// 1. Generate Charge
+			dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
+			chargeType := charge.TypeRent
+			desc := "Aluguel + Encargos"
+			if dealType == "SALE" || dealType == "venda" {
+				chargeType = charge.TypeSale
+				desc = "Parcela Inicial / Sinal"
+			}
+			
+			refMonth := time.Now().Format("2006-01")
+			_, err := chargeService.Create(txCtx, contractID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
+			if err != nil {
+				return fmt.Errorf("failed to create charge: %v", err)
+			}
 
-		// 2. Generate Owner Transfer
-		commissionAmount := value * (commissionPct / 100)
-		_, err = transferService.Create(ctx, contractID, ownerID, propertyID, tenantID, refMonth, value, commissionPct, 0, 0, nil, "Repasse gerado automaticamente pelo contrato")
-		if err != nil {
-			return fmt.Errorf("failed to create transfer: %v", err)
-		}
+			// 2. Generate Owner Transfer
+			commissionAmount := value * (commissionPct / 100)
+			_, err = transferService.Create(txCtx, contractID, ownerID, propertyID, tenantID, refMonth, value, commissionPct, 0, 0, nil, "Repasse gerado automaticamente pelo contrato")
+			if err != nil {
+				return fmt.Errorf("failed to create transfer: %v", err)
+			}
 
-		// 3. Generate Broker Commissions
-		if bpsRaw, ok := payload["broker_participations"].([]interface{}); ok && len(bpsRaw) > 0 {
-			for _, bpRaw := range bpsRaw {
-				bp, ok := bpRaw.(map[string]interface{})
-				if !ok {
-					continue
+			// 3. Generate Broker Commissions
+			if bpsRaw, ok := payload["broker_participations"].([]interface{}); ok && len(bpsRaw) > 0 {
+				for _, bpRaw := range bpsRaw {
+					bp, ok := bpRaw.(map[string]interface{})
+					if !ok {
+						continue
+					}
+					brokerID, _ := bp["broker_id"].(string)
+					role, _ := bp["role"].(string)
+					percentage, _ := bp["percentage"].(float64)
+					
+					brokerShare := commissionAmount * (percentage / 100)
+					desc := fmt.Sprintf("Comissão - %s (%.1f%%)", role, percentage)
+					
+					tx := transaction.New(contractID, transaction.TypeComissao, desc, brokerShare, time.Now(), tenantID)
+					tx.Category = "Comissão"
+					if err := txService.Create(txCtx, tx); err != nil {
+						return fmt.Errorf("failed to create commission tx for broker %s: %v", brokerID, err)
+					}
 				}
-				brokerID, _ := bp["broker_id"].(string)
-				role, _ := bp["role"].(string)
-				percentage, _ := bp["percentage"].(float64)
-				
-				brokerShare := commissionAmount * (percentage / 100)
-				desc := fmt.Sprintf("Comissão - %s (%.1f%%)", role, percentage)
-				
-				tx := transaction.New(contractID, transaction.TypeComissao, desc, brokerShare, time.Now(), tenantID)
+			} else {
+				// Fallback total commission
+				desc := fmt.Sprintf("Comissão Total (%.1f%%)", commissionPct)
+				tx := transaction.New(contractID, transaction.TypeComissao, desc, commissionAmount, time.Now(), tenantID)
 				tx.Category = "Comissão"
-				if err := txService.Create(ctx, tx); err != nil {
-					return fmt.Errorf("failed to create commission tx for broker %s: %v", brokerID, err)
+				if err := txService.Create(txCtx, tx); err != nil {
+					return fmt.Errorf("failed to create fallback commission tx: %v", err)
 				}
 			}
-		} else {
-			// Fallback total commission
-			desc := fmt.Sprintf("Comissão Total (%.1f%%)", commissionPct)
-			tx := transaction.New(contractID, transaction.TypeComissao, desc, commissionAmount, time.Now(), tenantID)
-			tx.Category = "Comissão"
-			if err := txService.Create(ctx, tx); err != nil {
-				return fmt.Errorf("failed to create fallback commission tx: %v", err)
-			}
-		}
 
-		return nil
+			return nil
+		})
 	}
 }
 
@@ -181,4 +185,12 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 		_, err := commService.Create(ctx, dealID, brokerID, commissionAmount, tenantID)
 		return err
 	}
+}
+
+func (e ContractSignedEvent) EventID() string {
+	return ""
+}
+
+func (e DealConvertedEvent) EventID() string {
+	return ""
 }

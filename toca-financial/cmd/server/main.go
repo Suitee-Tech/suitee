@@ -108,7 +108,7 @@ func main() {
 	// RabbitMQ & Events
 	var eventBus events.EventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {
@@ -124,7 +124,7 @@ func main() {
 				logger.Info("Subscribed to deal.converted")
 			}
 
-			contractSignedHandler := service.NewContractSignedEventHandler(chargeService, transferService, txService)
+			contractSignedHandler := service.NewContractSignedEventHandler(db, chargeService, transferService, txService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
