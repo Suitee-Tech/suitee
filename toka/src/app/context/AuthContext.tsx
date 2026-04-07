@@ -51,12 +51,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  }, [performLogout]);
 
  const fetchUserData = async () => {
- try {
- const [userData, companiesData] = await Promise.all([
- getCurrentUser(),
- getUserCompanies()
- ]);
- const companyList = Array.isArray(companiesData) ? companiesData : [];
+    try {
+      // Execute os requests sequencialmente ou reduza o número de requests paralelos
+      // para evitar o erro 429 (Too Many Requests)
+      const userData = await getCurrentUser();
+      const companiesData = await getUserCompanies(userData);
+      
+      const companyList = Array.isArray(companiesData) ? companiesData : [];
 
  let currentCompanyId = localStorage.getItem('current_company_id');
 

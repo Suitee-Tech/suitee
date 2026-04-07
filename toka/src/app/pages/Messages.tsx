@@ -510,11 +510,11 @@ export function Messages() {
           }
         }
       }
+      // Buscar métricas logo após carregar os canais para aliviar concorrência
+      fetchMetrics();
     }).catch(() => {
       if (isMounted) setIsLoading(false);
     });
-    
-    fetchMetrics();
     
     return () => {
       isMounted = false;
