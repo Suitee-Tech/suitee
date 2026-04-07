@@ -216,8 +216,8 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 				ContractID:  c.ContractID,
 				TenantID:    c.TenantID,
 				DebtorID:    c.TenantPartyID,
-				Amount:      c.Amount,
-				TotalAmount: c.TotalAmount,
+				Amount:      c.Amount.Float(),
+				TotalAmount: c.TotalAmount.Float(),
 				DaysOverdue: c.DaysOverdue(),
 				DueDate:     c.DueDate,
 			}
@@ -256,7 +256,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			maxDays := 0
 			for _, ch := range charges {
 				if ch.Status != charge.StatusPaid && ch.Status != charge.StatusCancelled {
-					totalDebt += ch.TotalAmount
+					totalDebt += ch.TotalAmount.Float()
 					days := ch.DaysOverdue()
 					if days > maxDays {
 						maxDays = days
@@ -282,7 +282,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 	if activeByDebtor != nil && activeByDebtor.ContractID == c.ContractID {
 		// Add charge to existing debtor collection
 		activeByDebtor.AddCharge(c.ID)
-		activeByDebtor.TotalDebt += c.TotalAmount
+		activeByDebtor.TotalDebt += c.TotalAmount.Float()
 		if c.DaysOverdue() > activeByDebtor.DaysOverdue {
 			activeByDebtor.DaysOverdue = c.DaysOverdue()
 		}
@@ -299,7 +299,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		c.TenantPartyID,
 		c.TenantPartyID, // debtor_name - using ID as fallback, real name would come from CRM
 		c.TenantID,
-		c.TotalAmount,
+		c.TotalAmount.Float(),
 		c.DaysOverdue(),
 		[]string{c.ID},
 	)
@@ -316,7 +316,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			ContractID:   c.ContractID,
 			TenantID:     c.TenantID,
 			DebtorID:     c.TenantPartyID,
-			TotalDebt:    c.TotalAmount,
+			TotalDebt:    c.TotalAmount.Float(),
 			DaysOverdue:  c.DaysOverdue(),
 			ChargeCount:  1,
 		}
@@ -437,7 +437,7 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 	for _, c := range charges {
 		if c.Status != charge.StatusPaid && c.Status != charge.StatusCancelled {
 			allPaid = false
-			totalDebt += c.TotalAmount
+			totalDebt += c.TotalAmount.Float()
 			days := c.DaysOverdue()
 			if days > maxDays {
 				maxDays = days

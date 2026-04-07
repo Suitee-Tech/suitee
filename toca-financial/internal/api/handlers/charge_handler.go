@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
+
 	"strconv"
 	"time"
 
@@ -232,16 +234,16 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		existing.Type = req.Type
 	}
 	if req.Amount > 0 {
-		existing.Amount = req.Amount
+		existing.Amount = valueobjects.NewMoneyFromFloat(req.Amount)
 	}
 	if req.LateFee >= 0 {
-		existing.LateFee = req.LateFee
+		existing.LateFee = valueobjects.NewMoneyFromFloat(req.LateFee)
 	}
 	if req.Interest >= 0 {
-		existing.Interest = req.Interest
+		existing.Interest = valueobjects.NewMoneyFromFloat(req.Interest)
 	}
 	if req.Discount >= 0 {
-		existing.Discount = req.Discount
+		existing.Discount = valueobjects.NewMoneyFromFloat(req.Discount)
 	}
 	if req.DueDate != nil {
 		existing.DueDate = *req.DueDate

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
@@ -82,10 +83,11 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 
 	now := time.Now()
 	c.PaidAt = &now
-	c.PaidAmount = &paidAmount
+	moneyAmount := valueobjects.NewMoneyFromFloat(paidAmount)
+	c.PaidAmount = &moneyAmount
 	c.PaymentMethod = paymentMethod
 
-	if paidAmount >= c.TotalAmount {
+	if paidAmount >= c.TotalAmount.Float() {
 		c.Status = charge.StatusPaid
 	} else {
 		c.Status = charge.StatusPartiallyPaid

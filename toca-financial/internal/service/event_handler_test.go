@@ -146,7 +146,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	// Verify Charge
 	assert.NotNil(t, cRepo.created)
 	assert.Equal(t, "cont-1", cRepo.created.ContractID)
-	assert.Equal(t, 2000.0, cRepo.created.Amount)
+	assert.Equal(t, 2000.0, cRepo.created.Amount.Float())
 	assert.Equal(t, charge.TypeRent, cRepo.created.Type)
 
 	// Verify Transfer
