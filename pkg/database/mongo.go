@@ -15,15 +15,24 @@ type MongoDB struct {
 	DB     *mongo.Database
 }
 
-func NewMongoDB(uri string, dbName string) (*MongoDB, error) {
+func NewMongoDB(uri string, dbName string, maxPoolSize, minPoolSize uint64) (*MongoDB, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	clientOptions := options.Client().ApplyURI(uri)
 
 	// Configure connection pool
-	clientOptions.SetMaxPoolSize(100)
-	clientOptions.SetMinPoolSize(10)
+	if maxPoolSize > 0 {
+		clientOptions.SetMaxPoolSize(maxPoolSize)
+	} else {
+		clientOptions.SetMaxPoolSize(100)
+	}
+
+	if minPoolSize > 0 {
+		clientOptions.SetMinPoolSize(minPoolSize)
+	} else {
+		clientOptions.SetMinPoolSize(10)
+	}
 	clientOptions.SetMaxConnIdleTime(5 * time.Minute)
 
 	client, err := mongo.Connect(clientOptions)

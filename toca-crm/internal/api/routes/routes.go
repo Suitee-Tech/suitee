@@ -32,7 +32,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	historyRepo := mongodb.NewRouletteHistoryRepository(db.DB)
 	brokerRepo := mongodb.NewBrokerRepository(db.DB)
 	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus)
-	leadHandler := handlers.NewLeadHandler(leadService)
+	rouletteService := service.NewLeadRouletteService(rouletteRepo, brokerRepo)
+	slaService := service.NewLeadSLAService(leadRepo, eventBus)
+	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
 	historyHandler := handlers.NewRouletteHistoryHandler(historyRepo)
 
 	// Roleta por evento: ao receber lead.created, atribui corretor automaticamente (round-robin).

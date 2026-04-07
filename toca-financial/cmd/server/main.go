@@ -53,7 +53,7 @@ func main() {
 	defer cancel()
 
 	// Connect to Database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name)
+	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
 	if err != nil {
 		logger.Error("Failed to connect to database", "error", err)
 		os.Exit(1)

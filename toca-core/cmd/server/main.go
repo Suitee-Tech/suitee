@@ -43,9 +43,9 @@ func main() {
 	cfg := app.LoadAppConfig()
 
 	logger.Setup(cfg.Logger)
-	logger.Info("Starting application...", "env", cfg.AppEnv, "mode", cfg.AppMode)
+	logger.Info("Starting application", "app", "toca-core-api", "env", cfg.AppEnv)
 
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name)
+	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
 	if err != nil {
 		logger.Error("Failed to connect to database", "error", err)
 		os.Exit(1)

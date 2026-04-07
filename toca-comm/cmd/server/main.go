@@ -44,7 +44,7 @@ func main() {
 	cfg := config.LoadBaseConfig()
 
 	// Connect to MongoDB
-	mongoDB, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name)
+	mongoDB, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
 	if err != nil {
 		log.Fatalf("Failed to connect to MongoDB: %v", err)
 	}

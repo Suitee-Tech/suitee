@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/pkg/events"
-	pkgctx "github.com/oginoino/toca/pkg/context"
-	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
-	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
 	"github.com/google/uuid"
+	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 // LeadCreatedEvent is published when a new lead is created
@@ -43,10 +43,10 @@ func (e LeadStatusChangedEvent) Name() string      { return "lead.status_changed
 func (e LeadStatusChangedEvent) Payload() interface{} { return e }
 
 type LeadService struct {
-	repo         *mongodb.LeadRepository
-	rouletteRepo *mongodb.RouletteRepository
-	historyRepo  *mongodb.RouletteHistoryRepository
-	brokerRepo   *mongodb.BrokerRepository
+	repo         lead.Repository
+	rouletteRepo lead.RouletteRepository
+	historyRepo  lead.RouletteHistoryRepository
+	brokerRepo   broker.Repository
 	eventBus     events.EventBus
 
 	bootstrapMu   sync.Mutex
@@ -54,10 +54,10 @@ type LeadService struct {
 }
 
 func NewLeadService(
-	repo *mongodb.LeadRepository,
-	rouletteRepo *mongodb.RouletteRepository,
-	historyRepo *mongodb.RouletteHistoryRepository,
-	brokerRepo *mongodb.BrokerRepository,
+	repo lead.Repository,
+	rouletteRepo lead.RouletteRepository,
+	historyRepo lead.RouletteHistoryRepository,
+	brokerRepo broker.Repository,
 	eventBus events.EventBus,
 ) *LeadService {
 	return &LeadService{

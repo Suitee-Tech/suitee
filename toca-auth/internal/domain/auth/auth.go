@@ -111,11 +111,12 @@ func (r *CreateCompanyRequest) Validate() error {
 }
 
 type AddUserRequest struct {
+	AccountID string `json:"account_id"`
 	FirstName string `json:"firstname" validate:"required"`
 	LastName  string `json:"lastname" validate:"required"`
 	Email     string `json:"email" validate:"required,email"`
 	Password  string `json:"password" validate:"required,min=8"`
-	Role      string `json:"role"` // functional role (e.g. broker, staff)
+	Role      string `json:"role"`    // functional role (e.g. broker, staff)
 	Profile   string `json:"profile"` // company access level (e.g. admin, manager)
 }
 
