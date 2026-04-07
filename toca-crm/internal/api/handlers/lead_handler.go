@@ -372,22 +372,19 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	var req struct {
-		BrokerID string `json:"broker_id" binding:"required"`
-		Weight   int    `json:"weight"`
-	}
+	var req lead.UpdateRouletteConfigDTO
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	err = h.rouletteService.AddBrokerToRoulette(c.Request.Context(), tenantID, req.BrokerID, req.Weight)
+	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Roulette config updated successfully", nil)
+	response.Success(c, "Roulette config updated successfully", config)
 }
 
 type SimulateRouletteRequest struct {

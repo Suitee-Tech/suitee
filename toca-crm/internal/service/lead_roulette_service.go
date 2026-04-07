@@ -27,27 +27,55 @@ brokerRepo:   bRepo,
 
 
 func (s *LeadRouletteService) GetRoulette(ctx context.Context, tenantID string) (*lead.RouletteConfig, error) {
-return s.rouletteRepo.GetConfig(ctx, tenantID)
+	return s.rouletteRepo.GetConfig(ctx, tenantID)
 }
 
-func (s *LeadRouletteService) AddBrokerToRoulette(ctx context.Context, tenantID, brokerID string, weight int) error {
-cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
-if err != nil {
-return err
-}
+func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string, req lead.UpdateRouletteConfigDTO) (*lead.RouletteConfig, error) {
+	cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 
-// Add broker to ActiveBrokers if not already present
-found := false
-for _, b := range cfg.ActiveBrokers {
-if b == brokerID {
-found = true
-break
-}
-}
+	if req.Enabled != nil {
+		cfg.Enabled = *req.Enabled
+	}
+	if req.ActiveBrokers != nil {
+		cfg.ActiveBrokers = req.ActiveBrokers
+	}
+	if req.StageBrokerPools != nil {
+		cfg.StageBrokerPools = req.StageBrokerPools
+	}
+	if req.DistMethod != nil {
+		cfg.DistMethod = *req.DistMethod
+	}
+	if req.RespectSpecialty != nil {
+		cfg.RespectSpecialty = *req.RespectSpecialty
+	}
+	if req.RespectRegion != nil {
+		cfg.RespectRegion = *req.RespectRegion
+	}
+	if req.RespectSchedule != nil {
+		cfg.RespectSchedule = *req.RespectSchedule
+	}
+	if req.AutoCapLimit != nil {
+		cfg.AutoCapLimit = *req.AutoCapLimit
+	}
+	if req.SLATiers != nil {
+		cfg.SLATiers = req.SLATiers
+	}
+	if req.Escalation != nil {
+		cfg.Escalation = req.Escalation
+	}
+	if req.NotifChannels != nil {
+		cfg.NotifChannels = req.NotifChannels
+	}
+	if req.QualFields != nil {
+		cfg.QualFields = req.QualFields
+	}
 
-if !found {
-cfg.ActiveBrokers = append(cfg.ActiveBrokers, brokerID)
-}
+	if err := s.rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+		return nil, err
+	}
 
-return s.rouletteRepo.UpdateConfig(ctx, cfg)
+	return cfg, nil
 }
