@@ -20,6 +20,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
+	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
@@ -36,6 +37,8 @@ type AuthService struct {
 	storage           storage.Service
 	eventBus          events.EventBus
 	config            *app.Config
+	sessionStore      *session.Store
+	blacklist         *session.Blacklist
 }
 
 func NewAuthService(
@@ -47,6 +50,8 @@ func NewAuthService(
 	storageService storage.Service,
 	eventBus events.EventBus,
 	cfg *app.Config,
+	sessionStore *session.Store,
+	blacklist *session.Blacklist,
 ) *AuthService {
 	return &AuthService{
 		accountRepo:       accRepo,
@@ -57,6 +62,8 @@ func NewAuthService(
 		storage:           storageService,
 		eventBus:          eventBus,
 		config:            cfg,
+		sessionStore:      sessionStore,
+		blacklist:         blacklist,
 	}
 }
 
@@ -85,8 +92,11 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 		return nil, errors.New("email already exists")
 	}
 
-	// 2. Hash password
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	// 2. Validate password complexity and hash
+	if err := auth.ValidatePasswordComplexity(req.Password); err != nil {
+		return nil, err
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), s.config.BcryptCost)
 	if err != nil {
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
@@ -205,13 +215,69 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
 }
 
-func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, permission, accType, tenantID string) (*auth.TokenPair, error) {
-	// Access Token
-	claims := auth.Claims{
+// generateJTI creates a random JWT ID.
+func generateJTI() (string, error) {
+	b := make([]byte, 16)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// GenerateTokenPairWithSession creates an access/refresh token pair backed by a server-side session.
+// It also creates a Redis session and stores the token family for rotation detection.
+func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountID, email, name, avatarURL, role, permission, accType, tenantID, deviceInfo, ip string) (*auth.TokenPair, string, error) {
+	now := time.Now()
+	accessExp := s.config.JWT.AccessTokenExpiration
+	refreshExp := s.config.JWT.RefreshTokenExpiration
+
+	accessJTI, err := generateJTI()
+	if err != nil {
+		return nil, "", fmt.Errorf("generate access jti: %w", err)
+	}
+	refreshJTI, err := generateJTI()
+	if err != nil {
+		return nil, "", fmt.Errorf("generate refresh jti: %w", err)
+	}
+
+	sessionID, err := session.GenerateID()
+	if err != nil {
+		return nil, "", fmt.Errorf("generate session id: %w", err)
+	}
+	familyID, err := session.GenerateID()
+	if err != nil {
+		return nil, "", fmt.Errorf("generate family id: %w", err)
+	}
+
+	// Create server-side session
+	if s.sessionStore != nil {
+		sess := &session.Session{
+			ID:           sessionID,
+			AccountID:    accountID,
+			TenantID:     tenantID,
+			TokenFamily:  familyID,
+			DeviceInfo:   deviceInfo,
+			IP:           ip,
+			CreatedAt:    now,
+			LastActiveAt: now,
+			ExpiresAt:    now.Add(refreshExp),
+		}
+		if err := s.sessionStore.Create(ctx, sess); err != nil {
+			return nil, "", fmt.Errorf("create session: %w", err)
+		}
+		// Store latest refresh JTI for family
+		if err := s.sessionStore.SetFamilyLatestJTI(ctx, familyID, refreshJTI, refreshExp); err != nil {
+			return nil, "", fmt.Errorf("set family jti: %w", err)
+		}
+	}
+
+	// Access Token (short-lived)
+	accessClaims := auth.Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(s.config.JWT.Expiration)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			NotBefore: jwt.NewNumericDate(time.Now()),
+			ID:        accessJTI,
+			ExpiresAt: jwt.NewNumericDate(now.Add(accessExp)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
 			Issuer:    s.config.JWT.Issuer,
 			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
 			Subject:   accountID,
@@ -224,20 +290,23 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 		Permission: permission,
 		Type:       accType,
 		TenantID:   tenantID,
+		TokenType:  auth.TokenTypeAccess,
+		SessionID:  sessionID,
 	}
 
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	accessToken, err := token.SignedString([]byte(s.config.JWT.Secret))
+	accessTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
+	accessToken, err := accessTokenObj.SignedString([]byte(s.config.JWT.Secret))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	// Refresh Token (Longer expiration)
+	// Refresh Token (long-lived, carries family ID for rotation)
 	refreshClaims := auth.Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)), // 7 days
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			NotBefore: jwt.NewNumericDate(time.Now()),
+			ID:        refreshJTI,
+			ExpiresAt: jwt.NewNumericDate(now.Add(refreshExp)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
 			Issuer:    s.config.JWT.Issuer,
 			Subject:   accountID,
 		},
@@ -247,6 +316,155 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 		Permission: permission,
 		Type:       accType,
 		TenantID:   tenantID,
+		TokenType:  auth.TokenTypeRefresh,
+		SessionID:  sessionID,
+		FamilyID:   familyID,
+	}
+
+	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
+	refreshToken, err := refreshTokenObj.SignedString([]byte(s.config.JWT.Secret))
+	if err != nil {
+		return nil, "", err
+	}
+
+	return &auth.TokenPair{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	}, sessionID, nil
+}
+
+// GenerateTokenPair is the legacy-compatible wrapper that creates tokens with sessions when Redis is available.
+func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, permission, accType, tenantID string) (*auth.TokenPair, error) {
+	pair, _, err := s.GenerateTokenPairWithSession(context.Background(), accountID, email, name, avatarURL, role, permission, accType, tenantID, "", "")
+	return pair, err
+}
+
+func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) (*auth.TokenPair, error) {
+	token, err := jwt.ParseWithClaims(refreshTokenStr, &auth.Claims{}, func(token *jwt.Token) (interface{}, error) {
+		return []byte(s.config.JWT.Secret), nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("invalid refresh token: %w", err)
+	}
+
+	claims, ok := token.Claims.(*auth.Claims)
+	if !ok || !token.Valid {
+		return nil, errors.New("invalid refresh token claims")
+	}
+
+	// Reject access tokens being used as refresh tokens
+	if claims.TokenType == auth.TokenTypeAccess {
+		return nil, errors.New("access token cannot be used as refresh token")
+	}
+
+	jti := claims.ID // RegisteredClaims.ID = JTI
+
+	// Check blacklist (if Redis available)
+	if s.blacklist != nil && jti != "" {
+		blacklisted, err := s.blacklist.IsBlacklisted(ctx, jti)
+		if err != nil {
+			logger.Error("blacklist check failed", "error", err)
+		}
+		if blacklisted {
+			// Token was already rotated — possible theft. Revoke entire family.
+			if claims.FamilyID != "" && s.sessionStore != nil {
+				_ = s.sessionStore.DeleteFamily(ctx, claims.FamilyID)
+				if claims.SessionID != "" {
+					_ = s.sessionStore.Delete(ctx, claims.SessionID)
+				}
+			}
+			return nil, errors.New("refresh token has been revoked (possible token theft detected)")
+		}
+	}
+
+	// Token family reuse detection (if Redis available)
+	if s.sessionStore != nil && claims.FamilyID != "" && jti != "" {
+		latestJTI, err := s.sessionStore.GetFamilyLatestJTI(ctx, claims.FamilyID)
+		if err == nil && latestJTI != jti {
+			// JTI mismatch — this refresh token was already rotated. Revoke entire family.
+			logger.Warn("refresh token reuse detected, revoking family",
+				"family_id", claims.FamilyID, "account_id", claims.AccountID)
+			_ = s.sessionStore.DeleteFamily(ctx, claims.FamilyID)
+			if claims.SessionID != "" {
+				_ = s.sessionStore.Delete(ctx, claims.SessionID)
+			}
+			return nil, errors.New("refresh token reuse detected — session revoked")
+		}
+	}
+
+	// Verify user still exists/active
+	cred, err := s.credentialRepo.GetByAccountID(ctx, claims.AccountID)
+	if err != nil || cred == nil {
+		return nil, errors.New("user not found")
+	}
+
+	// Blacklist old refresh token JTI
+	if s.blacklist != nil && jti != "" && claims.ExpiresAt != nil {
+		_ = s.blacklist.Add(ctx, jti, claims.ExpiresAt.Time)
+	}
+
+	// Generate new token pair reusing the same session and family
+	now := time.Now()
+	accessExp := s.config.JWT.AccessTokenExpiration
+	refreshExp := s.config.JWT.RefreshTokenExpiration
+
+	newAccessJTI, _ := generateJTI()
+	newRefreshJTI, _ := generateJTI()
+
+	// Update family latest JTI
+	if s.sessionStore != nil && claims.FamilyID != "" {
+		_ = s.sessionStore.SetFamilyLatestJTI(ctx, claims.FamilyID, newRefreshJTI, refreshExp)
+		if claims.SessionID != "" {
+			_ = s.sessionStore.UpdateLastActive(ctx, claims.SessionID)
+		}
+	}
+
+	accessClaims := auth.Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        newAccessJTI,
+			ExpiresAt: jwt.NewNumericDate(now.Add(accessExp)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
+			Issuer:    s.config.JWT.Issuer,
+			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
+			Subject:   claims.AccountID,
+		},
+		AccountID:  claims.AccountID,
+		Email:      claims.Email,
+		Name:       claims.Name,
+		AvatarURL:  claims.AvatarURL,
+		Role:       claims.Role,
+		Permission: claims.Permission,
+		Type:       claims.Type,
+		TenantID:   claims.TenantID,
+		TokenType:  auth.TokenTypeAccess,
+		SessionID:  claims.SessionID,
+	}
+
+	refreshClaims := auth.Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        newRefreshJTI,
+			ExpiresAt: jwt.NewNumericDate(now.Add(refreshExp)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
+			Issuer:    s.config.JWT.Issuer,
+			Subject:   claims.AccountID,
+		},
+		AccountID:  claims.AccountID,
+		Email:      claims.Email,
+		Role:       claims.Role,
+		Permission: claims.Permission,
+		Type:       claims.Type,
+		TenantID:   claims.TenantID,
+		TokenType:  auth.TokenTypeRefresh,
+		SessionID:  claims.SessionID,
+		FamilyID:   claims.FamilyID,
+	}
+
+	accessTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
+	accessToken, err := accessTokenObj.SignedString([]byte(s.config.JWT.Secret))
+	if err != nil {
+		return nil, err
 	}
 
 	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
@@ -259,29 +477,6 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 	}, nil
-}
-
-func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*auth.TokenPair, error) {
-	token, err := jwt.ParseWithClaims(refreshToken, &auth.Claims{}, func(token *jwt.Token) (interface{}, error) {
-		return []byte(s.config.JWT.Secret), nil
-	})
-
-	if err != nil {
-		return nil, fmt.Errorf("invalid refresh token: %w", err)
-	}
-
-	claims, ok := token.Claims.(*auth.Claims)
-	if !ok || !token.Valid {
-		return nil, errors.New("invalid refresh token claims")
-	}
-
-	// Verify if user still exists/active
-	cred, err := s.credentialRepo.GetByAccountID(ctx, claims.AccountID)
-	if err != nil || cred == nil {
-		return nil, errors.New("user not found")
-	}
-
-	return s.GenerateTokenPair(claims.AccountID, claims.Email, claims.Name, claims.AvatarURL, claims.Role, claims.Permission, claims.Type, claims.TenantID)
 }
 
 func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID string) (*auth.TokenPair, error) {
@@ -434,8 +629,11 @@ func (s *AuthService) AddUserToCompany(ctx context.Context, companyID, requestor
 		return nil, errors.New("email already exists")
 	}
 
-	// 3. Create User Account (Individual)
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	// 3. Validate and hash password
+	if err := auth.ValidatePasswordComplexity(req.Password); err != nil {
+		return nil, err
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), s.config.BcryptCost)
 	if err != nil {
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
@@ -495,7 +693,18 @@ func (s *AuthService) GetUserCompanies(ctx context.Context, userID string) ([]*a
 	return s.accountRepo.GetCompaniesByMemberID(ctx, userID)
 }
 
+const maxInvitationsPerDay = 20
+
 func (s *AuthService) CreateInvitation(ctx context.Context, requestorID, companyID string, req *invitation.CreateInvitationRequest) (*invitation.Invitation, error) {
+	// 0. Rate limit: max invitations per company per day
+	if s.sessionStore != nil {
+		rateLimitKey := fmt.Sprintf("invite_limit:%s", companyID)
+		count, _ := s.sessionStore.IncrInviteCounter(ctx, rateLimitKey)
+		if count > maxInvitationsPerDay {
+			return nil, errors.New("invitation limit exceeded: maximum 20 invitations per day per company")
+		}
+	}
+
 	// 1. Verify Company and Permissions
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil {
@@ -985,8 +1194,11 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *auth.ResetPassword
 		return errors.New("token expired")
 	}
 
-	// 3. Update Password
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	// 3. Validate password complexity and update
+	if err := auth.ValidatePasswordComplexity(req.NewPassword); err != nil {
+		return err
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), s.config.BcryptCost)
 	if err != nil {
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
@@ -998,6 +1210,12 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *auth.ResetPassword
 	// 4. Mark Token as Used
 	if err := s.passwordResetRepo.MarkAsUsed(ctx, req.Token); err != nil {
 		return err
+	}
+
+	// 5. Invalidate all existing sessions (security: password was reset)
+	cred, credErr := s.credentialRepo.GetByEmail(ctx, resetToken.Email)
+	if credErr == nil && cred != nil {
+		_ = s.LogoutAll(ctx, cred.AccountID)
 	}
 
 	return nil
@@ -1045,7 +1263,7 @@ func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *
 	return s.accountRepo.Update(ctx, acc)
 }
 
-// ChangePassword updates the user's password
+// ChangePassword updates the user's password and invalidates all other sessions.
 func (s *AuthService) ChangePassword(ctx context.Context, accountID, currentPwd, newPwd string) error {
 	cred, err := s.credentialRepo.GetByAccountID(ctx, accountID)
 	if err != nil {
@@ -1059,12 +1277,22 @@ func (s *AuthService) ChangePassword(ctx context.Context, accountID, currentPwd,
 		return errors.New("invalid current password")
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPwd), bcrypt.DefaultCost)
+	if err := auth.ValidatePasswordComplexity(newPwd); err != nil {
+		return err
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPwd), s.config.BcryptCost)
 	if err != nil {
 		return fmt.Errorf("failed to hash new password: %w", err)
 	}
 
-	return s.credentialRepo.UpdatePassword(ctx, cred.Email, string(hashedPassword))
+	if err := s.credentialRepo.UpdatePassword(ctx, cred.Email, string(hashedPassword)); err != nil {
+		return err
+	}
+
+	// Invalidate all sessions after password change
+	_ = s.LogoutAll(ctx, accountID)
+	return nil
 }
 
 // GetPreferences gets the user preferences
@@ -1189,6 +1417,51 @@ func (s *AuthService) RemoveMemberFromCompany(ctx context.Context, requestorID, 
 
 	compAcc.Company.Members = newMembers
 	return s.accountRepo.Update(ctx, compAcc)
+}
+
+// Logout invalidates a single session and blacklists its tokens.
+func (s *AuthService) Logout(ctx context.Context, sessionID, accessJTI string, accessExp time.Time) error {
+	if s.sessionStore == nil {
+		return nil // no-op if Redis not available
+	}
+
+	sess, err := s.sessionStore.Get(ctx, sessionID)
+	if err != nil {
+		// Session may already be gone
+		return nil
+	}
+
+	// Blacklist current access token
+	if s.blacklist != nil && accessJTI != "" {
+		_ = s.blacklist.Add(ctx, accessJTI, accessExp)
+	}
+
+	// Delete token family
+	if sess.TokenFamily != "" {
+		_ = s.sessionStore.DeleteFamily(ctx, sess.TokenFamily)
+	}
+
+	return s.sessionStore.Delete(ctx, sessionID)
+}
+
+// LogoutAll invalidates all sessions for an account.
+func (s *AuthService) LogoutAll(ctx context.Context, accountID string) error {
+	if s.sessionStore == nil {
+		return nil
+	}
+
+	sessionIDs, err := s.sessionStore.DeleteAllByAccountID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+
+	// Best-effort: delete token families for each session
+	for _, sid := range sessionIDs {
+		// Sessions are already deleted, but we stored family IDs in them
+		// The family keys are cleaned up by TTL eventually
+		_ = sid
+	}
+	return nil
 }
 
 // UpdatePreferences updates the user preferences

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
 import { Mail, User, Lock, Building2, ChevronRight, AlertCircle, CheckCircle } from 'lucide-react';
 import { getInvitation, acceptPublicInvitation } from '../services/auth.service';
+import { setAccessToken } from '../services/api';
 import suiteeLogo from "../../assets/logo.png";
 
 export const AcceptInvite = () => {
@@ -55,10 +56,9 @@ export const AcceptInvite = () => {
           password: password,
         });
         
-        // Save tokens
-        localStorage.setItem('token', data.access_token);
-        localStorage.setItem('refreshToken', data.refresh_token);
-        
+        // Store access token in memory (refresh token is set as HTTP-only cookie by backend)
+        setAccessToken(data.access_token);
+
         navigate('/'); // go to dashboard
       }
     } catch (err: any) {

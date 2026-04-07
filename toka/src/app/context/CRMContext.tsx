@@ -6,7 +6,7 @@ import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, Pro
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
 import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmentDTO } from "../services/calendar.service";
 import { brokerService, BrokerDTO } from "../services/broker.service";
-import { getWsUrl, unwrapApiData } from "../services/api";
+import { getWsUrl, unwrapApiData, getAccessToken } from "../services/api";
 import { useAuth } from "./AuthContext";
 import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
@@ -1076,7 +1076,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  // Eventos esperados:
  // - lead_assigned: { lead_id, broker_id, status, method }
  const wsUrl = getWsUrl();
- const { setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem("token"));
+ const { setMessageHandler } = useWebSocket(wsUrl, getAccessToken());
 
  useEffect(() => {
  if (!isAuthenticated) return;

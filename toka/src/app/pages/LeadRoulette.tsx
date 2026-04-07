@@ -33,7 +33,7 @@ import { QualificationFormBuilder } from "../components/QualificationFormBuilder
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { useCRM } from "../context/CRMContext";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { getWsUrl } from "../services/api";
+import { getWsUrl, getAccessToken } from "../services/api";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
@@ -129,7 +129,7 @@ export function LeadRoulette() {
 
  // Tempo real: recebe eventos do WebSocket (toca-comm) e atualiza feed sem refresh
  const wsUrl = getWsUrl();
- const { isConnected: isWsConnected, setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem('token'));
+ const { isConnected: isWsConnected, setMessageHandler } = useWebSocket(wsUrl, getAccessToken());
 
  // Carrega últimos eventos reais ao abrir o Monitor Ao Vivo (serve como "estado inicial")
  useEffect(() => {

@@ -6,6 +6,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -65,12 +68,31 @@ func main() {
 	r := gin.Default()
 	r.RedirectTrailingSlash = false
 
-	// CORS Configuration
-	config := cors.DefaultConfig()
-	config.AllowAllOrigins = true
-	config.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
-	config.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
-	r.Use(cors.New(config))
+	// CORS Configuration — restrict to configured origins
+	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
+	corsConfig := cors.DefaultConfig()
+	if allowedOrigins != "" {
+		corsConfig.AllowOrigins = strings.Split(allowedOrigins, ",")
+	} else {
+		// Fallback: allow frontend URL or all in development
+		frontendURL := os.Getenv("FRONTEND_URL")
+		if frontendURL != "" {
+			corsConfig.AllowOrigins = []string{frontendURL}
+		} else {
+			corsConfig.AllowAllOrigins = true
+		}
+	}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version"}
+	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+	corsConfig.AllowCredentials = true
+	corsConfig.MaxAge = 12 * time.Hour
+	r.Use(cors.New(corsConfig))
+
+	// Security headers
+	r.Use(securityHeaders())
+
+	// Rate limiting
+	r.Use(rateLimitMiddleware())
 
 	// Setup routes
 	r.Any("/api/v1/auth", reverseProxy(authServiceURL))
@@ -210,5 +232,105 @@ func reverseProxy(target string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
 		proxy.ServeHTTP(c.Writer, c.Request)
+	}
+}
+
+// securityHeaders adds security-related response headers.
+func securityHeaders() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("X-Frame-Options", "DENY")
+		c.Header("X-XSS-Protection", "1; mode=block")
+		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
+		c.Header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		// HSTS only if behind TLS termination
+		if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
+			c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		c.Next()
+	}
+}
+
+// Simple IP-based rate limiter for the gateway.
+type ipLimiter struct {
+	mu       sync.Mutex
+	visitors map[string]*visitorEntry
+}
+
+type visitorEntry struct {
+	tokens   int
+	lastSeen time.Time
+}
+
+var limiter = &ipLimiter{visitors: make(map[string]*visitorEntry)}
+
+const (
+	generalRateLimit = 100 // requests per minute
+	authRateLimit    = 10  // requests per minute for auth endpoints
+	refillInterval   = time.Minute
+)
+
+func rateLimitMiddleware() gin.HandlerFunc {
+	// Cleanup stale entries every 5 minutes
+	go func() {
+		for {
+			time.Sleep(5 * time.Minute)
+			limiter.mu.Lock()
+			for ip, v := range limiter.visitors {
+				if time.Since(v.lastSeen) > 10*time.Minute {
+					delete(limiter.visitors, ip)
+				}
+			}
+			limiter.mu.Unlock()
+		}
+	}()
+
+	return func(c *gin.Context) {
+		ip := c.ClientIP()
+		path := c.Request.URL.Path
+
+		limit := generalRateLimit
+		if strings.HasPrefix(path, "/api/v1/auth/login") ||
+			strings.HasPrefix(path, "/api/v1/auth/register") ||
+			strings.HasPrefix(path, "/api/v1/auth/forgot-password") {
+			limit = authRateLimit
+		}
+
+		key := ip + ":" + path
+		if limit == generalRateLimit {
+			key = ip // general limit is per-IP, not per-path
+		}
+
+		limiter.mu.Lock()
+		v, exists := limiter.visitors[key]
+		if !exists {
+			limiter.visitors[key] = &visitorEntry{tokens: limit - 1, lastSeen: time.Now()}
+			limiter.mu.Unlock()
+			c.Next()
+			return
+		}
+
+		// Refill tokens based on elapsed time
+		elapsed := time.Since(v.lastSeen)
+		refill := int(elapsed / (refillInterval / time.Duration(limit)))
+		if refill > 0 {
+			v.tokens += refill
+			if v.tokens > limit {
+				v.tokens = limit
+			}
+			v.lastSeen = time.Now()
+		}
+
+		if v.tokens <= 0 {
+			limiter.mu.Unlock()
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"error": "rate limit exceeded, please try again later",
+			})
+			return
+		}
+
+		v.tokens--
+		limiter.mu.Unlock()
+		c.Next()
 	}
 }
