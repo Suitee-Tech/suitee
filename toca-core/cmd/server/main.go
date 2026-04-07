@@ -97,7 +97,7 @@ func main() {
 
 	// RabbitMQ & Events
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {

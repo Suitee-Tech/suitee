@@ -43,3 +43,15 @@ type PortalSyncFailedEvent struct {
 
 func (e PortalSyncFailedEvent) Name() string        { return "portal.sync_failed" }
 func (e PortalSyncFailedEvent) Payload() interface{} { return e }
+
+func (e PortalLeadReceivedEvent) EventID() string {
+	return ""
+}
+
+func (e PortalSyncCompletedEvent) EventID() string {
+	return ""
+}
+
+func (e PortalSyncFailedEvent) EventID() string {
+	return ""
+}

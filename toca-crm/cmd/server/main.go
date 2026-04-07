@@ -62,7 +62,7 @@ func main() {
 	// Setup EventBus
 	var eventBus events.EventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v. Using InMemory fallback.", err)
 			eventBus = events.NewInMemoryEventBus()

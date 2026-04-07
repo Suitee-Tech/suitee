@@ -94,7 +94,7 @@ func main() {
 	msgHandler := handlers.NewMessageHandler(msgService)
 
 	// Event Bus Setup
-	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI)
+	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, mongoDB.DB)
 	if err != nil {
 		log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
 	} else {

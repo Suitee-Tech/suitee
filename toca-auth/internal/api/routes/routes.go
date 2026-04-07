@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca-auth/internal/api/middleware"
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
 	"github.com/oginoino/toca-auth/internal/app"
@@ -77,7 +78,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
 			
 			// Protected routes
-			auth.Use(middleware.AuthMiddleware(cfg))
+			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
 			{
 				auth.GET("/me", authHandler.Me)
 				auth.GET("/companies", authHandler.ListCompanies)
@@ -89,7 +90,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		}
 
 		companies := v1.Group("/companies")
-		companies.Use(middleware.AuthMiddleware(cfg))
+		companies.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
 		{
 			companies.POST("", authHandler.CreateCompany)
 			companies.GET("/:id", authHandler.GetCompany)
@@ -104,7 +105,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		}
 
 		settings := v1.Group("/settings")
-		settings.Use(middleware.AuthMiddleware(cfg))
+		settings.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret})) // Protected settings routes
 		{
 			settings.PUT("/profile", settingsHandler.UpdateProfile)
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)

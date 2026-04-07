@@ -4,6 +4,7 @@ import "context"
 
 // Event represents a domain event
 type Event interface {
+	EventID() string
 	Name() string
 	Payload() interface{}
 }

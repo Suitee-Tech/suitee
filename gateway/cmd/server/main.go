@@ -74,13 +74,8 @@ func main() {
 	if allowedOrigins != "" {
 		corsConfig.AllowOrigins = strings.Split(allowedOrigins, ",")
 	} else {
-		// Fallback: allow frontend URL or all in development
-		frontendURL := os.Getenv("FRONTEND_URL")
-		if frontendURL != "" {
-			corsConfig.AllowOrigins = []string{frontendURL}
-		} else {
-			corsConfig.AllowAllOrigins = true
-		}
+		// Fallback: deny everything if ALLOWED_ORIGINS is not explicitly set
+		corsConfig.AllowOrigins = []string{}
 	}
 	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version"}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
@@ -228,6 +223,11 @@ func reverseProxy(target string) gin.HandlerFunc {
 	}
 
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
+	proxy.Transport = &http.Transport{
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+	}
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
@@ -296,9 +296,9 @@ func rateLimitMiddleware() gin.HandlerFunc {
 			limit = authRateLimit
 		}
 
-		key := ip + ":" + path
-		if limit == generalRateLimit {
-			key = ip // general limit is per-IP, not per-path
+		key := ip
+		if limit == authRateLimit {
+			key = ip + ":auth"
 		}
 
 		limiter.mu.Lock()

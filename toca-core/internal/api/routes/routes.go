@@ -2,6 +2,7 @@ package routes
 
 import (
 	"github.com/gin-gonic/gin"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca-core/internal/api/middleware"
 	"github.com/oginoino/toca-core/internal/api/v1/handlers"
 	"github.com/oginoino/toca-core/internal/app"
@@ -33,13 +34,15 @@ func SetupRouter(
 	// Authentication Middleware
 	// Applied globally but skips public endpoints via whitelist check inside the middleware
 	// Alternatively, we can apply it to specific groups. Here we apply globally for simplicity and security by default.
-	r.Use(middleware.AuthMiddleware(cfg))
+	r.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
 
 	// Dependencies
 	propertyHandler := handlers.NewPropertyHandler(propertyService)
 	partnershipHandler := handlers.NewPartnershipHandler(partnershipService)
 	healthHandler := handlers.NewHealthHandler()
 	settingsHandler := handlers.NewSettingsHandler(settingsService)
+	
+	permissionAdapter := middleware.NewPermissionAdapter(settingsService)
 
 	// API Versioning
         // Health check (no auth)
@@ -56,11 +59,11 @@ func SetupRouter(
 		properties := v1.Group("/properties")
 		{
 			// Exemplo de aplicação do middleware ABAC (RequirePermission)
-			properties.POST("", middleware.RequirePermission(settingsService, "properties:write"), propertyHandler.Create)
-			properties.GET("/:id", middleware.RequirePermission(settingsService, "properties:read"), propertyHandler.GetByID)
-			properties.GET("", middleware.RequirePermission(settingsService, "properties:read"), propertyHandler.GetAll)
-			properties.PUT("/:id", middleware.RequirePermission(settingsService, "properties:write"), propertyHandler.Update)
-			properties.DELETE("/:id", middleware.RequirePermission(settingsService, "properties:delete"), propertyHandler.Delete)
+			properties.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Create)
+			properties.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetByID)
+			properties.GET("", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetAll)
+			properties.PUT("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Update)
+			properties.DELETE("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:delete"), propertyHandler.Delete)
 
 			// Cross-entity linking — single source of truth
 			properties.POST("/:id/interested-leads", propertyHandler.AddInterestedLead)

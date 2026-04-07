@@ -28,3 +28,7 @@ func (e ContractSignedEvent) Name() string {
 func (e ContractSignedEvent) Payload() interface{} {
 	return e
 }
+
+func (e ContractSignedEvent) EventID() string {
+	return ""
+}

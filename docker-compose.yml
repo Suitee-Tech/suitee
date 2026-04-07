@@ -3,6 +3,7 @@ services:
   mongo:
     image: mongo:latest
     container_name: toca-mongo
+    command: ["--replSet", "rs0"]
     ports:
       - "27017:27017"
     volumes:
@@ -16,6 +17,23 @@ services:
       start_period: 5s
     networks:
       - toca-network
+
+  mongo-init:
+    image: mongo:latest
+    container_name: toca-mongo-init
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - toca-network
+    command: >
+      sh -c "sleep 2 && mongosh --host mongo:27017 --eval '
+      try {
+        rs.status();
+      } catch (e) {
+        rs.initiate({_id: \"rs0\", members: [{_id: 0, host: \"mongo:27017\"}]});
+      }
+      '"
 
   redis:
     image: redis:alpine

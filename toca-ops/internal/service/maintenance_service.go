@@ -125,3 +125,7 @@ func (s *MaintenanceService) ChangeStatus(ctx context.Context, id, newStatus str
 
 	return ticket, nil
 }
+
+func (e *simpleEvent) EventID() string {
+	return ""
+}

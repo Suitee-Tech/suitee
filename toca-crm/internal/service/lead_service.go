@@ -880,3 +880,15 @@ func (s *LeadService) RunSLAWorker() {
 		}
 	}
 }
+
+func (e LeadStatusChangedEvent) EventID() string {
+	return ""
+}
+
+func (e LeadAssignedEvent) EventID() string {
+	return ""
+}
+
+func (e LeadCreatedEvent) EventID() string {
+	return ""
+}

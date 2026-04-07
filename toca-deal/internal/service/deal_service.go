@@ -379,3 +379,19 @@ func (e DealDeletedEvent) Name() string {
 func (e DealDeletedEvent) Payload() interface{} {
 	return e
 }
+
+func (e DealDeletedEvent) EventID() string {
+	return ""
+}
+
+func (e DealStatusChangedEvent) EventID() string {
+	return ""
+}
+
+func (e DealConvertedEvent) EventID() string {
+	return ""
+}
+
+func (e DealCreatedEvent) EventID() string {
+	return ""
+}
