@@ -62,6 +62,9 @@ type RegisterRequest struct {
 	// For Individual
 	FirstName string `json:"firstname" validate:"required_if=Type individual"`
 	LastName  string `json:"lastname" validate:"required_if=Type individual"`
+	Phone     string `json:"phone"`
+	Bio       string `json:"bio"`
+	Role      string `json:"role"` // Functional role (e.g. Administrador, Corretor, Gerente)
 
 	// For Company
 	CompanyName string `json:"company_name" validate:"required_if=Type company"`

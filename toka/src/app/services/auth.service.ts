@@ -125,6 +125,7 @@ export interface RegisterRequest {
  company_name?: string;
  tax_id?: string;
  phone?: string;
+ bio?: string;
  role?: string;
 }
 
