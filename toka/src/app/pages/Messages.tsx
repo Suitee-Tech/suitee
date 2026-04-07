@@ -65,7 +65,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { toast } from "sonner";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { getWsUrl, toGatewayUrl } from "../services/api";
+import { getWsUrl, toGatewayUrl, getAccessToken } from "../services/api";
 
 import { getMediaUrl } from "../components/Layout";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
@@ -252,7 +252,7 @@ export function Messages() {
 
  // WebSocket Integration
  const wsUrl = getWsUrl();
- const { setMessageHandler } = useWebSocket(wsUrl, localStorage.getItem('token'));
+ const { setMessageHandler } = useWebSocket(wsUrl, getAccessToken());
 
  useEffect(() => {
  setMessageHandler((event) => {

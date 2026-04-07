@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider, useAuth } from './AuthContext';
 import * as authService from '../services/auth.service';
+import * as apiModule from '../services/api';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 
@@ -13,7 +14,18 @@ vi.mock('../services/auth.service', () => ({
  getUserCompanies: vi.fn(),
  register: vi.fn(),
  switchContext: vi.fn(),
+ refreshTokenRequest: vi.fn(),
 }));
+
+// Mock api module
+vi.mock('../services/api', async () => {
+ const actual = await vi.importActual('../services/api');
+ return {
+ ...actual,
+ setAccessToken: vi.fn(),
+ getAccessToken: vi.fn(() => null),
+ };
+});
 
 // Mock window.location
 const originalLocation = window.location;
@@ -29,7 +41,7 @@ const TestComponent = () => {
  setError('Login Failed');
  }
  };
- 
+
  if (isLoading) return <div>Loading...</div>;
 
  return (
@@ -50,6 +62,8 @@ describe('AuthContext', () => {
  // Reset window.location mock
  delete (window as any).location;
  (window as any).location = { href: '' };
+ // Default: no existing session (silent refresh fails)
+ vi.mocked(authService.refreshTokenRequest).mockRejectedValue(new Error('no session'));
  });
 
  afterEach(() => {
@@ -70,8 +84,8 @@ describe('AuthContext', () => {
 
  it('logs in successfully', async () => {
  const mockUser = { id: '1', firstname: 'Test', lastname: 'User', fullname: 'Test User', email: 'test@example.com', role: 'admin' };
- const mockResponse = { access_token: 'token', refresh_token: 'refresh' };
- 
+ const mockResponse = { access_token: 'new-access-token' };
+
  vi.mocked(authService.login).mockResolvedValue(mockResponse);
  vi.mocked(authService.getCurrentUser).mockResolvedValue(mockUser as any);
  vi.mocked(authService.getUserCompanies).mockResolvedValue([]);
@@ -93,8 +107,8 @@ describe('AuthContext', () => {
  expect(screen.getByTestId('user-name')).toHaveTextContent('Test User');
  });
 
- expect(localStorage.getItem('token')).toBe('token');
- expect(localStorage.getItem('refreshToken')).toBe('refresh');
+ // Token stored in memory, not localStorage
+ expect(apiModule.setAccessToken).toHaveBeenCalledWith('new-access-token');
  });
 
  it('handles login failure', async () => {
@@ -118,9 +132,9 @@ describe('AuthContext', () => {
  });
 
  it('logs out successfully', async () => {
- // Setup authenticated state via localStorage and mock
+ // Setup: silent refresh succeeds (user has an active session)
  const mockUser = { id: '1', firstname: 'Test', lastname: 'User', fullname: 'Test User', email: 'test@example.com', role: 'admin' };
- localStorage.setItem('token', 'token');
+ vi.mocked(authService.refreshTokenRequest).mockResolvedValue({ access_token: 'session-token' });
  vi.mocked(authService.getCurrentUser).mockResolvedValue(mockUser as any);
  vi.mocked(authService.getUserCompanies).mockResolvedValue([]);
 
@@ -140,19 +154,7 @@ describe('AuthContext', () => {
  await waitFor(() => {
  expect(screen.getByTestId('auth-status')).toHaveTextContent('Not Authenticated');
  });
- 
- // Check if token is removed (implementation detail of logout)
- // The logout function in AuthContext calls apiLogout but also clears state.
- // However, it might not clear localStorage if apiLogout doesn't do it?
- // In AuthContext.tsx:
- // const logout = () => {
- // apiLogout();
- // setUser(null);
- // setIsAuthenticated(false);
- // window.location.href = '/login';
- // };
- // And apiLogout in auth.service.ts clears localStorage.
- 
+
  expect(authService.logout).toHaveBeenCalled();
  expect(window.location.href).toBe('/login');
  });

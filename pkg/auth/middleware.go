@@ -12,6 +12,12 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 )
 
+// Token type constants
+const (
+	TokenTypeAccess  = "access"
+	TokenTypeRefresh = "refresh"
+)
+
 // Claims defines the JWT claims structure
 type Claims struct {
 	jwt.RegisteredClaims
@@ -24,6 +30,9 @@ type Claims struct {
 	Type             string   `json:"type"` // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
+	TokenType        string   `json:"token_type,omitempty"`  // "access" or "refresh"
+	SessionID        string   `json:"session_id,omitempty"`
+	FamilyID         string   `json:"family_id,omitempty"`
 }
 
 // Config defines the configuration for the auth middleware
@@ -82,6 +91,18 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		}
 
 		if claims, ok := token.Claims.(*Claims); ok && token.Valid {
+			// Reject refresh tokens used as access tokens
+			if claims.TokenType == TokenTypeRefresh {
+				logger.Warn("Refresh token used as access token", map[string]interface{}{
+					"ip":         c.ClientIP(),
+					"path":       path,
+					"account_id": claims.AccountID,
+				})
+				response.Unauthorized(c, "refresh tokens cannot be used for API access")
+				c.Abort()
+				return
+			}
+
 			// Check expiration for refresh warning (e.g., if < 5 minutes remaining)
 			if claims.ExpiresAt != nil {
 				timeRemaining := time.Until(claims.ExpiresAt.Time)
@@ -100,6 +121,12 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", claims.TenantID)
 			c.Set("partner_tenant_ids", claims.PartnerTenantIDs)
+			if claims.SessionID != "" {
+				c.Set("session_id", claims.SessionID)
+			}
+			if claims.ID != "" {
+				c.Set("jti", claims.ID)
+			}
 
 			// Propagate context to request context for use in service/repository layers
 			reqCtx := c.Request.Context()

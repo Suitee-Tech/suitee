@@ -67,6 +67,18 @@ func AuthMiddleware(cfg *app.Config) gin.HandlerFunc {
 		}
 
 		if claims, ok := token.Claims.(*auth.Claims); ok && token.Valid {
+			// Reject refresh tokens used as access tokens
+			if claims.TokenType == "refresh" {
+				logger.Warn("Refresh token used as access token", map[string]interface{}{
+					"ip":         c.ClientIP(),
+					"path":       path,
+					"account_id": claims.AccountID,
+				})
+				response.Unauthorized(c, "refresh tokens cannot be used for API access")
+				c.Abort()
+				return
+			}
+
 			// Check expiration for refresh warning (e.g., if < 5 minutes remaining)
 			if claims.ExpiresAt != nil {
 				timeRemaining := time.Until(claims.ExpiresAt.Time)

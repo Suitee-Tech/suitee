@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"fmt"
 	"time"
+	"unicode"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/golang-jwt/jwt/v5"
@@ -29,17 +31,26 @@ type TokenPair struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+// TokenType constants for distinguishing access vs refresh tokens.
+const (
+	TokenTypeAccess  = "access"
+	TokenTypeRefresh = "refresh"
+)
+
 type Claims struct {
 	jwt.RegisteredClaims
 	AccountID        string   `json:"account_id"`
 	Email            string   `json:"email"`
 	Name             string   `json:"name,omitempty"`
 	AvatarURL        string   `json:"avatar_url,omitempty"`
-	Role             string   `json:"role"` // functional role
+	Role             string   `json:"role"`       // functional role
 	Permission       string   `json:"permission"` // company access profile
-	Type             string   `json:"type"` // individual or company
+	Type             string   `json:"type"`       // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
+	TokenType        string   `json:"token_type,omitempty"`  // "access" or "refresh"
+	SessionID        string   `json:"session_id,omitempty"`  // links token to server-side session
+	FamilyID         string   `json:"family_id,omitempty"`   // refresh token rotation family
 }
 
 type RegisterRequest struct {
@@ -107,4 +118,38 @@ type AddUserRequest struct {
 
 func (r *AddUserRequest) Validate() error {
 	return validate.Struct(r)
+}
+
+// ValidatePasswordComplexity enforces minimum password strength requirements:
+// at least 8 characters, 1 uppercase, 1 lowercase, 1 digit, 1 special character.
+func ValidatePasswordComplexity(password string) error {
+	if len(password) < 8 {
+		return fmt.Errorf("password must be at least 8 characters")
+	}
+	var hasUpper, hasLower, hasDigit, hasSpecial bool
+	for _, ch := range password {
+		switch {
+		case unicode.IsUpper(ch):
+			hasUpper = true
+		case unicode.IsLower(ch):
+			hasLower = true
+		case unicode.IsDigit(ch):
+			hasDigit = true
+		case unicode.IsPunct(ch) || unicode.IsSymbol(ch):
+			hasSpecial = true
+		}
+	}
+	if !hasUpper {
+		return fmt.Errorf("password must contain at least one uppercase letter")
+	}
+	if !hasLower {
+		return fmt.Errorf("password must contain at least one lowercase letter")
+	}
+	if !hasDigit {
+		return fmt.Errorf("password must contain at least one digit")
+	}
+	if !hasSpecial {
+		return fmt.Errorf("password must contain at least one special character")
+	}
+	return nil
 }

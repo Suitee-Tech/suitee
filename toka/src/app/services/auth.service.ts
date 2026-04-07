@@ -1,4 +1,4 @@
-import api from './api';
+import api, { setAccessToken } from './api';
 
 export interface Company {
  id: string;
@@ -64,14 +64,12 @@ export interface User {
 
 export interface LoginResponse {
  access_token: string;
- refresh_token: string;
- // Backend returns data inside 'data' field usually, but axios interceptor might handle it or we map it
- // Assuming standard response structure { success: true, data: { access_token, refresh_token } }
+ refresh_token?: string; // Only present for legacy clients
 }
 
 export interface RegisterResponse {
  access_token: string;
- refresh_token: string;
+ refresh_token?: string;
 }
 
 // Helper to extract data from API response which is wrapped in { data: ... }
@@ -136,9 +134,12 @@ export const register = async (data: RegisterRequest): Promise<RegisterResponse>
 };
 
 export const logout = async (): Promise<void> => {
- localStorage.removeItem('token');
- localStorage.removeItem('refreshToken');
- localStorage.removeItem('user');
+ try {
+ await api.post('/auth/logout');
+ } catch {
+ // Best-effort: server may be unreachable
+ }
+ setAccessToken(null);
  localStorage.removeItem('current_company_id');
 };
 
@@ -272,7 +273,8 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
  return tryPost<LoginResponse>(['/auth/switch-context', '/auth/switch-company'], { company_id: companyId });
 };
 
-export const refreshToken = async (refreshToken: string): Promise<LoginResponse> => {
-  const response = await api.post<any>('/auth/refresh', { refresh_token: refreshToken });
+// Refresh token is sent automatically via HTTP-only cookie — no body needed.
+export const refreshTokenRequest = async (): Promise<LoginResponse> => {
+  const response = await api.post<any>('/auth/refresh', {});
   return extractData<LoginResponse>(response);
 };
