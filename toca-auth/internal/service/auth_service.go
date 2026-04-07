@@ -109,6 +109,13 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 		UpdatedAt: time.Now(),
 	}
 
+	var credRole string
+	if req.Role != "" {
+		credRole = req.Role
+	} else {
+		credRole = "user"
+	}
+
 	switch req.Type {
 	case "individual":
 		acc.Individual = &user.User{
@@ -117,7 +124,9 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 			LastName:  req.LastName,
 			FullName:  fmt.Sprintf("%s %s", req.FirstName, req.LastName),
 			Email:     req.Email,
-			Role:      "user", // Default role
+			Role:      credRole,
+			Phone:     req.Phone,
+			Bio:       req.Bio,
 			IsActive:  true,
 		}
 	case "company":
@@ -141,7 +150,7 @@ func (s *AuthService) Register(ctx context.Context, req *auth.RegisterRequest) (
 		AccountID:    acc.ID,
 		Email:        req.Email,
 		PasswordHash: string(hashedPassword),
-		Role:         "user", // Default role
+		Role:         credRole,
 		CreatedAt:    time.Now(),
 		UpdatedAt:    time.Now(),
 	}
@@ -1009,6 +1018,9 @@ func (s *AuthService) AcceptPublicInvitation(ctx context.Context, token string, 
 			Type:        string(account.AccountTypeIndividual),
 			FirstName:   req.FirstName,
 			LastName:    req.LastName,
+			Phone:       req.Phone,
+			Bio:         req.Bio,
+			Role:        req.Role,
 		}
 		newPair, err := s.Register(ctx, registerReq)
 		if err != nil {
