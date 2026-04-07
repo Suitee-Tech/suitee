@@ -247,6 +247,7 @@ const WEBHOOK_EVENT_OPTIONS = [
 // ============================================================
 
 export function Settings() {
+  const { refreshUserData } = useAuth();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -259,6 +260,7 @@ export function Settings() {
     setIsSaving(true);
     try {
       await tabRef.current.save();
+      if (refreshUserData) await refreshUserData();
       setHasChanges(false);
       toast.success("Configuracoes salvas com sucesso!");
     } catch (error: any) {
@@ -266,7 +268,7 @@ export function Settings() {
     } finally {
       setIsSaving(false);
     }
-  }, []);
+  }, [refreshUserData]);
 
   return (
     <div className="h-full flex flex-col bg-muted ">
@@ -492,7 +494,7 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
 // ============================================================
 
 const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
-  const { user } = useAuth();
+  const { user, refreshUserData } = useAuth();
   const [profile, setProfile] = useState({
     name: user?.fullname || (user as any)?.name || "",
     email: user?.email || "",
@@ -534,6 +536,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       const result = await settingsService.uploadAvatar(file);
       setProfile(prev => ({ ...prev, avatarPreview: result.avatar_url }));
       toast.success("Foto de perfil atualizada!");
+      if (refreshUserData) await refreshUserData();
       onChange();
     } catch (error: any) {
       toast.error(error.message || "Erro ao fazer upload da foto.");
@@ -760,7 +763,8 @@ interface CompanyFormState {
 }
 
 const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
-  const { user, companies } = useAuth();
+  const { user, companies, refreshUserData } = useAuth();
+  const { updateTheme } = useTheme();
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
@@ -1007,7 +1011,9 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     try {
       const result = await settingsService.uploadCompanyLogo(file);
       update("logoPreview", result.logo_url);
+      updateTheme("logoUrl", result.logo_url);
       toast.success("Logo carregado com sucesso!");
+      if (refreshUserData) await refreshUserData();
     } catch (error: any) {
       toast.error(error.message || "Erro ao fazer upload do logo.");
     }
@@ -1104,7 +1110,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               </button>
               <p className="text-[11px] text-muted-foreground">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
               {company.logoPreview && (
-                <button onClick={() => update("logoPreview", undefined)} className="text-[11px] text-rose-600 hover:text-rose-700 font-bold">
+                <button onClick={() => { update("logoPreview", undefined); updateTheme("logoUrl", undefined); }} className="text-[11px] text-rose-600 hover:text-rose-700 font-bold">
                   Remover logo
                 </button>
               )}
