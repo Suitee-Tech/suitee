@@ -26,8 +26,9 @@ import {
  MoreHorizontal,
  Check,
  CheckCheck,
- ChevronDown,
- ArrowDown,
+  ChevronDown,
+  ChevronLeft,
+  ArrowDown,
  Image as ImageIcon,
  File as FileIcon,
  Mic,
@@ -1088,12 +1089,15 @@ export function Messages() {
  // ── Render ──
 
  return (
- <div className="flex h-full bg-card overflow-hidden">
- {/* ═══════════════════════════════════════════════════ */}
- {/* LEFT SIDEBAR — Channel List */}
- {/* ═══════════════════════════════════════════════════ */}
- <div className="w-full md:w-80 lg:w-[340px] flex-shrink-0 border-r border-border flex flex-col h-full bg-card ">
- {/* Header */}
+    <div className="flex h-full bg-card overflow-hidden relative">
+      {/* ═══════════════════════════════════════════════════ */}
+      {/* LEFT SIDEBAR — Channel List */}
+      {/* ═══════════════════════════════════════════════════ */}
+      <div className={clsx(
+        "w-full md:w-80 lg:w-[340px] flex-shrink-0 border-r border-border flex-col h-full bg-card transition-all",
+        (activeChannelId || showMetrics || (hasSearched && messageSearch.trim())) ? "hidden md:flex" : "flex"
+      )}>
+        {/* Header */}
  <div className="flex-none px-4 pt-5 pb-3">
  <div className="flex justify-between items-center mb-4">
  <div className="flex items-center gap-2">
@@ -1388,17 +1392,25 @@ export function Messages() {
  {/* ═══════════════════════════════════════════════════ */}
  {/* MAIN AREA (Chat or Metrics) */}
  {/* ═══════════════════════════════════════════════════ */}
- {showMetrics ? (
- <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
- <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-border bg-card ">
- <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
- <ActivitySquare className="w-5 h-5 text-primary-500" />
- Painel Administrativo do Chat
- </h2>
- <button
- onClick={() => setShowMetrics(false)}
- className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
- >
+      {showMetrics ? (
+        <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
+          <div className="flex-none h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-border bg-card ">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setShowMetrics(false)}
+                className="md:hidden p-2 -ml-2 text-muted-foreground hover:bg-muted rounded-lg"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
+                <ActivitySquare className="w-5 h-5 text-primary-500" />
+                Painel Administrativo do Chat
+              </h2>
+            </div>
+            <button
+              onClick={() => setShowMetrics(false)}
+              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+            >
  <X className="w-5 h-5" />
  </button>
  </div>
@@ -1497,19 +1509,31 @@ export function Messages() {
  </div>
  </div>
  ) : hasSearched && messageSearch.trim() ? (
- <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
- <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-border bg-card ">
- <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
- <Search className="w-5 h-5 text-primary-500" />
- Resultados da Busca
- </h2>
- <button
- onClick={() => {
- setMessageSearch("");
- setSearchResults([]);
- }}
- className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
- >
+        <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
+          <div className="flex-none h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-border bg-card ">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setMessageSearch("");
+                  setSearchResults([]);
+                  setHasSearched(false);
+                }}
+                className="md:hidden p-2 -ml-2 text-muted-foreground hover:bg-muted rounded-lg"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
+                <Search className="w-5 h-5 text-primary-500" />
+                Resultados da Busca
+              </h2>
+            </div>
+            <button
+              onClick={() => {
+                setMessageSearch("");
+                setSearchResults([]);
+              }}
+              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+            >
  <X className="w-5 h-5" />
  </button>
  </div>
@@ -1543,11 +1567,17 @@ export function Messages() {
  </div>
  </div>
  ) : activeChannel ? (
- <div className="flex-1 flex flex-col min-w-0 bg-muted h-full relative">
- {/* Chat Header */}
- <div className="flex-none h-[68px] flex items-center justify-between px-5 border-b border-border bg-card z-10">
- <div className="flex items-center gap-3 min-w-0">
- {activeChannel.type === "direct" ? (
+        <div className="flex-1 flex flex-col min-w-0 bg-muted h-full relative">
+          {/* Chat Header */}
+          <div className="flex-none h-[60px] sm:h-[68px] flex items-center justify-between px-2 sm:px-3 md:px-5 border-b border-border bg-card z-10">
+            <div className="flex items-center gap-2 md:gap-3 min-w-0">
+              <button
+                onClick={() => setActiveChannelId(null)}
+                className="md:hidden p-2 -ml-1 text-muted-foreground hover:bg-muted rounded-lg flex-shrink-0"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+              {activeChannel.type === "direct" ? (
  <Avatar className="w-10 h-10 flex-shrink-0">
  {activeChannel.avatar_url && (
  <AvatarImage src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" />
@@ -1565,23 +1595,26 @@ export function Messages() {
  </div>
  )}
  <div className="min-w-0">
- <h2 className="text-sm font-bold text-foreground dark:text-white truncate">
- {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
- </h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground flex items-center gap-1.5">
- <span
- className={clsx(
- "px-1.5 py-0.5 rounded text-[10px] font-semibold",
- CHANNEL_TYPE_META[activeChannel.type]?.color || "text-muted-foreground bg-muted"
- )}
- >
- {CHANNEL_TYPE_META[activeChannel.type]?.label || activeChannel.type}
- </span>
- <span className="text-slate-300 dark:text-muted-foreground">|</span>
- <Users className="w-3 h-3" />
- {activeChannel.participants?.length || 1} participante(s)
- </p>
- </div>
+<h2 className="text-sm font-bold text-foreground dark:text-white truncate">
+{activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
+</h2>
+<p className="text-xs text-muted-foreground dark:text-muted-foreground flex items-center gap-1.5 truncate">
+<span
+className={clsx(
+"px-1.5 py-0.5 rounded text-[10px] font-semibold flex-shrink-0",
+CHANNEL_TYPE_META[activeChannel.type]?.color || "text-muted-foreground bg-muted"
+)}
+>
+{CHANNEL_TYPE_META[activeChannel.type]?.label || activeChannel.type}
+</span>
+<span className="text-slate-300 dark:text-muted-foreground flex-shrink-0">|</span>
+<Users className="w-3 h-3 flex-shrink-0" />
+<span className="truncate">
+<span className="hidden sm:inline">{activeChannel.participants?.length || 1} participante(s)</span>
+<span className="sm:hidden">{activeChannel.participants?.length || 1}</span>
+</span>
+</p>
+</div>
  </div>
 
  <div className="flex items-center gap-1">
@@ -1649,35 +1682,35 @@ export function Messages() {
  <UserPlus className="w-[18px] h-[18px]" />
  </button>
  )}
- <button className="p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de voz">
- <Phone className="w-[18px] h-[18px]" />
- </button>
- <button className="p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
- <Video className="w-[18px] h-[18px]" />
- </button>
- <div className="w-px h-5 bg-muted mx-0.5" />
- <button
- onClick={() => setShowDetails(!showDetails)}
- className={clsx(
- "p-2 rounded-lg transition-colors",
- showDetails
- ? "text-primary-600 bg-primary-50 dark:bg-primary-900/20"
- : "text-muted-foreground dark:text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground hover:bg-muted dark:hover:bg-slate-700"
- )}
- title="Detalhes do Canal"
- >
+ <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de voz">
+                <Phone className="w-[18px] h-[18px]" />
+              </button>
+              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
+                <Video className="w-[18px] h-[18px]" />
+              </button>
+              <div className="w-px h-5 bg-muted mx-0.5" />
+              <button
+                onClick={() => setShowDetails(!showDetails)}
+                className={clsx(
+                  "p-1.5 sm:p-2 rounded-lg transition-colors",
+                  showDetails
+                    ? "text-primary-600 bg-primary-50 dark:bg-primary-900/20"
+                    : "text-muted-foreground dark:text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground hover:bg-muted dark:hover:bg-slate-700"
+                )}
+                title="Detalhes do Canal"
+              >
  <Info className="w-[18px] h-[18px]" />
  </button>
  </div>
  </div>
 
  {/* Messages List */}
- <div
- ref={messagesContainerRef}
- onScroll={handleScroll}
- className="flex-1 overflow-y-auto px-4 md:px-6 py-4 space-y-1"
- style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgb(226 232 240 / 0.3) 1px, transparent 0)", backgroundSize: "24px 24px" }}
- >
+            <div
+              ref={messagesContainerRef}
+              onScroll={handleScroll}
+              className="flex-1 overflow-y-auto overflow-x-hidden px-2 sm:px-4 md:px-6 py-4 space-y-1.5 md:space-y-2"
+              style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgb(226 232 240 / 0.3) 1px, transparent 0)", backgroundSize: "24px 24px" }}
+            >
  {messages.length === 0 ? (
  <div className="flex flex-col items-center justify-center h-full text-center">
  <div className="w-16 h-16 rounded-2xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mb-4">
@@ -1731,10 +1764,10 @@ export function Messages() {
  </div>
  )}
 
- <div className={clsx("flex items-end gap-2 max-w-[75%] lg:max-w-[65%]", isMe ? "flex-row-reverse" : "")}>
- {/* Avatar */}
- {!isMe && (
- <Avatar className="w-8 h-8 flex-shrink-0 mb-1" title={resolveParticipantName(msg.sender_id, msg.sender_name)}>
+ <div className={clsx("flex items-end gap-1.5 sm:gap-2 max-w-[85%] sm:max-w-[75%] lg:max-w-[65%]", isMe ? "flex-row-reverse" : "")}>
+              {/* Avatar */}
+              {!isMe && (
+                <Avatar className="w-6 h-6 sm:w-8 sm:h-8 flex-shrink-0 mb-1" title={resolveParticipantName(msg.sender_id, msg.sender_name)}>
  {(msg as any).sender_avatar_url && (
  <AvatarImage src={getMediaUrl((msg as any).sender_avatar_url)} alt="Avatar" />
  )}
@@ -1761,14 +1794,14 @@ export function Messages() {
  )}
 
  {/* Bubble */}
- <div
- className={clsx(
- "px-3.5 py-2 rounded-2xl text-[13.5px] leading-relaxed shadow-sm relative",
- isMe
- ? "bg-primary-600 text-white rounded-br-md"
- : "bg-card border border-border text-foreground rounded-bl-md"
- )}
- >
+             <div
+               className={clsx(
+                 "px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl text-[13.5px] sm:text-[14px] leading-relaxed shadow-sm relative flow-root min-w-[60px]",
+                 isMe
+                   ? "bg-primary-600 text-white rounded-br-sm sm:rounded-br-md"
+                   : "bg-card border border-border text-foreground rounded-bl-sm sm:rounded-bl-md"
+               )}
+             >
  {/* Sender name */}
  {!isMe && (
  <div className="text-[11px] font-bold text-primary-600 dark:text-primary-400 mb-0.5 capitalize">
@@ -1889,8 +1922,8 @@ export function Messages() {
  <div ref={messagesEndRef} />
  
  {/* Typing Indicator */}
- {Object.keys(typingUsers).length > 0 && (
- <div className="flex items-center gap-2 px-2 py-1">
+            {Object.keys(typingUsers).length > 0 && (
+              <div className="flex items-center gap-2 px-3 sm:px-4 py-1">
  <div className="flex gap-1 items-center bg-card rounded-full px-3 py-1.5 shadow-sm border border-border ">
  <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
  <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
@@ -1919,8 +1952,8 @@ export function Messages() {
  </AnimatePresence>
 
  {/* Input Area */}
- <div className="flex-none px-4 md:px-6 py-3 bg-card border-t border-border ">
- {activeChannel.status === "closed" || activeChannel.status === "archived" ? (
+          <div className="flex-none px-2 sm:px-4 md:px-6 py-2 sm:py-3 bg-card border-t border-border">
+            {activeChannel.status === "closed" || activeChannel.status === "archived" ? (
  <div className="flex items-center justify-center p-3 bg-muted border border-border rounded-xl text-muted-foreground dark:text-muted-foreground text-sm">
  <Lock className="w-4 h-4 mr-2" />
  {activeChannel.status === "closed" ? "Canal encerrado" : "Canal arquivado"}
@@ -1998,16 +2031,16 @@ export function Messages() {
  </AnimatePresence>
 
  {/* Compose */}
- <div className="flex items-end gap-2 bg-muted border border-border rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
- {/* File upload */}
- <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
- <button
- onClick={() => fileInputRef.current?.click()}
- className="p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
- title="Anexar arquivo"
- >
- <Paperclip className="w-5 h-5" />
- </button>
+            <div className="flex items-end gap-1 md:gap-2 bg-muted border border-border rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
+              {/* File upload */}
+              <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="p-1.5 sm:p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
+                title="Anexar arquivo"
+              >
+                <Paperclip className="w-5 h-5" />
+              </button>
 
  {/* Textarea */}
  {/* Autocomplete Popover */}
@@ -2045,33 +2078,35 @@ export function Messages() {
  </AnimatePresence>
 
  <textarea
- ref={textareaRef}
- rows={1}
- placeholder="Digite sua mensagem..."
- value={messageText}
- onChange={(e) => {
- setMessageText(e.target.value);
- handleTyping();
- }}
- onKeyDown={(e) => {
- if (e.key === "Enter" && !e.shiftKey) {
- e.preventDefault();
- editingMessage ? handleEditMessage() : handleSendMessage();
- }
- if (e.key === "Escape") {
- setReplyTo(null);
- setEditingMessage(null);
- setMessageText("");
- }
- }}
- className="flex-1 bg-transparent border-0 focus:ring-0 resize-none py-2 px-1 text-sm text-foreground placeholder:text-muted-foreground dark:placeholder:text-muted-foreground outline-none"
- style={{ minHeight: "40px", maxHeight: "160px" }}
- />
+ref={textareaRef}
+rows={1}
+placeholder="Digite sua mensagem..."
+value={messageText}
+onChange={(e) => {
+setMessageText(e.target.value);
+handleTyping();
+}}
+onKeyDown={(e) => {
+if (e.key === "Enter" && !e.shiftKey) {
+e.preventDefault();
+editingMessage ? handleEditMessage() : handleSendMessage();
+}
+if (e.key === "Escape") {
+setReplyTo(null);
+setEditingMessage(null);
+setMessageText("");
+}
+}}
+className="flex-1 bg-transparent border-0 focus:ring-0 resize-none py-2 px-1 text-sm text-foreground placeholder:text-muted-foreground dark:placeholder:text-muted-foreground outline-none"
+style={{ minHeight: "40px", maxHeight: "160px" }}
+/>
 
- {/* Templates Button */}
- <div className="relative">
- <button
- onClick={() => setShowTemplates(!showTemplates)}
+<div className="w-px h-6 bg-border mx-1 self-center hidden md:block" />
+
+{/* Templates Button */}
+<div className="relative hidden md:block">
+<button
+onClick={() => setShowTemplates(!showTemplates)}
  className={clsx(
  "p-2 flex-shrink-0 transition-colors rounded-lg",
  showTemplates ? "bg-primary-50 text-primary-600" : "text-muted-foreground dark:text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground"
@@ -2167,11 +2202,11 @@ export function Messages() {
  </div>
 
  {/* Send button */}
- <button
- onClick={editingMessage ? handleEditMessage : handleSendMessage}
- disabled={!messageText.trim() || isSending}
- className={clsx(
- "p-2.5 rounded-xl flex-shrink-0 shadow-sm transition-all",
+             <button
+               onClick={editingMessage ? handleEditMessage : handleSendMessage}
+               disabled={!messageText.trim() || isSending}
+               className={clsx(
+                 "p-2 sm:p-2.5 rounded-xl flex-shrink-0 shadow-sm transition-all",
  messageText.trim()
  ? "bg-primary-600 text-white hover:bg-primary-700"
  : "bg-muted dark:bg-slate-600 text-muted-foreground dark:text-muted-foreground"
@@ -2191,9 +2226,9 @@ export function Messages() {
  </div>
  </div>
  ) : (
- /* Empty state — no channel selected */
- <div className="flex-1 flex items-center justify-center bg-muted ">
- <div className="text-center max-w-sm">
+        /* Empty state — no channel selected */
+        <div className="hidden md:flex flex-1 items-center justify-center bg-muted ">
+          <div className="text-center max-w-sm">
  <div className="w-20 h-20 rounded-3xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mx-auto mb-5">
  <MessageSquare className="w-10 h-10 text-primary-400" />
  </div>
@@ -2212,17 +2247,18 @@ export function Messages() {
  )}
 
  {/* ═══════════════════════════════════════════════════ */}
- {/* RIGHT SIDEBAR — Channel Details */}
- {/* ═══════════════════════════════════════════════════ */}
- <AnimatePresence>
- {activeChannel && showDetails && (
- <motion.div
- initial={{ width: 0, opacity: 0 }}
- animate={{ width: 320, opacity: 1 }}
- exit={{ width: 0, opacity: 0 }}
- transition={{ duration: 0.2 }}
- className="flex-shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden"
- >
+      {/* RIGHT SIDEBAR — Channel Details */}
+      {/* ═══════════════════════════════════════════════════ */}
+      <AnimatePresence>
+        {activeChannel && showDetails && (
+          <motion.div
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 320, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="absolute md:relative right-0 z-50 flex-shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden shadow-2xl md:shadow-none"
+            style={{ maxWidth: "100vw" }}
+          >
  <div className="h-[68px] flex items-center justify-between px-5 border-b border-border ">
  <h3 className="font-bold text-foreground dark:text-white text-sm">Detalhes</h3>
  <button
