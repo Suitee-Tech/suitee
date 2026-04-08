@@ -13,7 +13,8 @@ export const AcceptInvite = () => {
 
   const [loading, setLoading] = useState(true);
   const [invite, setInvite] = useState<any>(null);
-  const [error, setError] = useState('');
+  const [pageError, setPageError] = useState('');
+  const [formError, setFormError] = useState('');
   const [isRegistered, setIsRegistered] = useState(false);
   
   const [firstName, setFirstName] = useState('');
@@ -23,7 +24,7 @@ export const AcceptInvite = () => {
 
   useEffect(() => {
     if (!token) {
-      setError('O token do convite não foi fornecido ou é inválido.');
+      setPageError('O token do convite não foi fornecido ou é inválido.');
       setLoading(false);
       return;
     }
@@ -36,7 +37,7 @@ export const AcceptInvite = () => {
         }
       })
       .catch((err) => {
-        setError('O link do convite é inválido ou já expirou.');
+        setPageError('O link do convite é inválido ou já expirou.');
       })
       .finally(() => {
         setLoading(false);
@@ -46,7 +47,7 @@ export const AcceptInvite = () => {
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
     setAccepting(true);
-    setError('');
+    setFormError('');
 
     try {
       if (token) {
@@ -62,7 +63,24 @@ export const AcceptInvite = () => {
         navigate('/'); // go to dashboard
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Falha ao aceitar convite. Tente novamente mais tarde.');
+      let errorMessage = err.response?.data?.message || 'Falha ao aceitar convite. Tente novamente mais tarde.';
+      
+      const lowerError = errorMessage.toLowerCase();
+      if (lowerError.includes('invalid credentials') || lowerError.includes('password does not match')) {
+        errorMessage = 'Credenciais inválidas. Verifique seus dados e tente novamente.';
+      } else if (lowerError.includes('password and firstname are required')) {
+        errorMessage = 'A senha e o nome são obrigatórios para criar sua conta.';
+      } else if (lowerError.includes('password is required')) {
+        errorMessage = 'A senha é obrigatória para acessar sua conta existente.';
+      } else if (lowerError.includes('invitation is not pending')) {
+        errorMessage = 'Este convite já foi aceito ou não está mais pendente.';
+      } else if (lowerError.includes('invitation expired')) {
+        errorMessage = 'Este convite já expirou.';
+      } else if (lowerError.includes('invalid invitation token')) {
+        errorMessage = 'O link do convite é inválido.';
+      }
+      
+      setFormError(errorMessage);
     } finally {
       setAccepting(false);
     }
@@ -79,7 +97,7 @@ export const AcceptInvite = () => {
     );
   }
 
-  if (error || !invite) {
+  if (pageError || !invite) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background py-12 px-4 sm:px-6 lg:px-8">
         <motion.div 
@@ -91,7 +109,7 @@ export const AcceptInvite = () => {
             <AlertCircle className="h-8 w-8 text-destructive" />
           </div>
           <h2 className="mt-6 text-3xl font-extrabold text-foreground">Ops!</h2>
-          <p className="mt-2 text-sm text-muted-foreground">{error}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{pageError}</p>
           <div className="mt-6">
             <button 
               onClick={() => navigate('/login')} 
@@ -134,10 +152,10 @@ export const AcceptInvite = () => {
             transition={{ duration: 0.5, delay: 0.1 }}
             className="mt-8"
           >
-            {error && (
+            {formError && (
               <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive text-sm rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                <p className="font-medium">{error}</p>
+                <p className="font-medium">{formError}</p>
               </div>
             )}
 
