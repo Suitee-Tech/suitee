@@ -1,0 +1,122 @@
+name: Deploy TOCA Platform to Hostinger VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  # Converts repository name to lowercase
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # ─────────────────────────────────────────
+  # Build and push Docker images to GHCR
+  # ─────────────────────────────────────────
+  build-and-push:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service:
+          - gateway
+          - toca-auth
+          - toca-core
+          - toca-financial
+          - toca-crm
+          - toca-deal
+          - toca-comm
+          - toca-ops
+          - toca-calendar
+          - toca-portal
+          - frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase image name
+        run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> ${GITHUB_ENV}
+
+      - name: Build and Push (Backend Services)
+        if: matrix.service != 'frontend'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-${{ matrix.service }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-${{ matrix.service }}:${{ github.sha }}
+
+      - name: Build and Push (Frontend)
+        if: matrix.service == 'frontend'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./toka
+          file: toka/Dockerfile
+          build-args: |
+            VITE_API_URL=https://api.suitee.com.br/api/v1
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:${{ github.sha }}
+
+  # ─────────────────────────────────────────
+  # Deploy to Hostinger VPS via SSH
+  # ─────────────────────────────────────────
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy docker-compose.prod.yml to VPS
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          source: "docker-compose.prod.yml"
+          target: "~/toca"
+
+      - name: Execute deployment on VPS
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          script: |
+            cd ~/toca
+            
+            # Login to GitHub Container Registry
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            
+            # Create/Update .env file (secrets should be set in GitHub repository settings)
+            cat <<EOF > .env
+            GITHUB_REPOSITORY_OWNER=${{ github.repository_owner }}
+            JWT_SECRET=${{ secrets.JWT_SECRET }}
+            RABBITMQ_DEFAULT_PASS=${{ secrets.RABBITMQ_PASS }}
+            PAYMENT_GATEWAY_API_KEY=${{ secrets.PAYMENT_GATEWAY_API_KEY }}
+            EMAIL_API_KEY=${{ secrets.EMAIL_API_KEY }}
+            ACME_EMAIL=${{ secrets.ACME_EMAIL }}
+            EOF
+            
+            # Convert owner to lowercase for docker-compose reference
+            sed -i "s|GITHUB_REPOSITORY_OWNER=.*|GITHUB_REPOSITORY_OWNER=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')|g" .env
+
+            # Pull latest images and restart containers
+            docker compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            
+            # Clean up old unused images
+            docker image prune -af
