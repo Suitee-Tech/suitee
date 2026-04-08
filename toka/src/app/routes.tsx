@@ -32,6 +32,7 @@ import { FiscalReports } from "./pages/FiscalReports";
 import { ForgotPassword } from "./pages/ForgotPassword";
 import { ResetPassword } from "./pages/ResetPassword";
 import { AcceptInvite } from "./pages/AcceptInvite";
+import { Notifications } from "./pages/Notifications";
 
 const routeError = <RouteErrorFallback />;
 
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
  { path: "audit-trail", Component: AuditTrail, errorElement: routeError },
  { path: "empresas", Component: Empresas, errorElement: routeError },
  { path: "configuracoes", Component: Settings, errorElement: routeError },
+ { path: "notificacoes", Component: Notifications, errorElement: routeError },
  { path: "*", Component: () => <div className="p-8 text-center text-muted-foreground dark:text-muted-foreground">Pagina em construcao...</div> },
  ],
  },

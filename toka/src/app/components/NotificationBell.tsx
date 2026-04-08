@@ -112,7 +112,7 @@ export function NotificationBell() {
     return <Info className="w-5 h-5 text-muted-foreground" />;
   };
 
-  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [filter, setFilter] = useState<"all" | "unread">("unread");
 
   const filteredNotifications = notifications.filter((n) => {
     if (filter === "unread" && n.is_read) return false;
@@ -225,8 +225,14 @@ export function NotificationBell() {
             </div>
           )}
         </ScrollArea>
-        <div className="p-2 border-t">
-          <Button variant="ghost" className="w-full text-xs" onClick={() => setIsOpen(false)}>
+        <div className="p-2 border-t flex items-center justify-between">
+          <Button variant="ghost" className="text-xs" onClick={() => {
+            setIsOpen(false);
+            navigate('/notificacoes');
+          }}>
+            Ver todas as notificações
+          </Button>
+          <Button variant="ghost" className="text-xs" onClick={() => setIsOpen(false)}>
             Fechar
           </Button>
         </div>
