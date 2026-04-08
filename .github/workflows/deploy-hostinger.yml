@@ -55,8 +55,8 @@ jobs:
           file: ${{ matrix.service }}/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-${{ matrix.service }}:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-${{ matrix.service }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:${{ github.sha }}
 
       - name: Build and Push (Frontend)
         if: matrix.service == 'frontend'
