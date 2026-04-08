@@ -106,7 +106,8 @@ if err != nil {
 return nil, err
 }
 if existingInvite != nil && existingInvite.Status == "pending" {
-return nil, errors.New("invitation already pending")
+// Cancel the old pending invitation instead of returning an error
+_ = s.invitationRepo.UpdateStatus(ctx, existingInvite.ID, "canceled")
 }
 
 // 4. Create Invitation
