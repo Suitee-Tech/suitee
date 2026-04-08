@@ -208,22 +208,23 @@ export function Layout() {
  </div>
  )}
  {group.items.map((item) => (
- <NavLink
- key={item.to}
- to={item.to}
- className={({ isActive }) => clsx(
- "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
- isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
- isActive
- ? resolvedMode === "dark"
- ? "bg-primary-900/50 text-primary-300"
- : "bg-primary-50 text-primary-700"
- : resolvedMode === "dark"
- ? "text-muted-foreground hover:bg-slate-700 hover:text-slate-200"
- : "text-muted-foreground hover:bg-muted hover:text-foreground"
- )}
- title={!isExpanded ? item.label : undefined}
- >
+  <NavLink
+    key={item.to}
+    to={item.to}
+    onClick={() => setSidebarOpen(false)}
+    className={({ isActive }) => clsx(
+      "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
+      isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
+      isActive
+        ? resolvedMode === "dark"
+          ? "bg-primary-900/50 text-primary-300"
+          : "bg-primary-50 text-primary-700"
+        : resolvedMode === "dark"
+          ? "text-muted-foreground hover:bg-slate-700 hover:text-slate-200"
+          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+    )}
+    title={!isExpanded ? item.label : undefined}
+  >
  <item.icon className="w-5 h-5 shrink-0" />
  <span className={clsx(
  "transition-all duration-300 whitespace-nowrap",
