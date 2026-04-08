@@ -99,8 +99,8 @@ jobs:
           script: |
             cd ~/toca
             
-            # Login to GitHub Container Registry
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            # Login to GitHub Container Registry using a Personal Access Token
+            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             
             # Create/Update .env file (secrets should be set in GitHub repository settings)
             cat <<EOF > .env
