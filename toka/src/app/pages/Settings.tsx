@@ -405,24 +405,26 @@ function FieldRow({ label, description, children }: { label: string; description
 
 function SettingsInput({ value, onChange, placeholder, type = "text", className = "", mono = false, disabled = false, icon, error }: { value: string; onChange: (v: string) => void; placeholder?: string; type?: string; className?: string; mono?: boolean; disabled?: boolean; icon?: React.ReactNode; error?: string }) {
   return (
-    <div className="relative">
-      {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-rose-400" : "text-muted-foreground")}>{icon}</div>}
-      <input
-        type={type}
-        value={value}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        className={clsx(
-          "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
-          error
-            ? "border-rose-400 focus:ring-rose-500/20 focus:border-rose-500 bg-rose-50/30"
-            : "border-border focus:ring-primary-500/20 focus:border-primary-400",
-          icon && "pl-9",
-          mono && "font-mono text-xs",
-          className
-        )}
-      />
+    <div>
+      <div className="relative">
+        {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-rose-400" : "text-muted-foreground")}>{icon}</div>}
+        <input
+          type={type}
+          value={value}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
+          placeholder={placeholder}
+          disabled={disabled}
+          className={clsx(
+            "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
+            error
+              ? "border-rose-400 focus:ring-rose-500/20 focus:border-rose-500 bg-rose-50/30"
+              : "border-border focus:ring-primary-500/20 focus:border-primary-400",
+            icon && "pl-9",
+            mono && "font-mono text-xs",
+            className
+          )}
+        />
+      </div>
       {error && (
         <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
           <AlertTriangle className="w-3 h-3" />
