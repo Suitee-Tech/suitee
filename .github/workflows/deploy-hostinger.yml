@@ -104,16 +104,13 @@ jobs:
             
             # Create/Update .env file (secrets should be set in GitHub repository settings)
             cat <<EOF > .env
-            GITHUB_REPOSITORY_OWNER=${{ github.repository_owner }}
+            GITHUB_REPOSITORY=$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')
             JWT_SECRET=${{ secrets.JWT_SECRET }}
             RABBITMQ_DEFAULT_PASS=${{ secrets.RABBITMQ_PASS }}
             PAYMENT_GATEWAY_API_KEY=${{ secrets.PAYMENT_GATEWAY_API_KEY }}
             EMAIL_API_KEY=${{ secrets.EMAIL_API_KEY }}
             ACME_EMAIL=${{ secrets.ACME_EMAIL }}
             EOF
-            
-            # Convert owner to lowercase for docker-compose reference
-            sed -i "s|GITHUB_REPOSITORY_OWNER=.*|GITHUB_REPOSITORY_OWNER=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')|g" .env
 
             # Pull latest images and restart containers
             docker compose -f docker-compose.prod.yml pull
