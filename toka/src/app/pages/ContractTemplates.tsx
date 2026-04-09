@@ -631,8 +631,8 @@ export function ContractTemplates() {
  {/* Toolbar */}
  <div className="bg-card border-b border-border shadow-sm relative z-10">
  {/* Top row: title + actions */}
- <div className="flex items-center justify-between px-5 py-2.5">
- <div className="flex items-center gap-3 min-w-0">
+ <div className="flex flex-col md:flex-row md:items-center justify-between px-4 md:px-5 py-3 md:py-2.5 gap-3 md:gap-0">
+ <div className="flex flex-wrap items-center gap-2 md:gap-3 min-w-0 w-full md:w-auto">
  <button
  onClick={() => {
  setIsCreating(false);
@@ -645,26 +645,27 @@ export function ContractTemplates() {
  >
  <X className="w-4 h-4" />
  </button>
- <div className="h-5 w-px bg-muted" />
+ <div className="h-5 w-px bg-muted hidden md:block" />
  <input
  type="text"
  placeholder="Nome do modelo..."
  value={templateName}
  onChange={(e) => setTemplateName(e.target.value)}
- className="px-0 py-1 bg-transparent border-none text-base font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal min-w-[200px] focus:outline-none"
+ className="px-0 py-1 bg-transparent border-none text-base font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal min-w-[150px] flex-1 focus:outline-none"
  />
- <span className="text-slate-300 shrink-0">|</span>
+ <span className="text-slate-300 shrink-0 hidden md:block">|</span>
  <input
  type="text"
  placeholder="Descrição (opcional)"
  value={templateDesc}
  onChange={(e) => setTemplateDesc(e.target.value)}
- className="px-0 py-1 bg-transparent border-none text-sm text-muted-foreground placeholder:text-muted-foreground min-w-[180px] focus:outline-none"
+ className="px-0 py-1 bg-transparent border-none text-sm text-muted-foreground placeholder:text-muted-foreground min-w-[120px] w-full md:w-auto focus:outline-none hidden md:block"
  />
  </div>
- <div className="flex items-center gap-2 shrink-0">
+ <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-0 border-border pt-3 md:pt-0">
+ <div className="flex items-center gap-2">
  <TextToVariablePopover onCreateVariable={handleCreateVariableFromText} />
- <div className="h-5 w-px bg-muted" />
+ <div className="h-5 w-px bg-muted hidden sm:block" />
  <div className="flex items-center">
  <input
  type="file"
@@ -675,19 +676,21 @@ export function ContractTemplates() {
  />
  <label
  htmlFor="import-docx"
- className="px-3 py-1.5 text-muted-foreground hover:bg-muted rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
+ className="px-2 sm:px-3 py-1.5 text-muted-foreground hover:bg-muted rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
  >
- <Upload className="w-4 h-4" /> Importar
+ <Upload className="w-4 h-4" /> <span className="hidden sm:inline">Importar</span>
  </label>
  </div>
  <button
  onClick={() => setIsFullScreen(!isFullScreen)}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+ className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors hidden sm:flex"
  title={isFullScreen ? "Sair da Tela Cheia" : "Tela Cheia"}
  >
  {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
  </button>
- <div className="h-5 w-px bg-muted" />
+ </div>
+ <div className="flex items-center gap-2">
+ <div className="h-5 w-px bg-muted hidden md:block" />
  <button
  onClick={handleSaveTemplate}
  className="px-4 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 transition-colors flex items-center gap-1.5 shadow-sm"
@@ -697,11 +700,12 @@ export function ContractTemplates() {
  </div>
  </div>
  </div>
+ </div>
 
  {/* Editor workspace */}
- <div className="flex-1 overflow-hidden flex">
+ <div className="flex-1 overflow-hidden flex flex-col-reverse md:flex-row">
  {/* Sidebar */}
- <div className="w-80 shrink-0 border-r border-border bg-card flex flex-col overflow-hidden">
+ <div className="w-full md:w-80 shrink-0 border-t md:border-t-0 md:border-r border-border bg-card flex flex-col overflow-hidden h-[35vh] md:h-full">
  <VariableSidebar
  detection={detection}
  onTriggerScan={detection.triggerScan}
@@ -759,15 +763,15 @@ export function ContractTemplates() {
  }
 
  return (
- <div className="flex flex-col h-full bg-muted p-6 lg:p-8">
- <div className="flex justify-between items-center mb-8">
+ <div className="flex flex-col h-full bg-muted p-4 sm:p-6 lg:p-8">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 sm:mb-8 gap-4 sm:gap-0">
  <div>
  <h1 className="text-2xl font-bold text-foreground tracking-tight">Modelos de Contrato</h1>
  <p className="text-sm text-muted-foreground mt-1">Gerencie os templates de contratos para a esteira digital.</p>
  </div>
  <button
  onClick={handleCreateNew}
- className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
+ className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm w-full sm:w-auto"
  >
  <Plus className="w-4 h-4" /> Novo Modelo
  </button>

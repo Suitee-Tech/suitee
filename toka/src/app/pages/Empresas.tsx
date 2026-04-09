@@ -152,9 +152,9 @@ export function Empresas() {
  );
 
  return (
- <div className="p-6 lg:p-8 max-w-5xl mx-auto">
+ <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
  {/* Header */}
- <div className="flex items-center justify-between mb-8">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
  <div>
  <h1 className={clsx("text-2xl font-bold", dark ? "text-slate-100" : "text-foreground")}>
  Empresas
@@ -165,7 +165,7 @@ export function Empresas() {
  </div>
  <button
  onClick={openModal}
- className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
+ className="flex items-center justify-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm w-full sm:w-auto"
  >
  <Plus className="w-4 h-4" />
  Nova Empresa
@@ -247,7 +247,8 @@ export function Empresas() {
  : "bg-card border-border hover:border-border hover:shadow-sm"
  )}
  >
- <div className="flex items-center gap-4">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+ <div className="flex items-start sm:items-center gap-4 flex-1 min-w-0">
  <div className={clsx(
  "w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden",
  isActive
@@ -267,14 +268,14 @@ export function Empresas() {
  </h3>
  {isActive && (
  <span className={clsx(
- "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider",
+ "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0",
  dark ? "bg-primary-900/50 text-primary-400" : "bg-primary-50 text-primary-700"
  )}>
  Ativo
  </span>
  )}
  </div>
- <div className="flex items-center gap-3 mt-1">
+ <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-1">
  {company.legal_name && (
  <span className={clsx("text-xs truncate", dark ? "text-muted-foreground" : "text-muted-foreground")}>
  {company.legal_name}
@@ -286,26 +287,28 @@ export function Empresas() {
  </span>
  )}
  </div>
- <div className="flex items-center gap-4 mt-2">
+ <div className="flex flex-wrap items-center gap-2 sm:gap-4 mt-2">
  {company.email && (
  <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
- <Mail className="w-3 h-3" /> {company.email}
+ <Mail className="w-3 h-3 shrink-0" /> <span className="truncate">{company.email}</span>
  </span>
  )}
  {company.address?.city && company.address?.state && (
  <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
- <Globe className="w-3 h-3" /> {company.address.city}/{company.address.state}
+ <Globe className="w-3 h-3 shrink-0" /> <span className="truncate">{company.address.city}/{company.address.state}</span>
  </span>
  )}
  <span className={clsx(
- "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider",
+ "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0",
  dark ? "bg-slate-700 text-muted-foreground" : "bg-muted text-muted-foreground"
  )}>
  {company.profile === 'owner' ? 'Dono' : 'Membro'}
  </span>
  </div>
  </div>
+ </div>
 
+ <div className="flex justify-end sm:shrink-0 mt-2 sm:mt-0 border-t sm:border-0 border-border pt-4 sm:pt-0">
  {isActive ? (
  <div className={clsx(
  "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
@@ -318,7 +321,7 @@ export function Empresas() {
  onClick={() => handleSwitch(company.id)}
  disabled={isSwitching !== null}
  className={clsx(
- "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all shrink-0",
+ "flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto",
  dark
  ? "bg-slate-700 text-slate-300 hover:bg-primary-900/50 hover:text-primary-400"
  : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
@@ -334,6 +337,7 @@ export function Empresas() {
  )}
  </button>
  )}
+ </div>
  </div>
  </motion.div>
  );
