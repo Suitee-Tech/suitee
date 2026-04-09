@@ -113,6 +113,11 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
+	
+	storageDir := os.Getenv("STORAGE_DIR")
+	if storageDir == "" {
+		storageDir = "./uploads"
+	}
 	r.Static("/uploads", storageDir)
 
 	// Start Server
