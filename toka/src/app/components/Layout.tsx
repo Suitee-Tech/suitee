@@ -392,7 +392,7 @@ export function Layout() {
  </Tooltip>
  </TooltipProvider>
  <NotificationBell />
- <Button onClick={() => navigate('/leads')} className="hidden sm:flex">
+ <Button onClick={() => navigate('/leads')} className="hidden sm:flex" variant="default">
  + Novo Lead
  </Button>
  </div>
