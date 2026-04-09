@@ -215,7 +215,7 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	_, err = storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -483,7 +483,7 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	_, err = storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
