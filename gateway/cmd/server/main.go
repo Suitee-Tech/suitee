@@ -173,13 +173,11 @@ func main() {
 	// Rate limiting
 	r.Use(rateLimitMiddleware())
 
-	// Setup routes
+	// Auth Service
 	r.Any("/api/v1/auth", reverseProxy(authServiceURL))
 	r.Any("/api/v1/auth/*path", reverseProxy(authServiceURL))
-
 	r.Any("/api/v1/companies", reverseProxy(authServiceURL))
 	r.Any("/api/v1/companies/*path", reverseProxy(authServiceURL))
-
 	r.Any("/api/v1/settings", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
 
@@ -221,17 +219,18 @@ func main() {
 	r.Any("/api/v1/portal", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/portal/*path", reverseProxy(dealServiceURL))
 
-	r.Any("/api/v1/notifications", reverseProxy(commServiceURL))
-	r.Any("/api/v1/notifications/*path", reverseProxy(commServiceURL))
-	r.Any("/api/v1/channels", reverseProxy(commServiceURL))
-	r.Any("/api/v1/channels/*path", reverseProxy(commServiceURL))
-	r.Any("/api/v1/ws", reverseProxy(commServiceURL))
+	// Comm Service
 	r.Any("/api/v1/messages", reverseProxy(commServiceURL))
 	r.Any("/api/v1/messages/*path", reverseProxy(commServiceURL))
-	r.Any("/api/v1/autocomplete", reverseProxy(commServiceURL))
-	r.Any("/api/v1/metrics", reverseProxy(commServiceURL))
+	r.Any("/api/v1/channels", reverseProxy(commServiceURL))
+	r.Any("/api/v1/channels/*path", reverseProxy(commServiceURL))
 	r.Any("/api/v1/templates", reverseProxy(commServiceURL))
 	r.Any("/api/v1/templates/*path", reverseProxy(commServiceURL))
+	r.Any("/api/v1/metrics", reverseProxy(commServiceURL))
+	r.Any("/api/v1/metrics/*path", reverseProxy(commServiceURL))
+	r.Any("/api/v1/notifications", reverseProxy(commServiceURL))
+	r.Any("/api/v1/notifications/*path", reverseProxy(commServiceURL))
+	r.Any("/api/v1/ws", reverseProxy(commServiceURL))
 	r.Any("/uploads/*path", reverseProxy(commServiceURL))
 
 	r.Any("/api/v1/maintenance", reverseProxy(opsServiceURL))
@@ -315,6 +314,13 @@ func reverseProxy(target string) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
+		
+		// Fix for WebSocket connections
+		if c.GetHeader("Upgrade") == "websocket" {
+			c.Request.Header.Set("Connection", "Upgrade")
+			c.Request.Header.Set("Upgrade", "websocket")
+		}
+
 		proxy.ServeHTTP(c.Writer, c.Request)
 	}
 }
