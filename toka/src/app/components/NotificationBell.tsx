@@ -12,7 +12,7 @@ import { useAuth } from "../context/AuthContext";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
-import { getWsUrl, getAccessToken } from "../services/api";
+import { getWsUrl, getAccessToken } from "../../lib/axios";
 
 export function NotificationBell() {
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);

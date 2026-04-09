@@ -1,4 +1,4 @@
-import api, { unwrapApiData } from './api';
+import api, { unwrapApiData } from '../../lib/axios';
 
 // Types
 export type PortalType = 'zap_imoveis' | 'olx_grupo_zap' | 'vivareal';

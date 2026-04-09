@@ -20,7 +20,7 @@ import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { dealService, ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
-import { unwrapApiData } from "../services/api";
+import { unwrapApiData } from "../../lib/axios";
 import { getMediaUrl } from "../components/Layout";
 import suiteeLogo from "../../assets/logo.png";
 import { CompanyLogo } from "../components/CompanyLogo";

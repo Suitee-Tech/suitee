@@ -1,4 +1,4 @@
-import api from './api';
+import api from '../../lib/axios';
 import { Invoice } from '../types';
 
 const INVOICE_SERVICE_URL = import.meta.env.VITE_INVOICE_API_URL || '/invoices';
