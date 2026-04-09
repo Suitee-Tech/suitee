@@ -1,3 +1,5 @@
+> **⚠️ LEGACY — Este documento descreve um path AWS/Terraform não utilizado em produção. Mantido como referência histórica. Para deploy atual, ver [hostinger.md](./hostinger.md).**
+
 # TOCA Platform - AWS Deployment Guide
 
 ## Prerequisites
