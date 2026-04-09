@@ -392,16 +392,16 @@ function SectionCard({ title, subtitle, children, delay = 0, actions }: { title:
 }
 
 function FieldRow({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-      <div className="min-w-0 sm:max-w-[60%]">
-        <p className="text-sm font-bold text-foreground">{label}</p>
-        {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
+ return (
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+ <div className="min-w-0 sm:max-w-[60%]">
+ <p className="text-sm font-bold text-foreground">{label}</p>
+ {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
+ </div>
+ <div className="shrink-0 w-full sm:w-auto">{children}</div>
+ </div>
+ );
+ }
 
 function SettingsInput({ value, onChange, placeholder, type = "text", className = "", mono = false, disabled = false, icon, error }: { value: string; onChange: (v: string) => void; placeholder?: string; type?: string; className?: string; mono?: boolean; disabled?: boolean; icon?: React.ReactNode; error?: string }) {
   return (
@@ -467,7 +467,7 @@ function SettingsSelect({ value, onChange, options }: { value: string; onChange:
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"
+      className="w-full sm:w-auto px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"
     >
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -640,18 +640,18 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       </SectionCard>
 
       <SectionCard title="Segurança da Conta" subtitle="Gerencie sua senha e métodos de acesso">
-        <div className="flex items-center justify-between py-2">
-          <div>
-            <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Última alteração: há 30 dias</p>
-          </div>
-          <button
-            onClick={() => setShowPasswordModal(true)}
-            className="px-4 py-2 bg-muted text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2"
-          >
-            <Key className="w-4 h-4" /> Alterar Senha
-          </button>
-        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
+ <div>
+ <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
+ <p className="text-xs text-muted-foreground mt-0.5">Ultima alteracao: ha 30 dias</p>
+ </div>
+ <button
+ onClick={() => setShowPasswordModal(true)}
+ className="px-4 py-2 bg-muted border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center justify-center gap-2 w-full sm:w-auto"
+ >
+ <Key className="w-4 h-4" /> Alterar Senha
+ </button>
+ </div>
       </SectionCard>
 
       <AnimatePresence>

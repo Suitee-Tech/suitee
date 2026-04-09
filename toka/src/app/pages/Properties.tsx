@@ -99,8 +99,9 @@ export function Properties() {
  <p className="text-sm text-muted-foreground mt-1">Busque e gerencie os imóveis do portfólio.</p>
  </div>
 
+ <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
  <div className="flex items-center gap-3 w-full sm:w-auto">
- <div className="relative w-full sm:w-72">
+ <div className="relative flex-1 sm:w-72">
  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
  <input
  type="text"
@@ -114,7 +115,7 @@ export function Properties() {
  <button
  onClick={() => setShowFilters(!showFilters)}
  className={clsx(
- "relative flex items-center justify-center p-2.5 rounded-xl border transition-colors",
+ "relative flex items-center justify-center p-2.5 rounded-xl border transition-colors shrink-0",
  showFilters || activeFiltersCount > 0
  ? "bg-primary-50 border-primary-200 text-primary-700"
  : "bg-card border-border text-muted-foreground hover:bg-muted"
@@ -127,8 +128,11 @@ export function Properties() {
  </span>
  )}
  </button>
+ </div>
+
  <Button
  onClick={() => setIsModalOpen(true)}
+ className="w-full sm:w-auto"
  >
  <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Novo Cadastro</span>
