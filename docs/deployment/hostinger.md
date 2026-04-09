@@ -9,10 +9,10 @@ Este documento descreve a arquitetura, o fluxo de CI/CD e as configurações nec
 A plataforma foi migrada de uma arquitetura complexa na AWS (VPC, ALB, ECS, DocumentDB, Amazon MQ, ElastiCache, S3+CloudFront) para uma infraestrutura consolidada em um único **VPS Hostinger (KVM 4)** rodando **Alpine Linux**.
 
 **Recursos disponíveis:**
-- **VPS**: `srv1570103.hstgr.cloud` (KVM 4 Plan)
+- **VPS**: `srvXXXXXXX.hstgr.cloud` (KVM 4 Plan)
 - **Specs**: 4 CPUs, 16 GB RAM, 200 GB Disk
 - **OS**: Alpine Linux
-- **IP**: `76.13.226.235`
+- **IP**: `<IP_DA_SUA_VPS>`
 - **Domínio**: `suitee.com.br`
 
 Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, 9 microsserviços Go, MongoDB, Redis e RabbitMQ em um único host.
@@ -75,7 +75,7 @@ No painel de DNS do domínio, crie dois registros `A`:
 1. **Frontend:**
    - Tipo: `A`
    - Nome: `app`
-   - Aponta para: `IP_DO_VPS` (ex.: `76.13.226.235`)
+   - Aponta para: `IP_DO_VPS` (ex.: `203.0.113.1`)
    - Proxy (Cloudflare): Desativado (DNS only / nuvem cinza)
 
 2. **API:**
