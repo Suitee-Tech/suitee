@@ -155,7 +155,7 @@ export function Partners() {
  </div>
  <div className="mt-4">
  <p className="text-muted-foreground text-sm font-medium">Imóveis Compartilhados</p>
- <h3 className="text-2xl font-bold text-foreground mt-1">183</h3>
+ <h3 className="text-2xl font-bold text-foreground mt-1">{partners.reduce((acc, p) => acc + p.sharedProperties, 0)}</h3>
  </div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
@@ -177,7 +177,7 @@ export function Partners() {
  </div>
  <div className="mt-4">
  <p className="text-muted-foreground text-sm font-medium">Corretores em Rede</p>
- <h3 className="text-2xl font-bold text-foreground mt-1">59</h3>
+ <h3 className="text-2xl font-bold text-foreground mt-1">{partners.reduce((acc, p) => acc + p.agentCount, 0)}</h3>
  </div>
  </div>
  </div>

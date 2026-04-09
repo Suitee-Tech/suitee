@@ -974,15 +974,15 @@ export function Rentals() {
  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Calendar className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-foreground">68</h2></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-foreground">{contracts.length}</h2></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-foreground">R$ 287,5K</h2><span className="text-xs font-bold text-emerald-600 flex items-center"><TrendingUp className="w-3 h-3 mr-0.5" /> 12,3%</span></div></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-foreground">{formatCurrency(contracts.reduce((acc, c) => acc + (c.value || 0), 0))}</h2></div></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-foreground">12</h2></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-foreground">{contracts.filter(c => c.nextAdjustment && new Date(c.nextAdjustment) < new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)).length}</h2></div>
  </div>
  </div>
  </motion.div>
