@@ -191,36 +191,48 @@ export function Empresas() {
  Workspace Ativo
  </span>
  </div>
- <div className="flex items-center gap-4">
+ <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+ <div className="flex items-center gap-4 flex-1 min-w-0">
  <div className={clsx(
- "w-14 h-14 rounded-xl flex items-center justify-center shrink-0",
+ "w-12 h-12 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center shrink-0",
  dark ? "bg-slate-800" : "bg-card border border-border"
  )}>
- <img src="/icon.png" alt="Logo" className="w-8 h-8 object-contain opacity-80" />
+ <img src="/icon.png" alt="Logo" className="w-6 h-6 sm:w-8 sm:h-8 object-contain opacity-80" />
  </div>
  <div className="flex-1 min-w-0">
- <h3 className={clsx("text-lg font-bold truncate", dark ? "text-slate-100" : "text-foreground")}>
+ <div className="flex items-center justify-between gap-2 sm:block">
+ <h3 className={clsx("text-base sm:text-lg font-bold truncate", dark ? "text-slate-100" : "text-foreground")}>
  {current.name}
  </h3>
- <div className="flex items-center gap-4 mt-1">
+ <span className={clsx(
+ "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold sm:hidden shrink-0",
+ dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-700"
+ )}>
+ <Check className="w-3 h-3" /> Conectado
+ </span>
+ </div>
+ <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 mt-1">
  {current.email && (
  <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
- <Mail className="w-3 h-3" /> {current.email}
+ <Mail className="w-3 h-3 shrink-0" /> <span className="truncate max-w-[140px] sm:max-w-none">{current.email}</span>
  </span>
  )}
  {current.phone && (
  <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
- <Phone className="w-3 h-3" /> {current.phone}
+ <Phone className="w-3 h-3 shrink-0" /> {current.phone}
  </span>
  )}
  </div>
  </div>
+ </div>
+ <div className="hidden sm:flex justify-end shrink-0">
  <span className={clsx(
  "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold",
  dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-700"
  )}>
  <Check className="w-3 h-3" /> Conectado
  </span>
+ </div>
  </div>
  </motion.div>
  );
@@ -261,8 +273,8 @@ export function Empresas() {
  )} />
  </div>
 
- <div className="flex-1 min-w-0">
- <div className="flex items-center gap-2">
+ <div className="flex-1 min-w-0 space-y-1.5">
+ <div className="flex items-center gap-2 flex-wrap">
  <h3 className={clsx("text-base font-bold truncate", dark ? "text-slate-100" : "text-foreground")}>
  {company.name}
  </h3>
@@ -275,27 +287,25 @@ export function Empresas() {
  </span>
  )}
  </div>
- <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-1">
  {company.legal_name && (
- <span className={clsx("text-xs truncate", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-sm truncate", dark ? "text-muted-foreground" : "text-muted-foreground")}>
  {company.legal_name}
- </span>
+ </p>
  )}
  {company.tax_id && (
- <span className={clsx("text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
  CNPJ: {company.tax_id}
- </span>
+ </p>
  )}
- </div>
- <div className="flex flex-wrap items-center gap-2 sm:gap-4 mt-2">
+ <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2 pt-3 sm:pt-1 border-t sm:border-t-0 border-border/50">
  {company.email && (
- <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
- <Mail className="w-3 h-3 shrink-0" /> <span className="truncate">{company.email}</span>
+ <span className={clsx("flex items-center gap-1.5 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <Mail className="w-3.5 h-3.5 shrink-0" /> <span className="truncate max-w-[150px] sm:max-w-none">{company.email}</span>
  </span>
  )}
  {company.address?.city && company.address?.state && (
- <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
- <Globe className="w-3 h-3 shrink-0" /> <span className="truncate">{company.address.city}/{company.address.state}</span>
+ <span className={clsx("flex items-center gap-1.5 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <Globe className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{company.address.city}/{company.address.state}</span>
  </span>
  )}
  <span className={clsx(
@@ -308,13 +318,14 @@ export function Empresas() {
  </div>
  </div>
 
- <div className="flex justify-end sm:shrink-0 mt-2 sm:mt-0 border-t sm:border-0 border-border pt-4 sm:pt-0">
+ <div className="flex sm:shrink-0 w-full sm:w-auto mt-3 sm:mt-0">
  {isActive ? (
  <div className={clsx(
- "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
+ "w-full sm:w-10 h-10 rounded-xl sm:rounded-full flex items-center justify-center shrink-0 gap-2",
  dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-600"
  )}>
  <Check className="w-5 h-5" />
+ <span className="sm:hidden font-bold text-sm">Workspace Atual</span>
  </div>
  ) : (
  <button
