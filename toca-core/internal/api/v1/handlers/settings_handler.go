@@ -1,14 +1,18 @@
 package handlers
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca-core/internal/service"
+	"github.com/oginoino/toca/pkg/storage"
 )
 
 type SettingsHandler struct {
@@ -67,10 +71,23 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	}
 	defer src.Close()
 
-	ext := filepath.Ext(file.Filename)
-	uniqueFilename := fmt.Sprintf("%s_%d%s", tenantID, time.Now().UnixNano(), ext)
+	head := make([]byte, 512)
+	n, err := src.Read(head)
+	if err != nil && err != io.EOF {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read file header"})
+		return
+	}
 
-	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, src)
+	ext, err := storage.Validate("toca-logos", file.Filename, file.Size, head[:n])
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
+	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
+
+	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, multiSrc)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

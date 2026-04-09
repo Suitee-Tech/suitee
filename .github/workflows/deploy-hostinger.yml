@@ -66,6 +66,7 @@ jobs:
           file: toka/Dockerfile
           build-args: |
             VITE_API_URL=https://api.suitee.com.br/api/v1
+            VITE_MEDIA_URL=https://api.suitee.com.br
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:latest
@@ -110,6 +111,10 @@ jobs:
             PAYMENT_GATEWAY_API_KEY=${{ secrets.PAYMENT_GATEWAY_API_KEY }}
             EMAIL_API_KEY=${{ secrets.EMAIL_API_KEY }}
             ACME_EMAIL=${{ secrets.ACME_EMAIL }}
+            MINIO_ROOT_USER=${{ secrets.MINIO_ROOT_USER }}
+            MINIO_ROOT_PASSWORD=${{ secrets.MINIO_ROOT_PASSWORD }}
+            MINIO_ACCESS_KEY=${{ secrets.MINIO_ACCESS_KEY }}
+            MINIO_SECRET_KEY=${{ secrets.MINIO_SECRET_KEY }}
             EOF
 
             # Pull latest images and restart containers

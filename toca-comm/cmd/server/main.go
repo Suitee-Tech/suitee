@@ -75,16 +75,7 @@ func main() {
 	wsHandler := handlers.NewWebSocketHandler(hub)
 
 	// Setup Storage
-	storageDir := os.Getenv("STORAGE_DIR")
-	if storageDir == "" {
-		storageDir = "./uploads"
-	}
-	gatewayURL := os.Getenv("GATEWAY_URL")
-	if gatewayURL == "" {
-		gatewayURL = "http://localhost:8080"
-	}
-	baseURL := gatewayURL + "/uploads"
-	storageService, err := storage.NewLocalStorage(storageDir, baseURL)
+	storageService, err := storage.NewFromEnv()
 	if err != nil {
 		log.Fatalf("Failed to initialize storage: %v", err)
 	}
