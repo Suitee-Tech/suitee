@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { X, Hand } from 'lucide-react';
 import { CreateTransferDTO } from '../../services/transfer.service';
 import { toast } from 'sonner';
