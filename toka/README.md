@@ -5,9 +5,9 @@
 
   ## Running the code
 
-  Run `npm i` (ou `npm ci`) to install the dependencies.
+  Run `pnpm install` to install the dependencies.
 
-  Run `npm run dev` to start the development server.
+  Run `pnpm dev` to start the development server.
 
   ### Variáveis de ambiente (opcionais)
   - `VITE_API_URL` (default: `http://localhost:8080/api/v1`)
