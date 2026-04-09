@@ -175,6 +175,7 @@ export function Dashboard() {
  <Button
  onClick={() => navigate('/leads')}
  className="flex items-center justify-center gap-2"
+ variant="default"
  >
  <Users className="w-4 h-4" />
  <span>Atender Novo Lead</span>
