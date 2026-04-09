@@ -1,4 +1,4 @@
-import api, { unwrapApiData } from './api';
+import api, { unwrapApiData } from '../../lib/axios';
 
 // --- User & Profile Types ---
 

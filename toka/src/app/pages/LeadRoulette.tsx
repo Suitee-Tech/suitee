@@ -33,7 +33,7 @@ import { QualificationFormBuilder } from "../components/QualificationFormBuilder
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { useCRM } from "../context/CRMContext";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { getWsUrl, getAccessToken } from "../services/api";
+import { getWsUrl, getAccessToken } from "../../lib/axios";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 

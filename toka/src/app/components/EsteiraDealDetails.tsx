@@ -52,7 +52,7 @@ import { contractService } from "../services/contract.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
-import { unwrapApiData } from "../services/api";
+import { unwrapApiData } from "../../lib/axios";
 import { toast } from "sonner";
 import { fillDocxTemplate, base64ToFile } from "../utils/docx";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";

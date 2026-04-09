@@ -1,4 +1,4 @@
-import api from './api';
+import api from '../../lib/axios';
 
 export type TransactionType = 'receita' | 'despesa' | 'repasse' | 'comissao';
 export type TransactionStatus = 'Pendente' | 'Pago' | 'Em Atraso';
