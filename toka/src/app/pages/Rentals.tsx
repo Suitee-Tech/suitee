@@ -883,13 +883,13 @@ export function Rentals() {
  </div>
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
  </div>
- <div className="flex items-center gap-3">
+ <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
  <button
  onClick={() => { setAuditContractId(selectedContract.id); setAuditLabel(`${selectedContract.id} - ${selectedContract.client}`); }}
- className="px-4 py-2 border border-border text-foreground bg-card text-sm font-bold rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
- ><History className="w-4 h-4" /> Historico</button>
- <button className="px-4 py-2 border border-red-200 text-red-600 bg-red-50 text-sm font-bold rounded-lg hover:bg-red-100 transition-colors flex items-center gap-2"><X className="w-4 h-4" /> Encerrar</button>
- <button className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> Editar</button>
+ className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-border text-foreground bg-card text-sm font-bold rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
+ ><History className="w-4 h-4" /> <span className="hidden sm:inline">Historico</span></button>
+ <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-red-200 text-red-600 bg-red-50 text-sm font-bold rounded-lg hover:bg-red-100 transition-colors flex items-center gap-2"><X className="w-4 h-4" /> <span className="hidden sm:inline">Encerrar</span></button>
+ <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Editar</span></button>
  </div>
  </div>
 

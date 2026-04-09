@@ -90,19 +90,19 @@ export function Notifications() {
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-muted/30 h-full overflow-y-auto">
       {/* Header */}
-      <div className="flex-none h-[68px] flex items-center justify-between px-6 border-b border-border bg-card">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+      <div className="flex-none flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:px-6 sm:h-[68px] gap-4 border-b border-border bg-card">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
             <BellRing className="w-5 h-5 text-primary" />
           </div>
-          <div>
-            <h2 className="text-lg font-bold text-foreground">Central de Notificações</h2>
-            <p className="text-xs text-muted-foreground">Gerencie seus alertas e mensagens</p>
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-foreground truncate">Central de Notificações</h2>
+            <p className="text-xs text-muted-foreground truncate">Gerencie seus alertas e mensagens</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="bg-muted p-1 rounded-lg flex items-center">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="bg-muted p-1 rounded-lg flex items-center shrink-0">
             <button
               onClick={() => setFilter("all")}
               className={clsx(
@@ -128,9 +128,9 @@ export function Notifications() {
               variant="outline"
               size="sm"
               onClick={handleMarkAllAsRead}
-              className="text-xs"
+              className="text-xs shrink-0"
             >
-              <CheckCheck className="w-4 h-4 mr-2" />
+              <CheckCheck className="w-4 h-4 mr-2 shrink-0" />
               Marcar {unreadCount} como lidas
             </Button>
           )}
