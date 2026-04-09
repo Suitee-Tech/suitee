@@ -136,14 +136,14 @@ export function NotificationBell() {
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
-        <div className="flex items-center justify-between p-4 border-b">
+      <PopoverContent align="end" className="w-[calc(100vw-2rem)] sm:w-80 p-0 max-w-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 sm:p-4 border-b gap-3 sm:gap-0">
           <h4 className="font-semibold text-sm">Notificações</h4>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             <Button
               variant="ghost"
               size="sm"
-              className={clsx("text-xs h-auto py-1 px-2", filter === "all" ? "bg-muted" : "")}
+              className={clsx("text-xs h-auto py-1 px-2 shrink-0", filter === "all" ? "bg-muted" : "")}
               onClick={() => setFilter("all")}
             >
               Todas
@@ -151,7 +151,7 @@ export function NotificationBell() {
             <Button
               variant="ghost"
               size="sm"
-              className={clsx("text-xs h-auto py-1 px-2", filter === "unread" ? "bg-muted" : "")}
+              className={clsx("text-xs h-auto py-1 px-2 shrink-0", filter === "unread" ? "bg-muted" : "")}
               onClick={() => setFilter("unread")}
             >
               Não lidas
@@ -160,11 +160,12 @@ export function NotificationBell() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs h-auto py-1 px-2 text-primary"
+                className="text-xs h-auto py-1 px-2 text-primary shrink-0"
                 onClick={handleMarkAllAsRead}
               >
                 <CheckCheck className="w-4 h-4 mr-1" />
-                Marcar lidas
+                <span className="hidden sm:inline">Marcar lidas</span>
+                <span className="sm:hidden">Lidas</span>
               </Button>
             )}
           </div>
