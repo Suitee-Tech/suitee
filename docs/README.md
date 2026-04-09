@@ -8,6 +8,7 @@ Bem-vindo à documentação do projeto TOCA (Suitee). Aqui você encontrará gui
 - [Visão Geral do Sistema](./architecture/system-overview.md)
 - [Arquitetura de Storage e Banco de Dados](./architecture/storage.md)
 - [Code Wiki (Glossário)](./architecture/code-wiki.md)
+- [Plano de Refatoração Frontend](./architecture/frontend-refactoring-plan.md)
 - **Diagramas:**
   - [Entidades](./architecture/diagrams/entities.md)
   - [Entidades Detalhado](./architecture/diagrams/entities-detailed.md)
