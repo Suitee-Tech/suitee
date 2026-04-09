@@ -1,16 +1,20 @@
 package handlers
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/storage"
 )
 
 type SettingsHandler struct {
@@ -135,10 +139,24 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 	}
 	defer src.Close()
 
-	ext := filepath.Ext(file.Filename)
-	uniqueFilename := fmt.Sprintf("%s_%d%s", accountID, time.Now().UnixNano(), ext)
+	head := make([]byte, 512)
+	n, err := src.Read(head)
+	if err != nil && err != io.EOF {
+		response.InternalServerError(c, "failed to read file header")
+		return
+	}
 
-	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, src)
+	ext, err := storage.Validate("toca-avatars", file.Filename, file.Size, head[:n])
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
+
+	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
+
+	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, multiSrc)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

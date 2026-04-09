@@ -206,9 +206,7 @@ class DocumentService {
  if (metadata?.source) formData.append('source', metadata.source);
  if (metadata?.notes) formData.append('notes', metadata.notes);
 
- const response = await api.post<{ data: DocumentDTO }>(`${this.baseUrl}/upload`, formData, {
- headers: { 'Content-Type': 'multipart/form-data' },
- });
+ const response = await api.post<{ data: DocumentDTO }>(`${this.baseUrl}/upload`, formData);
  return response.data?.data;
  }
 
@@ -218,8 +216,7 @@ class DocumentService {
 
  const response = await api.post<{ data: DocumentDTO }>(
  `${this.baseUrl}/${id}/upload`,
- formData,
- { headers: { 'Content-Type': 'multipart/form-data' } }
+ formData
  );
  return response.data?.data;
  }
@@ -228,11 +225,26 @@ class DocumentService {
  return `${this.baseUrl}/${id}/download`;
  }
 
- async download(id: string): Promise<Blob> {
+ async getPresignedDownloadUrl(id: string): Promise<string> {
+ const response = await api.get<{ url: string }>(`${this.baseUrl}/${id}/download-url`);
+ return response.data?.url;
+ }
+
+ async download(id: string): Promise<void> {
+ try {
+   const url = await this.getPresignedDownloadUrl(id);
+   if (url) {
+     window.open(url, '_blank');
+     return;
+   }
+ } catch (e) {
+   console.warn("Failed to get presigned URL, falling back to blob download", e);
+ }
  const response = await api.get<Blob>(`${this.baseUrl}/${id}/download`, {
  responseType: 'blob',
  });
- return response.data;
+ const blobUrl = window.URL.createObjectURL(response.data);
+ window.open(blobUrl, '_blank');
  }
 
  // ── Versioning ──
@@ -243,8 +255,7 @@ class DocumentService {
 
  const response = await api.post<{ data: DocumentDTO }>(
  `${this.baseUrl}/${id}/versions`,
- formData,
- { headers: { 'Content-Type': 'multipart/form-data' } }
+ formData
  );
  return response.data?.data;
  }

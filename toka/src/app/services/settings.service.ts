@@ -133,9 +133,7 @@ export const settingsService = {
  uploadAvatar: async (file: File): Promise<{ avatar_url: string }> => {
  const formData = new FormData();
  formData.append('avatar', file);
- const res = await api.post('/settings/profile/avatar', formData, {
- headers: { 'Content-Type': 'multipart/form-data' }
- });
+ const res = await api.post('/settings/profile/avatar', formData);
  return unwrapApiData(res);
  },
 
@@ -197,9 +195,7 @@ export const settingsService = {
  uploadCompanyLogo: async (file: File): Promise<{ logo_url: string }> => {
  const formData = new FormData();
  formData.append('logo', file);
- const res = await api.post('/company-settings/logo', formData, {
- headers: { 'Content-Type': 'multipart/form-data' }
- });
+ const res = await api.post('/company-settings/logo', formData);
  return unwrapApiData(res);
  },
 

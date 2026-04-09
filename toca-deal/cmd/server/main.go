@@ -82,15 +82,7 @@ func main() {
 	}
 
 	// Setup Storage (local for dev, can swap with S3/GCS in production)
-	uploadDir := os.Getenv("UPLOAD_DIR")
-	if uploadDir == "" {
-		uploadDir = "./uploads"
-	}
-	uploadBaseURL := os.Getenv("UPLOAD_BASE_URL")
-	if uploadBaseURL == "" {
-		uploadBaseURL = "/uploads"
-	}
-	storageService, err := storage.NewLocalStorage(uploadDir, uploadBaseURL)
+	storageService, err := storage.NewFromEnv()
 	if err != nil {
 		log.Printf("Warning: Failed to initialize storage: %v. File uploads will be unavailable.", err)
 	}

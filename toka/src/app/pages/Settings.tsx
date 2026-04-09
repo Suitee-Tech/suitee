@@ -1281,7 +1281,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       {user?.avatar_url ? (
-                        <img src={user.avatar_url} alt={user?.fullname || (user as any)?.name} className="w-8 h-8 rounded-full object-cover" />
+                        <img src={getMediaUrl(user.avatar_url)} alt={user?.fullname || (user as any)?.name} className="w-8 h-8 rounded-full object-cover" />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
                           {(user?.fullname || (user as any)?.name) ? ((user?.fullname || (user as any)?.name) as string).charAt(0).toUpperCase() : 'U'}
@@ -1316,7 +1316,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         {member.avatar_url ? (
-                          <img src={member.avatar_url} alt={member.name} className="w-8 h-8 rounded-full object-cover" />
+                          <img src={getMediaUrl(member.avatar_url)} alt={member.name} className="w-8 h-8 rounded-full object-cover" />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs">
                             {member.name ? member.name.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
