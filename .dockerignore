@@ -17,8 +17,9 @@
 **/dist
 **/build
 **/*.exe
-**/server
-**/seed-mock-data
+server
+*/server
+scripts/seed-mock-data/seed-mock-data
 
 # Python
 **/*.pyc
@@ -26,7 +27,7 @@
 **/.venv
 **/venv
 
-# Docs (not used at runtime)
+# Docs (não são usados em runtime)
 **/*.md
 docs/
 postman/

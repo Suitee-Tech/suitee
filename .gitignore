@@ -1,6 +1,7 @@
 # ====== Go ======
-**/server
-**/seed-mock-data
+server
+*/server
+scripts/seed-mock-data/seed-mock-data
 vendor/
 go.work
 go.work.sum
@@ -96,7 +97,7 @@ ehthumbs.db
 *.log
 logs/
 
-# ====== Terraform ======
+# ====== Terraform (se usado) ======
 /terraform/.terraform/
 /terraform/*.tfstate
 /terraform/*.tfstate.*
