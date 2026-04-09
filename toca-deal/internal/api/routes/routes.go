@@ -19,6 +19,7 @@ import (
 
 func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
 	r := gin.New()
+	r.MaxMultipartMemory = 8 << 20 // 8 MB
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 
@@ -128,6 +129,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		documents.POST("/upload", docHandler.Upload)
 		documents.POST("/:id/upload", docHandler.UploadToExisting)
 		documents.GET("/:id/download", docHandler.Download)
+		documents.GET("/:id/download-url", docHandler.GetDownloadURL)
 
 		// Versioning
 		documents.POST("/:id/versions", docHandler.CreateVersion)

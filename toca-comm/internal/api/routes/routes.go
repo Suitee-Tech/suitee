@@ -14,6 +14,7 @@ import (
 
 func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
 	r := gin.New()
+	r.MaxMultipartMemory = 8 << 20 // 8 MB
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 

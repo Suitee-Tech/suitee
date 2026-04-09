@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
@@ -122,6 +125,23 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	if name == "" {
 		name = header.Filename
 	}
+
+	head := make([]byte, 512)
+	n, err := file.Read(head)
+	if err != nil && err != io.EOF {
+		response.InternalServerError(c, "failed to read file header")
+		return
+	}
+
+	ext, err := storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
+	filename := name + ext
+
 	category := document.Category(c.DefaultPostForm("category", string(document.CategoryOutros)))
 	contractID := c.PostForm("contract_id")
 	entityID := c.PostForm("entity_id")
@@ -141,7 +161,7 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	}
 
 	// Upload the file to storage
-	if err := h.service.Upload(c.Request.Context(), d, header.Filename, contentType, header.Size, file); err != nil {
+	if err := h.service.Upload(c.Request.Context(), d, filename, contentType, header.Size, multiFile); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -188,7 +208,23 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 		contentType = "application/octet-stream"
 	}
 
-	if err := h.service.Upload(c.Request.Context(), existing, header.Filename, contentType, header.Size, file); err != nil {
+	head := make([]byte, 512)
+	n, err := file.Read(head)
+	if err != nil && err != io.EOF {
+		response.InternalServerError(c, "failed to read file header")
+		return
+	}
+
+	ext, err := storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
+	filename := header.Filename
+
+	if err := h.service.Upload(c.Request.Context(), existing, filename, contentType, header.Size, multiFile); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -213,6 +249,27 @@ func (h *DocumentHandler) Download(c *gin.Context) {
 	}
 
 	c.Redirect(http.StatusTemporaryRedirect, url)
+}
+
+func (h *DocumentHandler) GetDownloadURL(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	url, err := h.service.GetDownloadURL(c.Request.Context(), id, tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"url": url,
+		"expires_at": time.Now().Add(15 * time.Minute).Unix(),
+	})
 }
 
 // ── Get by ID ──
@@ -419,7 +476,22 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 		contentType = "application/octet-stream"
 	}
 
-	newDoc, err := h.service.CreateVersion(c.Request.Context(), id, tenantID, header.Filename, contentType, header.Size, file, userID)
+	head := make([]byte, 512)
+	n, err := file.Read(head)
+	if err != nil && err != io.EOF {
+		response.InternalServerError(c, "failed to read file header")
+		return
+	}
+
+	ext, err := storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
+
+	newDoc, err := h.service.CreateVersion(c.Request.Context(), id, tenantID, header.Filename, contentType, header.Size, multiFile, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

@@ -180,12 +180,7 @@ class MessageService {
  
  const response = await api.post<{ data: Attachment }>(
  `${this.baseUrl}/${channelId}/messages/upload`,
- formData,
- {
- headers: {
- 'Content-Type': 'multipart/form-data',
- },
- }
+ formData
  );
  return response.data?.data;
  }
@@ -267,9 +262,7 @@ class MessageService {
  async uploadFile(channelId: string, file: File): Promise<Attachment> {
  const formData = new FormData();
  formData.append('file', file);
- const response = await api.post<{ data: Attachment }>(`${this.baseUrl}/${channelId}/messages/upload`, formData, {
- headers: { 'Content-Type': 'multipart/form-data' },
- });
+ const response = await api.post<{ data: Attachment }>(`${this.baseUrl}/${channelId}/messages/upload`, formData);
  return response.data?.data;
  }
 }

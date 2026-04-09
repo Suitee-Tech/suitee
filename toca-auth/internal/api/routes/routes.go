@@ -27,6 +27,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	}
 
 	r := gin.New()
+	r.MaxMultipartMemory = 8 << 20 // 8 MB
 
 	// Middlewares
 	r.Use(gin.Recovery()) // Using default gin recovery or custom one
