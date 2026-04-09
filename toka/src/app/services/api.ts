@@ -63,9 +63,6 @@ export const getAccessToken = (): string | null => accessToken;
 
 const api = axios.create({
  baseURL: API_URL,
- headers: {
- 'Content-Type': 'application/json',
- },
  withCredentials: true, // Send HTTP-only cookies (refresh_token) with every request
 });
 
