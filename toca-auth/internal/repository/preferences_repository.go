@@ -33,10 +33,22 @@ func (r *preferencesRepository) GetByAccountID(ctx context.Context, accountID st
 }
 
 func (r *preferencesRepository) Upsert(ctx context.Context, prefs *preferences.UserPreferences) error {
+	id := prefs.ID
+	if id == "" {
+		id = bson.NewObjectID().Hex()
+	}
+	prefs.ID = "" // Clear so it is omitted from $set due to omitempty
+
 	filter := bson.M{"account_id": prefs.AccountID}
-	update := bson.M{"$set": prefs}
+	update := bson.M{
+		"$set": prefs,
+		"$setOnInsert": bson.M{"_id": id},
+	}
 	opts := options.UpdateOne().SetUpsert(true)
 
 	_, err := r.collection.UpdateOne(ctx, filter, update, opts)
+	
+	// Restore ID for caller
+	prefs.ID = id
 	return err
 }
