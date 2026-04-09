@@ -130,6 +130,15 @@ function applyThemeToDOM(settings: ThemeSettings, resolvedMode: "light" | "dark"
  root.style.setProperty(`--color-primary-${shade}`, color);
  }
 
+ // Update base primary variable for shadcn components (e.g. bg-primary)
+ const { h, s, l } = hexToHSL(settings.primaryColor);
+ root.style.setProperty("--primary", `${h} ${s}% ${l}%`);
+ root.style.setProperty("--ring", `${h} ${s}% ${l}%`);
+ 
+ // Adjust primary foreground (text color) based on lightness
+ const fgLightness = l > 60 ? "11%" : "100%";
+ root.style.setProperty("--primary-foreground", `0 0% ${fgLightness}`);
+
  // 2. Font family
  const fontStack = `"${settings.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
  root.style.setProperty("--font-sans", fontStack);
