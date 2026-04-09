@@ -24,6 +24,7 @@ func SetupRouter(
 	}
 
 	r := gin.New()
+	r.MaxMultipartMemory = 8 << 20 // 8 MB
 
 	// Middlewares
 	r.Use(middleware.Logger())

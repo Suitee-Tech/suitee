@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // LocalStorage implements Service using the local file system
@@ -51,4 +52,14 @@ func (s *LocalStorage) Delete(ctx context.Context, bucket, filename string) erro
 
 func (s *LocalStorage) GetURL(bucket, filename string) string {
 	return fmt.Sprintf("%s/%s/%s", s.baseURL, bucket, filename)
+}
+
+func (s *LocalStorage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	// Local storage does not support actual signed URLs, return standard URL
+	return s.GetURL(bucket, filename), nil
+}
+
+func (s *LocalStorage) IsPrivate(bucket string) bool {
+	// Local storage currently exposes everything under /uploads
+	return false
 }

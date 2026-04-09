@@ -1,12 +1,17 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
@@ -575,13 +580,29 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 		contentType = "application/octet-stream"
 	}
 
+	head := make([]byte, 512)
+	n, err := file.Read(head)
+	if err != nil && err != io.EOF {
+		response.InternalServerError(c, "failed to read file header")
+		return
+	}
+
+	ext, err := storage.Validate("toca-message-attachments", header.Filename, header.Size, head[:n])
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
+	filename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
+
 	attachment, err := h.service.UploadAttachment(
 		c.Request.Context(),
 		channelID,
-		header.Filename,
+		filename,
 		contentType,
 		header.Size,
-		file,
+		multiFile,
 	)
 	if err != nil {
 		response.InternalServerError(c, err.Error())

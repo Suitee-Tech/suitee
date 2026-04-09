@@ -130,6 +130,20 @@ func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, er
 	return doc.FileURL, nil
 }
 
+func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID string) (string, error) {
+	doc, err := s.GetByID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if doc.TenantID != tenantID {
+		return "", fmt.Errorf("access denied")
+	}
+	if doc.StorageKey == "" {
+		return "", fmt.Errorf("document has no file uploaded")
+	}
+	return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, 15*time.Minute)
+}
+
 // ── Query methods ──
 
 func (s *DocumentService) ListByContract(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {

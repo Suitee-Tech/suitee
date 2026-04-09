@@ -75,7 +75,7 @@ func main() {
 		logger.Warn("Failed to ensure indexes", "error", err)
 	}
 
-	storageService, err := storage.NewLocalStorage("/uploads", "http://localhost:8080/uploads")
+	storageService, err := storage.NewFromEnv()
 	if err != nil {
 		logger.Error("Failed to initialize storage", "error", err)
 	}
