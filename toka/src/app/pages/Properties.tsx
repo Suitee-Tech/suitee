@@ -41,6 +41,7 @@ const getStatusColor = (status: PropertyStatus) => {
 import { useCRM } from "../context/CRMContext";
 import { PropertyModal } from "../components/PropertyModal";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 
 export function Properties() {
  const { properties } = useCRM();
@@ -126,13 +127,12 @@ export function Properties() {
  </span>
  )}
  </button>
- <button
+ <Button
  onClick={() => setIsModalOpen(true)}
- className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-sm font-bold rounded-xl hover:bg-slate-800 transition-colors shadow-sm whitespace-nowrap"
  >
  <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Novo Cadastro</span>
- </button>
+ </Button>
  </div>
  </div>
 
@@ -172,13 +172,12 @@ export function Properties() {
  <p className="text-sm text-muted-foreground dark:text-muted-foreground mb-6 max-w-[320px] leading-relaxed">
  Comece a construir sua carteira de imóveis adicionando seu primeiro cadastro para gerenciar e anunciar.
  </p>
- <button
+ <Button
  onClick={() => setIsModalOpen(true)}
- className="text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
  >
  <Plus className="w-4 h-4" />
  Adicionar Novo Imóvel
- </button>
+ </Button>
  </div>
  ) : filteredProperties.length > 0 ? (
  <motion.div layout className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">

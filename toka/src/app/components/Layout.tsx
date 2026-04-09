@@ -28,7 +28,8 @@ import {
  EyeOff,
  Focus,
  Slash,
- Sparkles
+ Sparkles,
+ Plus
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -393,7 +394,8 @@ export function Layout() {
  </TooltipProvider>
  <NotificationBell />
  <Button onClick={() => navigate('/leads')} className="hidden sm:flex" variant="default">
- + Novo Lead
+ <Plus className="w-4 h-4" />
+ Novo Lead
  </Button>
  </div>
  </header>
