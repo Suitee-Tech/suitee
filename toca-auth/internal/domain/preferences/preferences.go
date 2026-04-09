@@ -1,7 +1,7 @@
 package preferences
 
 type UserPreferences struct {
-	ID               string `json:"id" bson:"_id,omitempty"`
+	ID               string `json:"id" bson:"-"`
 	AccountID        string `json:"account_id" bson:"account_id"`
 	Language         string `json:"language" bson:"language"`
 	Timezone         string `json:"timezone" bson:"timezone"`
