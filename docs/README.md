@@ -16,11 +16,11 @@ Bem-vindo à documentação do projeto TOCA (Suitee). Aqui você encontrará gui
 ### 🚀 Deployment
 - [Hostinger VPS (Atual)](./deployment/hostinger.md)
 - [Otimização de Dockerfile](./deployment/dockerfile-optimization.md)
-- [AWS (Legacy)](./deployment/aws-legacy.md)
 
 ### 💻 Desenvolvimento e Testes
 - [Como Rodar Localmente](./development/run-local.md)
 - [Testes e Validação](./development/testing.md)
+- [Criando Novos Microsserviços](./development/creating-microservices.md)
 
 ### 🏢 Domínio e Negócios
 - [Produto e Visão Geral](../docs/product/plataforma-suite-imobiliarias.md)

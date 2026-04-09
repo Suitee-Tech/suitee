@@ -27,7 +27,7 @@ O projeto segue uma arquitetura limpa (Clean Architecture) com separação de re
 
 | Variável | Descrição | Padrão |
 |----------|-----------|--------|
-| PORT | Porta do servidor HTTP | 8089 |
+| PORT | Porta do servidor HTTP | 8082 |
 | DATABASE_URI | URI de conexão do MongoDB | mongodb://localhost:27017/app |
 | DATABASE_NAME | Nome do banco de dados | tocadb |
 | APP_ENV | Ambiente (development/production) | development |
@@ -45,7 +45,7 @@ go mod tidy
 go run cmd/server/main.go
 ```
 
-O servidor iniciará em `http://localhost:8089`.
+O servidor iniciará em `http://localhost:8082`.
 
 ## Endpoints Disponíveis
 

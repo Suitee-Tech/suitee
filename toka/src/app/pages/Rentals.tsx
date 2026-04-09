@@ -950,13 +950,13 @@ export function Rentals() {
  <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
  <div>
- <h1 className="text-3xl font-bold text-foreground tracking-tight">Contratos</h1>
+ <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">Contratos</h1>
  <p className="text-sm text-muted-foreground mt-1">Gerencie todos os contratos de locacao e configuracoes</p>
  </div>
- <div className="flex flex-wrap items-center gap-3">
- <button className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><Droplet className="w-4 h-4" /> Registrar Conta</button>
- <button className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><FileText className="w-4 h-4" /> Gerar Repasse</button>
- <button className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> Novo Contrato</button>
+ <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+ <button className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Registrar Conta</span></button>
+ <button className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Gerar Repasse</span></button>
+ <button className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></button>
  </div>
  </div>
  </div>

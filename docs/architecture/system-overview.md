@@ -34,7 +34,7 @@ A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo e
 
 ## 3. Mapa de Microsserviços
 
-O ecossistema backend é fragmentado em 10 serviços especialistas e um Gateway, divididos por contexto de negócio (Domain-Driven Design).
+O ecossistema backend é fragmentado em 11 serviços especialistas e um Gateway, divididos por contexto de negócio (Domain-Driven Design).
 
 | Serviço | Porta Interna | Responsabilidade Principal |
 |---------|---------------|----------------------------|
@@ -48,6 +48,7 @@ O ecossistema backend é fragmentado em 10 serviços especialistas e um Gateway,
 | **toca-calendar**| `:8087` | Agendamento de visitas, Compromissos, Gestão de Agenda e Integração com calendários externos. |
 | **toca-ops** | `:8088` | Operações de manutenção, Tickets de reparo, Laudos de Vistoria (Entrada/Saída). |
 | **toca-portal** | `:8089` | Backend específico para a visão do "Portal do Cliente" (Inquilinos/Proprietários). |
+| **toca-mcp** | `:8090` | Model Context Protocol (Integrações com IA, automações e agentes). |
 
 ---
 

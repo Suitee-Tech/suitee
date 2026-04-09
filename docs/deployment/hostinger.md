@@ -15,7 +15,7 @@ A plataforma foi migrada de uma arquitetura complexa na AWS (VPC, ALB, ECS, Docu
 - **IP**: `<IP_DA_SUA_VPS>`
 - **Domínio**: `suitee.com.br`
 
-Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, 9 microsserviços Go, MongoDB, Redis e RabbitMQ em um único host.
+Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, 10 microsserviços Go, MongoDB, Redis e RabbitMQ em um único host.
 
 ---
 
@@ -25,7 +25,7 @@ Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, 
 - **Proxy Reverso (Traefik):** recebe HTTP/HTTPS, roteia para os containers com base no subdomínio (`app.` ou `api.`) e gerencia emissão/renovação automática de certificados SSL via Let's Encrypt.
 - **Frontend (React/Vite):** container Nginx, servido no subdomínio `app.*`.
 - **API Gateway (Go):** recebe requisições de `api.*` e roteia internamente para microsserviços.
-- **Microsserviços (Go):** 9 serviços isolados (`toca-auth`, `toca-core`, `toca-financial`, etc.) comunicando-se apenas pela rede interna Docker, sem exposição pública.
+- **Microsserviços (Go):** 10 serviços isolados (`toca-auth`, `toca-core`, `toca-financial`, `toca-mcp`, etc.) comunicando-se apenas pela rede interna Docker, sem exposição pública.
 - **Bancos e Filas:** MongoDB (com ReplicaSet), Redis e RabbitMQ em containers na rede interna.
 
 ### Vantagens vs. Arquitetura AWS anterior
