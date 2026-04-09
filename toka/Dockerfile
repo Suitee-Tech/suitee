@@ -3,9 +3,10 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Copy dependency file and install first
-COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+# Enable pnpm via corepack and install dependencies
+COPY package.json pnpm-lock.yaml ./
+RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN pnpm install --frozen-lockfile
 
 # Build-time env
 ARG VITE_API_URL=/api/v1
@@ -19,7 +20,7 @@ COPY public ./public
 COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.json tsconfig.app.json ./
 
 # Build
-RUN npm run build
+RUN pnpm run build
 
 # Run stage
 FROM nginx:1.27-alpine

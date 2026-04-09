@@ -70,8 +70,19 @@ Acesse via Gateway (http://localhost:8080):
 
 O frontend fica em `./toka` e pode rodar de duas formas:
 
-- **Local (Vite)**: `cd toka && npm i && npm run dev` (padrão `http://localhost:5173`)
+- **Local (Vite)**: `cd toka && pnpm install && pnpm dev` (padrão `http://localhost:5173`)
 - **Docker (opcional)**: `make run-frontend` (padrão `http://localhost:3000`, com proxy para `/api` e `/uploads`)
+
+## Documentação
+
+A documentação completa da plataforma (arquitetura, deploy, testes, etc.) foi movida e reorganizada.
+👉 **[Acesse a Documentação Completa (Índice)](./docs/README.md)**
+
+Principais tópicos:
+- 🏗️ **[Arquitetura](./docs/architecture/system-overview.md)**
+- 🚀 **[Deployment na Hostinger](./docs/deployment/hostinger.md)**
+- 💻 **[Desenvolvimento e Testes](./docs/development/testing.md)**
+- 🏢 **[Domínio e Produto](./docs/product/plataforma-suite-imobiliarias.md)**
 
 ## Acesso a Painéis e Ferramentas
 
