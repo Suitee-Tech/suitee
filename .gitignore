@@ -1,28 +1,53 @@
-# Binaries and Build Artifacts
-bin/
-build/
-dist/
-*.exe
-*.dll
-*.so
-*.dylib
-*.test
-*.out
-debug
-__debug_bin
-main
-
-.claude/
-.claire/
-# Go
+# ====== Go ======
+**/server
+**/seed-mock-data
 vendor/
 go.work
 go.work.sum
-# go.sum is not ignored by default as it should be committed for reproducibility
-# If you prefer to ignore it (not recommended), uncomment the line below:
-# go.sum
+*.test
+*.out
+*.coverprofile
+coverage.txt
+profile.out
+__debug_bin
+debug
 
-# Environment Variables and Secrets (Recursive)
+# ====== Node / Frontend (toka) ======
+node_modules/
+.npm/
+.pnpm-store/
+.eslintcache
+.stylelintcache
+.tsbuildinfo
+.cache/
+.parcel-cache/
+.next/
+.nuxt/
+dist/
+dist-ssr/
+coverage/
+.nyc_output/
+*.tgz
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ====== Playwright / Test artifacts ======
+playwright-report/
+test-results/
+blob-report/
+.playwright/
+
+# ====== Python (scripts) ======
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# ====== Environment & Secrets ======
 .env
 .env.local
 .env.*.local
@@ -44,10 +69,10 @@ id_ed25519
 *_ecdsa
 *_ed25519
 
-# Spec and Documentation (as requested)
-spec/
+# ====== Docker ======
+docker-compose.override.yml
 
-# IDEs and Editors
+# ====== IDE / Editors ======
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
@@ -58,101 +83,28 @@ spec/
 *.swo
 *~
 
-# OS Files
+# ====== OS ======
 .DS_Store
 .DS_Store?
 ._*
 .Spotlight-V100
 .Trashes
-ehthumbs.db
 Thumbs.db
+ehthumbs.db
 
-# Logs
+# ====== Logs ======
 *.log
 logs/
 
-# Docker
-docker-compose.override.yml
-
-# Testing
-coverage.txt
-profile.out
-
-# Flutter/Dart
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-**/doc/api/
-lib/generated_plugin_registrant.dart
-
-# Android
-**/android/.gradle
-**/android/local.properties
-**/android/key.properties
-**/android/gradlew
-**/android/gradlew.bat
-
-# iOS/macOS
-**/ios/.symlinks
-**/ios/Pods
-**/macos/.symlinks
-**/macos/Pods
-**/ios/Flutter/Generated.xcconfig
-**/ios/Flutter/App.framework
-**/ios/Flutter/Flutter.framework
-**/ios/ServiceDefinitions.json
-**/ios/Runner/GeneratedPluginRegistrant.*
-**/macos/Flutter/ephemeral
-**/macos/Flutter/GeneratedPluginRegistrant.swift
-
-# Linux
-**/linux/flutter/ephemeral
-**/linux/flutter/generated_plugin_registrant.cc
-**/linux/flutter/generated_plugin_registrant.h
-**/linux/flutter/generated_plugins.cmake
-
-# Windows
-**/windows/flutter/ephemeral
-**/windows/flutter/generated_plugin_registrant.cc
-**/windows/flutter/generated_plugin_registrant.h
-**/windows/flutter/generated_plugins.cmake
-
-# Node.js / React / Frontend
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-.npm/
-.eslintcache
-.stylelintcache
-.tsbuildinfo
-.cache/
-.parcel-cache/
-.next/
-.nuxt/
-dist/
-dist-ssr/
-coverage/
-.nyc_output/
-*.tgz
-.yarn-integrity
-.env
-.env.*.local
-.DS_Store
-Thumbs.db
-suitee/pnpm-lock.yaml
-
-# Terraform runtime files (infrastructure code is tracked)
+# ====== Terraform ======
 /terraform/.terraform/
 /terraform/*.tfstate
 /terraform/*.tfstate.*
 /terraform/*.tfplan
 /terraform/.terraform.lock.hcl
-AWS_ARCHITECTURE.md
-Makefile.aws
-suitee/node_modules
-resend_mcp.yaml
+
+# ====== Claude / agents scratch ======
+.claude/
+.claire/
 .mcp.json
+resend_mcp.yaml

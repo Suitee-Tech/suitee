@@ -1,13 +1,53 @@
-.git
-.gitignore
-.vscode
-.idea
-.DS_Store
-bin/
-vendor/
-node_modules/
-tests/
+# VCS & config
+**/.git
+**/.github
+**/.gitignore
+**/.dockerignore
+**/.vscode
+**/.idea
+**/.claude
+
+# Deps
+**/node_modules
+**/vendor
+**/__pycache__
+
+# Build outputs
+**/bin
+**/dist
+**/build
+**/*.exe
+**/server
+**/seed-mock-data
+
+# Python
+**/*.pyc
+**/*.pyo
+**/.venv
+**/venv
+
+# Docs (not used at runtime)
+**/*.md
+docs/
 postman/
-*.md
-docker-compose.yml
-Makefile
+
+# Tests
+**/test_*.go
+**/*_test.go
+**/playwright-report
+**/test-results
+**/blob-report
+
+# Env & secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# OS
+**/.DS_Store
+**/Thumbs.db
+
+# Project-specific
+scripts/migrations/
+.mcp.json
+resend_mcp.yaml
