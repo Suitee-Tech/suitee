@@ -1627,9 +1627,13 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                         <td className="px-4 py-3">
                           <div className="flex -space-x-2 overflow-hidden items-center">
                             {group.members?.slice(0, 5).map((m: any, idx: number) => (
-                              <div key={idx} className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-primary-100 text-primary-700 items-center justify-center font-bold text-xs" title={m.name}>
-                                {m.name ? m.name.charAt(0).toUpperCase() : 'U'}
-                              </div>
+                              m.avatar_url ? (
+                                <img key={idx} src={getMediaUrl(m.avatar_url)} alt={m.name} title={m.name} className="inline-block w-7 h-7 rounded-full ring-2 ring-card object-cover" />
+                              ) : (
+                                <div key={idx} className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-primary-100 text-primary-700 items-center justify-center font-bold text-xs" title={m.name}>
+                                  {m.name ? m.name.charAt(0).toUpperCase() : 'U'}
+                                </div>
+                              )
                             ))}
                             {group.members?.length > 5 && (
                               <div className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-muted text-muted-foreground items-center justify-center font-bold text-xs">
