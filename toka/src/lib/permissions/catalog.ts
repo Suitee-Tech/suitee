@@ -117,6 +117,10 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
 
   // Audit
   { id: 'system:view_audit_trail', label: 'Trilha de Auditoria', module: 'Sistema', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: true, marketing: false, auditor: true, parceiro: false, cliente: false } },
+
+  // Groups
+  { id: 'company:manage_groups', label: 'Gerenciar grupos da empresa', module: 'Sistema', defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+  { id: 'company:manage_group_members', label: 'Adicionar/remover membros de grupos', module: 'Sistema', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
 ];
 
 export const DEFAULT_MATRIX = PERMISSION_CATALOG.reduce((acc, p) => {

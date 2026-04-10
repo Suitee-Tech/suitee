@@ -24,36 +24,39 @@ import (
 )
 
 type InvitationService struct {
-accountRepo    account.Repository
-credentialRepo auth.Repository
-invitationRepo invitation.Repository
-authService    *AuthService
-regService     *RegistrationService
-eventBus       events.EventBus
-config         *app.Config
-sessionStore   *session.Store
+	accountRepo    account.Repository
+	credentialRepo auth.Repository
+	invitationRepo invitation.Repository
+	authService    *AuthService
+	regService     *RegistrationService
+	eventBus       events.EventBus
+	config         *app.Config
+	sessionStore   *session.Store
+	groupService   *GroupService
 }
 
 func NewInvitationService(
-accRepo account.Repository,
-credRepo auth.Repository,
-inviteRepo invitation.Repository,
-authSvc *AuthService,
-regSvc *RegistrationService,
-eventBus events.EventBus,
-cfg *app.Config,
-sessionStore *session.Store,
+	accRepo account.Repository,
+	credRepo auth.Repository,
+	inviteRepo invitation.Repository,
+	authSvc *AuthService,
+	regSvc *RegistrationService,
+	eventBus events.EventBus,
+	cfg *app.Config,
+	sessionStore *session.Store,
+	groupService *GroupService,
 ) *InvitationService {
-return &InvitationService{
-accountRepo:    accRepo,
-credentialRepo: credRepo,
-invitationRepo: inviteRepo,
-authService:    authSvc,
-regService:     regSvc,
-eventBus:       eventBus,
-config:         cfg,
-sessionStore:   sessionStore,
-}
+	return &InvitationService{
+		accountRepo:    accRepo,
+		credentialRepo: credRepo,
+		invitationRepo: inviteRepo,
+		authService:    authSvc,
+		regService:     regSvc,
+		eventBus:       eventBus,
+		config:         cfg,
+		sessionStore:   sessionStore,
+		groupService:   groupService,
+	}
 }
 
 const maxInvitationsPerDay = 20
@@ -136,6 +139,7 @@ invite := &invitation.Invitation{
 Email:     req.Email,
 CompanyID: companyID,
 Role:      role,
+GroupIDs:  req.GroupIDs,
 Status:    "pending",
 Token:     token,
 CreatedBy: requestorID,
@@ -484,9 +488,15 @@ return err
 }
 }
 
-if err := s.invitationRepo.UpdateStatus(ctx, invite.ID, "accepted"); err != nil {
-return err
-}
+	if err := s.invitationRepo.UpdateStatus(ctx, invite.ID, "accepted"); err != nil {
+		return err
+	}
 
-return nil
+	if s.groupService != nil {
+		if err := s.groupService.EnsureDefaultGroupForMember(ctx, invite.CompanyID, userID); err != nil {
+			logger.Warn("Failed to ensure default group for member upon invitation acceptance", "companyID", invite.CompanyID, "userID", userID, "error", err)
+		}
+	}
+
+	return nil
 }
