@@ -1,11 +1,5 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from "react";
 import { useLeads } from "../../features/leads/api/useLeads";
-import { useProperties } from "../../features/properties/api/useProperties";
-import { useDeals } from "../../features/deals/api/useDeals";
-import { useTickets } from "../../features/maintenance/api/useTickets";
-import { useAppointments } from "../../features/calendar/api/useAppointments";
-import { useContracts } from "../../features/contracts/api/useContracts";
-import { useFinancial } from "../../features/financial/api/useFinancial";
 import { toast } from "sonner";
 import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress, DocumentChecklistItem, ChecklistItemStatus, ChecklistTemplateId, DEFAULT_CHECKLIST_TEMPLATES } from "../data";
 import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
@@ -121,10 +115,10 @@ export interface ContractDocument {
 }
 
 interface CRMContextType {
-    properties: Property[];
-    contracts: Contract[];
-    leads: Lead[];
-    agents: Agent[];
+ properties: Property[];
+ contracts: Contract[];
+ leads: Lead[];
+ agents: Agent[];
  transactions: Transaction[];
  addTransaction: (t: Transaction) => Promise<void>;
  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
@@ -388,13 +382,6 @@ const propertyStatusMap: Record<string, BackendPropertyStatus> = {
 
 export function CRMProvider({ children }: { children: ReactNode }) {
   const { leads, addLead, updateLeadStatus, updateLead, refetch: refetchLeads } = useLeads();
-  const { properties, updatePropertyStatus, addProperty, updateProperty, refetch: refetchProperties } = useProperties();
-  const { deals, dealChecklists, addDeal, updateDeal, deleteDeal, moveDeal, addProposal, updateDueDiligence, addSigner, updateSignerStatus, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal, refetch: refetchDeals } = useDeals();
-  const { tickets, addTicket, updateTicket, refetch: refetchTickets } = useTickets();
-  const { appointments, addAppointment, updateAppointment, deleteAppointment, refetch: refetchAppointments } = useAppointments();
-  const { contracts, documents, createContract, createContractFromDeal, fetchDocumentsByContract, refetchContracts: refetchContractsData, refetchDocuments } = useContracts();
-  const { transactions, charges, overdueCharges, transfers, collections, addTransaction, updateTransaction, deleteTransaction, addCharge, markChargePaid, addTransfer, approveTransfer, processTransfer, addCollection, updateCollection, addCollectionAction, processDelinquency, refetchTransactions, refetchCharges, refetchOverdueCharges, refetchTransfers, refetchCollections } = useFinancial();
-
  const { isAuthenticated, user } = useAuth();
 
  const [agents, setAgents] = useState<Agent[]>([]);
@@ -422,16 +409,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           refetchAppointments();
           await fetchBrokers();
           refetchContractsData();
-          refetchTransactions();
-          if (!isMounted) return;
+refetchTransactions();
+if (!isMounted) return;
           await new Promise(resolve => setTimeout(resolve, 100));
           
           // Batch 3: Financial and Operational
           refetchCharges();
-          refetchOverdueCharges();
-          refetchTransfers();
-          refetchCollections();
-          await fetchKeys();
+refetchOverdueCharges();
+refetchTransfers();
+refetchCollections();
+await fetchKeys();
           await fetchInspections();
           refetchDocuments();
 } catch (e) {
@@ -440,16 +427,79 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       };
       
       loadInitialData();
-      } else {
+    } else {
         setAgents([]);
-        setKeys([]);
-        setInspections([]);
+ setCharges([]);
+ setOverdueCharges([]);
+ setTransfers([]);
+ setCollections([]);
+ setTransactions([]);
+ setKeys([]);
+    setInspections([]);
     }
     
     return () => {
       isMounted = false;
     };
   }, [isAuthenticated, user?.current_company_id]);
+
+  const createContractFromDeal = async (dealId: string, data: any) => {
+ try {
+ // Fetch deal to get details
+ const response = await dealService.getById(dealId);
+ const deal = unwrapApiData<any>(response);
+ if (!deal) throw new Error("Deal not found");
+
+ // Extract details
+ const signers = deal.signers || [];
+ const brokers = deal.broker_participations || [];
+ const commissionPct = deal.commission || 6;
+ const dealValue = deal.value || 0;
+ const propertyId = deal.property_id;
+ const ownerId = deal.owner_id;
+ const clientId = deal.customer_id; // Mapping to tenant_party_id
+
+ // 1. Create Contract
+ const contractData = data || {
+ deal_id: dealId,
+ property_id: propertyId,
+ client: clientId,
+ value: dealValue,
+ type: deal.type === 'SALE' ? 'venda' : 'locacao',
+ signatories: signers.map((s: any) => ({
+ id: s.id,
+ name: s.name,
+ email: s.email,
+ role: s.role.toLowerCase(),
+ status: 'PENDING'
+ })),
+ content: `Contrato de ${deal.type === 'SALE' ? 'Venda e Compra' : 'Locação'} referente ao imóvel...`,
+ start_date: new Date().toISOString(),
+ commission_pct: commissionPct,
+ status: 'ACTIVE' // Start as active for simplicity in this flow
+ };
+
+ const newApiContract = await contractService.create(contractData as any);
+ setContracts(prev => [...prev, newApiContract]);
+
+ // 2. Update Deal Stage
+ await moveDeal(dealId, 'Concluído');
+
+ // 3. Update property status
+ if (deal.property_id) {
+ updatePropertyStatus(
+ deal.property_id,
+ deal.type === 'SALE' ? 'Vendido' : 'Alugado'
+ );
+ }
+
+ toast.success("Contrato gerado com sucesso! Financeiro será gerado automaticamente ao assinar.");
+ return newApiContract;
+ } catch (error) {
+ console.error("Erro ao gerar contrato:", error);
+ toast.error("Erro ao gerar contrato.");
+ }
+ };
 
  const fetchBrokers = async () => {
     try {
@@ -555,16 +605,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  setMessageHandler((event) => {
  if (event.type === "lead_assigned") {
-            const leadId = event.payload?.lead_id as string | undefined;
-            const brokerId = event.payload?.broker_id as string | undefined;
-            
-            if (!leadId || !brokerId) return;
-            
-            // Re-fetch leads on assignment via TanStack
-            refetchLeads();
-          }
+ const leadId = event.payload?.lead_id as string | undefined;
+ const brokerId = event.payload?.broker_id as string | undefined;
+
+ if (!leadId || !brokerId) return;
+
+ // Atualiza em memória sem precisar de refresh (lista/kanban)
+ setLeads((prev) =>
+ prev.map((l) => (l.id === leadId ? { ...l, agentId: brokerId } : l))
+ );
+ }
  });
- }, [isAuthenticated, setMessageHandler, refetchLeads]);
+ }, [isAuthenticated, setMessageHandler, setLeads]);
 
  const fetchRouletteConfig = async () => {
  try {
@@ -633,7 +685,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  const updateDocument = async (id: string, updates: UpdateDocumentDTO) => {
-    const oldDoc = documents.find(d => d.id === id);
+ const oldDoc = documents.find(d => d.id === id);
  try {
  const res = await documentService.update(id, updates);
  const updated = unwrapApiData<DocumentDTO>(res);
@@ -805,33 +857,64 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  // === Appointments / Agenda ===
+ // Enrich QUALIFIED leads with "Visita Agendada" when appointments load
+ useEffect(() => {
+ if (appointments.length > 0 && leads.length > 0) {
+ setLeads(prev => prev.map(lead => {
+ if (lead.status === 'Qualificado') {
+ const hasVisit = appointments.some(
+ a => a.leadId === lead.id && a.type === 'Visita' && a.status !== 'Cancelado' && a.status !== 'Concluido'
+ );
+ if (hasVisit) return { ...lead, status: 'Visita Agendada' as LeadStatus };
+ }
+ return lead;
+ }));
+ }
+ }, [appointments.length]);
 
-    return (
-        <CRMContext.Provider value={{
-            properties, 
-            contracts, 
-            leads, agents,
-            transactions, addTransaction, updateTransaction, deleteTransaction,
-            updatePropertyStatus, createContract, createContractFromDeal, addProperty, updateProperty,
-            isRouletteEnabled, setIsRouletteEnabled,
-            activeRouletteAgents, setActiveRouletteAgents,
-            addLead, updateLead, updateLeadStatus,
-            deals, addDeal, updateDeal, deleteDeal, moveDeal,
-            addProposal, updateDueDiligence, addSigner, updateSignerStatus,
-            tickets, addTicket, updateTicket,
-            documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments: refetchDocuments,
-            auditLog, getAuditLog,
-            appointments, addAppointment, updateAppointment, deleteAppointment,
-            charges, addCharge, markChargePaid, overdueCharges,
-            transfers, addTransfer, approveTransfer, processTransfer,
-            collections, addCollection, updateCollection, addCollectionAction, processDelinquency,
-            keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
-            inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
-            dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal,
-        }}>
-            {children}
-        </CRMContext.Provider>
-    );
+ const updateAppointment = async (id: string, updates: Partial<Appointment>) => {
+ setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
+
+ try {
+ const dto: UpdateAppointmentDTO = toUpdateAppointmentDTO(updates);
+ const response = await calendarService.update(id, dto);
+ const apiApt = unwrapApiData<ApiAppointment>(response);
+ if (apiApt?.id) {
+ setAppointments(prev => prev.map(a => a.id === id ? normalizeAppointment(apiApt, a) : a));
+ }
+ } catch (error) {
+ console.error("Erro ao atualizar agendamento:", error);
+ fetchAppointments();
+ toast.error("Erro ao atualizar agendamento.");
+ }
+ };
+
+ return (
+ <CRMContext.Provider value={{
+ properties, setProperties,
+ contracts, setContracts,
+ leads, agents,
+ transactions, addTransaction, updateTransaction, deleteTransaction,
+ updatePropertyStatus, createContract, createContractFromDeal, addProperty, updateProperty,
+ isRouletteEnabled, setIsRouletteEnabled,
+ activeRouletteAgents, setActiveRouletteAgents,
+ addLead, updateLead, updateLeadStatus,
+ deals, addDeal, updateDeal, deleteDeal, moveDeal,
+ addProposal, updateDueDiligence, addSigner, updateSignerStatus,
+ tickets, addTicket, updateTicket,
+ documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
+ auditLog, getAuditLog,
+ appointments, addAppointment, updateAppointment, deleteAppointment,
+ charges, addCharge, markChargePaid, overdueCharges,
+ transfers, addTransfer, approveTransfer, processTransfer,
+ collections, addCollection, updateCollection, addCollectionAction, processDelinquency,
+ keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
+ inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
+ dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal,
+ }}>
+ {children}
+ </CRMContext.Provider>
+ );
 }
 
 export function useCRM() {
@@ -876,14 +959,15 @@ export function useLeadsDomain(): LeadsDomain {
 export type PropertiesDomain = Pick<
  CRMContextType,
  | "properties"
+ | "setProperties"
  | "addProperty"
  | "updateProperty"
  | "updatePropertyStatus"
 >;
 
 export function usePropertiesDomain(): PropertiesDomain {
- const { properties, addProperty, updateProperty, updatePropertyStatus } = useCRM();
- return { properties, addProperty, updateProperty, updatePropertyStatus };
+ const { properties, setProperties, addProperty, updateProperty, updatePropertyStatus } = useCRM();
+ return { properties, setProperties, addProperty, updateProperty, updatePropertyStatus };
 }
 
 export type DealsDomain = Pick<
