@@ -116,6 +116,7 @@ export interface ContractDocument {
 
 interface CRMContextType {
  properties: Property[];
+ setProperties: React.Dispatch<React.SetStateAction<Property[]>>;
  contracts: Contract[];
  setContracts: React.Dispatch<React.SetStateAction<Contract[]>>;
  leads: Lead[];
@@ -220,7 +221,8 @@ const noop = () => { };
 
 const defaultContextValue: CRMContextType = {
  properties: [],
-  contracts: [],
+ setProperties: noop as any,
+ contracts: [],
  setContracts: noop as any,
  leads: [],
   agents: [],
@@ -381,6 +383,22 @@ const sourceMapReverse: Record<string, Lead['source']> = {
  'OTHER': 'Outros',
 };
 
+const propertyStatusMapReverse: Record<string, Property['status']> = {
+ 'prospecting': 'Em Captação',
+ 'in_portfolio': 'Em Portfólio',
+ 'published': 'Anunciado',
+ 'attending': 'Em Atendimento',
+ 'negotiating': 'Em Negociação',
+ 'proposal': 'Em Proposta',
+ 'analysis': 'Em Análise',
+ 'contract': 'Em Contrato',
+ 'rented': 'Alugado',
+ 'sold': 'Vendido',
+ 'administered': 'Em Administração',
+ 'rescission': 'Em Rescisão',
+ 'available': 'Disponível',
+ 'inactive': 'Inativo'
+};
 
 const propertyStatusMap: Record<string, BackendPropertyStatus> = {
  'Em Captação': 'prospecting',
@@ -397,6 +415,50 @@ const propertyStatusMap: Record<string, BackendPropertyStatus> = {
  'Em Rescisão': 'rescission',
  'Disponível': 'available',
  'Inativo': 'inactive'
+};
+
+const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
+ return {
+ id: dto.id,
+ displayId: dto.display_id,
+ title: dto.title,
+ description: dto.description,
+ address: {
+ street: dto.address.street || '',
+ number: dto.address.number || '',
+ complement: dto.address.complement || '',
+ neighborhood: dto.address.neighborhood || '',
+ city: dto.address.city || '',
+ state: dto.address.state || '',
+ stateCode: dto.address.state_code || dto.address.stateCode || '',
+ postalCode: dto.address.postal_code || '',
+ country: dto.address.country || 'Brasil',
+ countryCode: dto.address.country_code || dto.address.countryCode || 'BR',
+ },
+ price: dto.listing_type === 'sale' ? (dto.pricing.sale_price?.current_amount || 0) : (dto.pricing.rent_price?.current_amount || 0),
+ condominiumFee: dto.pricing.condominium_fee?.current_amount || 0,
+ propertyTax: dto.pricing.property_tax?.current_amount || 0,
+ type: dto.property_type.charAt(0).toUpperCase() + dto.property_type.slice(1), // Capitalize
+ status: propertyStatusMapReverse[dto.status] || 'Disponível',
+ beds: dto.features.bedrooms,
+ baths: dto.features.bathrooms,
+ suites: dto.features.suites,
+ parkingSpaces: dto.features.parking_spaces,
+ area: dto.areas.total_area_m2,
+ amenities: dto.amenities || [],
+ image: dto.media?.images?.[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800&h=500', // Fallback
+ ownerId: dto.owner?.id,
+ owners: dto.owners?.map(o => ({ id: o.id, percentage: o.percentage })),
+ capturingBrokers: dto.capturing_brokers?.map(b => ({ id: b.id, role: b.role, creci: b.creci })),
+ intermediationContractId: dto.intermediation_contract_id,
+ availableFor: dto.available_for,
+ interestedLeads: dto.interested_leads?.map(l => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
+ activeDealId: dto.active_deal_id,
+ partnershipPortfolio: dto.partnership_portfolio,
+ publicationStatus: dto.publication_status || 'draft',
+ listingType: dto.listing_type || 'sale',
+ condition: dto.condition || 'used'
+ };
 };
 
 const dealStatusMap: Record<string, DealStatus> = {
@@ -446,6 +508,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const { leads, addLead, updateLeadStatus, updateLead, refetch: refetchLeads } = useLeads();
  const { isAuthenticated, user } = useAuth();
 
+ const [properties, setProperties] = useState<Property[]>([]);
  const [contracts, setContracts] = useState<Contract[]>([]);
  const [deals, setDeals] = useState<EsteiraDeal[]>([]);
  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
@@ -643,7 +706,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         try {
           if (!isMounted) return;
           // Batch 1: Core CRM data
-          await await await fetchDeals();
+          await await fetchProperties();
+          await fetchDeals();
           
           if (!isMounted) return;
           // Wait briefly between batches to allow API rate limits to reset
@@ -674,7 +738,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       
       loadInitialData();
     } else {
-        setDeals([]);
+       setProperties([]);
+ setDeals([]);
  setTickets([]);
  setAppointments([]);
  setAgents([]);
@@ -828,7 +893,22 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }, [properties.length, leads.length]); // Simple dependency check
 
  
- 
+ const fetchProperties = async () => {
+ try {
+ const response = await propertyService.getAll();
+ const propertiesData = unwrapApiData<PropertyDTO[]>(response);
+ if (Array.isArray(propertiesData)) {
+ const mappedProperties = propertiesData.map(mapPropertyDtoToProperty);
+ setProperties(mappedProperties);
+ } else {
+ console.error("Formato de resposta inesperado:", response.data);
+ setProperties([]);
+ }
+ } catch (error) {
+ console.error("Erro ao buscar propriedades:", error);
+ }
+ };
+
  const fetchContracts = async () => {
  try {
  const apiContracts = await contractService.getAll();
@@ -1209,7 +1289,281 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- 
+ const updatePropertyStatus = async (id: string, status: Property['status']) => {
+ await updateProperty(id, { status });
+ };
+
+ const propertyTypeMap: Record<string, string> = {
+ 'Apartamento': 'apartment',
+ 'Casa': 'house',
+ 'Terreno': 'land',
+ 'Comercial': 'commercial',
+ // Fallbacks for direct lowercase matches
+ 'apartment': 'apartment',
+ 'house': 'house',
+ 'land': 'land',
+ 'commercial': 'commercial'
+ };
+
+ const addProperty = async (property: Omit<Property, 'id'>) => {
+ // Optimistic update
+ const tempId = `P-TEMP-${Date.now()}`;
+ const newProperty: Property = {
+ ...property,
+ id: tempId,
+ };
+ setProperties(prev => [newProperty, ...prev]);
+
+ try {
+ // Map frontend type to backend type
+ const backendType = propertyTypeMap[property.type] || 'apartment';
+
+ const dto: CreatePropertyDTO = {
+ title: property.title,
+ description: property.description || property.title,
+ status: propertyStatusMap[property.status] || 'prospecting',
+ property_type: backendType as any,
+ listing_type: 'sale', // Default or add to frontend interface
+ condition: 'used', // Default
+ publication_status: 'draft', // Default
+ address: {
+ street: property.address.street,
+ number: property.address.number,
+ complement: property.address.complement || '',
+ neighborhood: property.address.neighborhood,
+ city: property.address.city,
+ state: property.address.state,
+ stateCode: property.address.stateCode,
+ postal_code: property.address.postalCode,
+ country: property.address.country || 'Brasil',
+ countryCode: property.address.countryCode || 'BR',
+ formatted_address: formatPropertyAddress(property.address)
+ } as any,
+ pricing: {
+ sale_price: {
+ current_amount: property.price,
+ original_amount: property.price, // Required by backend
+ currency: 'BRL' // Required by backend
+ },
+ condominium_fee: property.condominiumFee ? {
+ current_amount: property.condominiumFee,
+ original_amount: property.condominiumFee,
+ currency: 'BRL'
+ } : undefined,
+ property_tax: property.propertyTax ? {
+ current_amount: property.propertyTax,
+ original_amount: property.propertyTax,
+ currency: 'BRL'
+ } : undefined
+ },
+ areas: {
+ total_area_m2: property.area,
+ usable_area_m2: property.area
+ },
+ features: {
+ bedrooms: property.beds,
+ bathrooms: property.baths,
+ suites: property.suites || 0,
+ parking_spaces: property.parkingSpaces || 0
+ },
+ amenities: property.amenities || [],
+ media: {
+ images: [{ url: property.image, order: 0 }]
+ },
+ owners: property.owners?.map(o => ({ id: o.id, type: 'person', percentage: o.percentage })),
+ capturing_brokers: property.capturingBrokers?.map(b => ({ id: b.id, role: b.role as any, creci: b.creci })),
+ intermediation_contract_id: property.intermediationContractId,
+ available_for: property.availableFor as any,
+ partnership_portfolio: property.partnershipPortfolio
+ };
+
+ const response = await propertyService.create(dto);
+ const responseData = unwrapApiData<PropertyDTO>(response);
+ const createdProp = mapPropertyDtoToProperty(responseData);
+
+ // Replace temp with real
+ setProperties(prev => prev.map(p => p.id === tempId ? createdProp : p));
+
+ // Sincronizar o lead (proprietário) com o imóvel recém criado
+ if (dto.owners && dto.owners.length > 0) {
+ for (const owner of dto.owners) {
+ const ownerLead = leads.find(l => l.id === owner.id);
+ // Atualiza o lead com o ID do imóvel recém-criado
+ if (ownerLead && ownerLead.property !== createdProp.id) {
+ await updateLead(owner.id, { property: createdProp.id, leadType: 'captacao' });
+ }
+ }
+ }
+
+ setAuditLog(prev => [...prev, {
+ id: `AUD-${Date.now()}-pa`,
+ entityType: 'property',
+ entityId: createdProp.id,
+ action: 'criacao',
+ changes: [
+ { field: 'Titulo', oldValue: '', newValue: createdProp.title },
+ { field: 'Status', oldValue: '', newValue: createdProp.status },
+ { field: 'Tipo', oldValue: '', newValue: createdProp.type },
+ ],
+ timestamp: new Date().toISOString(),
+ user: 'Usuario Atual',
+ }]);
+
+ toast.success("Imóvel criado com sucesso!");
+ } catch (error) {
+ console.error("Erro ao criar imóvel:", error);
+ setProperties(prev => prev.filter(p => p.id !== tempId));
+ toast.error("Erro ao criar imóvel. Verifique os dados.");
+ }
+ };
+
+ const updateProperty = async (id: string, updates: Partial<Property>) => {
+ setProperties(prev => {
+ const oldProp = prev.find(p => p.id === id);
+ if (oldProp) {
+ const changes: { field: string; oldValue: string; newValue: string }[] = [];
+ const skipFields = ['id', 'image', 'images', 'avatarUrl'];
+ for (const key of Object.keys(updates)) {
+ if (skipFields.includes(key)) continue;
+ const oldVal = (oldProp as any)[key];
+ const newVal = (updates as any)[key];
+ if (String(oldVal ?? '') !== String(newVal ?? '')) {
+ const label = FIELD_LABELS[key] || key;
+ changes.push({
+ field: label,
+ oldValue: oldVal != null ? String(oldVal) : '',
+ newValue: newVal != null ? String(newVal) : '',
+ });
+ }
+ }
+ if (changes.length > 0) {
+ const isStatusChange = 'status' in updates && updates.status !== oldProp.status;
+ setAuditLog(prevLog => [...prevLog, {
+ id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+ entityType: 'property',
+ entityId: id,
+ action: isStatusChange ? 'status_change' : 'edicao',
+ changes,
+ timestamp: new Date().toISOString(),
+ user: 'Usuario Atual',
+ }]);
+ }
+ }
+ return prev.map(p => p.id === id ? { ...p, ...updates } : p);
+ });
+
+ try {
+ const oldProp = properties.find(p => p.id === id);
+ if (!oldProp) throw new Error("Property not found");
+
+ // The backend uses the same struct for Create and Update (UpdatePropertyRequest = CreatePropertyRequest)
+ // This means all `binding:"required"` fields from creation must be provided in the PUT request.
+ // So we build a full DTO instead of a partial one.
+
+ const dto: UpdatePropertyDTO = {
+ title: updates.title !== undefined ? updates.title : oldProp.title,
+ description: updates.description !== undefined ? updates.description : (oldProp.description || oldProp.title),
+ status: propertyStatusMap[updates.status !== undefined ? updates.status : oldProp.status] || 'prospecting',
+ publication_status: updates.publicationStatus !== undefined ? updates.publicationStatus : (oldProp.publicationStatus || 'draft'),
+ property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment') as any,
+ listing_type: updates.listingType !== undefined ? updates.listingType : (oldProp.listingType || 'sale'),
+ condition: updates.condition !== undefined ? updates.condition : (oldProp.condition || 'used'),
+ address: updates.address ? {
+ street: updates.address.street,
+ number: updates.address.number,
+ complement: updates.address.complement || '',
+ neighborhood: updates.address.neighborhood,
+ city: updates.address.city,
+ state: updates.address.state,
+ stateCode: updates.address.stateCode,
+ postal_code: updates.address.postalCode,
+ country: updates.address.country || 'Brasil',
+ countryCode: updates.address.countryCode || 'BR',
+ formatted_address: formatPropertyAddress(updates.address)
+ } as any : {
+ street: oldProp.address.street,
+ number: oldProp.address.number,
+ complement: oldProp.address.complement || '',
+ neighborhood: oldProp.address.neighborhood,
+ city: oldProp.address.city,
+ state: oldProp.address.state,
+ stateCode: oldProp.address.stateCode,
+ postal_code: oldProp.address.postalCode,
+ country: oldProp.address.country || 'Brasil',
+ countryCode: oldProp.address.countryCode || 'BR',
+ } as any,
+ pricing: {
+ sale_price: { current_amount: updates.price ?? oldProp.price, original_amount: updates.price ?? oldProp.price, currency: 'BRL' },
+ condominium_fee: (updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined) ? { current_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0, original_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0, currency: 'BRL' } : undefined,
+ property_tax: (updates.propertyTax !== undefined || oldProp.propertyTax !== undefined) ? { current_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0, original_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0, currency: 'BRL' } : undefined,
+ },
+ areas: {
+ total_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
+ usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area
+ },
+ features: {
+ bedrooms: updates.beds !== undefined ? updates.beds : oldProp.beds,
+ bathrooms: updates.baths !== undefined ? updates.baths : oldProp.baths,
+ suites: updates.suites !== undefined ? updates.suites : (oldProp.suites || 0),
+ parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : (oldProp.parkingSpaces || 0)
+ } as any,
+ amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
+ };
+
+ const finalOwners = updates.owners !== undefined ? updates.owners : oldProp.owners;
+ if (finalOwners && finalOwners.length > 0) {
+ dto.owners = finalOwners.map(o => ({
+ id: o.id,
+ type: "person",
+ percentage: o.percentage || 0
+ }));
+ dto.owner = {
+ id: finalOwners[0].id,
+ type: "person",
+ percentage: finalOwners[0].percentage || 0
+ };
+ } else {
+ dto.owners = [];
+ dto.owner = { id: "", type: "person" };
+ }
+
+ const finalBrokers = updates.capturingBrokers !== undefined ? updates.capturingBrokers : oldProp.capturingBrokers;
+ if (finalBrokers && finalBrokers.length > 0) {
+ dto.capturing_brokers = finalBrokers.map(b => ({
+ id: b.id,
+ role: b.role as any,
+ captured_at: new Date().toISOString()
+ }));
+ dto.broker = { id: finalBrokers[0].id };
+ } else {
+ dto.capturing_brokers = [];
+ dto.broker = { id: "" };
+ }
+
+ await propertyService.update(id, dto);
+
+ // Sincronizar o lead (proprietário) com o imóvel recém adicionado
+ if (dto.owners && dto.owners.length > 0) {
+ for (const owner of dto.owners) {
+ const ownerLead = leads.find(l => l.id === owner.id);
+ // Atualiza apenas se o lead ainda não estiver vinculado a este imóvel
+ if (ownerLead && ownerLead.property !== id) {
+ await updateLead(owner.id, { property: id, leadType: 'captacao' });
+ }
+ }
+ }
+
+ // Re-fetch to guarantee latest sync
+ await fetchProperties();
+
+ toast.success("Imóvel atualizado com sucesso!");
+ } catch (error) {
+ console.error("Erro ao atualizar imóvel:", error);
+ toast.error("Erro ao atualizar imóvel.");
+ fetchProperties();
+ }
+ };
+
  const createContract = async (contractData: CreateContractRequest) => {
  try {
  const newApiContract = await contractService.create(contractData);
