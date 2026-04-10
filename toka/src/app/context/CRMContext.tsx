@@ -404,6 +404,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const { isAuthenticated, user } = useAuth();
 
  const [contracts, setContracts] = useState<Contract[]>([]);
+ const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
  const [agents, setAgents] = useState<Agent[]>([]);
 
  const [charges, setCharges] = useState<Charge[]>([]);
@@ -429,7 +430,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           await new Promise(resolve => setTimeout(resolve, 100));
           
           // Batch 2: Secondary data
-          refetchTickets();
+          await fetchTickets();
           await fetchAppointments();
           await fetchBrokers();
           await fetchContracts();
@@ -453,7 +454,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       
       loadInitialData();
     } else {
-        setAppointments([]);
+        setTickets([]);
+ setAppointments([]);
  setAgents([]);
  setContracts([]);
  setCharges([]);
@@ -538,6 +540,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  if (updates.status !== undefined) dto.status = updates.status as any;
  if (updates.description !== undefined) dto.description = updates.description;
  return dto;
+ };
+
+ const fetchTickets = async () => {
+ try {
+ const response = await maintenanceService.getAll();
+ const ticketsData = unwrapApiData<MaintenanceTicket[]>(response);
+ if (Array.isArray(ticketsData)) setTickets(ticketsData);
+ } catch (error) {
+ console.error("Erro ao buscar tickets:", error);
+ }
  };
 
  const fetchAppointments = async () => {
@@ -948,6 +960,46 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  } catch (error) {
  console.error("Erro ao criar contrato:", error);
  toast.error("Erro ao criar contrato.");
+ }
+ };
+
+ const addTicket = async (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => {
+ try {
+ // Map frontend model to backend DTO
+ const dto: CreateMaintenanceTicketDTO = {
+ type: ticket.type,
+ category: ticket.category,
+ property_id: ticket.property_id,
+ contract_id: ticket.contract_id,
+ property_title: ticket.property_title,
+ requester: ticket.requester,
+ profile: ticket.profile,
+ priority: ticket.priority,
+ description: ticket.description
+ };
+
+ const response = await maintenanceService.create(dto);
+ const newTicket = unwrapApiData<MaintenanceTicket>(response);
+
+ setTickets(prev => [newTicket, ...prev]);
+
+ toast.success("Ticket criado com sucesso!");
+ } catch (error) {
+ console.error("Erro ao criar ticket:", error);
+ toast.error("Erro ao criar ticket.");
+ }
+ };
+
+ const updateTicket = async (id: string, updates: Partial<MaintenanceTicket>) => {
+ setTickets(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+
+ try {
+ const dto: UpdateMaintenanceTicketDTO = { ...updates };
+ await maintenanceService.update(id, dto);
+ } catch (error) {
+ console.error("Erro ao atualizar ticket:", error);
+ fetchTickets();
+ toast.error("Erro ao atualizar ticket.");
  }
  };
 
