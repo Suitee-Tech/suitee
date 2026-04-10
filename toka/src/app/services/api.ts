@@ -75,11 +75,14 @@ api.interceptors.request.use(
  return config;
  },
  (error) => {
- if (error.response) {
- console.error('API Error:', error.response.status, error.response.config.url);
- }
- return Promise.reject(error);
- }
+    if (error.response) {
+      // Avoid spamming the console with 403 or 404 errors during initial load
+      if (error.response.status !== 403 && error.response.status !== 404) {
+        console.error('API Error:', error.response.status, error.response.config.url);
+      }
+    }
+    return Promise.reject(error);
+  }
 );
 
 let refreshPromise: Promise<string> | null = null;
