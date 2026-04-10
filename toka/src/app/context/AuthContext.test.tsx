@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider, useAuth } from './AuthContext';
 import * as authService from '../services/auth.service';
-import * as apiModule from '../../lib/axios';
+import * as apiModule from '../services/api';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 

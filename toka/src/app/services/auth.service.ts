@@ -1,4 +1,4 @@
-import api, { setAccessToken } from '../../lib/axios';
+import api, { setAccessToken } from './api';
 
 export interface Company {
  id: string;

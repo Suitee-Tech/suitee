@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext, refreshTokenRequest } from '../services/auth.service';
-import { setAccessToken, getAccessToken } from '../../lib/axios';
+import { setAccessToken, getAccessToken } from '../services/api';
 
 interface AuthContextType {
  user: User | null;

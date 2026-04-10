@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
 import { Mail, User, Lock, Building2, ChevronRight, AlertCircle, CheckCircle } from 'lucide-react';
 import { getInvitation, acceptPublicInvitation } from '../services/auth.service';
-import { setAccessToken } from '../../lib/axios';
+import { setAccessToken } from '../services/api';
 import suiteeLogo from "../../assets/logo.png";
 
 export const AcceptInvite = () => {
