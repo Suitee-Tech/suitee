@@ -399,11 +399,55 @@ const propertyStatusMap: Record<string, BackendPropertyStatus> = {
  'Inativo': 'inactive'
 };
 
+const dealStatusMap: Record<string, DealStatus> = {
+ 'Em Negociação': 'NEGOTIATION',
+ 'Proposta': 'PROPOSAL',
+ 'Análise': 'ANALYSIS',
+ 'Contrato': 'CONTRACT',
+ 'Concluído': 'CONVERTED',
+ 'Perdido': 'CANCELLED'
+};
+
+const dealStatusReverseMap: Record<string, DealStage> = {
+ 'NEGOTIATION': 'Em Negociação',
+ 'PROPOSAL': 'Proposta',
+ 'ANALYSIS': 'Análise',
+ 'CONTRACT': 'Contrato',
+ 'CONVERTED': 'Concluído',
+ 'CANCELLED': 'Perdido'
+};
+
+const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]): EsteiraDeal => {
+ const property = properties.find(p => p.id === deal.property_id);
+ const client = leads.find(l => l.id === deal.customer_id);
+
+ return {
+ id: deal.id,
+ displayId: deal.display_id,
+ client: client?.name || 'Cliente Desconhecido',
+ client_email: client?.email || '',
+ client_phone: client?.phone || '',
+ client_doc: (client as any)?.document || '',
+ clientId: client?.id,
+ property: property?.title || 'Imóvel Desconhecido',
+ propertyId: property?.id,
+ type: deal.type === 'SALE' ? 'Venda' : 'Locação',
+ value: deal.value,
+ stage: dealStatusReverseMap[deal.status] || 'Em Negociação',
+ date: new Date(deal.updated_at).toLocaleDateString('pt-BR'),
+ created_at: deal.created_at,
+ avatarUrl: client?.avatar || '',
+ alerts: [],
+ brokerId: deal.broker_id
+ };
+};
+
 export function CRMProvider({ children }: { children: ReactNode }) {
   const { leads, addLead, updateLeadStatus, updateLead, refetch: refetchLeads } = useLeads();
  const { isAuthenticated, user } = useAuth();
 
  const [contracts, setContracts] = useState<Contract[]>([]);
+ const [deals, setDeals] = useState<EsteiraDeal[]>([]);
  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
  const [agents, setAgents] = useState<Agent[]>([]);
 
@@ -414,7 +458,184 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const [keys, setKeys] = useState<Key[]>([]);
  const [inspections, setInspections] = useState<Inspection[]>([]);
 
-  useEffect(() => {
+ // Document Checklists (backed by API, local cache for UI)
+ const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>({});
+
+ const mapChecklistDtoToLocal = (dto: ChecklistItemDTO): DocumentChecklistItem => ({
+ id: dto.id,
+ name: dto.name,
+ category: dto.category as DocumentChecklistItem['category'],
+ status: dto.status.toLowerCase() as ChecklistItemStatus,
+ required: dto.required,
+ description: dto.description,
+ rejectionReason: dto.rejection_reason,
+ uploadedAt: dto.uploaded_at,
+ reviewedAt: dto.reviewed_at,
+ solicited: dto.solicited,
+ solicitedAt: dto.solicited_at,
+ });
+
+ const updateChecklistFromDeal = (dealId: string, dealData: any) => {
+ if (dealData?.checklist) {
+ setDealChecklists(prev => ({
+ ...prev,
+ [dealId]: (dealData.checklist as ChecklistItemDTO[]).map(mapChecklistDtoToLocal),
+ }));
+ }
+ };
+
+ const initDealChecklist = async (dealId: string, templateId: ChecklistTemplateId) => {
+ const template = DEFAULT_CHECKLIST_TEMPLATES.find(t => t.id === templateId);
+ if (!template) return;
+ try {
+ const response = await dealService.initChecklist(dealId, {
+ items: template.items.map(item => ({
+ name: item.name,
+ category: item.category,
+ required: item.required,
+ description: item.description,
+ })),
+ });
+ const deal = unwrapApiData<any>(response);
+ updateChecklistFromDeal(dealId, deal);
+ toast.success(`Checklist "${template.label}" aplicado com ${template.items.length} documentos.`);
+ } catch (error) {
+ console.error("Erro ao inicializar checklist:", error);
+ // Fallback: apply locally if API fails
+ const items: DocumentChecklistItem[] = template.items.map((item, i) => ({
+ id: `chk-${dealId}-${Date.now()}-${i}`,
+ name: item.name,
+ category: item.category,
+ status: 'pending' as const,
+ required: item.required,
+ description: item.description,
+ }));
+ setDealChecklists(prev => ({ ...prev, [dealId]: items }));
+ toast.success(`Checklist "${template.label}" aplicado localmente (${items.length} documentos).`);
+ }
+ };
+
+ const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => {
+ try {
+ const response = await dealService.addChecklistItem(dealId, {
+ name: item.name,
+ category: item.category,
+ required: item.required,
+ description: item.description,
+ });
+ const deal = unwrapApiData<any>(response);
+ updateChecklistFromDeal(dealId, deal);
+ toast.success(`"${item.name}" adicionado ao checklist.`);
+ } catch (error) {
+ console.error("Erro ao adicionar item:", error);
+ // Fallback local
+ const newItem: DocumentChecklistItem = {
+ id: `chk-${dealId}-${Date.now()}`,
+ name: item.name,
+ category: item.category,
+ status: 'pending',
+ required: item.required,
+ description: item.description,
+ };
+ setDealChecklists(prev => ({
+ ...prev,
+ [dealId]: [...(prev[dealId] || []), newItem],
+ }));
+ toast.success(`"${item.name}" adicionado localmente.`);
+ }
+ };
+
+ const removeChecklistItem = async (dealId: string, itemId: string) => {
+ try {
+ const response = await dealService.removeChecklistItem(dealId, itemId);
+ const deal = unwrapApiData<any>(response);
+ updateChecklistFromDeal(dealId, deal);
+ } catch (error) {
+ console.error("Erro ao remover item:", error);
+ setDealChecklists(prev => ({
+ ...prev,
+ [dealId]: (prev[dealId] || []).filter(i => i.id !== itemId),
+ }));
+ }
+ };
+
+ const updateChecklistItemStatus = async (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
+  try {
+ const response = await dealService.updateChecklistItemStatus(dealId, itemId, {
+ status: (statusMap[status] || status.toUpperCase()) as any,
+ rejection_reason: reason,
+ });
+ const deal = unwrapApiData<any>(response);
+ updateChecklistFromDeal(dealId, deal);
+ } catch (error) {
+ console.error("Erro ao atualizar status:", error);
+ setDealChecklists(prev => ({
+ ...prev,
+ [dealId]: (prev[dealId] || []).map(i =>
+ i.id === itemId ? {
+ ...i,
+ status,
+ rejectionReason: status === 'rejected' ? reason : undefined,
+ reviewedAt: (status === 'approved' || status === 'rejected') ? new Date().toISOString() : i.reviewedAt,
+ uploadedAt: status === 'uploaded' ? new Date().toISOString() : i.uploadedAt,
+ } : i
+ ),
+ }));
+ }
+ };
+
+ const solicitChecklistItem = async (dealId: string, itemId: string) => {
+ try {
+ const response = await dealService.solicitChecklistItem(dealId, itemId);
+ const deal = unwrapApiData<any>(response);
+ updateChecklistFromDeal(dealId, deal);
+ toast.success("Solicitação enviada ao cliente via Portal.");
+ } catch (error) {
+ console.error("Erro ao solicitar item:", error);
+ setDealChecklists(prev => ({
+ ...prev,
+ [dealId]: (prev[dealId] || []).map(i =>
+ i.id === itemId ? { ...i, solicited: true, solicitedAt: new Date().toISOString() } : i
+ ),
+ }));
+ toast.success("Solicitação registrada localmente.");
+ }
+ };
+
+ const solicitAllPending = async (dealId: string) => {
+ const items = dealChecklists[dealId] || [];
+ const pendingItems = items.filter(i => i.status === 'pending' && !i.solicited);
+ let successCount = 0;
+ for (const item of pendingItems) {
+ try {
+ await dealService.solicitChecklistItem(dealId, item.id);
+ successCount++;
+ } catch {
+ // continue with next
+ }
+ }
+ // Refresh from API
+ try {
+ const response = await dealService.getById(dealId);
+ const deal = unwrapApiData<any>(response);
+ updateChecklistFromDeal(dealId, deal);
+ } catch {
+ // Fallback local
+ const now = new Date().toISOString();
+ setDealChecklists(prev => ({
+ ...prev,
+ [dealId]: (prev[dealId] || []).map(i => {
+ if (i.status === 'pending' && !i.solicited) {
+ return { ...i, solicited: true, solicitedAt: now };
+ }
+ return i;
+ }),
+ }));
+ }
+ toast.success(`${successCount || 'Todas as'} solicitações enviadas ao cliente.`);
+ };
+
+ useEffect(() => {
     let isMounted = true;
     if (isAuthenticated && user?.current_company_id) {
       // Execute in batches to prevent overwhelming the API (HTTP 429 Too Many Requests)
@@ -422,9 +643,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         try {
           if (!isMounted) return;
           // Batch 1: Core CRM data
-          refetchLeads();
-          refetchProperties();
-          refetchDeals();
+          await await await fetchDeals();
+          
           if (!isMounted) return;
           // Wait briefly between batches to allow API rate limits to reset
           await new Promise(resolve => setTimeout(resolve, 100));
@@ -454,7 +674,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       
       loadInitialData();
     } else {
-        setTickets([]);
+        setDeals([]);
+ setTickets([]);
  setAppointments([]);
  setAgents([]);
  setContracts([]);
@@ -562,6 +783,52 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
+ const fetchDeals = async () => {
+ try {
+ const response = await dealService.getAll();
+ const dealsData = unwrapApiData<any[]>(response);
+ if (Array.isArray(dealsData)) {
+ // Need to ensure properties and leads are loaded or we might have missing names
+ // But for now, we map with what we have. If leads/props are async, this might be racy.
+ // Ideally we should wait for all or use a memoized selector.
+ // For simplicity, we just set the raw data and let the UI or a helper map it,
+ // BUT the context exposes EsteiraDeal which is already mapped.
+ // So we need to map here.
+ // Re-mapping when dependencies change (leads, properties) would be better.
+ // For now, let's map here and maybe re-fetch or use a useEffect on [leads, properties] to re-map?
+ // Let's store raw deals internally? No, let's keep it simple.
+
+ // We can't map here effectively if leads/properties aren't loaded.
+ // Let's just store them and map them.
+
+ const mappedDeals = dealsData.map((d) => mapDealToEsteiraDeal(d, properties, leads));
+ setDeals(mappedDeals);
+
+ // Populate checklist cache from deal API responses
+ const checklists: Record<string, DocumentChecklistItem[]> = {};
+ for (const d of dealsData) {
+ if (d.checklist && Array.isArray(d.checklist) && d.checklist.length > 0) {
+ checklists[d.id] = (d.checklist as ChecklistItemDTO[]).map(mapChecklistDtoToLocal);
+ }
+ }
+ if (Object.keys(checklists).length > 0) {
+ setDealChecklists(prev => ({ ...prev, ...checklists }));
+ }
+ }
+ } catch (error) {
+ console.error("Erro ao buscar deals:", error);
+ }
+ };
+
+ // Re-map deals when properties or leads change
+ useEffect(() => {
+ if (isAuthenticated && (properties.length > 0 || leads.length > 0)) {
+ fetchDeals();
+ }
+ }, [properties.length, leads.length]); // Simple dependency check
+
+ 
+ 
  const fetchContracts = async () => {
  try {
  const apiContracts = await contractService.getAll();
@@ -960,6 +1227,110 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  } catch (error) {
  console.error("Erro ao criar contrato:", error);
  toast.error("Erro ao criar contrato.");
+ }
+ };
+
+ const addDeal = async (deal: Omit<EsteiraDeal, 'id' | 'date'>) => {
+ // Find IDs (try by ID first, then by Name/Title for backward compatibility)
+ const property = properties.find(p => p.id === deal.property || p.title === deal.property);
+ const client = leads.find(l => l.id === deal.client || l.name === deal.client);
+
+ if (!property || !client) {
+ toast.error("Imóvel ou Cliente não encontrado para criar o negócio.");
+ return;
+ }
+
+ try {
+ const dto: CreateDealDTO = {
+ type: deal.type === 'Venda' ? 'SALE' : 'RENT',
+ property_id: property.id,
+ owner_id: property.ownerId || 'unknown',
+ customer_id: client.id,
+ broker_id: user?.id || 'unknown',
+ value: deal.value
+ };
+
+ await dealService.create(dto);
+ fetchDeals();
+ toast.success("Negócio criado com sucesso!");
+ } catch (error) {
+ console.error("Erro ao criar negócio:", error);
+ toast.error("Erro ao criar negócio.");
+ }
+ };
+
+ const updateDeal = async (id: string, updates: Partial<EsteiraDeal>) => {
+ // Only status update is supported via API currently for this simplified flow
+ if (updates.stage) {
+ moveDeal(id, updates.stage);
+ }
+ // Other updates would require a full update endpoint in backend
+ };
+
+ const deleteDeal = async (id: string) => {
+ try {
+ await dealService.delete(id);
+ setDeals(prev => prev.filter(d => d.id !== id));
+ toast.success("Negócio removido.");
+ } catch (error) {
+ console.error("Erro ao remover negócio:", error);
+ toast.error("Erro ao remover negócio.");
+ }
+ };
+
+ const moveDeal = async (id: string, toStage: DealStage) => {
+ setDeals(prev => prev.map(d => d.id === id ? { ...d, stage: toStage } : d));
+
+ try {
+ const status = dealStatusMap[toStage];
+ if (status) {
+ await dealService.updateStatus(id, { status });
+ }
+ } catch (error) {
+ console.error("Erro ao mover negócio:", error);
+ fetchDeals(); // Revert
+ toast.error("Erro ao atualizar etapa.");
+ }
+ };
+
+ const addProposal = async (dealId: string, proposal: AddProposalDTO) => {
+ try {
+ await dealService.addProposal(dealId, proposal);
+ toast.success("Proposta adicionada com sucesso!");
+ // Optionally refresh deals if needed, though proposals aren't in the list view
+ } catch (error) {
+ console.error("Erro ao adicionar proposta:", error);
+ toast.error("Erro ao adicionar proposta.");
+ }
+ };
+
+ const updateDueDiligence = async (dealId: string, data: UpdateDueDiligenceDTO) => {
+ try {
+ await dealService.updateDueDiligence(dealId, data);
+ toast.success("Due Diligence atualizada!");
+ } catch (error) {
+ console.error("Erro ao atualizar Due Diligence:", error);
+ toast.error("Erro ao atualizar Due Diligence.");
+ }
+ };
+
+ const addSigner = async (dealId: string, signer: AddSignerDTO) => {
+ try {
+ await dealService.addSigner(dealId, signer);
+ toast.success("Assinante adicionado!");
+ } catch (error) {
+ console.error("Erro ao adicionar assinante:", error);
+ toast.error("Erro ao adicionar assinante.");
+ }
+ };
+
+ const updateSignerStatus = async (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => {
+ try {
+ await dealService.updateSignerStatus(dealId, signerId, { status });
+ toast.success("Status do assinante atualizado!");
+ } catch (error) {
+ console.error("Erro ao atualizar status do assinante:", error);
+ toast.error("Erro ao atualizar status do assinante.");
  }
  };
 
