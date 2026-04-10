@@ -47,6 +47,8 @@ function formatDate(iso: string): string {
  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
 }
 
+import { Can } from "../../lib/permissions/Can";
+
 export function FiscalReports() {
  const [deadlines, setDeadlines] = useState<FiscalDeadlineDTO[]>([]);
  const [reportHistory, setReportHistory] = useState<FiscalReportHistoryDTO[]>([]);
@@ -209,15 +211,17 @@ export function FiscalReports() {
  </div>
  </div>
  <div className="p-4 bg-muted /50 border-t border-border ">
- <button
- onClick={handleGenerateDimob}
- disabled={generatingDimob}
- className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50"
- >
- {generatingDimob ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
- {generatingDimob ? "Gerando..." : "Gerar DIMOB"}
- </button>
- </div>
+            <Can permission="fiscal:generate">
+              <button
+                onClick={handleGenerateDimob}
+                disabled={generatingDimob}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50"
+              >
+                {generatingDimob ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                {generatingDimob ? "Gerando..." : "Gerar DIMOB"}
+              </button>
+            </Can>
+          </div>
  </div>
 
  {/* NFS-e Card */}
@@ -243,13 +247,15 @@ export function FiscalReports() {
  </div>
  </div>
  <div className="p-4 bg-muted /50 border-t border-border ">
- <button
- onClick={() => toast.info("Redirecionando para emissão de NFS-e...")}
- className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-sm font-bold rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors shadow-sm"
- >
- <ArrowRight className="w-4 h-4" /> Ir para Emissão
- </button>
- </div>
+            <Can permission="fiscal:generate">
+              <button
+                onClick={() => toast.info("Redirecionando para emissão de NFS-e...")}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-sm font-bold rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors shadow-sm"
+              >
+                <ArrowRight className="w-4 h-4" /> Ir para Emissão
+              </button>
+            </Can>
+          </div>
  </div>
 
  {/* Informe de Rendimentos Card */}
@@ -275,15 +281,17 @@ export function FiscalReports() {
  </div>
  </div>
  <div className="p-4 bg-muted /50 border-t border-border ">
- <button
- onClick={handleGenerateInformes}
- disabled={generatingInformes}
- className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-sm font-bold rounded-xl hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shadow-sm disabled:opacity-50"
- >
- {generatingInformes ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
- {generatingInformes ? "Gerando..." : "Gerar Informes"}
- </button>
- </div>
+            <Can permission="fiscal:generate">
+              <button
+                onClick={handleGenerateInformes}
+                disabled={generatingInformes}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-sm font-bold rounded-xl hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shadow-sm disabled:opacity-50"
+              >
+                {generatingInformes ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                {generatingInformes ? "Gerando..." : "Gerar Informes"}
+              </button>
+            </Can>
+          </div>
  </div>
  </div>
 

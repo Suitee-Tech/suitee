@@ -272,25 +272,30 @@ export function Login() {
  // After successful registration, redirect to onboarding or dashboard
  navigate("/onboarding");
  } catch (err: any) {
- console.error(err);
- // Map backend errors to fields if possible
- const message = err.response?.data?.message || err.message || "Falha no cadastro.";
+        console.error(err);
+        // Map backend errors to fields if possible
+        const backendMessage = err.response?.data?.message;
+        let message = backendMessage || err.message || "Falha no cadastro.";
 
- if (typeof message === 'string') {
- if (message.toLowerCase().includes("email")) {
- setFieldErrors(prev => ({ ...prev, email: "Este e-mail já está em uso ou é inválido." }));
- // If error is in step 1, we might want to alert the user
- setError("Erro no passo 1: " + message);
- } else if (message.toLowerCase().includes("password")) {
- setFieldErrors(prev => ({ ...prev, password: message }));
- setError("Erro no passo 3: " + message);
- } else {
- setError(message);
- }
- } else {
- setError("Falha no cadastro. Tente novamente.");
- }
- } finally {
+        // Se o erro for genérico do Axios, exibe o corpo real retornado pelo servidor para depuração
+        if (message === "Request failed with status code 500" || !backendMessage) {
+          const rawData = err.response?.data ? JSON.stringify(err.response.data) : "Sem corpo de resposta";
+          message = `[DEBUG 500] Detalhes do erro: ${rawData}`;
+        }
+
+        if (typeof message === 'string') {
+          // Exibir erros específicos de senha nos campos apropriados
+          if (message.toLowerCase().includes("password")) {
+            setFieldErrors(prev => ({ ...prev, password: message }));
+            setError("Erro no passo 3: " + message);
+          } else {
+            // Erros genéricos de cadastro (inclui email duplicado mascarado)
+            setError(message);
+          }
+        } else {
+          setError("Falha no cadastro. Verifique os dados e tente novamente.");
+        }
+      } finally {
  setIsLoading(false);
  }
  };

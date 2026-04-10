@@ -64,7 +64,10 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } from "../services/portal.service";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FUNCTIONAL_ROLES, ROLE_LABELS, PERMISSION_CATALOG, DEFAULT_MATRIX, type FunctionalRole } from "../../lib/permissions/catalog";
+import { Can } from "../../lib/permissions/Can";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useAuth } from "../context/AuthContext";
 import { getMediaUrl } from "../components/Layout";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
@@ -83,15 +86,7 @@ export interface TabRef {
 
 type SettingsTab = "profile" | "company" | "appearance" | "permissions" | "notifications" | "integrations" | "general";
 
-interface PermissionRow {
-  id: string;
-  label: string;
-  module: string;
-  admin: boolean;
-  gerente: boolean;
-  corretor: boolean;
-  assistente: boolean;
-}
+
 
 interface Integration {
   id: string;
@@ -121,14 +116,14 @@ interface GeneralSettings {
 // INITIAL DATA
 // ============================================================
 
-const TABS: { id: SettingsTab; label: string; icon: any; badge?: string }[] = [
+const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; permission?: string }[] = [
   { id: "profile", label: "Meu Perfil", icon: Type },
   { id: "company", label: "Empresa & Equipe", icon: Building2 },
-  { id: "appearance", label: "Aparencia (White-label)", icon: Paintbrush },
-  { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck },
+  { id: "appearance", label: "Aparencia (White-label)", icon: Paintbrush, permission: "settings:manage_appearance" },
+  { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
   { id: "notifications", label: "Notificacoes", icon: Bell },
-  { id: "integrations", label: "Integracoes & APIs", icon: Link2 },
-  { id: "general", label: "Geral & Sistema", icon: Settings2 },
+  { id: "integrations", label: "Integracoes & APIs", icon: Link2, permission: "settings:manage_integrations" },
+  { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
 ];
 
 const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sab", "Dom"];
@@ -162,23 +157,7 @@ const FONT_OPTIONS = [
   { value: "Open Sans", label: "Open Sans" },
 ];
 
-const INITIAL_PERMISSIONS: PermissionRow[] = [
-  { id: "p1", label: "Ver todos os leads", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
-  { id: "p2", label: "Reatribuir leads entre corretores", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
-  { id: "p3", label: "Importar/exportar leads em massa", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
-  { id: "p4", label: "Criar e editar imoveis", module: "Imoveis", admin: true, gerente: true, corretor: true, assistente: false },
-  { id: "p5", label: "Excluir imoveis do portfolio", module: "Imoveis", admin: true, gerente: false, corretor: false, assistente: false },
-  { id: "p6", label: "Aprovar propostas e negocios", module: "Esteira", admin: true, gerente: true, corretor: false, assistente: false },
-  { id: "p7", label: "Mover negocios na esteira digital", module: "Esteira", admin: true, gerente: true, corretor: true, assistente: false },
-  { id: "p8", label: "Visualizar relatorios financeiros", module: "Financeiro", admin: true, gerente: true, corretor: false, assistente: true },
-  { id: "p9", label: "Exportar relatorios financeiros", module: "Financeiro", admin: true, gerente: false, corretor: false, assistente: false },
-  { id: "p10", label: "Registrar e editar transacoes", module: "Financeiro", admin: true, gerente: true, corretor: false, assistente: true },
-  { id: "p11", label: "Gerar DIMOB e NFS-e", module: "Fiscal", admin: true, gerente: false, corretor: false, assistente: false },
-  { id: "p12", label: "Acessar parametrizacoes do sistema", module: "Sistema", admin: true, gerente: false, corretor: false, assistente: false },
-  { id: "p13", label: "Visualizar audit trail completo", module: "Sistema", admin: true, gerente: true, corretor: false, assistente: false },
-  { id: "p14", label: "Gerenciar contratos de locacao", module: "Locacao", admin: true, gerente: true, corretor: false, assistente: true },
-  { id: "p15", label: "Configurar roleta de leads", module: "Leads", admin: true, gerente: true, corretor: false, assistente: false },
-];
+
 
 const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
   { id: "n1", label: "Novo lead recebido na esteira", email: true, whatsapp: true, inApp: true, category: "Leads" },
@@ -247,11 +226,25 @@ const WEBHOOK_EVENT_OPTIONS = [
 // ============================================================
 
 export function Settings() {
-  const { refreshUserData } = useAuth();
+  const { refreshUserData, user } = useAuth();
+  const { can } = usePermissionsContext();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const tabRef = useRef<TabRef>(null);
+
+  const filteredTabs = useMemo(() => {
+    return TABS.filter(tab => {
+      if (user?.permission === 'owner' || user?.permission === 'admin') return true;
+      return !tab.permission || can(tab.permission);
+    });
+  }, [can, user?.permission]);
+
+  useEffect(() => {
+    if (!filteredTabs.find(t => t.id === activeTab)) {
+      setActiveTab(filteredTabs[0]?.id || "profile");
+    }
+  }, [filteredTabs, activeTab]);
 
   const markChanged = useCallback(() => setHasChanges(true), []);
 
@@ -319,7 +312,7 @@ export function Settings() {
           <div className="flex flex-col md:flex-row gap-6 items-start">
             {/* Sidebar Tabs */}
             <nav className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
-              {TABS.map((tab) => {
+              {filteredTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
                 return (
@@ -770,6 +763,14 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
+
+  useEffect(() => {
+    settingsService.getPermissions().then(apiSettings => {
+      if (apiSettings.defaultRole) {
+        setInviteRole(apiSettings.defaultRole);
+      }
+    }).catch(console.error);
+  }, []);
   const [invitations, setInvitations] = useState<any[]>([]);
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
 
@@ -1442,12 +1443,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     <SettingsSelect
                       value={inviteRole}
                       onChange={setInviteRole}
-                      options={[
-                        { value: "admin", label: "Administrador" },
-                        { value: "gerente", label: "Gerente de Vendas" },
-                        { value: "corretor", label: "Corretor" },
-                        { value: "assistente", label: "Assistente Administrativo" },
-                      ]}
+                      options={FUNCTIONAL_ROLES.map(role => ({ value: role, label: ROLE_LABELS[role] }))}
                     />
                   </div>
                 </div>
@@ -1783,11 +1779,9 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
 // ============================================================
 
 const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
-  const [permissions, setPermissions] = useState<PermissionRow[]>(INITIAL_PERMISSIONS);
-  const [defaultRole, setDefaultRole] = useState("corretor");
-  const [customRoles, setCustomRoles] = useState<CustomRole[]>([
-    { id: "cr-1", name: "Estagiario", baseRole: "assistente", color: "#f59e0b" },
-  ]);
+  const [permissions, setPermissions] = useState<Record<string, Record<FunctionalRole, boolean>>>(DEFAULT_MATRIX);
+  const [defaultRole, setDefaultRole] = useState<string>("corretor");
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
   const [showAddRole, setShowAddRole] = useState(false);
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleBase, setNewRoleBase] = useState("corretor");
@@ -1797,15 +1791,16 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
   useEffect(() => {
     settingsService.getPermissions().then(apiSettings => {
       if (apiSettings.permissions && apiSettings.permissions.length > 0) {
-        setPermissions(apiSettings.permissions.map(p => ({
-          id: p.id,
-          label: p.label,
-          module: p.module,
-          admin: p.roles?.admin || false,
-          gerente: p.roles?.gerente || false,
-          corretor: p.roles?.corretor || false,
-          assistente: p.roles?.assistente || false,
-        })));
+        const matrix = { ...DEFAULT_MATRIX };
+        apiSettings.permissions.forEach(p => {
+          if (matrix[p.id]) {
+            matrix[p.id] = { ...matrix[p.id], ...p.roles } as Record<FunctionalRole, boolean>;
+          }
+        });
+        setPermissions(matrix);
+      }
+      if (apiSettings.defaultRole) {
+        setDefaultRole(apiSettings.defaultRole);
       }
       if (apiSettings.customRoles) {
         setCustomRoles(apiSettings.customRoles);
@@ -1816,28 +1811,28 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
   useImperativeHandle(ref, () => ({
     save: async () => {
       await settingsService.updatePermissions({
-        permissions: permissions.map(p => ({
+        defaultRole,
+        permissions: PERMISSION_CATALOG.map(p => ({
           id: p.id,
           label: p.label,
           module: p.module,
-          roles: {
-            admin: p.admin,
-            gerente: p.gerente,
-            corretor: p.corretor,
-            assistente: p.assistente
-          }
+          roles: permissions[p.id]
         })),
         customRoles: customRoles
       });
     }
   }));
 
-  const modules = useMemo(() => [...new Set(permissions.map((p) => p.module))], [permissions]);
+  const modules = useMemo(() => [...new Set(PERMISSION_CATALOG.map((p) => p.module))], []);
 
-  const togglePermission = (id: string, role: "admin" | "gerente" | "corretor" | "assistente") => {
-    setPermissions((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [role]: !p[role] } : p))
-    );
+  const togglePermission = (id: string, role: FunctionalRole) => {
+    setPermissions((prev) => ({
+      ...prev,
+      [id]: {
+        ...prev[id],
+        [role]: !prev[id][role]
+      }
+    }));
     onChange();
   };
 
@@ -1866,7 +1861,6 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
 
   return (
     <div className="space-y-6">
-      {/* Default Role */}
       <SectionCard title="Controle de Acessos" subtitle="Defina as permissoes por perfil de usuario">
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
@@ -1878,12 +1872,7 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
               <SettingsSelect
                 value={defaultRole}
                 onChange={(v) => { setDefaultRole(v); onChange(); }}
-                options={[
-                  { value: "admin", label: "Administrador" },
-                  { value: "gerente", label: "Gerente de Vendas" },
-                  { value: "corretor", label: "Corretor" },
-                  { value: "assistente", label: "Assistente Administrativo" },
-                ]}
+                options={FUNCTIONAL_ROLES.map(role => ({ value: role, label: ROLE_LABELS[role] }))}
               />
             </div>
           </div>
@@ -1892,7 +1881,7 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
           <div className="space-y-3">
             {modules.map((module) => {
               const expanded = expandedModule === module || expandedModule === null;
-              const modulePerms = permissions.filter((p) => p.module === module);
+              const modulePerms = PERMISSION_CATALOG.filter((p) => p.module === module);
               return (
                 <div key={module} className="border border-border rounded-xl overflow-hidden">
                   <button
@@ -1912,23 +1901,22 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                         animate={{ height: "auto", opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
                         transition={{ duration: 0.2 }}
-                        className="overflow-hidden"
+                        className="overflow-hidden overflow-x-auto"
                       >
-                        <table className="w-full text-sm">
+                        <table className="w-full text-sm min-w-[800px]">
                           <thead>
                             <tr className="border-b border-border bg-card">
-                              <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Permissao</th>
-                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">Admin</th>
-                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">Gerente</th>
-                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">Corretor</th>
-                              <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">Assist.</th>
+                              <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">Permissao</th>
+                              {FUNCTIONAL_ROLES.map(role => (
+                                <th key={role} className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider min-w-[100px]">{ROLE_LABELS[role]}</th>
+                              ))}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-50">
+                          <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
                             {modulePerms.map((perm) => (
                               <tr key={perm.id} className="hover:bg-muted/50 transition-colors">
-                                <td className="px-4 py-3 text-foreground text-sm">{perm.label}</td>
-                                {(["admin", "gerente", "corretor", "assistente"] as const).map((role) => (
+                                <td className="px-4 py-3 text-foreground text-sm sticky left-0 bg-card/90 backdrop-blur-sm z-10">{perm.label}</td>
+                                {FUNCTIONAL_ROLES.map((role) => (
                                   <td key={role} className="px-3 py-3 text-center">
                                     <button
                                       onClick={() => togglePermission(perm.id, role)}
@@ -1936,11 +1924,11 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                                     >
                                       <div className={clsx(
                                         "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
-                                        perm[role]
+                                        permissions[perm.id]?.[role]
                                           ? "bg-emerald-500 text-white"
                                           : "bg-muted text-slate-300 hover:bg-muted"
                                       )}>
-                                        {perm[role] && <Check className="w-3 h-3" />}
+                                        {permissions[perm.id]?.[role] && <Check className="w-3 h-3" />}
                                       </div>
                                     </button>
                                   </td>
@@ -1981,7 +1969,7 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                 <div className="w-3 h-3 rounded-full" style={{ backgroundColor: role.color }} />
                 <div>
                   <p className="text-sm font-bold text-foreground">{role.name}</p>
-                  <p className="text-[11px] text-muted-foreground">Baseado em: {role.baseRole === "admin" ? "Administrador" : role.baseRole === "gerente" ? "Gerente" : role.baseRole === "corretor" ? "Corretor" : "Assistente"}</p>
+                  <p className="text-[11px] text-muted-foreground">Baseado em: {ROLE_LABELS[role.baseRole as FunctionalRole] || role.baseRole}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -2018,12 +2006,7 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                   <SettingsSelect
                     value={newRoleBase}
                     onChange={setNewRoleBase}
-                    options={[
-                      { value: "admin", label: "Baseado em: Administrador" },
-                      { value: "gerente", label: "Baseado em: Gerente" },
-                      { value: "corretor", label: "Baseado em: Corretor" },
-                      { value: "assistente", label: "Baseado em: Assistente" },
-                    ]}
+                    options={FUNCTIONAL_ROLES.map(role => ({ value: role, label: `Baseado em: ${ROLE_LABELS[role]}` }))}
                   />
                 </div>
                 <div className="flex items-center gap-2">

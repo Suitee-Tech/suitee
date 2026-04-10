@@ -118,7 +118,21 @@ func (h *AuthHandler) Register(c *gin.Context) {
 
 	tokens, err := h.regService.Register(c.Request.Context(), &req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		if err.Error() == "email already exists" {
+			// Para evitar Enumeração de Usuários (User Enumeration), retornamos uma resposta genérica ou mascaramos
+			response.Error(c, http.StatusBadRequest, "Falha no cadastro. Verifique os dados informados ou tente fazer login.")
+			return
+		}
+		if err.Error() == "password must be at least 8 characters" ||
+			err.Error() == "password must contain at least one uppercase letter" ||
+			err.Error() == "password must contain at least one lowercase letter" ||
+			err.Error() == "password must contain at least one digit" ||
+			err.Error() == "password must contain at least one special character" {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		// TEMPORARY DEBUG: return the actual error string to figure out what's failing
+		response.InternalServerError(c, "Ocorreu um erro interno: " + err.Error())
 		return
 	}
 

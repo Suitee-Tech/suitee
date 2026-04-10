@@ -12,14 +12,15 @@ import (
 "golang.org/x/crypto/bcrypt"
 
 "github.com/oginoino/toca-auth/internal/app"
-"github.com/oginoino/toca-auth/internal/domain/account"
-"github.com/oginoino/toca-auth/internal/domain/auth"
-"github.com/oginoino/toca-auth/internal/domain/company"
-domainevents "github.com/oginoino/toca-auth/internal/domain/events"
-"github.com/oginoino/toca-auth/internal/domain/invitation"
-"github.com/oginoino/toca-auth/internal/infrastructure/session"
-"github.com/oginoino/toca/pkg/events"
-"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca-auth/internal/domain/account"
+	"github.com/oginoino/toca-auth/internal/domain/auth"
+	"github.com/oginoino/toca-auth/internal/domain/company"
+	domainevents "github.com/oginoino/toca-auth/internal/domain/events"
+	"github.com/oginoino/toca-auth/internal/domain/invitation"
+	"github.com/oginoino/toca-auth/internal/infrastructure/session"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 type InvitationService struct {
@@ -117,10 +118,24 @@ return nil, err
 }
 token := hex.EncodeToString(tokenBytes)
 
+role := req.Role
+if role == "" || !pkgAuth.IsValidFunctionalRole(role) {
+	if s.authService.tenantSettingsRepo != nil {
+		defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, companyID)
+		if defRole != "" {
+			role = defRole
+		} else {
+			role = "corretor"
+		}
+	} else {
+		role = "corretor"
+	}
+}
+
 invite := &invitation.Invitation{
 Email:     req.Email,
 CompanyID: companyID,
-Role:      req.Role,
+Role:      role,
 Status:    "pending",
 Token:     token,
 CreatedBy: requestorID,
@@ -374,7 +389,8 @@ name := ""
 if userAcc.Individual != nil {
 name = userAcc.Individual.FullName
 }
-pair, err = s.authService.GenerateTokenPair(userID, cred.Email, name, "", cred.Role, "admin", string(userAcc.Type), "")
+// Do not hardcode "admin". Since context isn't switched, we pass empty strings.
+pair, err = s.authService.GenerateTokenPair(userID, cred.Email, name, "", cred.Role, "", "", string(userAcc.Type), "")
 if err != nil {
 return nil, err
 }
@@ -437,9 +453,31 @@ break
 }
 
 if !isMember {
+functionalRole := invite.Role
+if !pkgAuth.IsValidFunctionalRole(functionalRole) {
+// Fallback if invalid or empty
+if s.authService.tenantSettingsRepo != nil {
+defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, invite.CompanyID)
+if defRole != "" {
+functionalRole = defRole
+} else {
+functionalRole = "corretor"
+}
+} else {
+functionalRole = "corretor"
+}
+}
+
+// Map profile based on functional role
+profile := "member"
+if functionalRole == pkgAuth.FunctionalRoleAdmin {
+profile = "admin"
+}
+
 compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
 AccountID: userID,
-Profile:   invite.Role,
+Profile:   profile,
+FunctionalRole: functionalRole,
 })
 if err := s.accountRepo.Update(ctx, compAcc); err != nil {
 return err

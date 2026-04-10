@@ -27,7 +27,8 @@ type Claims struct {
 	AvatarURL        string   `json:"avatar_url,omitempty"`
 	Role             string   `json:"role"`
 	Permission       string   `json:"permission"`
-	Type             string   `json:"type"` // individual or company
+	FunctionalRole   string   `json:"functional_role"` // NOVO (do CompanyMember)
+	Type             string   `json:"type"`            // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
 	TokenType        string   `json:"token_type,omitempty"`  // "access" or "refresh"
@@ -118,6 +119,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			c.Set("avatar_url", claims.AvatarURL)
 			c.Set("role", claims.Role)
 			c.Set("permission", claims.Permission)
+			c.Set("functional_role", claims.FunctionalRole)
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", claims.TenantID)
 			c.Set("partner_tenant_ids", claims.PartnerTenantIDs)
@@ -136,6 +138,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithAvatarURL(reqCtx, claims.AvatarURL)
 			reqCtx = appCtx.WithUserRole(reqCtx, claims.Role)
 			reqCtx = appCtx.WithUserPermission(reqCtx, claims.Permission)
+			reqCtx = appCtx.WithFunctionalRole(reqCtx, claims.FunctionalRole)
 			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
 			reqCtx = appCtx.WithTenantID(reqCtx, claims.TenantID)
 			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, claims.PartnerTenantIDs)
@@ -224,8 +227,28 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 		}
 		userProfile := userProfileVal.(string)
 
+		functionalRoleVal, _ := c.Get("functional_role")
+		functionalRole := ""
+		if functionalRoleVal != nil {
+			functionalRole = functionalRoleVal.(string)
+		}
+
 		// Hardcoded fallback for owner/admin if they have implicit all access
 		if userProfile == "owner" || userProfile == "admin" {
+			c.Next()
+			return
+		}
+
+		// Empty functional role means they haven't switched context properly or are just logging in
+		if functionalRole == "" {
+			response.Forbidden(c, "permission denied: no functional role assigned")
+			c.Abort()
+			return
+		}
+
+		// If the required permission is empty, it means we only needed to enforce the functional role check
+		// (e.g. just ensuring the user is properly logged in and has a role context, but no specific granular permission)
+		if requiredPermission == "" {
 			c.Next()
 			return
 		}
@@ -244,7 +267,7 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			return
 		}
 
-		if allowed, ok := rolesMap[userProfile]; ok && allowed {
+		if allowed, ok := rolesMap[functionalRole]; ok && allowed {
 			c.Next()
 			return
 		}

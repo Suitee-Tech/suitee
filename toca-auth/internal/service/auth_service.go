@@ -19,22 +19,24 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
+	"github.com/oginoino/toca-auth/internal/repository/mongodb"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
 type AuthService struct {
-	accountRepo       account.Repository
-	credentialRepo    auth.Repository
-	invitationRepo    invitation.Repository
-	passwordResetRepo auth.PasswordResetRepository
-	preferencesRepo   preferences.Repository
-	storage           storage.Service
-	eventBus          events.EventBus
-	config            *app.Config
-	sessionStore      *session.Store
-	blacklist         *session.Blacklist
+	accountRepo        account.Repository
+	credentialRepo     auth.Repository
+	invitationRepo     invitation.Repository
+	passwordResetRepo  auth.PasswordResetRepository
+	preferencesRepo    preferences.Repository
+	tenantSettingsRepo mongodb.TenantSettingsRepository
+	storage            storage.Service
+	eventBus           events.EventBus
+	config             *app.Config
+	sessionStore       *session.Store
+	blacklist          *session.Blacklist
 }
 
 func NewAuthService(
@@ -43,6 +45,7 @@ func NewAuthService(
 	inviteRepo invitation.Repository,
 	pwdResetRepo auth.PasswordResetRepository,
 	prefsRepo preferences.Repository,
+	tenantSettingsRepo mongodb.TenantSettingsRepository,
 	storageService storage.Service,
 	eventBus events.EventBus,
 	cfg *app.Config,
@@ -50,16 +53,17 @@ func NewAuthService(
 	blacklist *session.Blacklist,
 ) *AuthService {
 	return &AuthService{
-		accountRepo:       accRepo,
-		credentialRepo:    credRepo,
-		invitationRepo:    inviteRepo,
-		passwordResetRepo: pwdResetRepo,
-		preferencesRepo:   prefsRepo,
-		storage:           storageService,
-		eventBus:          eventBus,
-		config:            cfg,
-		sessionStore:      sessionStore,
-		blacklist:         blacklist,
+		accountRepo:        accRepo,
+		credentialRepo:     credRepo,
+		invitationRepo:     inviteRepo,
+		passwordResetRepo:  pwdResetRepo,
+		preferencesRepo:    prefsRepo,
+		tenantSettingsRepo: tenantSettingsRepo,
+		storage:            storageService,
+		eventBus:           eventBus,
+		config:             cfg,
+		sessionStore:       sessionStore,
+		blacklist:          blacklist,
 	}
 }
 
@@ -97,7 +101,8 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	} else if acc.Company != nil {
 		name = acc.Company.Name
 	}
-	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
+	// Pass empty string for permission and functionalRole since context is not switched yet
+	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, avatarURL, cred.Role, "", "", string(acc.Type), "")
 }
 
 // generateJTI creates a random JWT ID.
@@ -110,7 +115,7 @@ func generateJTI() (string, error) {
 }
 
 // GenerateTokenPairWithSession creates an access/refresh token pair backed by a server-side session.
-func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountID, email, name, avatarURL, role, permission, accType, tenantID, deviceInfo, ip string) (*auth.TokenPair, string, error) {
+func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountID, email, name, avatarURL, role, permission, functionalRole, accType, tenantID, deviceInfo, ip string) (*auth.TokenPair, string, error) {
 	now := time.Now()
 	accessExp := s.config.JWT.AccessTokenExpiration
 	refreshExp := s.config.JWT.RefreshTokenExpiration
@@ -172,6 +177,7 @@ func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountI
 		AvatarURL:  avatarURL,
 		Role:       role,
 		Permission: permission,
+		FunctionalRole: functionalRole,
 		Type:       accType,
 		TenantID:   tenantID,
 		TokenType:  auth.TokenTypeAccess,
@@ -198,6 +204,7 @@ func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountI
 		Email:      email,
 		Role:       role,
 		Permission: permission,
+		FunctionalRole: functionalRole,
 		Type:       accType,
 		TenantID:   tenantID,
 		TokenType:  auth.TokenTypeRefresh,
@@ -218,8 +225,8 @@ func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountI
 }
 
 // GenerateTokenPair is the legacy-compatible wrapper that creates tokens with sessions when Redis is available.
-func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, permission, accType, tenantID string) (*auth.TokenPair, error) {
-	pair, _, err := s.GenerateTokenPairWithSession(context.Background(), accountID, email, name, avatarURL, role, permission, accType, tenantID, "", "")
+func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, permission, functionalRole, accType, tenantID string) (*auth.TokenPair, error) {
+	pair, _, err := s.GenerateTokenPairWithSession(context.Background(), accountID, email, name, avatarURL, role, permission, functionalRole, accType, tenantID, "", "")
 	return pair, err
 }
 
@@ -319,6 +326,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 		AvatarURL:  claims.AvatarURL,
 		Role:       claims.Role,
 		Permission: claims.Permission,
+		FunctionalRole: claims.FunctionalRole,
 		Type:       claims.Type,
 		TenantID:   claims.TenantID,
 		TokenType:  auth.TokenTypeAccess,
@@ -338,6 +346,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 		Email:      claims.Email,
 		Role:       claims.Role,
 		Permission: claims.Permission,
+		FunctionalRole: claims.FunctionalRole,
 		Type:       claims.Type,
 		TenantID:   claims.TenantID,
 		TokenType:  auth.TokenTypeRefresh,
@@ -403,10 +412,43 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 	// 4. Generate Token with TenantID
 	// Get role in the specific company
 	permission := "member" // default
-	for _, member := range companyAcc.Company.Members {
+	functionalRole := ""
+	memberIndex := -1
+	for i, member := range companyAcc.Company.Members {
 		if member.AccountID == userID {
 			permission = member.Profile
+			functionalRole = member.FunctionalRole
+			memberIndex = i
 			break
+		}
+	}
+
+	// Immediate upgrade if user is owner
+	if permission == "owner" && functionalRole != "admin" {
+		functionalRole = "admin"
+		if memberIndex != -1 {
+			companyAcc.Company.Members[memberIndex].FunctionalRole = "admin"
+			_ = s.accountRepo.Update(ctx, companyAcc)
+		}
+	}
+
+	// Lazy migration: if FunctionalRole is empty, fetch default and save it
+	if functionalRole == "" {
+		if s.tenantSettingsRepo != nil {
+			defRole, err := s.tenantSettingsRepo.GetDefaultRole(ctx, companyID)
+			if err != nil || defRole == "" {
+				functionalRole = "corretor" // fallback
+			} else {
+				functionalRole = defRole
+			}
+		} else {
+			functionalRole = "corretor" // fallback
+		}
+
+		if memberIndex != -1 {
+			companyAcc.Company.Members[memberIndex].FunctionalRole = functionalRole
+			// Save the updated company member
+			_ = s.accountRepo.Update(ctx, companyAcc)
 		}
 	}
 
@@ -416,7 +458,7 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 		name = userAcc.Individual.FullName
 		avatarURL = userAcc.Individual.AvatarURL
 	}
-	return s.GenerateTokenPair(userID, cred.Email, name, avatarURL, cred.Role, permission, string(userAcc.Type), companyID)
+	return s.GenerateTokenPair(userID, cred.Email, name, avatarURL, cred.Role, permission, functionalRole, string(userAcc.Type), companyID)
 }
 
 // UpdateProfile updates the individual user profile

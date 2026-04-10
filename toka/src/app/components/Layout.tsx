@@ -44,6 +44,7 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/t
 import { Button } from "./ui/button";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 export const getMediaUrl = (url: string | null | undefined) => {
  if (!url) return "";
@@ -61,7 +62,7 @@ export const getMediaUrl = (url: string | null | undefined) => {
  return url;
 };
 
-const navGroups = [
+const navGroups: { title: string; permission?: string; items: { icon: any; label: string; to: string; permission?: string }[] }[] = [
  {
  title: "",
  items: [
@@ -70,50 +71,56 @@ const navGroups = [
  },
  {
  title: "CRM & Relacionamento",
+ permission: "module:crm",
  items: [
- { icon: Users, label: "Leads (CRM)", to: "/leads" },
- { icon: Shuffle, label: "Roleta de Leads", to: "/roleta" },
+ { icon: Users, label: "Leads (CRM)", to: "/leads", permission: "leads:read" },
+ { icon: Shuffle, label: "Roleta de Leads", to: "/roleta", permission: "leads:configure_roulette" },
  { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
  { icon: CalendarDays, label: "Agenda", to: "/agenda" },
  ]
  },
  {
  title: "Portfólio & Negócios",
+ permission: "module:portfolio",
  items: [
- { icon: Building2, label: "Imóveis", to: "/imoveis" },
- { icon: FileCheck, label: "Esteira Digital", to: "/esteira" },
- { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato" },
- { icon: FileText, label: "Documentos", to: "/documentos" },
+ { icon: Building2, label: "Imóveis", to: "/imoveis", permission: "properties:read" },
+ { icon: FileCheck, label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
+ { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },
+ { icon: FileText, label: "Documentos", to: "/documentos", permission: "documents:read" },
  ]
  },
  {
  title: "Gestão de Locação",
+ permission: "module:rentals",
  items: [
- { icon: Key, label: "Locação", to: "/locacao" },
- { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao" },
+ { icon: Key, label: "Locação", to: "/locacao", permission: "rentals:read" },
+ { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao", permission: "rentals:inspect" },
  ]
  },
  {
  title: "Financeiro",
+ permission: "module:finance",
  items: [
- { icon: Wallet, label: "Financeiro", to: "/financeiro" },
- { icon: Receipt, label: "Fiscal", to: "/fiscal" },
- { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia" },
+ { icon: Wallet, label: "Financeiro", to: "/financeiro", permission: "finance:read" },
+ { icon: Receipt, label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
+ { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia", permission: "charges:read" },
  ]
  },
  {
  title: "Inteligência & Expansão",
+ permission: "module:intelligence",
  items: [
- { icon: FileBarChart, label: "Relatórios", to: "/relatorios" },
+ { icon: FileBarChart, label: "Relatórios", to: "/relatorios", permission: "reports:read" },
  { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
  ]
  },
  {
  title: "Administração",
+ permission: "module:admin",
  items: [
- { icon: Building2, label: "Empresas", to: "/empresas" },
+ { icon: Building2, label: "Empresas", to: "/empresas", permission: "company:read_members" },
  { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura" },
- { icon: History, label: "Audit Trail", to: "/audit-trail" },
+ { icon: History, label: "Audit Trail", to: "/audit-trail", permission: "system:view_audit_trail" },
  { icon: Settings, label: "Configurações", to: "/configuracoes" },
  ]
  }
@@ -126,6 +133,7 @@ export function Layout() {
  const { theme, resolvedMode } = useTheme();
  const { user, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
+ const { can } = usePermissionsContext();
 
  // Sidebar expansion is driven by theme sidebarStyle
  const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
@@ -150,6 +158,35 @@ export function Layout() {
       setIsAIPanelOpen(false);
     }
   };
+
+ const filteredNavGroups = navGroups.map(group => {
+   // Se o usuário for owner/admin, ele vê tudo.
+   if (user?.permission === 'owner' || user?.permission === 'admin' || (user as any)?.functional_role === 'admin') {
+     return group;
+   }
+
+   // Se o usuário NÃO for admin, checar a permissão de grupo (module:*).
+   // Se ele não tiver permissão para o grupo E NÃO tiver nenhuma permissão filha, retorna vazio
+   let hasModulePermission = false;
+   if (group.permission) {
+     hasModulePermission = can(group.permission);
+   } else {
+     hasModulePermission = true; // Se o grupo não tiver permissão definida, é liberado
+   }
+
+   if (!hasModulePermission) {
+      return { ...group, items: [] };
+   }
+
+   return {
+     ...group,
+     items: group.items.filter(item => {
+       // Itens sem permissão específica (ex: Mensagens, Agenda) aparecem se o módulo estiver liberado
+       if (!item.permission) return true;
+       return can(item.permission);
+     })
+   };
+ }).filter(group => group.items.length > 0);
 
  return (
  <div className={clsx(
@@ -208,7 +245,7 @@ export function Layout() {
  "flex-1 py-6 space-y-6 overflow-y-auto overflow-x-hidden scrollbar-none",
  isMinimal ? "px-2" : "px-3"
  )}>
- {navGroups.map((group, index) => (
+ {filteredNavGroups.map((group, index) => (
  <div key={index} className="flex flex-col space-y-1">
  {group.title && (
  <div className={clsx(
@@ -219,7 +256,8 @@ export function Layout() {
  {group.title}
  </div>
  )}
- {group.items.map((item) => (
+ {group.items.map((item) => {
+   return (
   <NavLink
     key={item.to}
     to={item.to}
@@ -245,7 +283,7 @@ export function Layout() {
  {item.label}
  </span>
  </NavLink>
- ))}
+ )})}
  </div>
  ))}
  </nav>

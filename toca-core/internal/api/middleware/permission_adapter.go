@@ -23,11 +23,17 @@ func (a *PermissionAdapter) GetRolesMap(ctx context.Context, tenantID, requiredP
 	if err != nil {
 		return nil, err
 	}
-	if rolePerms == nil {
-		return nil, nil
+	if rolePerms != nil {
+		for _, p := range rolePerms.Permissions {
+			if p.ID == requiredPermission {
+				return p.Roles, nil
+			}
+		}
 	}
 
-	for _, p := range rolePerms.Permissions {
+	// Fallback to default matrix if not found
+	defaults := settings.BuildDefaultMatrix()
+	for _, p := range defaults {
 		if p.ID == requiredPermission {
 			return p.Roles, nil
 		}

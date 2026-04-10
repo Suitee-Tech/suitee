@@ -269,6 +269,8 @@ func main() {
 	r.Any("/api/v1/partnerships/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/company-settings", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/company-settings/*path", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/me/permissions", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/me/permissions/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/health", reverseProxy(coreServiceURL))
 	// Add other Core resources here if any
 

@@ -86,7 +86,7 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 			Type:     req.Type,
 			IsActive: true,
 			OwnerID:  userID,
-			Members:  []company.CompanyMember{{AccountID: userID, Profile: "owner"}},
+			Members:  []company.CompanyMember{{AccountID: userID, Profile: "owner", FunctionalRole: "admin"}},
 		},
 	}
 
