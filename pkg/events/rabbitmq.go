@@ -54,7 +54,8 @@ func NewRabbitMQEventBus(uri string, db *mongo.Database) (*RabbitMQEventBus, err
 	}
 
 	if err := bus.connect(); err != nil {
-		return nil, err
+		log.Printf("Warning: failed to connect to RabbitMQ initially: %v. Will retry in background.", err)
+		// We do not return nil here so the app can start without RabbitMQ and retry later
 	}
 
 	// Start reconnect monitor
@@ -208,6 +209,10 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if b.channel == nil {
+		return fmt.Errorf("rabbitmq channel not initialized")
+	}
+
 	body, err := json.Marshal(event.Payload())
 	if err != nil {
 		return fmt.Errorf("failed to marshal event payload: %w", err)
@@ -265,21 +270,29 @@ func (b *RabbitMQEventBus) SubscribeWithQueue(queueName string, eventName string
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if err := b.setupSubscription(queueName, eventName, handler); err != nil {
-		return err
-	}
-
-	// Store subscription for reconnect
+	// Always store subscription for reconnect/lazy connect
 	b.subscriptions = append(b.subscriptions, subscription{
 		queueName: queueName,
 		eventName: eventName,
 		handler:   handler,
 	})
 
+	if err := b.setupSubscription(queueName, eventName, handler); err != nil {
+		if b.channel == nil {
+			log.Printf("RabbitMQ not connected yet, subscription to %s saved for later", eventName)
+			return nil
+		}
+		return err
+	}
+
 	return nil
 }
 
 func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string, handler EventHandler) error {
+	if b.channel == nil {
+		return fmt.Errorf("rabbitmq channel not initialized")
+	}
+
 	dlqName := queueName + ".dlq"
 	if queueName == "" {
 		dlqName = eventName + ".dlq"
