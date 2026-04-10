@@ -271,12 +271,32 @@ func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID st
 			roleMembers[role] = append(roleMembers[role], m.AccountID)
 		}
 
+		// Fetch user details efficiently
+		userDetails := make(map[string]struct {
+			Name      string
+			AvatarURL string
+		})
+		
+		for _, m := range compAcc.Company.Members {
+			if acc, err := s.accountRepo.GetByID(ctx, m.AccountID); err == nil && acc != nil && acc.Individual != nil {
+				userDetails[m.AccountID] = struct {
+					Name      string
+					AvatarURL string
+				}{
+					Name:      acc.Individual.FullName,
+					AvatarURL: acc.Individual.AvatarURL,
+				}
+			}
+		}
+
 		for _, g := range groups {
 			g.Members = []group.GroupMember{}
 			for _, accID := range roleMembers[g.RoleID] {
 				g.Members = append(g.Members, group.GroupMember{
 					AccountID: accID,
 					AddedAt:   time.Now(),
+					Name:      userDetails[accID].Name,
+					AvatarURL: userDetails[accID].AvatarURL,
 				})
 			}
 		}
