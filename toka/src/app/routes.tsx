@@ -33,6 +33,8 @@ import { ForgotPassword } from "./pages/ForgotPassword";
 import { ResetPassword } from "./pages/ResetPassword";
 import { AcceptInvite } from "./pages/AcceptInvite";
 import { Notifications } from "./pages/Notifications";
+import AccessDenied from "./pages/AccessDenied";
+import { RequirePermission } from "./components/RequirePermission";
 
 const routeError = <RouteErrorFallback />;
 
@@ -53,29 +55,30 @@ export const router = createBrowserRouter([
  Component: Layout,
  children: [
  { index: true, Component: Dashboard, errorElement: routeError },
- { path: "leads", Component: Leads, errorElement: routeError },
- { path: "leads/:id", Component: LeadDetails, errorElement: routeError },
- { path: "roleta", Component: LeadRoulette, errorElement: routeError },
- { path: "imoveis", Component: Properties, errorElement: routeError },
- { path: "imoveis/:id", Component: PropertyDetails, errorElement: routeError },
- { path: "contratos/:id", Component: ContractDetails, errorElement: routeError },
- { path: "modelos-contrato", Component: ContractTemplates, errorElement: routeError },
- { path: "documentos", Component: Documents, errorElement: routeError },
- { path: "esteira", Component: Esteira, errorElement: routeError },
- { path: "financeiro", Component: Finance, errorElement: routeError },
- { path: "inadimplencia", Component: Inadimplencia, errorElement: routeError },
- { path: "fiscal", Component: FiscalReports, errorElement: routeError },
- { path: "relatorios", Component: Reports, errorElement: routeError },
- { path: "locacao", Component: Rentals, errorElement: routeError },
- { path: "manutencao", Component: Maintenance, errorElement: routeError },
+ { path: "leads", element: <RequirePermission permission="leads:read"><Leads /></RequirePermission>, errorElement: routeError },
+ { path: "leads/:id", element: <RequirePermission permission="leads:read"><LeadDetails /></RequirePermission>, errorElement: routeError },
+ { path: "roleta", element: <RequirePermission permission="leads:configure_roulette"><LeadRoulette /></RequirePermission>, errorElement: routeError },
+ { path: "imoveis", element: <RequirePermission permission="properties:read"><Properties /></RequirePermission>, errorElement: routeError },
+ { path: "imoveis/:id", element: <RequirePermission permission="properties:read"><PropertyDetails /></RequirePermission>, errorElement: routeError },
+ { path: "contratos/:id", element: <RequirePermission permission="contracts:read"><ContractDetails /></RequirePermission>, errorElement: routeError },
+ { path: "modelos-contrato", element: <RequirePermission permission="templates:read"><ContractTemplates /></RequirePermission>, errorElement: routeError },
+ { path: "documentos", element: <RequirePermission permission="documents:read"><Documents /></RequirePermission>, errorElement: routeError },
+ { path: "esteira", element: <RequirePermission permission="deals:read"><Esteira /></RequirePermission>, errorElement: routeError },
+ { path: "financeiro", element: <RequirePermission permission="finance:read"><Finance /></RequirePermission>, errorElement: routeError },
+ { path: "inadimplencia", element: <RequirePermission permission="charges:read"><Inadimplencia /></RequirePermission>, errorElement: routeError },
+ { path: "fiscal", element: <RequirePermission permission="fiscal:read"><FiscalReports /></RequirePermission>, errorElement: routeError },
+ { path: "relatorios", element: <RequirePermission permission="reports:read"><Reports /></RequirePermission>, errorElement: routeError },
+ { path: "locacao", element: <RequirePermission permission="rentals:read"><Rentals /></RequirePermission>, errorElement: routeError },
+ { path: "manutencao", element: <RequirePermission permission="rentals:inspect"><Maintenance /></RequirePermission>, errorElement: routeError },
  { path: "parceiros", Component: Partners, errorElement: routeError },
  { path: "mensagens", Component: Messages, errorElement: routeError },
  { path: "agenda", Component: Calendar, errorElement: routeError },
  { path: "assinatura", Component: Subscription, errorElement: routeError },
- { path: "audit-trail", Component: AuditTrail, errorElement: routeError },
- { path: "empresas", Component: Empresas, errorElement: routeError },
+ { path: "audit-trail", element: <RequirePermission permission="system:view_audit_trail"><AuditTrail /></RequirePermission>, errorElement: routeError },
+ { path: "empresas", element: <RequirePermission permission="company:read_members"><Empresas /></RequirePermission>, errorElement: routeError },
  { path: "configuracoes", Component: Settings, errorElement: routeError },
  { path: "notificacoes", Component: Notifications, errorElement: routeError },
+ { path: "access-denied", Component: AccessDenied, errorElement: routeError },
  { path: "*", Component: () => <div className="p-8 text-center text-muted-foreground dark:text-muted-foreground">Pagina em construcao...</div> },
  ],
  },

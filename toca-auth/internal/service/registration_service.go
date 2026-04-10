@@ -122,19 +122,27 @@ return nil, err
 }
 
 // 5. Generate Tokens
-name := ""
-avatarURL := ""
-if acc.Individual != nil {
-name = acc.Individual.FullName
-avatarURL = acc.Individual.AvatarURL
-} else if acc.Company != nil {
-name = acc.Company.Name
-}
+	name := ""
+	avatarURL := ""
+	if acc.Individual != nil {
+		name = acc.Individual.FullName
+		avatarURL = acc.Individual.AvatarURL
+	} else if acc.Company != nil {
+		name = acc.Company.Name
+	}
 
-pair, err := s.authService.GenerateTokenPair(acc.ID, cred.Email, name, avatarURL, cred.Role, "admin", string(acc.Type), "")
-if err != nil {
-return nil, err
-}
+	// Give the company creator the admin profile and admin functional role immediately
+	initialPermission := ""
+	initialFunctionalRole := ""
+	if acc.Type == "company" {
+		initialPermission = "admin"
+		initialFunctionalRole = "admin"
+	}
+
+	pair, err := s.authService.GenerateTokenPair(acc.ID, cred.Email, name, avatarURL, cred.Role, initialPermission, initialFunctionalRole, string(acc.Type), "")
+	if err != nil {
+		return nil, err
+	}
 
 // Publish event if eventBus is configured
 if s.eventBus != nil && acc.Individual != nil {
