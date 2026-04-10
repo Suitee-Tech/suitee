@@ -14,6 +14,7 @@ BASE_HTML = """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Suitee Notificação</title>
   <!--[if mso]>
   <style type="text/css">
@@ -31,7 +32,7 @@ BASE_HTML = """<!DOCTYPE html>
     @media screen and (max-width: 600px) {
       .content-pad { padding: 32px 24px !important; }
       .container { width: 100% !important; }
-      .btn { width: 100% !important; text-align: center !important; }
+      .btn { display: block !important; width: 100% !important; box-sizing: border-box !important; text-align: center !important; }
     }
   </style>
 </head>
@@ -54,12 +55,18 @@ BASE_HTML = """<!DOCTYPE html>
                       {{TITLE}}
                     </h1>
                     {{BODY_CONTENT}}
-                    <table role="presentation" style="margin: 0 0 32px 0;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 32px 0;">
                       <tr>
-                        <td align="center" style="border-radius: 8px; background-color: #1C905B;">
-                          <a class="btn" href="{{ACTION_URL}}" target="_blank" style="display: inline-block; padding: 14px 28px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px; background-color: #1C905B; border: 1px solid #1C905B;">
-                            {{ACTION_TEXT}}
-                          </a>
+                        <td align="center">
+                          <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse: separate; width: auto;">
+                            <tr>
+                              <td align="center" bgcolor="#1C905B" style="border-radius: 8px;">
+                                <a class="btn" href="{{ACTION_URL}}" target="_blank" style="display: block; box-sizing: border-box; max-width: 100%; padding: 14px 28px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px; background-color: #1C905B; border: 1px solid #1C905B; mso-padding-alt: 14px 28px; white-space: normal; word-break: break-word;">
+                                  {{ACTION_TEXT}}
+                                </a>
+                              </td>
+                            </tr>
+                          </table>
                         </td>
                       </tr>
                     </table>
