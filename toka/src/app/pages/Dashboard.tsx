@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { useCRM } from "../context/CRMContext";
 import { useAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useEffect, useState } from "react";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
@@ -33,9 +34,10 @@ export function Dashboard() {
  const navigate = useNavigate();
  const { leads, deals, appointments, properties } = useCRM();
  const { user, companies, isLoading } = useAuth();
- const { focusMode } = useFocusMode();
+  const { focusMode } = useFocusMode();
+  const { can } = usePermissionsContext();
 
- const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
+  const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
  const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
  const [commissionValue, setCommissionValue] = useState(0);
 
@@ -56,12 +58,14 @@ export function Dashboard() {
  });
  }).catch(console.error);
 
- commissionService.list().then(res => {
- const total = (res.data || []).reduce((sum, c) => sum + c.amount, 0);
- setCommissionValue(total);
- }).catch(() => setCommissionValue(0));
+      if (can('finance:read')) {
+        commissionService.list().then(res => {
+          const total = (res.data || []).reduce((sum, c) => sum + c.amount, 0);
+          setCommissionValue(total);
+        }).catch(() => setCommissionValue(0));
+      }
 
- // Se for corretor, busca performance individual
+      // Se for corretor, busca performance individual
  if (user?.permission === 'corretor' || user?.permission === 'broker') {
  brokerService.getPerformance(user.id).then(response => {
  if (response.data) {
