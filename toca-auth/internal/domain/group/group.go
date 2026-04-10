@@ -24,6 +24,8 @@ type GroupMember struct {
 	AccountID string    `bson:"account_id" json:"account_id"`
 	AddedAt   time.Time `bson:"added_at" json:"added_at"`
 	AddedBy   string    `bson:"added_by" json:"added_by"`
+	Name      string    `bson:"-" json:"name"`
+	AvatarURL string    `bson:"-" json:"avatar_url"`
 }
 
 func (g *Group) Validate() error {
