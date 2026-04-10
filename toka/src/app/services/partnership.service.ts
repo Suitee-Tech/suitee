@@ -1,4 +1,4 @@
-import api, { unwrapApiData } from '../../lib/axios';
+import api, { unwrapApiData } from './api';
 
 export type PartnershipType = 'franchise' | 'partner';
 export type PartnershipStatus = 'active' | 'pending' | 'inactive';

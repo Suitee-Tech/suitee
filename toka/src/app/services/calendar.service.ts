@@ -1,4 +1,4 @@
-import api from '../../lib/axios';
+import api from './api';
 
 /** Shape returned by the backend (snake_case) */
 interface ApiAppointmentRaw {

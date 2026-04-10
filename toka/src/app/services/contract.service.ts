@@ -1,4 +1,4 @@
-import api, { unwrapApiData } from '../../lib/axios';
+import api, { unwrapApiData } from './api';
 import { Contract, CreateContractRequest, SignContractRequest } from '../types';
 
 export const contractService = {

@@ -22,7 +22,7 @@ import { useState, useEffect } from "react";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
 import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } from "../services/document.service";
-import { unwrapApiData } from "../../lib/axios";
+import { unwrapApiData } from "../services/api";
 import { Contract, ContractStatus } from "../types";
 import { toast } from "sonner";
 
