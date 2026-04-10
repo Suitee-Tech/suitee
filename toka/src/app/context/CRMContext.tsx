@@ -1165,7 +1165,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  // Fetch roulette config on auth
   useEffect(() => {
-    if (isAuthenticated && can('leads:read')) {
+    if (isAuthenticated && can('leads:configure_roulette')) {
       fetchRouletteConfig();
     }
   }, [isAuthenticated, can]);
