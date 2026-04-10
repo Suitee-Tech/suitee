@@ -18,6 +18,9 @@ import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 
+import { Can } from "../../lib/permissions/Can";
+import { useCan } from "../../lib/permissions/usePermission";
+
 type ViewMode = "board" | "list";
 
 export function Leads() {
@@ -124,6 +127,7 @@ export function Leads() {
 
  <div className="h-6 w-px bg-slate-300 hidden sm:block"></div>
 
+ <Can permission="leads:import_export">
  <button
  onClick={handleExportCSV}
  className="hidden sm:flex items-center justify-center p-2 text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors"
@@ -131,6 +135,8 @@ export function Leads() {
  >
  <Download className="w-4 h-4" />
  </button>
+ </Can>
+ <Can permission="leads:write">
  <button
  onClick={() => setIsNewLeadModalOpen(true)}
  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
@@ -138,6 +144,8 @@ export function Leads() {
  <Plus className="w-4 h-4" />
  Novo Lead
  </button>
+ </Can>
+ <Can permission="leads:configure_roulette">
  <button
  onClick={() => setIsRouletteModalOpen(true)}
  className="flex items-center justify-center p-2 text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors"
@@ -145,6 +153,7 @@ export function Leads() {
  >
  <Settings className="w-4 h-4" />
  </button>
+ </Can>
  </div>
  </div>
 
@@ -210,6 +219,7 @@ export function Leads() {
  title="Sua base de leads está vazia"
  message="Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas."
  action={
+ <Can permission="leads:write">
  <button
  onClick={() => setIsNewLeadModalOpen(true)}
  className="text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
@@ -217,6 +227,7 @@ export function Leads() {
  <Plus className="w-4 h-4" />
  Adicionar Novo Lead
  </button>
+ </Can>
  }
  />
  </div>

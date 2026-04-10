@@ -43,6 +43,8 @@ import { PropertyModal } from "../components/PropertyModal";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
 
+import { Can } from "../../lib/permissions/Can";
+
 export function Properties() {
  const { properties } = useCRM();
  const [activeTab, setActiveTab] = useState<string>('Todos');
@@ -130,6 +132,7 @@ export function Properties() {
  </button>
  </div>
 
+ <Can permission="properties:write">
  <Button
  onClick={() => setIsModalOpen(true)}
  className="w-full sm:w-auto"
@@ -137,6 +140,7 @@ export function Properties() {
  <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Novo Cadastro</span>
  </Button>
+ </Can>
  </div>
  </div>
 

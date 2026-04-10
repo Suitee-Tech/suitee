@@ -45,6 +45,7 @@ import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useFocusMode } from "../context/FocusModeContext";
+import { Can } from "../../lib/permissions/Can";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
  let bg = "bg-muted";
@@ -1418,7 +1419,8 @@ export function Finance() {
  <p className="text-sm text-muted-foreground mt-1">Visão geral do faturamento, incluindo cobranças de manutenções</p>
  </div>
  <div className="flex flex-wrap items-center gap-3">
- <button
+            <Can permission="finance:export">
+              <button
  onClick={() => setExportConfig({
  title: "Relatorio de Cobrancas e Transacoes",
  subtitle: "Modulo Financeiro - suitee",
@@ -1453,27 +1455,32 @@ export function Finance() {
  ];
  },
  })}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
- >
- <Download className="w-4 h-4" /> Exportar
- </button>
- <button
- onClick={() => { setAuditEntityId('__all__'); setAuditEntityLabel('Todas as Transacoes'); }}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
- >
- <History className="w-4 h-4" /> Historico
- </button>
- <button className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm">
- <Settings className="w-4 h-4" /> Régua
- </button>
- <button
- onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
- className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
- >
- <Plus className="w-4 h-4" /> Nova Cobrança
- </button>
- </div>
- </div>
+                className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
+              >
+                <Download className="w-4 h-4" /> Exportar
+              </button>
+            </Can>
+            <Can permission="system:view_audit_trail">
+              <button
+                onClick={() => { setAuditEntityId('__all__'); setAuditEntityLabel('Todas as Transacoes'); }}
+                className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
+              >
+                <History className="w-4 h-4" /> Historico
+              </button>
+            </Can>
+            <button className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm">
+              <Settings className="w-4 h-4" /> Régua
+            </button>
+            <Can permission="finance:write">
+              <button
+                onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
+                className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
+              >
+                <Plus className="w-4 h-4" /> Nova Cobrança
+              </button>
+            </Can>
+          </div>
+        </div>
  </motion.div>
  )}
  </AnimatePresence>

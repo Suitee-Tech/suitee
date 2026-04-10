@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -146,7 +147,14 @@ func (s *SettingsService) GetPermissions(ctx context.Context, tenantID string) (
 		return nil, err
 	}
 	if result == nil {
-		return &settings.RolePermissions{TenantID: tenantID}, nil
+		return &settings.RolePermissions{
+			TenantID:    tenantID,
+			DefaultRole: "corretor",
+			Permissions: settings.BuildDefaultMatrix(),
+		}, nil
+	}
+	if result.DefaultRole == "" {
+		result.DefaultRole = "corretor"
 	}
 	return result, nil
 }
@@ -156,7 +164,74 @@ func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string
 	if idStr, ok := req.ID.(string); ok && idStr == "" {
 		req.ID = nil
 	}
+	if !auth.IsValidFunctionalRole(req.DefaultRole) {
+		return errors.New("invalid default role")
+	}
+
+	// Validate permissions against catalog
+	validPerms := make([]settings.Permission, 0)
+	for _, p := range req.Permissions {
+		isValid := false
+		for _, catPerm := range auth.PermissionCatalog {
+			if p.ID == catPerm.ID {
+				isValid = true
+				break
+			}
+		}
+		if isValid {
+			validPerms = append(validPerms, p)
+		}
+	}
+	req.Permissions = validPerms
+
 	return s.permissionsRepo.Upsert(ctx, req)
+}
+
+func (s *SettingsService) GetDefaultRole(ctx context.Context, tenantID string) (string, error) {
+	result, err := s.permissionsRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return "corretor", err
+	}
+	if result == nil || result.DefaultRole == "" {
+		return "corretor", nil
+	}
+	return result.DefaultRole, nil
+}
+
+func (s *SettingsService) GetEffectivePermissions(ctx context.Context, tenantID, functionalRole string) ([]string, error) {
+	var allowedIDs []string
+	if functionalRole == auth.FunctionalRoleAdmin {
+		for _, p := range auth.PermissionCatalog {
+			allowedIDs = append(allowedIDs, p.ID)
+		}
+		return allowedIDs, nil
+	}
+
+	result, err := s.permissionsRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	tenantPerms := make(map[string]settings.Permission)
+	if result != nil {
+		for _, p := range result.Permissions {
+			tenantPerms[p.ID] = p
+		}
+	}
+
+	for _, p := range auth.PermissionCatalog {
+		if tp, ok := tenantPerms[p.ID]; ok {
+			if tp.Roles[functionalRole] {
+				allowedIDs = append(allowedIDs, p.ID)
+			}
+		} else {
+			if p.DefaultRoles[functionalRole] {
+				allowedIDs = append(allowedIDs, p.ID)
+			}
+		}
+	}
+
+	return allowedIDs, nil
 }
 
 // Notifications

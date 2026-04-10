@@ -30,6 +30,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { EmptyState } from "../components/ui/EmptyState";
 
+import { Can } from "../../lib/permissions/Can";
+
 const getStatusColor = (status: PropertyStatus) => {
  switch (status) {
  case 'Em Captação': return 'bg-purple-500/90 text-white';
@@ -149,12 +151,14 @@ export function PropertyDetails() {
  <button className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors border border-transparent">
  <Share className="w-5 h-5" />
  </button>
+ <Can permission="properties:write">
  <button
  onClick={() => setIsEditing(true)}
  className="ml-2 flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors shadow-sm"
  >
  Editar Imóvel
  </button>
+ </Can>
  </>
  )}
  </div>

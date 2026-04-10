@@ -62,7 +62,7 @@ export interface Permission {
  id: string;
  label: string;
  module: string;
- roles: Record<string, boolean>;
+ roles: Record<string, boolean>; // Keys will be FunctionalRole
 }
 
 export interface CustomRole {
@@ -75,6 +75,7 @@ export interface CustomRole {
 export interface RolePermissions {
  id?: string;
  tenant_id: string;
+ defaultRole: string;
  permissions: Permission[];
  customRoles: CustomRole[];
 }
@@ -217,6 +218,11 @@ export const settingsService = {
 
  updatePermissions: async (data: Partial<RolePermissions>): Promise<void> => {
  await api.put('/company-settings/permissions', data);
+ },
+
+ getMyPermissions: async (): Promise<{ functional_role: string; profile: string; permissions: string[] }> => {
+ const response = await api.get('/me/permissions');
+ return unwrapApiData(response);
  },
 
  // Notifications
