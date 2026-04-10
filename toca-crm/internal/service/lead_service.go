@@ -280,6 +280,9 @@ func (s *LeadService) SimulateRoulette(ctx context.Context, tenantID string, sta
 		if !ok || b == nil || !b.Active {
 			return false
 		}
+		if b.Role != "corretor" && b.Role != "gestor" && b.Role != "gerente" && b.Role != "admin" && b.Role != "owner" {
+			return false
+		}
 		if cfg.AutoCapLimit && b.MaxActiveLeads > 0 && loads[brokerID] >= b.MaxActiveLeads {
 			return false
 		}
@@ -429,6 +432,10 @@ func (s *LeadService) pickBroker(ctx context.Context, tenantID string, cfg *lead
 		}
 		b, ok := brokerMap[brokerID]
 		if !ok || b == nil {
+			return false
+		}
+		// Block distribution if the user's role is no longer a valid broker role
+		if b.Role != "corretor" && b.Role != "gestor" && b.Role != "gerente" && b.Role != "admin" && b.Role != "owner" {
 			return false
 		}
 		// Observação: b.Active pode estar ausente em bases legadas/seeds (default false no decode do Go).
