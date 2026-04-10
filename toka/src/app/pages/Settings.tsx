@@ -764,6 +764,10 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
+  const { can } = usePermissionsContext();
+
+  const canManageGroups = user?.permission === 'owner' || user?.permission === 'admin' || can("company:manage_groups");
+  const canManageGroupMembers = user?.permission === 'owner' || user?.permission === 'admin' || can("company:manage_group_members");
 
   useEffect(() => {
     settingsService.getPermissions().then(apiSettings => {
@@ -781,6 +785,9 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   const [editingGroup, setEditingGroup] = useState<any>(null);
   const [groupName, setGroupName] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
+  const [showMoveModal, setShowMoveModal] = useState(false);
+  const [movingMemberId, setMovingMemberId] = useState<string | null>(null);
+  const [targetGroupId, setTargetGroupId] = useState("");
 
   const loadGroups = async () => {
     const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
@@ -791,6 +798,23 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       } catch (err) {
         console.error("Failed to load groups", err);
       }
+    }
+  };
+
+  const handleMoveMember = async () => {
+    if (!movingMemberId || !targetGroupId) return;
+    const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+    if (!currentCompany) return;
+    try {
+      await settingsService.moveMember(currentCompany.id, "dummy", movingMemberId, targetGroupId);
+      toast.success("Membro movido com sucesso!");
+      setShowMoveModal(false);
+      setMovingMemberId(null);
+      setTargetGroupId("");
+      loadGroups();
+      loadInvitations();
+    } catch (error: any) {
+      toast.error(error.message || "Erro ao mover membro");
     }
   };
 
@@ -1393,6 +1417,15 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right flex justify-end gap-1">
+                      {member.profile !== 'owner' && member.profile !== 'admin' && canManageGroupMembers && (
+                        <button 
+                          onClick={() => { setMovingMemberId(member.account_id); setShowMoveModal(true); }}
+                          className="p-1.5 text-muted-foreground hover:text-blue-600 hover:bg-blue-50 rounded transition-colors" 
+                          title="Alterar Grupo/Perfil"
+                        >
+                          <Settings2 className="w-4 h-4" />
+                        </button>
+                      )}
                       <button 
                         onClick={() => handleRemoveMember(member.account_id)}
                         className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" 
@@ -1514,115 +1547,174 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         </AnimatePresence>
       </SectionCard>
 
-      <SectionCard title="Grupos de Usuários" subtitle="Organize sua equipe em grupos para facilitar permissões e relatórios" delay={0.2}>
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <p className="text-sm text-muted-foreground">
-              Crie grupos e adicione membros da equipe.
-            </p>
-            <button onClick={() => { setEditingGroup(null); setGroupName(""); setGroupDesc(""); setShowGroupModal(true); }} className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors">
-              <Users className="w-4 h-4" />
-              Novo Grupo
-            </button>
+      {/* Modal Mover Membro */}
+      <AnimatePresence>
+        {showMoveModal && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-border flex justify-between items-center">
+                <h3 className="font-bold text-foreground">Alterar Grupo/Perfil do Usuário</h3>
+                <button onClick={() => { setShowMoveModal(false); setMovingMemberId(null); setTargetGroupId(""); }} className="text-muted-foreground hover:text-muted-foreground">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Selecione o novo Grupo/Perfil</label>
+                  <SettingsSelect
+                    value={targetGroupId}
+                    onChange={setTargetGroupId}
+                    options={[
+                      { value: "", label: "Selecione um grupo..." },
+                      ...groups.map(g => ({ value: g.id, label: g.name }))
+                    ]}
+                  />
+                </div>
+              </div>
+              <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
+                <button onClick={() => { setShowMoveModal(false); setMovingMemberId(null); setTargetGroupId(""); }} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
+                  Cancelar
+                </button>
+                <button onClick={handleMoveMember} disabled={!targetGroupId} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                  <Send className="w-4 h-4" /> Salvar Alteração
+                </button>
+              </div>
+            </motion.div>
           </div>
+        )}
+      </AnimatePresence>
 
-          <div className="border border-border rounded-xl overflow-hidden bg-muted">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-card">
-                  <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Nome do Grupo</th>
-                  <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Descrição</th>
-                  <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Membros</th>
-                  <th className="text-right px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {groups.length === 0 ? (
-                  <tr className="bg-card">
-                    <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground text-sm">
-                      Nenhum grupo criado ainda.
-                    </td>
+      {canManageGroups && (
+        <SectionCard title="Grupos de Usuários" subtitle="Organize sua equipe em grupos para facilitar permissões e relatórios" delay={0.2}>
+          <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <p className="text-sm text-muted-foreground">
+                Crie grupos e adicione membros da equipe.
+              </p>
+              <button onClick={() => { setEditingGroup(null); setGroupName(""); setGroupDesc(""); setShowGroupModal(true); }} className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors">
+                <Users className="w-4 h-4" />
+                Novo Grupo
+              </button>
+            </div>
+
+            <div className="border border-border rounded-xl overflow-hidden bg-muted">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-card">
+                    <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Nome do Grupo</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Descrição</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Membros</th>
+                    <th className="text-right px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Ações</th>
                   </tr>
-                ) : (
-                  groups.map((group: any) => (
-                    <tr key={group.id} className="bg-card">
-                      <td className="px-4 py-3 font-bold text-foreground">{group.name}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{group.description || "-"}</td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium">
-                          {group.members?.length || 0} membros
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right flex justify-end gap-1">
-                        <button 
-                          onClick={() => { setEditingGroup(group); setGroupName(group.name); setGroupDesc(group.description || ""); setShowGroupModal(true); }}
-                          className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors" 
-                          title="Editar Grupo"
-                        >
-                          <Settings2 className="w-4 h-4" />
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteGroup(group.id)}
-                          className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" 
-                          title="Excluir Grupo"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {groups.length === 0 ? (
+                    <tr className="bg-card">
+                      <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                        Nenhum grupo criado ainda.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <AnimatePresence>
-          {showGroupModal && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden"
-              >
-                <div className="px-6 py-4 border-b border-border flex justify-between items-center">
-                  <h3 className="font-bold text-foreground">{editingGroup ? "Editar Grupo" : "Novo Grupo"}</h3>
-                  <button onClick={() => setShowGroupModal(false)} className="text-muted-foreground hover:text-muted-foreground">
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-                <div className="p-6 space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Nome do Grupo</label>
-                    <SettingsInput
-                      value={groupName}
-                      onChange={setGroupName}
-                      placeholder="Ex: Corretores Centro"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Descrição</label>
-                    <SettingsInput
-                      value={groupDesc}
-                      onChange={setGroupDesc}
-                      placeholder="Opcional"
-                    />
-                  </div>
-                </div>
-                <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
-                  <button onClick={() => setShowGroupModal(false)} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
-                    Cancelar
-                  </button>
-                  <button onClick={handleSaveGroup} disabled={!groupName} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
-                    <Send className="w-4 h-4" /> Salvar Grupo
-                  </button>
-                </div>
-              </motion.div>
+                  ) : (
+                    groups.map((group: any) => (
+                      <tr key={group.id} className="bg-card">
+                        <td className="px-4 py-3 font-bold text-foreground">{group.name}</td>
+                        <td className="px-4 py-3 text-muted-foreground">{group.description || "-"}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex -space-x-2 overflow-hidden items-center">
+                            {group.members?.slice(0, 5).map((m: any, idx: number) => (
+                              <div key={idx} className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-primary-100 text-primary-700 items-center justify-center font-bold text-xs" title={m.name}>
+                                {m.name ? m.name.charAt(0).toUpperCase() : 'U'}
+                              </div>
+                            ))}
+                            {group.members?.length > 5 && (
+                              <div className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-muted text-muted-foreground items-center justify-center font-bold text-xs">
+                                +{group.members.length - 5}
+                              </div>
+                            )}
+                            {(!group.members || group.members.length === 0) && (
+                              <span className="text-muted-foreground text-xs py-1">Nenhum</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right flex justify-end gap-1">
+                          <button 
+                            onClick={() => { setEditingGroup(group); setGroupName(group.name); setGroupDesc(group.description || ""); setShowGroupModal(true); }}
+                            className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors" 
+                            title="Editar Grupo"
+                          >
+                            <Settings2 className="w-4 h-4" />
+                          </button>
+                          {group.role_id?.startsWith('custom_') && (
+                            <button 
+                              onClick={() => handleDeleteGroup(group.id)}
+                              className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" 
+                              title="Excluir Grupo"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
-          )}
-        </AnimatePresence>
-      </SectionCard>
+          </div>
+
+          <AnimatePresence>
+            {showGroupModal && (
+              <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden"
+                >
+                  <div className="px-6 py-4 border-b border-border flex justify-between items-center">
+                    <h3 className="font-bold text-foreground">{editingGroup ? "Editar Grupo" : "Novo Grupo"}</h3>
+                    <button onClick={() => setShowGroupModal(false)} className="text-muted-foreground hover:text-muted-foreground">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <div className="p-6 space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-muted-foreground uppercase">Nome do Grupo</label>
+                      <SettingsInput
+                        value={groupName}
+                        onChange={setGroupName}
+                        placeholder="Ex: Corretores Centro"
+                        disabled={editingGroup && !editingGroup.role_id?.startsWith('custom_')}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-muted-foreground uppercase">Descrição</label>
+                      <SettingsInput
+                        value={groupDesc}
+                        onChange={setGroupDesc}
+                        placeholder="Opcional"
+                      />
+                    </div>
+                  </div>
+                  <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
+                    <button onClick={() => setShowGroupModal(false)} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
+                      Cancelar
+                    </button>
+                    <button onClick={handleSaveGroup} disabled={!groupName} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                      <Send className="w-4 h-4" /> Salvar Grupo
+                    </button>
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
+        </SectionCard>
+      )}
     </div>
   );
 });
