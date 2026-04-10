@@ -222,10 +222,6 @@ const defaultContextValue: CRMContextType = {
   contracts: [],
   leads: [],
   agents: [],
- transactions: [],
- addTransaction: async () => { },
- updateTransaction: async () => { },
- deleteTransaction: async () => { },
  updatePropertyStatus: noop,
  addProperty: noop,
  updateProperty: noop,
@@ -262,19 +258,6 @@ const defaultContextValue: CRMContextType = {
  addAppointment: noop,
  updateAppointment: noop,
  deleteAppointment: noop,
- charges: [],
- addCharge: async () => { },
- markChargePaid: async () => { },
- overdueCharges: [],
- transfers: [],
- addTransfer: async () => { },
- approveTransfer: async () => { },
- processTransfer: async () => { },
- collections: [],
- addCollection: async () => { },
- updateCollection: async () => { },
- addCollectionAction: async () => { },
- processDelinquency: async () => { return {}; },
  keys: [],
  addKey: async () => { },
  deleteKey: async () => { },
@@ -403,10 +386,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const [agents, setAgents] = useState<Agent[]>([]);
 
- const [charges, setCharges] = useState<Charge[]>([]);
- const [overdueCharges, setOverdueCharges] = useState<Charge[]>([]);
- const [transfers, setTransfers] = useState<OwnerTransfer[]>([]);
- const [collections, setCollections] = useState<Collection[]>([]);
  const [keys, setKeys] = useState<Key[]>([]);
  const [inspections, setInspections] = useState<Inspection[]>([]);
 
@@ -430,17 +409,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           refetchAppointments();
           await fetchBrokers();
           refetchContractsData();
-await fetchTransactions();
-          
-          if (!isMounted) return;
+refetchTransactions();
+if (!isMounted) return;
           await new Promise(resolve => setTimeout(resolve, 100));
           
           // Batch 3: Financial and Operational
-          await fetchCharges();
-          await fetchOverdueCharges();
-          await fetchTransfers();
-          await fetchCollections();
-          await fetchKeys();
+          refetchCharges();
+refetchOverdueCharges();
+refetchTransfers();
+refetchCollections();
+await fetchKeys();
           await fetchInspections();
           refetchDocuments();
 } catch (e) {
@@ -465,40 +443,7 @@ await fetchTransactions();
     };
   }, [isAuthenticated, user?.current_company_id]);
 
-  const mapTransactionDtoToTransaction = (dto: TransactionDTO): Transaction => ({
- id: dto.id,
- contractId: dto.contract_id,
- type: dto.type,
- description: dto.description,
- value: dto.value,
- date: dto.date,
- status: dto.status,
- dueDate: dto.due_date,
- paymentDate: dto.payment_date,
- paymentMethod: dto.payment_method,
- category: dto.category,
- month: dto.month,
- grossValue: dto.gross_value,
- adminFee: dto.admin_fee,
- maintenanceDeductions: dto.maintenance_deductions,
- utilityDeductions: dto.utility_deductions,
- });
-
- const fetchTransactions = async () => {
- try {
- const response = await transactionService.getAll();
- const data = unwrapApiData<TransactionDTO[]>(response);
- if (Array.isArray(data)) {
- setTransactions(data.map(mapTransactionDtoToTransaction));
- } else {
- setTransactions([]);
- }
- } catch (error) {
- console.error("Erro ao buscar transações:", error);
- }
- };
-
- const createContractFromDeal = async (dealId: string, data: any) => {
+  const createContractFromDeal = async (dealId: string, data: any) => {
  try {
  // Fetch deal to get details
  const response = await dealService.getById(dealId);
@@ -635,7 +580,6 @@ await fetchTransactions();
     }
   };
 
- const [transactions, setTransactions] = useState<Transaction[]>([]);
  // Audit Trail State
  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
 
@@ -712,123 +656,6 @@ await fetchTransactions();
 
  
  
- 
- const addTransaction = async (t: Transaction) => {
- try {
- const dto: CreateTransactionDTO = {
- contract_id: t.contractId,
- type: t.type,
- description: t.description,
- value: t.value,
- date: new Date(t.date).toISOString(),
- status: t.status,
- due_date: t.dueDate ? new Date(t.dueDate).toISOString() : undefined,
- payment_date: t.paymentDate ? new Date(t.paymentDate).toISOString() : undefined,
- payment_method: t.paymentMethod || undefined,
- category: t.category,
- month: t.month,
- gross_value: t.grossValue,
- admin_fee: t.adminFee,
- maintenance_deductions: t.maintenanceDeductions,
- utility_deductions: t.utilityDeductions,
- };
- const response = await transactionService.create(dto);
- const created = unwrapApiData<TransactionDTO>(response);
- const mapped = mapTransactionDtoToTransaction(created);
- setTransactions(prev => [...prev, mapped]);
- // Log creation
- setAuditLog(prev => [...prev, {
- id: `AUD-${Date.now()}`,
- entityType: 'transaction',
- entityId: mapped.id,
- action: 'criacao',
- changes: [{ field: 'status', oldValue: '', newValue: mapped.status }],
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- }]);
- } catch (error) {
- console.error("Erro ao criar transação:", error);
- toast.error("Erro ao criar transação.");
- }
- };
-
- const updateTransaction = async (id: string, updates: Partial<Transaction>) => {
- // Optimistic update
- const oldTx = transactions.find(t => t.id === id);
- setTransactions(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
-
- try {
- const dto: UpdateTransactionDTO = {};
- if (updates.type !== undefined) dto.type = updates.type;
- if (updates.description !== undefined) dto.description = updates.description;
- if (updates.value !== undefined) dto.value = updates.value;
- if (updates.date !== undefined) dto.date = updates.date;
- if (updates.status !== undefined) dto.status = updates.status;
- if (updates.dueDate !== undefined) dto.due_date = updates.dueDate;
- if (updates.paymentDate !== undefined) dto.payment_date = updates.paymentDate;
- if (updates.paymentMethod !== undefined) dto.payment_method = updates.paymentMethod;
- if (updates.category !== undefined) dto.category = updates.category;
- if (updates.month !== undefined) dto.month = updates.month;
- if (updates.grossValue !== undefined) dto.gross_value = updates.grossValue;
- if (updates.adminFee !== undefined) dto.admin_fee = updates.adminFee;
- if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = updates.maintenanceDeductions;
- if (updates.utilityDeductions !== undefined) dto.utility_deductions = updates.utilityDeductions;
-
- await transactionService.update(id, dto);
-
- // Audit log
- if (oldTx) {
- const changes: { field: string; oldValue: string; newValue: string }[] = [];
- const isStatusChange = 'status' in updates && updates.status !== oldTx.status;
- for (const key of Object.keys(updates) as (keyof Transaction)[]) {
- const oldVal = oldTx[key];
- const newVal = updates[key];
- if (String(oldVal ?? '') !== String(newVal ?? '')) {
- const label = FIELD_LABELS[key] || key;
- changes.push({ field: label, oldValue: oldVal != null ? String(oldVal) : '', newValue: newVal != null ? String(newVal) : '' });
- }
- }
- if (changes.length > 0) {
- setAuditLog(prevLog => [...prevLog, {
- id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
- entityType: 'transaction',
- entityId: id,
- action: isStatusChange ? 'status_change' : 'edicao',
- changes,
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- }]);
- }
- }
- } catch (error) {
- console.error("Erro ao atualizar transação:", error);
- // Revert optimistic update
- fetchTransactions();
- toast.error("Erro ao atualizar transação.");
- }
- };
-
- const deleteTransaction = async (id: string) => {
- // Optimistic update
- setTransactions(prev => prev.filter(t => t.id !== id));
- try {
- await transactionService.delete(id);
- setAuditLog(prev => [...prev, {
- id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
- entityType: 'transaction',
- entityId: id,
- action: 'exclusao',
- changes: [{ field: 'Transacao', oldValue: id, newValue: 'Removida' }],
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- }]);
- } catch (error) {
- console.error("Erro ao excluir transação:", error);
- fetchTransactions(); // Revert
- toast.error("Erro ao excluir transação.");
- }
- };
-
  
  const addDocument = async (dto: CreateDocumentDTO) => {
  try {
@@ -923,161 +750,8 @@ await fetchTransactions();
  };
 
  // === Charges (Cobranças) ===
- const fetchCharges = async () => {
- try {
- const response = await chargeService.getAll();
- const data = unwrapApiData<Charge[]>(response);
- if (Array.isArray(data)) setCharges(data);
- } catch (error) {
- console.error("Erro ao buscar cobranças:", error);
- }
- };
-
- const fetchOverdueCharges = async () => {
- try {
- const response = await chargeService.getOverdue();
- const data = unwrapApiData<Charge[]>(response);
- if (Array.isArray(data)) setOverdueCharges(data);
- } catch (error) {
- console.error("Erro ao buscar cobranças em atraso:", error);
- }
- };
-
- const addCharge = async (data: CreateChargeDTO) => {
- try {
- const response = await chargeService.create(data);
- const newCharge = unwrapApiData<Charge>(response);
- setCharges(prev => [newCharge, ...prev]);
- toast.success("Cobrança criada com sucesso!");
- } catch (error) {
- console.error("Erro ao criar cobrança:", error);
- toast.error("Erro ao criar cobrança.");
- }
- };
-
- const markChargePaid = async (id: string, data: MarkPaidDTO) => {
- try {
- const response = await chargeService.markPaid(id, data);
- const updated = unwrapApiData<Charge>(response);
- setCharges(prev => prev.map(c => c.id === id ? updated : c));
- setOverdueCharges(prev => prev.filter(c => c.id !== id));
- toast.success("Pagamento registrado!");
- } catch (error) {
- console.error("Erro ao registrar pagamento:", error);
- toast.error("Erro ao registrar pagamento.");
- }
- };
-
  // === Transfers (Repasses) ===
- const fetchTransfers = async () => {
- try {
- const response = await transferService.getAll();
- const data = unwrapApiData<OwnerTransfer[]>(response);
- if (Array.isArray(data)) setTransfers(data);
- } catch (error) {
- console.error("Erro ao buscar repasses:", error);
- }
- };
-
- const addTransfer = async (data: CreateTransferDTO) => {
- try {
- const response = await transferService.create(data);
- const newTransfer = unwrapApiData<OwnerTransfer>(response);
- setTransfers(prev => [newTransfer, ...prev]);
- toast.success("Repasse criado com sucesso!");
- } catch (error) {
- console.error("Erro ao criar repasse:", error);
- toast.error("Erro ao criar repasse.");
- }
- };
-
- const approveTransfer = async (id: string) => {
- try {
- const response = await transferService.approve(id);
- const updated = unwrapApiData<OwnerTransfer>(response);
- setTransfers(prev => prev.map(t => t.id === id ? updated : t));
- toast.success("Repasse aprovado!");
- } catch (error) {
- console.error("Erro ao aprovar repasse:", error);
- toast.error("Erro ao aprovar repasse.");
- }
- };
-
- const processTransfer = async (id: string) => {
- try {
- const response = await transferService.process(id);
- const updated = unwrapApiData<OwnerTransfer>(response);
- setTransfers(prev => prev.map(t => t.id === id ? updated : t));
- toast.success("Repasse processado!");
- } catch (error) {
- console.error("Erro ao processar repasse:", error);
- toast.error("Erro ao processar repasse.");
- }
- };
-
  // === Collections (Inadimplência) ===
- const fetchCollections = async () => {
- try {
- const response = await collectionService.getAll();
- const data = unwrapApiData<Collection[]>(response);
- if (Array.isArray(data)) setCollections(data);
- } catch (error) {
- console.error("Erro ao buscar inadimplências:", error);
- }
- };
-
- const addCollection = async (data: CreateCollectionDTO) => {
- try {
- const response = await collectionService.create(data);
- const newCollection = unwrapApiData<Collection>(response);
- setCollections(prev => [newCollection, ...prev]);
- toast.success("Caso de inadimplência criado!");
- } catch (error) {
- console.error("Erro ao criar inadimplência:", error);
- toast.error("Erro ao criar caso de inadimplência.");
- }
- };
-
- const updateCollectionFn = async (id: string, data: UpdateCollectionDTO) => {
- try {
- const response = await collectionService.update(id, data);
- const updated = unwrapApiData<Collection>(response);
- setCollections(prev => prev.map(c => c.id === id ? updated : c));
- toast.success("Inadimplência atualizada!");
- } catch (error) {
- console.error("Erro ao atualizar inadimplência:", error);
- toast.error("Erro ao atualizar inadimplência.");
- }
- };
-
- const addCollectionAction = async (id: string, data: AddActionDTO) => {
- try {
- const response = await collectionService.addAction(id, data);
- const updated = unwrapApiData<Collection>(response);
- setCollections(prev => prev.map(c => c.id === id ? updated : c));
- toast.success("Ação registrada!");
- } catch (error) {
- console.error("Erro ao adicionar ação:", error);
- toast.error("Erro ao registrar ação.");
- }
- };
-
- const processDelinquency = async () => {
- try {
- const response = await collectionService.processDelinquency();
- const result = unwrapApiData<any>(response);
- 
- // If collections were created or updated, fetch them again
- if (result && (result.collections_created > 0 || result.collections_updated > 0)) {
- await fetchCollections();
- }
- return result;
- } catch (error) {
- console.error("Erro ao processar inadimplência:", error);
- throw error;
- }
- };
-
  // === Keys (Chaves) ===
  const fetchKeys = async () => {
  try {
@@ -1233,7 +907,7 @@ await fetchTransactions();
  appointments, addAppointment, updateAppointment, deleteAppointment,
  charges, addCharge, markChargePaid, overdueCharges,
  transfers, addTransfer, approveTransfer, processTransfer,
- collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction, processDelinquency,
+ collections, addCollection, updateCollection, addCollectionAction, processDelinquency,
  keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,
  inspections, addInspection, updateInspection: updateInspectionFn, deleteInspection: deleteInspectionFn,
  dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending, updateChecklistFromDeal,
