@@ -79,11 +79,11 @@ func SetupRouter(
 
 		partnerships := v1.Group("/partnerships")
 		{
-			partnerships.POST("", partnershipHandler.Create)
+			partnerships.POST("", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.Create)
 			partnerships.GET("", partnershipHandler.List)
 			partnerships.GET("/:id", partnershipHandler.GetByID)
-			partnerships.PUT("/:id/financial-config", partnershipHandler.UpdateFinancialConfig)
-			partnerships.PUT("/:id/permissions", partnershipHandler.UpdatePermissions)
+			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdateFinancialConfig)
+			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdatePermissions)
 		}
 
 		companySettings := v1.Group("/company-settings")
