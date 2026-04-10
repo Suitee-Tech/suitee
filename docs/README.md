@@ -1,6 +1,6 @@
-# Documentação TOCA Platform
+# Documentação Suitee Platform
 
-Bem-vindo à documentação do projeto TOCA (Suitee). Aqui você encontrará guias, diagramas e detalhes arquiteturais da plataforma.
+Bem-vindo à documentação do projeto Suitee. Aqui você encontrará guias, diagramas e detalhes arquiteturais da plataforma.
 
 ## 🗺️ Navegação
 

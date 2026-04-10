@@ -1,6 +1,6 @@
 # Arquitetura de Storage e Banco de Dados (Documentos e Imagens)
 
-Esta documentação detalha a arquitetura da plataforma TOCA (Suitee) para o armazenamento de arquivos (MinIO/S3) e a modelagem de banco de dados (MongoDB) utilizada para gerenciar documentos e imagens, com foco nos microsserviços `toca-deal`, `toca-core` e no pacote central `pkg/storage`.
+Esta documentação detalha a arquitetura da plataforma Suitee para o armazenamento de arquivos (MinIO/S3) e a modelagem de banco de dados (MongoDB) utilizada para gerenciar documentos e imagens, com foco nos microsserviços `toca-deal`, `toca-core` e no pacote central `pkg/storage`.
 
 ## 1. Infraestrutura de Arquivos (Storage S3 / MinIO)
 

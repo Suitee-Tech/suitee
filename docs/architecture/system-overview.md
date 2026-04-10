@@ -1,6 +1,6 @@
-# Documentação de Arquitetura da TOCA Platform (Suitee)
+# Documentação de Arquitetura da Suitee Platform
 
-Esta documentação descreve a arquitetura atualizada da plataforma **TOCA (Suitee)**, um SaaS B2B voltado para a gestão imobiliária end-to-end (CRM, Vendas, Locação, Financeiro e Portal do Cliente).
+Esta documentação descreve a arquitetura atualizada da plataforma **Suitee**, um SaaS B2B voltado para a gestão imobiliária end-to-end (CRM, Vendas, Locação, Financeiro e Portal do Cliente).
 
 ## 1. Visão Geral do Sistema
 A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo escalabilidade horizontal, isolamento de domínios e facilidade de manutenção. A aplicação cliente é uma **Single Page Application (SPA)** hospedada separadamente, que se comunica com os microsserviços exclusivamente através de um **API Gateway**.

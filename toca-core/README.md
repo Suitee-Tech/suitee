@@ -1,6 +1,6 @@
-# Toca Core API
+# Suitee Core API
 
-Esta é a API RESTful do projeto Toca Core, construída em GoLang utilizando o framework Gin e MongoDB.
+Esta é a API RESTful do projeto Suitee Core, construída em GoLang utilizando o framework Gin e MongoDB.
 
 ## Estrutura do Projeto
 

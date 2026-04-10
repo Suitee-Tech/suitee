@@ -1,7 +1,7 @@
 
   # Toka (Frontend)
 
-  Frontend (Vite + React) do ecossistema TOCA.
+  Frontend (Vite + React) do ecossistema Suitee.
 
   ## Running the code
 

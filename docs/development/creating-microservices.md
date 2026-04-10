@@ -1,6 +1,6 @@
-# Criando Novos Microsserviços na TOCA
+# Criando Novos Microsserviços na Suitee
 
-Este guia detalha o processo para criar um novo microsserviço no ecossistema da plataforma TOCA (Suitee).
+Este guia detalha o processo para criar um novo microsserviço no ecossistema da plataforma Suitee.
 
 ## 1. Estrutura Padrão (Clean Architecture)
 
