@@ -92,24 +92,24 @@ func main() {
 	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, mongoDB.DB)
 	if err != nil {
 		log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
-	} else {
-		defer eventBus.Close()
-		commEventHandler := service.NewCommEventHandler(msgService, inAppService)
-		
-		// Subscribe to domain events with durable named queues
-		eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
-		eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
-		eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
-		// Portal integration events — real-time lead notifications from portals
-		eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
-
-		// Auth Events
-		emailService := service.NewEmailService(cfg.Email)
-		authEventHandler := service.NewAuthEventHandler(emailService)
-		eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
-		eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
-		eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
 	}
+	defer eventBus.Close()
+	
+	commEventHandler := service.NewCommEventHandler(msgService, inAppService)
+	
+	// Subscribe to domain events with durable named queues
+	eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
+	eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
+	eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
+	// Portal integration events — real-time lead notifications from portals
+	eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
+
+	// Auth Events
+	emailService := service.NewEmailService(cfg.Email)
+	authEventHandler := service.NewAuthEventHandler(emailService)
+	eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
+	eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
+	eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
