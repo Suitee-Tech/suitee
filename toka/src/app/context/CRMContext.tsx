@@ -1,5 +1,4 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from "react";
-import { useLeads } from "../../features/leads/api/useLeads";
 import { toast } from "sonner";
 import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress, DocumentChecklistItem, ChecklistItemStatus, ChecklistTemplateId, DEFAULT_CHECKLIST_TEMPLATES } from "../data";
 import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
@@ -120,6 +119,7 @@ interface CRMContextType {
  contracts: Contract[];
  setContracts: React.Dispatch<React.SetStateAction<Contract[]>>;
  leads: Lead[];
+ setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
  agents: Agent[];
  transactions: Transaction[];
  addTransaction: (t: Transaction) => Promise<void>;
@@ -225,7 +225,8 @@ const defaultContextValue: CRMContextType = {
  contracts: [],
  setContracts: noop as any,
  leads: [],
-  agents: [],
+ setLeads: noop as any,
+ agents: [],
  transactions: [],
  addTransaction: async () => { },
  updateTransaction: async () => { },
@@ -367,6 +368,16 @@ const statusMapReverse: Record<string, LeadStatus> = {
  'LOST': 'Perdido'
 };
 
+const statusMap: Record<string, string> = {
+ 'Novo': 'NEW',
+ 'Em Atendimento': 'CONTACTED',
+ 'Qualificado': 'QUALIFIED',
+ 'Visita Agendada': 'QUALIFIED', // Visita agendada implica lead qualificado; backend não tem status VISIT_SCHEDULED
+ 'Em Negociação': 'NEGOTIATION',
+ 'Proposta Enviada': 'PROPOSAL',
+ 'Convertido': 'CONVERTED',
+ 'Perdido': 'LOST'
+};
 
 const roleToLeadType: Record<string, 'captacao' | 'compra_venda' | 'locacao'> = {
  owner: 'captacao',
@@ -381,6 +392,35 @@ const sourceMapReverse: Record<string, Lead['source']> = {
  'MANUAL': 'Manual',
  'CAMPAIGN': 'Campanha',
  'OTHER': 'Outros',
+};
+
+const sourceMap: Record<string, string> = {
+ 'Site': 'WEBSITE',
+ 'Indicacao': 'REFERRAL',
+ 'Redes Sociais': 'SOCIAL',
+ 'Manual': 'MANUAL',
+ 'Campanha': 'CAMPAIGN',
+ 'Outros': 'OTHER',
+};
+
+const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
+ return {
+ id: apiLead.id,
+ displayId: apiLead.display_id,
+ name: apiLead.name,
+ email: apiLead.email,
+ phone: apiLead.phone,
+ property: apiLead.property_interest?.preferred_location || 'Interesse Geral',
+ budget: apiLead.property_interest?.price_range?.max || 0,
+ status: statusMapReverse[apiLead.status] || 'Novo',
+ avatar: apiLead.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(apiLead.name)}&background=random`,
+ date: apiLead.created_at,
+ agentId: apiLead.assigned_broker_id,
+ role: apiLead.role,
+ isClient: apiLead.is_client,
+ leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
+ source: apiLead.source ? sourceMapReverse[apiLead.source] : undefined,
+ };
 };
 
 const propertyStatusMapReverse: Record<string, Property['status']> = {
@@ -505,13 +545,13 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
 };
 
 export function CRMProvider({ children }: { children: ReactNode }) {
-  const { leads, addLead, updateLeadStatus, updateLead, refetch: refetchLeads } = useLeads();
  const { isAuthenticated, user } = useAuth();
 
  const [properties, setProperties] = useState<Property[]>([]);
  const [contracts, setContracts] = useState<Contract[]>([]);
  const [deals, setDeals] = useState<EsteiraDeal[]>([]);
  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
+ const [leads, setLeads] = useState<Lead[]>([]);
  const [agents, setAgents] = useState<Agent[]>([]);
 
  const [charges, setCharges] = useState<Charge[]>([]);
@@ -623,7 +663,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  const updateChecklistItemStatus = async (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
-  try {
+ const statusMap: Record<string, string> = { pending: 'PENDING', uploaded: 'UPLOADED', approved: 'APPROVED', rejected: 'REJECTED' };
+ try {
  const response = await dealService.updateChecklistItemStatus(dealId, itemId, {
  status: (statusMap[status] || status.toUpperCase()) as any,
  rejection_reason: reason,
@@ -706,7 +747,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         try {
           if (!isMounted) return;
           // Batch 1: Core CRM data
-          await await fetchProperties();
+          await fetchLeads();
+          await fetchProperties();
           await fetchDeals();
           
           if (!isMounted) return;
@@ -738,7 +780,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       
       loadInitialData();
     } else {
-       setProperties([]);
+      setLeads([]);
+ setProperties([]);
  setDeals([]);
  setTickets([]);
  setAppointments([]);
@@ -892,7 +935,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  }, [properties.length, leads.length]); // Simple dependency check
 
- 
+ const fetchLeads = async () => {
+ try {
+ const response = await leadService.getAll();
+ const leadsData = unwrapApiData<ApiLead[]>(response);
+ const mappedLeads = Array.isArray(leadsData) ? leadsData.map(l => mapApiLeadToLead(l)) : [];
+ setLeads(mappedLeads);
+ } catch (error) {
+ console.error("Erro ao buscar leads:", error);
+ }
+ };
+
  const fetchProperties = async () => {
  try {
  const response = await propertyService.getAll();
@@ -1170,9 +1223,128 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     });
   };
 
- 
- 
- 
+ const addLead = async (lead: Omit<Lead, 'agentId'>) => {
+ // Logic moved to backend. Frontend only sends data.
+ // If agentId is not provided, backend handles roulette if enabled.
+
+ try {
+ // Map leadType to backend role
+ const leadTypeToRole: Record<string, 'owner' | 'buyer' | 'tenant' | undefined> = {
+ captacao: 'owner',
+ compra_venda: 'buyer',
+ locacao: 'tenant',
+ };
+
+ const dto: CreateLeadDTO = {
+ name: lead.name,
+ email: lead.email,
+ phone: lead.phone,
+ avatar: lead.avatar,
+ status: (statusMap[lead.status as string] || 'NEW') as any,
+ source: (lead.source ? sourceMap[lead.source] || 'MANUAL' : 'MANUAL') as any,
+ assigned_broker_id: undefined, // Let backend decide
+ role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
+ property_interest: {
+ type: 'OTHER',
+ preferred_location: lead.property || 'Interesse Geral',
+ price_range: { min: 0, max: lead.budget }
+ }
+ };
+
+ // Unwrap the response if needed (service might return the wrapper)
+ const newApiLead = await leadService.create(dto);
+ const leadData = unwrapApiData<ApiLead>(newApiLead);
+ const newLead = mapApiLeadToLead(leadData);
+ setLeads(prev => [newLead, ...prev]);
+
+ // Show success notification
+ toast.success(`Lead "${newLead.name}" criado com sucesso!`);
+ } catch (error: any) {
+ console.error("Erro ao criar lead:", error);
+
+ // Handle specific error cases
+ if (error.response?.status === 403) {
+ toast.error("Você não tem permissão para criar leads. Verifique se está logado com uma empresa selecionada.");
+ } else if (error.response?.status === 401) {
+ toast.error("Sessão expirada. Por favor, faça login novamente.");
+ // Optionally redirect to login
+ setTimeout(() => {
+ window.location.href = '/login';
+ }, 3000);
+ } else if (error.response?.status === 400) {
+ toast.error("Dados inválidos. Verifique os campos preenchidos.");
+ } else {
+ toast.error("Erro ao criar lead. Tente novamente mais tarde.");
+ }
+ }
+ };
+
+ const updateLead = async (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => {
+ setLeads(prev => prev.map(lead => lead.id === id ? { ...lead, ...updates } : lead));
+
+ try {
+ // If caller provides a pre-built API DTO, use it directly (avoids double API calls)
+ if (apiDto) {
+ await leadService.update(id, apiDto);
+ return;
+ }
+
+ // Otherwise, build DTO from frontend Lead fields
+ const dto: UpdateLeadDTO = {};
+ if (updates.name) dto.name = updates.name;
+ if (updates.email) dto.email = updates.email;
+ if (updates.phone) dto.phone = updates.phone;
+ if (updates.status) dto.status = (statusMap[updates.status as string] || 'NEW') as any;
+ if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
+
+ // Map leadType → role for backend
+ if (updates.leadType) {
+ const leadTypeToRole: Record<string, 'owner' | 'buyer' | 'tenant'> = {
+ captacao: 'owner', compra_venda: 'buyer', locacao: 'tenant',
+ };
+ dto.role = leadTypeToRole[updates.leadType];
+ }
+
+ if (updates.budget !== undefined || updates.property !== undefined) {
+ const currentLead = leads.find(l => l.id === id);
+ const isCaptacao = updates.leadType === 'captacao' || currentLead?.leadType === 'captacao';
+
+ if (isCaptacao) {
+ dto.captacao_property_id = updates.property || currentLead?.property;
+ // Also set the role to owner if not set
+ dto.role = 'owner';
+ } else {
+ dto.property_interest = {
+ type: 'OTHER',
+ preferred_location: updates.property || currentLead?.property,
+ price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 }
+ };
+ }
+ }
+
+ await leadService.update(id, dto);
+ } catch (error) {
+ console.error("Erro ao atualizar lead:", error);
+ fetchLeads();
+ }
+ };
+
+ const updateLeadStatus = async (id: string, status: LeadStatus) => {
+ setLeads(prev => prev.map(lead => {
+ if (lead.id === id) {
+ return { ...lead, status };
+ }
+ return lead;
+ }));
+
+ try {
+ await leadService.updateStatus(id, (statusMap[status] || 'NEW') as any);
+ } catch (error) {
+ console.error("Erro ao atualizar status do lead:", error);
+ fetchLeads();
+ }
+ };
+
  const addTransaction = async (t: Transaction) => {
  try {
  const dto: CreateTransactionDTO = {
@@ -2221,7 +2393,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  <CRMContext.Provider value={{
  properties, setProperties,
  contracts, setContracts,
- leads, agents,
+ leads, setLeads,
+ agents,
  transactions, addTransaction, updateTransaction, deleteTransaction,
  updatePropertyStatus, createContract, createContractFromDeal, addProperty, updateProperty,
  isRouletteEnabled, setIsRouletteEnabled,
@@ -2252,6 +2425,7 @@ export function useCRM() {
 export type LeadsDomain = Pick<
  CRMContextType,
  | "leads"
+ | "setLeads"
  | "addLead"
  | "updateLead"
  | "updateLeadStatus"
@@ -2264,6 +2438,7 @@ export type LeadsDomain = Pick<
 export function useLeadsDomain(): LeadsDomain {
  const {
  leads,
+ setLeads,
  addLead,
  updateLead,
  updateLeadStatus,
@@ -2274,6 +2449,7 @@ export function useLeadsDomain(): LeadsDomain {
  } = useCRM();
  return {
  leads,
+ setLeads,
  addLead,
  updateLead,
  updateLeadStatus,
