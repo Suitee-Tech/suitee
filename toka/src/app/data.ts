@@ -121,13 +121,8 @@ export interface Conversation {
 }
 
 export type AppointmentType = 'Visita' | 'Reuniao' | 'Reunião' | 'Ligacao' | 'Assinatura' | 'Vistoria' | 'Lembrete' | 'Outro';
-export const appointmentTypes: AppointmentType[] = ['Visita', 'Reuniao', 'Reunião', 'Ligacao', 'Assinatura', 'Vistoria', 'Lembrete', 'Outro'];
-
 export type AppointmentStatus = 'Pendente' | 'Confirmado' | 'Concluido' | 'Cancelado' | 'Reagendado' | 'Agendado';
-export const appointmentStatuses: AppointmentStatus[] = ['Pendente', 'Confirmado', 'Concluido', 'Cancelado', 'Reagendado', 'Agendado'];
-
 export type AppointmentPriority = 'Alta' | 'Media' | 'Baixa';
-export const defaultPriority: AppointmentPriority = 'Media';
 
 export interface Appointment {
  id: string;
