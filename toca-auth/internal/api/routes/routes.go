@@ -59,6 +59,8 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
 	preferencesRepo := repository.NewPreferencesRepository(db.DB)
 	tenantSettingsRepo := mongodb.NewTenantSettingsRepository(db.Client)
+	groupRepo := mongodb.NewGroupRepository(db.DB)
+
 	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist)
 
 	regService := service.NewRegistrationService(
@@ -69,9 +71,13 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		cfg,
 	)
 
+	groupService := service.NewGroupService(groupRepo, accountRepo)
+
 	companyService := service.NewCompanyService(
 		accountRepo,
 		credentialRepo,
+		groupRepo,
+		groupService,
 	)
 
 	invitationService := service.NewInvitationService(
@@ -83,6 +89,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		eventBus,
 		cfg,
 		sessionStore,
+		groupService,
 	)
 
 	prefsService := service.NewPreferencesService(
@@ -95,9 +102,12 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		authService,
 		eventBus,
 		cfg,
-	)// Handlers
+	)
+
+	// Handlers
 	authHandler := handlers.NewAuthHandler(authService, regService, companyService, invitationService, prefsService, passwordService, cfg)
 	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
+	groupHandler := handlers.NewGroupHandler(groupService)
 
 	// API Versioning
 	v1 := r.Group("/api/v1")
@@ -141,6 +151,16 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			companies.GET("/:id/invitations", authHandler.ListInvitations)
 			companies.POST("/:id/invitations/:invitation_id/resend", authHandler.ResendInvitation)
 			companies.POST("/:id/invitations/:invitation_id/cancel", authHandler.CancelInvitation)
+
+			// Groups
+			companies.POST("/:id/groups", groupHandler.CreateGroup)
+			companies.GET("/:id/groups", groupHandler.ListGroups)
+			companies.GET("/:id/groups/:group_id", groupHandler.GetGroup)
+			companies.PUT("/:id/groups/:group_id", groupHandler.UpdateGroup)
+			companies.DELETE("/:id/groups/:group_id", groupHandler.DeleteGroup)
+			companies.POST("/:id/groups/:group_id/members", groupHandler.AddMember)
+			companies.DELETE("/:id/groups/:group_id/members/:member_id", groupHandler.RemoveMember)
+			companies.POST("/:id/groups/:group_id/members/:member_id/move", groupHandler.MoveMember)
 		}
 
 		settings := v1.Group("/settings")
