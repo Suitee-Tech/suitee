@@ -49,6 +49,7 @@ type CustomRole struct {
 type RolePermissions struct {
 	ID          interface{}  `json:"id" bson:"_id,omitempty"`
 	TenantID    string       `json:"tenant_id" bson:"tenant_id"`
+	DefaultRole string       `bson:"default_role" json:"defaultRole"` // NOVO
 	Permissions []Permission `json:"permissions" bson:"permissions"`
 	CustomRoles []CustomRole `json:"customRoles" bson:"custom_roles"`
 }

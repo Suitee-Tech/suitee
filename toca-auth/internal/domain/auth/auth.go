@@ -45,6 +45,7 @@ type Claims struct {
 	AvatarURL        string   `json:"avatar_url,omitempty"`
 	Role             string   `json:"role"`       // functional role
 	Permission       string   `json:"permission"` // company access profile
+	FunctionalRole   string   `json:"functional_role"` // the new functional role from company member
 	Type             string   `json:"type"`       // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`

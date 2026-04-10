@@ -5,11 +5,13 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { FocusModeProvider } from "./context/FocusModeContext";
 import { AuthProvider } from "./context/AuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PermissionsProvider } from "../lib/permissions/PermissionsContext";
 
 export default function App() {
  return (
  <ErrorBoundary variant="page">
  <AuthProvider>
+ <PermissionsProvider>
  <ThemeProvider>
  <FocusModeProvider>
  <CRMProvider>
@@ -17,6 +19,7 @@ export default function App() {
  </CRMProvider>
  </FocusModeProvider>
  </ThemeProvider>
+ </PermissionsProvider>
  </AuthProvider>
  </ErrorBoundary>
  );

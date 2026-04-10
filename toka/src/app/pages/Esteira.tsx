@@ -40,6 +40,7 @@ import { useCRM } from "../context/CRMContext";
 import { DealStage, EsteiraDeal } from "../context/CRMContext";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
+import { Can } from "../../lib/permissions/Can";
 
 const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[] = [
  { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-muted-foreground', bgClass: 'bg-muted' },
@@ -399,6 +400,7 @@ function EsteiraBoard() {
  </td>
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+ <Can permission="deals:write">
  <button 
  onClick={() => handleOpenEdit(deal)}
  className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" 
@@ -406,6 +408,8 @@ function EsteiraBoard() {
  >
  <PenTool className="w-4 h-4" />
  </button>
+ </Can>
+ <Can permission="system:view_audit_trail">
  <button 
  onClick={() => setAuditDealId(deal.id)}
  className="p-2 text-muted-foreground hover:text-violet-600 hover:bg-violet-50 rounded-lg transition-colors" 
@@ -413,7 +417,9 @@ function EsteiraBoard() {
  >
  <History className="w-4 h-4" />
  </button>
+ </Can>
  {deal.stage !== 'Perdido' ? (
+ <Can permission="deals:write">
  <button 
  onClick={() => moveDeal(deal.id, 'Perdido')}
  className="p-2 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" 
@@ -421,7 +427,9 @@ function EsteiraBoard() {
  >
  <XCircle className="w-4 h-4" />
  </button>
+ </Can>
  ) : (
+ <Can permission="deals:delete">
  <button 
  onClick={() => deleteDeal(deal.id)}
  className="p-2 text-rose-400 hover:text-white hover:bg-rose-500 rounded-lg transition-colors" 
@@ -429,6 +437,7 @@ function EsteiraBoard() {
  >
  <XCircle className="w-4 h-4" />
  </button>
+ </Can>
  )}
  </div>
  </td>
@@ -579,49 +588,49 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  }, []);
 
  const getStageActions = (stage: DealStage) => {
- switch(stage) {
- case 'Em Negociação':
- return [
- { label: 'Editar Negócio', icon: PenTool, color: 'text-primary-600', action: onEdit },
- { label: 'Avançar para Proposta', icon: FileCheck, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Proposta') },
- { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
- ];
- case 'Proposta':
- return [
- { label: 'Editar Proposta', icon: PenTool, color: 'text-primary-600', action: onEdit },
- { label: 'Avançar para Análise', icon: UploadCloud, color: 'text-amber-600', action: () => moveDeal(deal.id, 'Análise') },
- { label: 'Voltar para Negociação', icon: ArrowRightLeft, color: 'text-muted-foreground', action: () => moveDeal(deal.id, 'Em Negociação') },
- { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
- ];
- case 'Análise':
- return [
- { label: 'Editar Análise', icon: PenTool, color: 'text-primary-600', action: onEdit },
- { label: 'Avançar para Contrato', icon: PenTool, color: 'text-purple-600', action: () => moveDeal(deal.id, 'Contrato') },
- { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
- ];
- case 'Contrato':
- return [
- { label: 'Editar Contrato', icon: PenTool, color: 'text-primary-600', action: onEdit },
- { label: 'Concluir Negócio', icon: CheckCircle2, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Concluído') },
- { label: 'Cancelar (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido') },
- ];
- case 'Concluído':
- return [
- { label: 'Editar Registro', icon: PenTool, color: 'text-primary-600', action: onEdit },
- { label: 'Arquivar Negócio', icon: FolderArchive, color: 'text-muted-foreground', action: onDelete },
- ];
- case 'Perdido':
- return [
- { label: 'Reativar Negócio', icon: ArrowRightLeft, color: 'text-primary-600', action: () => moveDeal(deal.id, 'Em Negociação') },
- { label: 'Excluir Definitivamente', icon: XCircle, color: 'text-rose-600', action: onDelete },
- ];
- default:
- return [
- { label: 'Editar', icon: PenTool, color: 'text-primary-600', action: onEdit },
- { label: 'Excluir', icon: XCircle, color: 'text-rose-600', action: onDelete },
- ];
- }
- };
+    switch(stage) {
+      case 'Em Negociação':
+        return [
+          { label: 'Editar Negócio', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
+          { label: 'Avançar para Proposta', icon: FileCheck, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Proposta'), permission: 'deals:write' },
+          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
+        ];
+      case 'Proposta':
+        return [
+          { label: 'Editar Proposta', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
+          { label: 'Avançar para Análise', icon: UploadCloud, color: 'text-amber-600', action: () => moveDeal(deal.id, 'Análise'), permission: 'deals:write' },
+          { label: 'Voltar para Negociação', icon: ArrowRightLeft, color: 'text-muted-foreground', action: () => moveDeal(deal.id, 'Em Negociação'), permission: 'deals:write' },
+          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
+        ];
+      case 'Análise':
+        return [
+          { label: 'Editar Análise', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
+          { label: 'Aprovar Análise', icon: PenTool, color: 'text-purple-600', action: () => moveDeal(deal.id, 'Contrato'), permission: 'deals:approve' },
+          { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:approve' },
+        ];
+      case 'Contrato':
+        return [
+          { label: 'Editar Contrato', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
+          { label: 'Concluir Negócio', icon: CheckCircle2, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Concluído'), permission: 'deals:write' },
+          { label: 'Cancelar (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
+        ];
+      case 'Concluído':
+        return [
+          { label: 'Editar Registro', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
+          { label: 'Arquivar Negócio', icon: FolderArchive, color: 'text-muted-foreground', action: onDelete, permission: 'deals:delete' },
+        ];
+      case 'Perdido':
+        return [
+          { label: 'Reativar Negócio', icon: ArrowRightLeft, color: 'text-primary-600', action: () => moveDeal(deal.id, 'Em Negociação'), permission: 'deals:write' },
+          { label: 'Excluir Definitivamente', icon: XCircle, color: 'text-rose-600', action: onDelete, permission: 'deals:delete' },
+        ];
+      default:
+        return [
+          { label: 'Editar', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
+          { label: 'Excluir', icon: XCircle, color: 'text-rose-600', action: onDelete, permission: 'deals:delete' },
+        ];
+    }
+  };
 
  const actions = getStageActions(deal.stage);
 
@@ -660,8 +669,8 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Ações do Estágio</span>
  </div>
  {actions.map((action, idx) => (
+ <Can key={idx} permission={action.permission as any}>
  <button 
- key={idx}
  onClick={(e) => {
  e.stopPropagation();
  setMenuOpen(false);
@@ -672,6 +681,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  <action.icon className={clsx("w-3.5 h-3.5", action.color)} />
  {action.label}
  </button>
+ </Can>
  ))}
  <div className="border-t border-border mt-1 pt-1">
  <button 

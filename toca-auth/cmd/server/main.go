@@ -90,14 +90,16 @@ func main() {
 		logger.Error("Failed to initialize storage", "error", err)
 	}
 
-	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+	var bus events.EventBus
+	rmqBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 	if err != nil {
 		logger.Warn("Failed to connect to RabbitMQ", "error", err)
 	} else {
-		defer eventBus.Close()
+		bus = rmqBus
+		defer rmqBus.Close()
 	}
 
-	r := routes.SetupRouter(cfg, db, storageService, eventBus)
+	r := routes.SetupRouter(cfg, db, storageService, bus)
 
 	// Create server
 	srv := &http.Server{

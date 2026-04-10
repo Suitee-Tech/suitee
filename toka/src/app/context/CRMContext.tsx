@@ -113,6 +113,8 @@ export interface ContractDocument {
  notes?: string;
 }
 
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+
 interface CRMContextType {
  properties: Property[];
  setProperties: React.Dispatch<React.SetStateAction<Property[]>>;
@@ -563,6 +565,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  // Document Checklists (backed by API, local cache for UI)
  const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>({});
+ const { can } = usePermissionsContext();
 
  const mapChecklistDtoToLocal = (dto: ChecklistItemDTO): DocumentChecklistItem => ({
  id: dto.id,
@@ -747,32 +750,36 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         try {
           if (!isMounted) return;
           // Batch 1: Core CRM data
-          await fetchLeads();
-          await fetchProperties();
-          await fetchDeals();
+          if (can('leads:read')) await fetchLeads();
+          if (can('properties:read')) await fetchProperties();
+          if (can('deals:read')) await fetchDeals();
           
           if (!isMounted) return;
           // Wait briefly between batches to allow API rate limits to reset
           await new Promise(resolve => setTimeout(resolve, 100));
           
           // Batch 2: Secondary data
-          await fetchTickets();
+          if (can('rentals:inspect')) await fetchTickets();
           await fetchAppointments();
-          await fetchBrokers();
-          await fetchContracts();
-          await fetchTransactions();
+          if (can('company:read_members')) await fetchBrokers();
+          if (can('contracts:read')) await fetchContracts();
+          if (can('finance:read')) await fetchTransactions();
           
           if (!isMounted) return;
           await new Promise(resolve => setTimeout(resolve, 100));
           
           // Batch 3: Financial and Operational
-          await fetchCharges();
-          await fetchOverdueCharges();
-          await fetchTransfers();
-          await fetchCollections();
-          await fetchKeys();
-          await fetchInspections();
-          await fetchDocuments();
+          if (can('charges:read')) {
+            await fetchCharges();
+            await fetchOverdueCharges();
+            await fetchCollections();
+          }
+          if (can('finance:read')) await fetchTransfers();
+          if (can('rentals:inspect')) {
+            await fetchKeys();
+            await fetchInspections();
+          }
+          if (can('documents:read')) await fetchDocuments();
         } catch (e) {
           console.error("Error loading CRM data batches", e);
         }
@@ -929,11 +936,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  // Re-map deals when properties or leads change
- useEffect(() => {
- if (isAuthenticated && (properties.length > 0 || leads.length > 0)) {
- fetchDeals();
- }
- }, [properties.length, leads.length]); // Simple dependency check
+  useEffect(() => {
+    if (isAuthenticated && can('deals:read') && (properties.length > 0 || leads.length > 0)) {
+      fetchDeals();
+    }
+  }, [properties.length, leads.length]); // Simple dependency check
 
  const fetchLeads = async () => {
  try {
@@ -1157,11 +1164,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
 
  // Fetch roulette config on auth
- useEffect(() => {
- if (isAuthenticated) {
- fetchRouletteConfig();
- }
- }, [isAuthenticated]);
+  useEffect(() => {
+    if (isAuthenticated && can('leads:configure_roulette')) {
+      fetchRouletteConfig();
+    }
+  }, [isAuthenticated, can]);
 
  // ── Reagir a eventos em tempo real (WebSocket via toca-comm) ─────────────────
  // Eventos esperados:

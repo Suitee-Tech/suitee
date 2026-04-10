@@ -107,35 +107,35 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	templates := v1.Group("/contract-templates")
 	{
-		templates.POST("", templateHandler.Create)
-		templates.GET("", templateHandler.List)
-		templates.GET("/:id", templateHandler.GetByID)
-		templates.PUT("/:id", templateHandler.Update)
-		templates.DELETE("/:id", templateHandler.Delete)
+		templates.POST("", auth.RequirePermission(permissionRepo, "templates:write"), templateHandler.Create)
+		templates.GET("", auth.RequirePermission(permissionRepo, "templates:read"), templateHandler.List)
+		templates.GET("/:id", auth.RequirePermission(permissionRepo, "templates:read"), templateHandler.GetByID)
+		templates.PUT("/:id", auth.RequirePermission(permissionRepo, "templates:write"), templateHandler.Update)
+		templates.DELETE("/:id", auth.RequirePermission(permissionRepo, "templates:delete"), templateHandler.Delete)
 	}
 
 	// ── Documents: centralized single source of truth ──
 	documents := v1.Group("/documents")
 	{
 		// CRUD
-		documents.POST("", docHandler.Create)
-		documents.GET("", docHandler.List)
-		documents.GET("/search", docHandler.Search)
-		documents.GET("/:id", docHandler.GetByID)
-		documents.PUT("/:id", docHandler.Update)
-		documents.DELETE("/:id", docHandler.Delete)
+		documents.POST("", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.Create)
+		documents.GET("", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.List)
+		documents.GET("/search", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.Search)
+		documents.GET("/:id", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.GetByID)
+		documents.PUT("/:id", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.Update)
+		documents.DELETE("/:id", auth.RequirePermission(permissionRepo, "documents:delete"), docHandler.Delete)
 
 		// File operations
-		documents.POST("/upload", docHandler.Upload)
-		documents.POST("/:id/upload", docHandler.UploadToExisting)
-		documents.GET("/:id/download", docHandler.Download)
-		documents.GET("/:id/download-url", docHandler.GetDownloadURL)
+		documents.POST("/upload", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.Upload)
+		documents.POST("/:id/upload", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.UploadToExisting)
+		documents.GET("/:id/download", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.Download)
+		documents.GET("/:id/download-url", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.GetDownloadURL)
 
 		// Versioning
-		documents.POST("/:id/versions", docHandler.CreateVersion)
+		documents.POST("/:id/versions", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.CreateVersion)
 
 		// Entity-scoped listing
-		documents.GET("/entity/:entityType/:entityId", docHandler.ListByEntity)
+		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.ListByEntity)
 	}
 
 	return r

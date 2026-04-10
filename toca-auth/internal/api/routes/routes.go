@@ -11,6 +11,7 @@ import (
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca-auth/internal/repository"
+	"github.com/oginoino/toca-auth/internal/repository/mongodb"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -57,7 +58,8 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	invitationRepo := repository.NewInvitationRepository(db.DB)
 	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
 	preferencesRepo := repository.NewPreferencesRepository(db.DB)
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, storageService, eventBus, cfg, sessionStore, blacklist)
+	tenantSettingsRepo := mongodb.NewTenantSettingsRepository(db.Client)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist)
 
 	regService := service.NewRegistrationService(
 		accountRepo,
