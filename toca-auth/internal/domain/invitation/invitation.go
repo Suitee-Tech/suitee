@@ -13,6 +13,7 @@ type Invitation struct {
 	Email     string    `json:"email" bson:"email" validate:"required,email"`
 	CompanyID string    `json:"company_id" bson:"company_id" validate:"required"`
 	Role      string    `json:"role" bson:"role" validate:"required"` // staff, manager, admin
+	GroupIDs  []string  `json:"group_ids" bson:"group_ids"`           // Groups to join upon accepting
 	Status    string    `json:"status" bson:"status"`                 // pending, accepted, expired
 	Token     string    `json:"token" bson:"token"`                   // unique token for invite link
 	CreatedBy string    `json:"created_by" bson:"created_by"`
@@ -25,8 +26,9 @@ func (i *Invitation) Validate() error {
 }
 
 type CreateInvitationRequest struct {
-	Email string `json:"email" validate:"required,email"`
-	Role  string `json:"role" validate:"required"`
+	Email    string   `json:"email" validate:"required,email"`
+	Role     string   `json:"role" validate:"required"`
+	GroupIDs []string `json:"group_ids"`
 }
 
 func (r *CreateInvitationRequest) Validate() error {

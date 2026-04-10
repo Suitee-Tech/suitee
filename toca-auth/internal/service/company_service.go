@@ -10,21 +10,28 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
+	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
 type CompanyService struct {
 	accountRepo    account.Repository
 	credentialRepo auth.Repository
+	groupRepo      group.Repository
+	groupService   *GroupService
 }
 
 func NewCompanyService(
 	accRepo account.Repository,
 	credRepo auth.Repository,
+	groupRepo group.Repository,
+	groupService *GroupService,
 ) *CompanyService {
 	return &CompanyService{
 		accountRepo:    accRepo,
 		credentialRepo: credRepo,
+		groupRepo:      groupRepo,
+		groupService:   groupService,
 	}
 }
 
@@ -214,7 +221,18 @@ func (s *CompanyService) RemoveMemberFromCompany(ctx context.Context, requestorI
 	}
 
 	compAcc.Company.Members = newMembers
-	return s.accountRepo.Update(ctx, compAcc)
+	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		return err
+	}
+
+	// Remove member from all groups in the company
+	if s.groupRepo != nil {
+		if err := s.groupRepo.RemoveMemberFromAllGroups(ctx, companyID, memberID); err != nil {
+			logger.Warn("Failed to remove member from groups", "companyID", companyID, "memberID", memberID, "error", err)
+		}
+	}
+
+	return nil
 }
 
 func (s *CompanyService) GetUserCompanies(ctx context.Context, userID string) ([]*account.Account, error) {
@@ -241,6 +259,13 @@ userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
 
 if err := s.accountRepo.Update(ctx, compAcc); err != nil {
 return nil, err
+}
+
+// Add to default group
+if s.groupService != nil {
+	if err := s.groupService.EnsureDefaultGroupForMember(ctx, companyID, req.AccountID); err != nil {
+		logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+	}
 }
 
 return userAcc, nil
