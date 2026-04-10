@@ -58,7 +58,8 @@ func SetupRouter(
 		// Health check (compatibilidade com Gateway: /api/v1/health)
 		v1.Any("/health", healthHandler.HealthCheck)
 		
-		v1.GET("/me/permissions", permissionsHandler.GetMyPermissions)
+		// This route must have auth middleware explicitly, or be inside a group with auth middleware if it relies on JWT context
+		v1.GET("/me/permissions", pkgAuth.RequirePermission(permissionAdapter, ""), permissionsHandler.GetMyPermissions)
 
 		properties := v1.Group("/properties")
 		{

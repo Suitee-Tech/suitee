@@ -246,6 +246,13 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			return
 		}
 
+		// If the required permission is empty, it means we only needed to enforce the functional role check
+		// (e.g. just ensuring the user is properly logged in and has a role context, but no specific granular permission)
+		if requiredPermission == "" {
+			c.Next()
+			return
+		}
+
 		// Fetch dynamic permissions for the tenant
 		if provider == nil {
 			response.Forbidden(c, "permission denied: permission provider not configured")
