@@ -13,6 +13,7 @@ type Group struct {
 	CompanyID   string        `bson:"company_id" json:"company_id"`
 	Name        string        `bson:"name" json:"name"`
 	Description string        `bson:"description" json:"description"`
+	RoleID      string        `bson:"role_id" json:"role_id"` // Matches FunctionalRole
 	Members     []GroupMember `bson:"members" json:"members"`
 	CreatedBy   string        `bson:"created_by" json:"created_by"`
 	CreatedAt   time.Time     `bson:"created_at" json:"created_at"`

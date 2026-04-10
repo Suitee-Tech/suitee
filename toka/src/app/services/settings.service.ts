@@ -138,6 +138,7 @@ export interface Group {
   company_id: string;
   name: string;
   description: string;
+  role_id: string;
   members: GroupMember[];
   created_by: string;
   created_at: string;

@@ -24,6 +24,78 @@ func NewGroupService(groupRepo group.Repository, accountRepo account.Repository)
 	}
 }
 
+var defaultRoles = []struct {
+	RoleID string
+	Name   string
+	Desc   string
+}{
+	{"admin", "Administrador", "Acesso total ao sistema"},
+	{"gestor", "Gestor Comercial", "Gestão de equipe e relatórios"},
+	{"corretor", "Corretor", "Acesso padrão para corretores"},
+	{"operacoes", "Operações & Compliance", "Gestão de contratos e repasses"},
+	{"financeiro", "Financeiro", "Gestão financeira e notas fiscais"},
+	{"marketing", "Marketing", "Gestão de campanhas e leads"},
+	{"auditor", "Auditor / Leitor", "Acesso somente leitura"},
+	{"parceiro", "Parceiro / Stakeholder", "Acesso restrito para parceiros"},
+	{"cliente", "Cliente Final", "Acesso para clientes da imobiliária"},
+}
+
+func (s *GroupService) EnsureDefaultGroups(ctx context.Context, companyID string) error {
+	groups, err := s.groupRepo.ListByCompanyID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+
+	existingRoles := make(map[string]bool)
+	for _, g := range groups {
+		if g.RoleID != "" {
+			existingRoles[g.RoleID] = true
+		}
+	}
+
+	for _, dr := range defaultRoles {
+		if !existingRoles[dr.RoleID] {
+			g := &group.Group{
+				ID:          bson.NewObjectID().Hex(),
+				CompanyID:   companyID,
+				Name:        dr.Name,
+				Description: dr.Desc,
+				RoleID:      dr.RoleID,
+				Members:     []group.GroupMember{},
+				CreatedBy:   "system",
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+			}
+			if err := s.groupRepo.Create(ctx, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *GroupService) syncCompanyMemberRole(ctx context.Context, companyID, accountID, newRoleID string) error {
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil || compAcc == nil {
+		return errors.New("company not found")
+	}
+
+	found := false
+	for i, m := range compAcc.Company.Members {
+		if m.AccountID == accountID {
+			compAcc.Company.Members[i].FunctionalRole = newRoleID
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return errors.New("member not found in company")
+	}
+
+	return s.accountRepo.Update(ctx, compAcc)
+}
+
 func (s *GroupService) checkCompanyAdmin(ctx context.Context, requestorID, companyID string) error {
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil {
@@ -80,11 +152,13 @@ func (s *GroupService) CreateGroup(ctx context.Context, requestorID, companyID s
 		return nil, err
 	}
 
+	newID := bson.NewObjectID().Hex()
 	newGroup := &group.Group{
-		ID:          bson.NewObjectID().Hex(),
+		ID:          newID,
 		CompanyID:   companyID,
 		Name:        req.Name,
 		Description: req.Description,
+		RoleID:      "custom_" + newID,
 		Members:     []group.GroupMember{},
 		CreatedBy:   requestorID,
 		CreatedAt:   time.Now(),
@@ -115,7 +189,17 @@ func (s *GroupService) UpdateGroup(ctx context.Context, requestorID, companyID, 
 		return nil, errors.New("group not found")
 	}
 
-	g.Name = req.Name
+	isDefault := false
+	for _, dr := range defaultRoles {
+		if g.RoleID == dr.RoleID {
+			isDefault = true
+			break
+		}
+	}
+
+	if !isDefault {
+		g.Name = req.Name
+	}
 	g.Description = req.Description
 	g.UpdatedAt = time.Now()
 
@@ -139,14 +223,25 @@ func (s *GroupService) DeleteGroup(ctx context.Context, requestorID, companyID, 
 		return errors.New("group not found")
 	}
 
-	// Verify that no member would be left without a group
-	for _, m := range g.Members {
-		memberGroups, err := s.groupRepo.GetByMemberAndCompany(ctx, m.AccountID, companyID)
-		if err != nil {
-			return err
+	// Prevent deleting default roles
+	for _, dr := range defaultRoles {
+		if g.RoleID == dr.RoleID {
+			return errors.New("cannot delete a default profile group")
 		}
-		if len(memberGroups) <= 1 {
-			return errors.New("cannot delete group because member " + m.AccountID + " would be left without a group")
+	}
+
+	// Reassign members to "corretor" role
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err == nil && compAcc != nil {
+		changed := false
+		for i, m := range compAcc.Company.Members {
+			if m.FunctionalRole == g.RoleID {
+				compAcc.Company.Members[i].FunctionalRole = "corretor"
+				changed = true
+			}
+		}
+		if changed {
+			_ = s.accountRepo.Update(ctx, compAcc)
 		}
 	}
 
@@ -157,7 +252,37 @@ func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID st
 	if err := s.checkCompanyMember(ctx, requestorID, companyID); err != nil {
 		return nil, err
 	}
-	return s.groupRepo.ListByCompanyID(ctx, companyID)
+
+	_ = s.EnsureDefaultGroups(ctx, companyID)
+
+	groups, err := s.groupRepo.ListByCompanyID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err == nil && compAcc != nil {
+		roleMembers := make(map[string][]string)
+		for _, m := range compAcc.Company.Members {
+			role := m.FunctionalRole
+			if role == "" {
+				role = "corretor"
+			}
+			roleMembers[role] = append(roleMembers[role], m.AccountID)
+		}
+
+		for _, g := range groups {
+			g.Members = []group.GroupMember{}
+			for _, accID := range roleMembers[g.RoleID] {
+				g.Members = append(g.Members, group.GroupMember{
+					AccountID: accID,
+					AddedAt:   time.Now(),
+				})
+			}
+		}
+	}
+
+	return groups, nil
 }
 
 type GroupMemberDetail struct {
@@ -204,23 +329,28 @@ func (s *GroupService) GetGroup(ctx context.Context, requestorID, companyID, gro
 		Members:     []GroupMemberDetail{},
 	}
 
-	for _, m := range g.Members {
-		userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
-		if err != nil || userAcc == nil || userAcc.Individual == nil {
-			continue
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err == nil && compAcc != nil {
+		for _, m := range compAcc.Company.Members {
+			role := m.FunctionalRole
+			if role == "" {
+				role = "corretor"
+			}
+			if role == g.RoleID {
+				userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+				if err != nil || userAcc == nil || userAcc.Individual == nil {
+					continue
+				}
+				detail.Members = append(detail.Members, GroupMemberDetail{
+					AccountID: m.AccountID,
+					AddedAt:   time.Now(),
+					AddedBy:   "system",
+					Name:      userAcc.Individual.FullName,
+					Email:     userAcc.Individual.Email,
+					AvatarURL: userAcc.Individual.AvatarURL,
+				})
+			}
 		}
-		// Try to get email from account or credential if possible.
-		// For simplicity, using Individual.Email if available.
-		email := ""
-		
-		detail.Members = append(detail.Members, GroupMemberDetail{
-			AccountID: m.AccountID,
-			AddedAt:   m.AddedAt,
-			AddedBy:   m.AddedBy,
-			Name:      userAcc.Individual.FullName,
-			Email:     email,
-			AvatarURL: userAcc.Individual.AvatarURL,
-		})
 	}
 
 	return detail, nil
@@ -231,7 +361,6 @@ func (s *GroupService) AddMemberToGroup(ctx context.Context, requestorID, compan
 		return err
 	}
 
-	// Verify memberAccountID is in company
 	if err := s.checkCompanyMember(ctx, memberAccountID, companyID); err != nil {
 		return errors.New("user is not a member of the company")
 	}
@@ -244,139 +373,51 @@ func (s *GroupService) AddMemberToGroup(ctx context.Context, requestorID, compan
 		return errors.New("group not found")
 	}
 
-	for _, m := range g.Members {
-		if m.AccountID == memberAccountID {
-			return nil // already member
-		}
-	}
-
-	g.Members = append(g.Members, group.GroupMember{
-		AccountID: memberAccountID,
-		AddedAt:   time.Now(),
-		AddedBy:   requestorID,
-	})
-
-	return s.groupRepo.Update(ctx, g)
+	return s.syncCompanyMemberRole(ctx, companyID, memberAccountID, g.RoleID)
 }
 
 func (s *GroupService) RemoveMemberFromGroup(ctx context.Context, requestorID, companyID, groupID, memberAccountID string) error {
+	// Removing a member from a group just resets their role to the default "corretor"
 	if err := s.checkCompanyAdmin(ctx, requestorID, companyID); err != nil {
 		return err
 	}
 
-	g, err := s.groupRepo.GetByID(ctx, groupID)
-	if err != nil {
-		return err
-	}
-	if g == nil || g.CompanyID != companyID {
-		return errors.New("group not found")
-	}
-
-	memberGroups, err := s.groupRepo.GetByMemberAndCompany(ctx, memberAccountID, companyID)
-	if err != nil {
-		return err
-	}
-	if len(memberGroups) <= 1 {
-		return errors.New("cannot remove member from their last group")
-	}
-
-	var newMembers []group.GroupMember
-	for _, m := range g.Members {
-		if m.AccountID != memberAccountID {
-			newMembers = append(newMembers, m)
-		}
-	}
-	g.Members = newMembers
-
-	return s.groupRepo.Update(ctx, g)
+	return s.syncCompanyMemberRole(ctx, companyID, memberAccountID, "corretor")
 }
 
 func (s *GroupService) MoveMemberBetweenGroups(ctx context.Context, requestorID, companyID, sourceGroupID, targetGroupID, memberAccountID string) error {
-	if err := s.checkCompanyAdmin(ctx, requestorID, companyID); err != nil {
-		return err
-	}
-
-	sourceGroup, err := s.groupRepo.GetByID(ctx, sourceGroupID)
-	if err != nil || sourceGroup == nil || sourceGroup.CompanyID != companyID {
-		return errors.New("source group not found")
-	}
-
-	targetGroup, err := s.groupRepo.GetByID(ctx, targetGroupID)
-	if err != nil || targetGroup == nil || targetGroup.CompanyID != companyID {
-		return errors.New("target group not found")
-	}
-
-	// Add to target
-	foundInTarget := false
-	for _, m := range targetGroup.Members {
-		if m.AccountID == memberAccountID {
-			foundInTarget = true
-			break
-		}
-	}
-	if !foundInTarget {
-		targetGroup.Members = append(targetGroup.Members, group.GroupMember{
-			AccountID: memberAccountID,
-			AddedAt:   time.Now(),
-			AddedBy:   requestorID,
-		})
-		if err := s.groupRepo.Update(ctx, targetGroup); err != nil {
-			return err
-		}
-	}
-
-	// Remove from source
-	var newSourceMembers []group.GroupMember
-	for _, m := range sourceGroup.Members {
-		if m.AccountID != memberAccountID {
-			newSourceMembers = append(newSourceMembers, m)
-		}
-	}
-	sourceGroup.Members = newSourceMembers
-	return s.groupRepo.Update(ctx, sourceGroup)
+	// This is identical to AddMemberToGroup since members can only have one RoleID
+	return s.AddMemberToGroup(ctx, requestorID, companyID, targetGroupID, memberAccountID)
 }
 
 func (s *GroupService) EnsureDefaultGroupForMember(ctx context.Context, companyID, memberAccountID string) error {
-	groups, err := s.groupRepo.ListByCompanyID(ctx, companyID)
-	if err != nil {
-		return err
+	_ = s.EnsureDefaultGroups(ctx, companyID)
+
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil || compAcc == nil {
+		return errors.New("company not found")
 	}
 
-	var defaultGroup *group.Group
-	for _, g := range groups {
-		if g.Name == "Geral" {
-			defaultGroup = g
+	found := false
+	changed := false
+	for i, m := range compAcc.Company.Members {
+		if m.AccountID == memberAccountID {
+			found = true
+			if m.FunctionalRole == "" {
+				compAcc.Company.Members[i].FunctionalRole = "corretor"
+				changed = true
+			}
 			break
 		}
 	}
 
-	if defaultGroup == nil {
-		defaultGroup = &group.Group{
-			ID:          bson.NewObjectID().Hex(),
-			CompanyID:   companyID,
-			Name:        "Geral",
-			Description: "Grupo padrão",
-			Members:     []group.GroupMember{},
-			CreatedBy:   "system",
-			CreatedAt:   time.Now(),
-			UpdatedAt:   time.Now(),
-		}
-		if err := s.groupRepo.Create(ctx, defaultGroup); err != nil {
-			return err
-		}
+	if !found {
+		return errors.New("member not found in company")
 	}
 
-	for _, m := range defaultGroup.Members {
-		if m.AccountID == memberAccountID {
-			return nil
-		}
+	if changed {
+		return s.accountRepo.Update(ctx, compAcc)
 	}
 
-	defaultGroup.Members = append(defaultGroup.Members, group.GroupMember{
-		AccountID: memberAccountID,
-		AddedAt:   time.Now(),
-		AddedBy:   "system",
-	})
-
-	return s.groupRepo.Update(ctx, defaultGroup)
+	return nil
 }
