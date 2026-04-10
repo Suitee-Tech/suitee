@@ -430,7 +430,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           
           // Batch 2: Secondary data
           refetchTickets();
-          await fetchAppointments();
+          refetchAppointments();
           await fetchBrokers();
           await fetchContracts();
           await fetchTransactions();
@@ -453,8 +453,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       
       loadInitialData();
     } else {
-        setAppointments([]);
- setAgents([]);
+        setAgents([]);
  setContracts([]);
  setCharges([]);
  setOverdueCharges([]);
@@ -470,88 +469,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     };
   }, [isAuthenticated, user?.current_company_id]);
 
-  const appointmentTypes: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
- const appointmentStatuses: AppointmentStatus[] = ["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"];
- const defaultPriority: AppointmentPriority = "Media";
-
- const calcEndTime = (start: string) => {
- const parts = start.split(":");
- if (parts.length < 2) return "10:00";
- const h = Number(parts[0]);
- const m = Number(parts[1]);
- const endH = (Number.isFinite(h) ? h : 9) + 1;
- const endM = Number.isFinite(m) ? m : 0;
- return `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
- };
-
- const normalizeAppointment = (apiApt: ApiAppointment, fallback?: Partial<Appointment>): Appointment => {
- const type: AppointmentType = appointmentTypes.includes(apiApt.type as AppointmentType) ? (apiApt.type as AppointmentType) : (fallback?.type || "Outro");
- const rawStatus = apiApt.status === "Concluído" ? "Concluido" : apiApt.status;
- const status: AppointmentStatus = appointmentStatuses.includes(rawStatus as AppointmentStatus) ? (rawStatus as AppointmentStatus) : (fallback?.status || "Agendado");
-
- const time = apiApt.time || fallback?.time || "09:00";
- const endTime = apiApt.endTime || fallback?.endTime || calcEndTime(time);
-
- return {
- id: apiApt.id,
- title: apiApt.title || fallback?.title || "",
- client: apiApt.client || fallback?.client || "",
- type,
- date: apiApt.date || fallback?.date || new Date().toISOString().split("T")[0],
- time,
- endTime,
- location: fallback?.location || "",
- status,
- priority: (apiApt.priority as AppointmentPriority) || fallback?.priority || defaultPriority,
- description: apiApt.description ?? fallback?.description,
- notes: fallback?.notes,
- agentId: apiApt.agentId || fallback?.agentId,
- propertyId: apiApt.propertyId || fallback?.propertyId,
- contractId: fallback?.contractId,
- leadId: apiApt.leadId || fallback?.leadId,
- isAllDay: fallback?.isAllDay,
- reminder: fallback?.reminder,
- createdAt: apiApt.createdAt || fallback?.createdAt || new Date().toISOString(),
- };
- };
-
- const toUpdateAppointmentDTO = (updates: Partial<Appointment>): UpdateAppointmentDTO => {
- const dto: UpdateAppointmentDTO = {};
- if (updates.title !== undefined) dto.title = updates.title;
- if (updates.date !== undefined) dto.date = updates.date;
- if (updates.time !== undefined) dto.time = updates.time;
- if (updates.endTime !== undefined) dto.endTime = updates.endTime;
- if (updates.type !== undefined) dto.type = updates.type as any;
- if (updates.client !== undefined) dto.client = updates.client;
- if (updates.propertyId !== undefined) {
- dto.propertyId = updates.propertyId;
- const prop = properties.find(p => p.id === updates.propertyId);
- if (prop) dto.property = `${prop.title} - ${formatPropertyAddress(prop.address)}`;
- }
- if (updates.agentId !== undefined) {
- dto.agentId = updates.agentId;
- const agent = agents.find(a => a.id === updates.agentId);
- if (agent) dto.agent = agent.name;
- }
- if (updates.leadId !== undefined) dto.leadId = updates.leadId;
- if (updates.priority !== undefined) dto.priority = updates.priority;
- if (updates.status !== undefined) dto.status = updates.status as any;
- if (updates.description !== undefined) dto.description = updates.description;
- return dto;
- };
-
- const fetchAppointments = async () => {
- try {
- const response = await calendarService.getAll();
- const appointmentsData = unwrapApiData<ApiAppointment[]>(response);
- if (Array.isArray(appointmentsData)) setAppointments(appointmentsData.map((a) => normalizeAppointment(a)));
- } catch (error: any) {
- console.error("Erro ao buscar agendamentos:", error.response?.data || error);
- }
- };
-
- const fetchContracts = async () => {
- try {
+  const fetchContracts = async () => {
+    try {
  const apiContracts = await contractService.getAll();
  if (Array.isArray(apiContracts)) {
  setContracts(apiContracts);
@@ -1351,8 +1270,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  // === Appointments / Agenda ===
- const [appointments, setAppointments] = useState<Appointment[]>([]);
-
  // Enrich QUALIFIED leads with "Visita Agendada" when appointments load
  useEffect(() => {
  if (appointments.length > 0 && leads.length > 0) {
@@ -1368,50 +1285,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  }, [appointments.length]);
 
- const addAppointment = async (apt: Omit<Appointment, 'id' | 'createdAt'>) => {
- try {
- // Resolve agent name from agentId (single source of truth)
- const agent = agents.find(a => a.id === apt.agentId);
- const agentName = agent?.name || apt.client || '';
-
- // Resolve property name from propertyId (single source of truth)
- const prop = apt.propertyId ? properties.find(p => p.id === apt.propertyId) : undefined;
- const propertyName = prop ? `${prop.title} - ${formatPropertyAddress(prop.address)}` : undefined;
-
- const dto: CreateAppointmentDTO = {
- title: apt.title,
- date: apt.date,
- time: apt.time,
- endTime: apt.endTime,
- type: apt.type,
- client: apt.client,
- agent: agentName,
- agentId: apt.agentId,
- property: propertyName,
- propertyId: apt.propertyId,
- leadId: apt.leadId,
- priority: apt.priority,
- description: apt.description,
- status: apt.status,
- };
-
- const response = await calendarService.create(dto);
- const apiApt = unwrapApiData<ApiAppointment>(response);
- const newApt = normalizeAppointment(apiApt, apt);
-
- setAppointments(prev => [newApt, ...prev]);
-
- toast.success("Agendamento criado!");
- } catch (error: any) {
- console.error("Erro ao criar agendamento:", error);
- if (error.response?.status === 409) {
- toast.error("Conflito de horário: já existe um agendamento nesse período para este corretor.");
- } else {
- toast.error("Erro ao criar agendamento.");
- }
- }
- };
-
  const updateAppointment = async (id: string, updates: Partial<Appointment>) => {
  setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
 
@@ -1426,17 +1299,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  console.error("Erro ao atualizar agendamento:", error);
  fetchAppointments();
  toast.error("Erro ao atualizar agendamento.");
- }
- };
-
- const deleteAppointment = async (id: string) => {
- try {
- await calendarService.delete(id);
- setAppointments(prev => prev.filter(a => a.id !== id));
- toast.success("Agendamento removido.");
- } catch (error) {
- console.error("Erro ao remover agendamento:", error);
- toast.error("Erro ao remover agendamento.");
  }
  };
 
