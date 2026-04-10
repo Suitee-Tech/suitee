@@ -124,6 +124,26 @@ export interface CreateAPIKeyResponse {
  raw_key: string;
 }
 
+export interface GroupMember {
+  account_id: string;
+  added_at: string;
+  added_by: string;
+  name: string;
+  email: string;
+  avatar_url: string;
+}
+
+export interface Group {
+  id: string;
+  company_id: string;
+  name: string;
+  description: string;
+  members: GroupMember[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 // API methods
 export const settingsService = {
  // User Profile
@@ -181,6 +201,42 @@ export const settingsService = {
 
   cancelInvitation: async (companyId: string, invitationId: string): Promise<void> => {
     await api.post(`/companies/${companyId}/invitations/${invitationId}/cancel`, {});
+  },
+
+  // Groups
+  createGroup: async (companyId: string, data: { name: string; description?: string }): Promise<any> => {
+    const res = await api.post(`/companies/${companyId}/groups`, data);
+    return unwrapApiData(res);
+  },
+
+  listGroups: async (companyId: string): Promise<Group[]> => {
+    const res = await api.get(`/companies/${companyId}/groups`);
+    return unwrapApiData(res);
+  },
+
+  getGroup: async (companyId: string, groupId: string): Promise<Group> => {
+    const res = await api.get(`/companies/${companyId}/groups/${groupId}`);
+    return unwrapApiData(res);
+  },
+
+  updateGroup: async (companyId: string, groupId: string, data: { name: string; description?: string }): Promise<void> => {
+    await api.put(`/companies/${companyId}/groups/${groupId}`, data);
+  },
+
+  deleteGroup: async (companyId: string, groupId: string): Promise<void> => {
+    await api.delete(`/companies/${companyId}/groups/${groupId}`);
+  },
+
+  addGroupMember: async (companyId: string, groupId: string, accountId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/groups/${groupId}/members`, { account_id: accountId });
+  },
+
+  removeGroupMember: async (companyId: string, groupId: string, accountId: string): Promise<void> => {
+    await api.delete(`/companies/${companyId}/groups/${groupId}/members/${accountId}`);
+  },
+
+  moveMember: async (companyId: string, groupId: string, accountId: string, targetGroupId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/groups/${groupId}/members/${accountId}/move`, { target_group_id: targetGroupId });
   },
 
  // Company Settings
