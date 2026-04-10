@@ -1,8 +1,10 @@
 {
-  "name": "@figma/my-make-file",
+  "name": "suitee-frontend",
+  "description": "Frontend (React + Vite) for Suitee Platform, a B2B SaaS for real estate management",
   "private": true,
-  "version": "0.0.1",
+  "version": "1.0.0",
   "type": "module",
+  "author": "Suitee",
   "scripts": {
     "build": "vite build",
     "dev": "vite"
