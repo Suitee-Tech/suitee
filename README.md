@@ -1,6 +1,6 @@
-# TOCA Platform
+# Suitee Platform
 
-Este é o repositório do projeto TOCA, uma plataforma de gestão imobiliária baseada em microsserviços.
+Este é o repositório do projeto Suitee, uma plataforma de gestão imobiliária baseada em microsserviços.
 
 ## Estrutura do Projeto
 

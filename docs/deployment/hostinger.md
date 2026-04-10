@@ -1,6 +1,6 @@
 # Deploy - Hostinger VPS (Docker + Traefik)
 
-Este documento descreve a arquitetura, o fluxo de CI/CD e as configurações necessárias para realizar o deploy da plataforma **Toca** em um servidor VPS da Hostinger utilizando Docker Compose, Traefik (para SSL automático) e GitHub Actions.
+Este documento descreve a arquitetura, o fluxo de CI/CD e as configurações necessárias para realizar o deploy da plataforma **Suitee** em um servidor VPS da Hostinger utilizando Docker Compose, Traefik (para SSL automático) e GitHub Actions.
 
 ---
 

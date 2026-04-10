@@ -1,7 +1,7 @@
-# TOCA Platform - Comprehensive Code Wiki
+# Suitee Platform - Comprehensive Code Wiki
 
 ## 1. Overall Project Architecture
-TOCA is a robust real estate management platform built upon a microservices architecture. It separates distinct business domains into isolated services, ensuring modularity, scalability, and maintainability.
+Suitee is a robust real estate management platform built upon a microservices architecture. It separates distinct business domains into isolated services, ensuring modularity, scalability, and maintainability.
 
 **Key Architecture Components:**
 - **Microservices (Go):** The backend consists of multiple Go (Golang 1.25+) microservices, using the Gin framework for HTTP routing. Each service manages its own domain and database collections.
@@ -55,7 +55,7 @@ TOCA is a robust real estate management platform built upon a microservices arch
 
 ### `toca-portal` (External Integrations)
 - **Class `Integration`:** Represents an external connection (e.g., a specific real estate portal config).
-- **Class `Sync`:** Manages the state of data synchronization between TOCA and external portals.
+- **Class `Sync`:** Manages the state of data synchronization between Suitee and external portals.
 
 ### `pkg` (Shared Libraries)
 - **Function `events.Publish` / `events.Consume`:** Standardized interfaces for interacting with RabbitMQ across all microservices.

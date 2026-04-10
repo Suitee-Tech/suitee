@@ -1,6 +1,6 @@
-# Toca Calendar Service
+# Suitee Calendar Service
 
-Service responsible for Calendar and Scheduling in the Toca ecosystem.
+Service responsible for Calendar and Scheduling in the Suitee ecosystem.
 
 ## Responsibilities
 - **Appointments**: Manage visits, meetings, and other events.

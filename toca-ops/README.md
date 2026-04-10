@@ -1,6 +1,6 @@
-# Toca Ops Service
+# Suitee Ops Service
 
-Service responsible for Operations management in the Toca ecosystem.
+Service responsible for Operations management in the Suitee ecosystem.
 
 ## Responsibilities
 - **Maintenance**: Manage repair tickets for properties.

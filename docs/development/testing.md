@@ -1,4 +1,4 @@
-# Testes e Validação na TOCA Platform
+# Testes e Validação na Suitee Platform
 
 A plataforma adota uma abordagem de testes focada em unitários (backend e frontend) e E2E (Playwright).
 

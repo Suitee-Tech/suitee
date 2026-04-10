@@ -1,6 +1,6 @@
-# Plano de Refatoração Frontend (Toka)
+# Plano de Refatoração Frontend (Suitee)
 
-Este documento estabelece o plano estratégico para refatorar o frontend da plataforma TOCA (React + Vite), focando na manutenibilidade, redução do tamanho dos arquivos, melhoria da performance e organização arquitetural, **sem perder nenhuma funcionalidade existente**.
+Este documento estabelece o plano estratégico para refatorar o frontend da plataforma Suitee (React + Vite), focando na manutenibilidade, redução do tamanho dos arquivos, melhoria da performance e organização arquitetural, **sem perder nenhuma funcionalidade existente**.
 
 ## 🚨 1. Diagnóstico do Estado Atual
 

@@ -1,6 +1,6 @@
-# Contribuindo com a TOCA Platform
+# Contribuindo com a Suitee Platform
 
-Obrigado pelo seu interesse em contribuir com a TOCA Platform (Suitee)! Este repositório utiliza uma arquitetura de microsserviços em Go (Golang) com frontend em React/Vite, estruturados em um monorepo.
+Obrigado pelo seu interesse em contribuir com a Suitee Platform! Este repositório utiliza uma arquitetura de microsserviços em Go (Golang) com frontend em React/Vite, estruturados em um monorepo.
 
 ## 📚 Documentação
 Antes de iniciar qualquer desenvolvimento, familiarize-se com a nossa arquitetura lendo a documentação central:
