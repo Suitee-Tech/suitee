@@ -1079,9 +1079,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const response = await brokerService.getAll();
       const brokersData: BrokerDTO[] = response.data?.data || [];
       
-      let mappedAgents: Agent[] = brokersData
-            .filter((b) => ['corretor', 'gerente'].includes((b.role || '').toLowerCase()))
-            .map((b) => ({
+            let mappedAgents: Agent[] = brokersData
+              .filter((b) => ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes((b.role || '').toLowerCase()))
+              .map((b) => ({
               id: b.id,
               name: b.name,
               role: b.role,
@@ -1107,16 +1107,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             
             // Sync roles and names if they changed in Auth
             if (existingBroker) {
-              const roleMatches = ['corretor', 'gerente'].includes(m.profile?.toLowerCase() || '');
               if (existingBroker.role !== m.profile || existingBroker.name !== (m.name || m.email)) {
                 await brokerService.update(existingBroker.id, {
                   name: m.name || m.email,
-                  role: roleMatches ? m.profile : existingBroker.role, // Only override if valid CRM role
+                  role: m.profile, // Always sync the exact role from Auth
                 });
+                needsRefetch = true;
               }
             } else if (
               m.account_id !== user.id && 
-              ['corretor', 'gerente'].includes(m.profile?.toLowerCase() || '')
+              ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes(m.profile?.toLowerCase() || '')
             ) {
               await brokerService.create({
                 id: m.account_id,
@@ -1129,12 +1129,23 @@ export function CRMProvider({ children }: { children: ReactNode }) {
               needsRefetch = true;
             }
           }
+
+          // Check for removed members
+          for (const b of brokersData) {
+            const stillInCompany = members.find(m => m.account_id === b.id || m.email === b.email);
+            if (!stillInCompany && b.active !== false && b.role !== 'removed') {
+              try {
+                await brokerService.update(b.id, { role: 'removed', active: false });
+                needsRefetch = true;
+              } catch(e) {}
+            }
+          }
           
           if (needsRefetch) {
             const newRes = await brokerService.getAll();
             const newBrokersData = newRes.data?.data || [];
             mappedAgents = newBrokersData
-              .filter((b) => ['corretor', 'gerente'].includes((b.role || '').toLowerCase()))
+              .filter((b) => ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes((b.role || '').toLowerCase()))
               .map((b) => ({
                 id: b.id,
                 name: b.name,
