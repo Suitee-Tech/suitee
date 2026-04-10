@@ -117,7 +117,6 @@ export interface ContractDocument {
 interface CRMContextType {
  properties: Property[];
  contracts: Contract[];
- setContracts: React.Dispatch<React.SetStateAction<Contract[]>>;
  leads: Lead[];
  agents: Agent[];
  transactions: Transaction[];
@@ -221,8 +220,7 @@ const noop = () => { };
 const defaultContextValue: CRMContextType = {
  properties: [],
   contracts: [],
- setContracts: noop as any,
- leads: [],
+  leads: [],
   agents: [],
  transactions: [],
  addTransaction: async () => { },
@@ -403,7 +401,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   const { leads, addLead, updateLeadStatus, updateLead, refetch: refetchLeads } = useLeads();
  const { isAuthenticated, user } = useAuth();
 
- const [contracts, setContracts] = useState<Contract[]>([]);
  const [agents, setAgents] = useState<Agent[]>([]);
 
  const [charges, setCharges] = useState<Charge[]>([]);
@@ -432,8 +429,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           refetchTickets();
           refetchAppointments();
           await fetchBrokers();
-          await fetchContracts();
-          await fetchTransactions();
+          refetchContractsData();
+await fetchTransactions();
           
           if (!isMounted) return;
           await new Promise(resolve => setTimeout(resolve, 100));
@@ -445,8 +442,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           await fetchCollections();
           await fetchKeys();
           await fetchInspections();
-          await fetchDocuments();
-        } catch (e) {
+          refetchDocuments();
+} catch (e) {
           console.error("Error loading CRM data batches", e);
         }
       };
@@ -454,7 +451,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       loadInitialData();
     } else {
         setAgents([]);
- setContracts([]);
  setCharges([]);
  setOverdueCharges([]);
  setTransfers([]);
@@ -469,21 +465,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     };
   }, [isAuthenticated, user?.current_company_id]);
 
-  const fetchContracts = async () => {
-    try {
- const apiContracts = await contractService.getAll();
- if (Array.isArray(apiContracts)) {
- setContracts(apiContracts);
- } else {
- setContracts([]);
- }
- } catch (error) {
- console.error("Erro ao buscar contratos:", error);
- setContracts([]);
- }
- };
-
- const mapTransactionDtoToTransaction = (dto: TransactionDTO): Transaction => ({
+  const mapTransactionDtoToTransaction = (dto: TransactionDTO): Transaction => ({
  id: dto.id,
  contractId: dto.contract_id,
  type: dto.type,
@@ -654,8 +636,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   };
 
  const [transactions, setTransactions] = useState<Transaction[]>([]);
- const [documents, setDocuments] = useState<ContractDocument[]>([]);
-
  // Audit Trail State
  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
 
@@ -850,73 +830,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  
- const createContract = async (contractData: CreateContractRequest) => {
- try {
- const newApiContract = await contractService.create(contractData);
- setContracts(prev => [...prev, newApiContract]);
-
- // Update property status
- if (contractData.property_id) {
- updatePropertyStatus(
- contractData.property_id,
- contractData.type === 'venda' || contractData.type === 'SALE' ? 'Vendido' : 'Alugado'
- );
- }
-
- toast.success("Contrato criado com sucesso!");
- } catch (error) {
- console.error("Erro ao criar contrato:", error);
- toast.error("Erro ao criar contrato.");
- }
- };
-
- const mapDocDTO = (d: DocumentDTO): ContractDocument => ({
- id: d.id,
- contractId: d.contract_id || '',
- name: d.name,
- category: d.category as DocumentCategory,
- fileType: d.file_type,
- fileSize: d.file_size,
- uploadDate: d.upload_date,
- uploadedBy: d.uploaded_by,
- status: (d.status === 'pendente' ? 'pendente_assinatura' : d.status) as DocumentStatus,
- signers: (d.signers || []).map(s => ({ ...s, signedAt: s.signed_at })),
- expiresAt: d.expires_at,
- notes: d.notes,
- });
-
- const fetchDocumentsByContract = async (contractId: string): Promise<ContractDocument[]> => {
- try {
- const res = await documentService.getByContract(contractId);
- const raw = unwrapApiData<DocumentDTO[]>(res) ?? [];
- const mapped = raw.map(mapDocDTO);
- setDocuments(prev => {
- const otherDocs = prev.filter(d => d.contractId !== contractId);
- return [...otherDocs, ...mapped];
- });
- return mapped;
- } catch (error) {
- console.error("Erro ao buscar documentos:", error);
- return [];
- }
- };
-
- const fetchDocuments = async () => {
- try {
- const res = await documentService.getAll();
- const raw = unwrapApiData<DocumentDTO[]>(res);
- if (Array.isArray(raw)) {
- const mapped = raw.map(mapDocDTO);
- setDocuments(mapped);
- } else {
- setDocuments([]);
- }
- } catch (error) {
- console.error("Erro ao buscar documentos:", error);
- setDocuments([]);
- }
- };
-
  const addDocument = async (dto: CreateDocumentDTO) => {
  try {
  const res = await documentService.create(dto);
