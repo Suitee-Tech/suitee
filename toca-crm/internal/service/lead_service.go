@@ -280,9 +280,6 @@ func (s *LeadService) SimulateRoulette(ctx context.Context, tenantID string, sta
 		if !ok || b == nil || !b.Active {
 			return false
 		}
-		if b.Role != "corretor" && b.Role != "gestor" && b.Role != "gerente" {
-			return false
-		}
 		if cfg.AutoCapLimit && b.MaxActiveLeads > 0 && loads[brokerID] >= b.MaxActiveLeads {
 			return false
 		}
@@ -434,11 +431,14 @@ func (s *LeadService) pickBroker(ctx context.Context, tenantID string, cfg *lead
 		if !ok || b == nil {
 			return false
 		}
-		// Block distribution if the user's role is no longer a valid broker role
-		if b.Role != "corretor" && b.Role != "gestor" && b.Role != "gerente" {
-			return false
-		}
+		// Block distribution if the user is no longer active
+		// if b.Active is false, we should probably not route to them.
 		// Observação: b.Active pode estar ausente em bases legadas/seeds (default false no decode do Go).
+		// Por enquanto, confiamos na checagem feita no pool (que é gerenciado pelo frontend).
+		// Se quisermos bloquear inativos estritamente, descomente abaixo.
+		// if !b.Active {
+		// 	return false
+		// }
 		// Como a elegibilidade "online/pausado" já é controlada pelo pool da roleta (active_brokers),
 		// não bloqueamos distribuição pelo flag Active aqui.
 		if cfg.AutoCapLimit && b.MaxActiveLeads > 0 {
