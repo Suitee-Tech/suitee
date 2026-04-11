@@ -566,7 +566,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  // Document Checklists (backed by API, local cache for UI)
  const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>({});
- const { can } = usePermissionsContext();
+ const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
  const mapChecklistDtoToLocal = (dto: ChecklistItemDTO): DocumentChecklistItem => ({
  id: dto.id,
@@ -745,7 +745,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  useEffect(() => {
     let isMounted = true;
-    if (isAuthenticated && user?.current_company_id) {
+    if (isAuthenticated && user?.current_company_id && !permissionsLoading) {
       // Execute in batches to prevent overwhelming the API (HTTP 429 Too Many Requests)
       const loadInitialData = async () => {
         try {
@@ -807,7 +807,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, user?.current_company_id]);
+  }, [isAuthenticated, user?.current_company_id, permissionsLoading]);
 
   const appointmentTypes: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
  const appointmentStatuses: AppointmentStatus[] = ["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"];

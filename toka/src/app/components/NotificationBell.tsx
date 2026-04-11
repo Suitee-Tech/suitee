@@ -12,6 +12,8 @@ import { useAuth } from "../context/AuthContext";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
+import { toast } from "sonner";
+
 import { getWsUrl, getAccessToken } from "../services/api";
 
 export function NotificationBell() {
@@ -50,11 +52,22 @@ export function NotificationBell() {
         setUnreadCount((prev) => prev + 1);
 
         // Play sound conditionally (e.g., if urgent or important)
-        if (newNotif.priority === "urgent" || newNotif.priority === "important" || newNotif.type === "chat_message") {
+        if (newNotif.priority === "urgent" || newNotif.priority === "important" || newNotif.type === "chat_message" || newNotif.type === "lead_assigned") {
           try {
             const audio = new Audio("/notification.mp3"); // Ensure this file exists in public/ or just don't fail
             audio.play().catch(() => {});
           } catch (e) {}
+        }
+
+        // Show a visual toast for new lead assignments
+        if (newNotif.type === "lead_assigned") {
+          toast.success(newNotif.title, {
+            description: newNotif.content,
+            action: {
+              label: "Ver Lead",
+              onClick: () => navigate(newNotif.link || "/leads"),
+            },
+          });
         }
       }
     });

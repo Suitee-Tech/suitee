@@ -166,11 +166,15 @@ func (r *LeadRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool) ([]*lead.Lead, int64, error) {
+func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*lead.Lead, int64, error) {
 	// Build filter with optional tenant ID
 	filter := bson.M{}
 	if tenantID != "" {
 		filter["tenant_id"] = tenantID
+	}
+
+	if brokerID != "" {
+		filter["assigned_broker_id"] = brokerID
 	}
 
 	// Add status filter
@@ -246,10 +250,13 @@ func (r *LeadRepository) ListUnassigned(ctx context.Context, tenantID string, li
 	return out, nil
 }
 
-func (r *LeadRepository) GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, float64, error) {
+func (r *LeadRepository) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {
 	match := bson.M{}
 	if tenantID != "" {
 		match["tenant_id"] = tenantID
+	}
+	if brokerID != "" {
+		match["assigned_broker_id"] = brokerID
 	}
 
 	pipeline := mongo.Pipeline{
