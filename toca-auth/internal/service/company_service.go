@@ -132,6 +132,7 @@ type CompanyMemberDetail struct {
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatar_url"`
 	Profile   string `json:"profile"`
+	Role      string `json:"functional_role"`
 }
 
 func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, companyID string) ([]CompanyMemberDetail, error) {
@@ -173,6 +174,7 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 			Name:      userAcc.Individual.FullName,
 			AvatarURL: userAcc.Individual.AvatarURL,
 			Profile:   m.Profile,
+			Role:      m.FunctionalRole,
 		})
 	}
 	return details, nil
