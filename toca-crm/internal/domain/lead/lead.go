@@ -12,8 +12,9 @@ var validate = validator.New()
 type LeadStatus string
 
 const (
-	LeadStatusNew         LeadStatus = "NEW"
-	LeadStatusContacted   LeadStatus = "CONTACTED"
+	LeadStatusNew               LeadStatus = "NEW"
+	LeadStatusPendingAcceptance LeadStatus = "PENDING_ACCEPTANCE"
+	LeadStatusContacted         LeadStatus = "CONTACTED"
 	LeadStatusQualified   LeadStatus = "QUALIFIED"
 	LeadStatusProposal    LeadStatus = "PROPOSAL"
 	LeadStatusNegotiation LeadStatus = "NEGOTIATION"
@@ -88,6 +89,12 @@ type Lead struct {
 
 	// SLA retries por tier_id (controla redirecionamentos automáticos)
 	SLARetries map[string]int `bson:"sla_retries,omitempty"`
+
+	// SLA and Routing fields
+	AssignedAt      time.Time `bson:"assigned_at,omitempty"`
+	ExpiresAt       time.Time `bson:"expires_at,omitempty"`
+	RouletteRetries int       `bson:"roulette_retries,omitempty"`
+	EscalationLevel int       `bson:"escalation_level,omitempty"`
 }
 
 func (l *Lead) Validate() error {
