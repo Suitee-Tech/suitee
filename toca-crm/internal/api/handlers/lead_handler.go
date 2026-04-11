@@ -407,8 +407,29 @@ type SimulateRouletteRequest struct {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/roulette/simulate [post]
 func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
-	// Not fully supported after splitting services for demo purposes, just return 501
-	response.Error(c, 501, "Not Implemented")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	var req SimulateRouletteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Simulation completed", res)
 }
 
 type AddNoteRequest struct {

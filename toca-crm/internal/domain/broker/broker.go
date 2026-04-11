@@ -15,8 +15,12 @@ type Broker struct {
 	Active    bool      `bson:"active"`
 	// MaxActiveLeads define a capacidade máxima de leads "ativos" atribuídos ao corretor.
 	// 0 = sem limite (recomendado para não bloquear distribuição por engano).
-	MaxActiveLeads int `bson:"max_active_leads,omitempty"`
-	TenantID  string    `bson:"tenant_id"`
+	MaxActiveLeads int      `bson:"max_active_leads,omitempty"`
+	Specialties    []string `bson:"specialties,omitempty"`
+	Regions        []string `bson:"regions,omitempty"`
+	Weight         float64  `bson:"weight,omitempty"`
+	IsPriority     bool     `bson:"is_priority,omitempty"`
+	TenantID       string   `bson:"tenant_id"`
 	CreatedAt time.Time `bson:"created_at"`
 	UpdatedAt time.Time `bson:"updated_at"`
 }

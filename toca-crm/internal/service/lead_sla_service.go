@@ -1,41 +1,115 @@
 package service
 
 import (
-	"context"
-	"time"
+"context"
+"time"
 
-	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+"github.com/oginoino/toca/pkg/events"
+"github.com/oginoino/toca/pkg/logger"
+"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type LeadSLAService struct {
-	leadRepo lead.Repository
-	eventBus events.EventBus
+leadRepo     lead.Repository
+rouletteRepo lead.RouletteRepository
+eventBus     events.EventBus
 }
 
-func NewLeadSLAService(lRepo lead.Repository, eBus events.EventBus) *LeadSLAService {
+func NewLeadSLAService(lRepo lead.Repository, rRepo lead.RouletteRepository, eBus events.EventBus) *LeadSLAService {
 return &LeadSLAService{
-leadRepo: lRepo,
-eventBus: eBus,
+leadRepo:     lRepo,
+rouletteRepo: rRepo,
+eventBus:     eBus,
 }
 }
 
-// In a real application, this would be a cron job
+func (s *LeadSLAService) RunSLAWorker() {
+ticker := time.NewTicker(1 * time.Minute)
+for range ticker.C {
+s.CheckSLAViolations(context.Background())
+}
+}
+
 func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
-// 1. Find leads in 'new' status older than 2 hours
-threshold := time.Now().Add(-2 * time.Hour)
+tenantIDs, err := s.rouletteRepo.ListEnabledTenantIDs(ctx)
+if err != nil {
+return err
+}
 
-// Assuming there's a method for this, otherwise we'd need to add it to the repo interface
-// For demonstration, let's just log
-_ = threshold
+now := time.Now()
+for _, tenantID := range tenantIDs {
+cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
+if err != nil || cfg == nil || !cfg.Enabled {
+continue
+}
 
-// leads, err := s.leadRepo.FindSLAViolations(ctx, "new", threshold)
-// if err != nil { return err }
+for _, tier := range cfg.SLATiers {
+cutoff := now.Add(-time.Duration(tier.TimeLimitMin) * time.Minute)
 
-// 2. Re-assign or alert
-// for _, l := range leads {
-//     // Logic to re-assign or send alert event
-// }
+// Find expired leads for this tier that haven't exhausted retries
+leads, err := s.leadRepo.ListForSLARedirect(ctx, tenantID, []string{string(lead.LeadStatusPendingAcceptance)}, tier.ID, tier.MaxRetries, cutoff, 50)
+if err != nil {
+logger.Error("Error finding SLA violations", "tenant_id", tenantID, "error", err.Error())
+continue
+}
 
+for _, l := range leads {
+l.RouletteRetries++
+
+if l.RouletteRetries >= tier.MaxRetries {
+// Max retries reached, trigger escalation
+l.Status = lead.LeadStatusNew
+l.AssignedBrokerID = ""
+l.ExpiresAt = time.Time{}
+_ = s.leadRepo.Update(ctx, l)
+
+s.triggerEscalation(ctx, l, cfg)
+} else {
+// Not max retries, unassign and send back to roulette
+if tier.Actions.AutoPauseBroker {
+// Logic to pause broker would go here
+}
+
+l.AssignedBrokerID = ""
+l.Status = lead.LeadStatusNew
+l.ExpiresAt = time.Time{}
+_ = s.leadRepo.Update(ctx, l)
+
+// Trigger re-assignment via event
+if s.eventBus != nil {
+_ = s.eventBus.Publish(ctx, LeadCreatedEvent{
+LeadID:   l.ID,
+TenantID: l.TenantID,
+})
+}
+}
+}
+}
+}
 return nil
 }
+
+func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cfg *lead.RouletteConfig) {
+if s.eventBus == nil || len(cfg.Escalation) == 0 {
+return
+}
+
+// Just triggering the first step for now
+step := cfg.Escalation[0]
+
+_ = s.eventBus.Publish(ctx, LeadEscalatedEvent{
+LeadID:   l.ID,
+TenantID: l.TenantID,
+Action:   step.Action,
+})
+}
+
+type LeadEscalatedEvent struct {
+LeadID   string `json:"lead_id"`
+TenantID string `json:"tenant_id"`
+Action   string `json:"action"`
+}
+
+func (e LeadEscalatedEvent) EventID() string      { return e.LeadID }
+func (e LeadEscalatedEvent) Name() string         { return "lead.escalated" }
+func (e LeadEscalatedEvent) Payload() interface{} { return e }
