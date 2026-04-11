@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { brokerService } from "../services/broker.service";
 import { leadService } from "../services/lead.service";
 import { 
@@ -40,6 +40,17 @@ import settingsService from "../services/settings.service";
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
 type TabState = 'geral' | 'regras' | 'historico' | 'qualificacao' | 'aovivo';
+
+const LEAD_STAGES = [
+  { value: "NEW", label: "Novo" },
+  { value: "PENDING_ACCEPTANCE", label: "Pendente Aceite" },
+  { value: "CONTACTED", label: "Contatado" },
+  { value: "QUALIFIED", label: "Qualificado" },
+  { value: "PROPOSAL", label: "Proposta" },
+  { value: "NEGOTIATION", label: "Negociação" },
+  { value: "CONVERTED", label: "Convertido" },
+  { value: "LOST", label: "Perdido" },
+];
 
 export function LeadRoulette() {
   const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents, refreshBrokers } = useCRM();
@@ -725,12 +736,15 @@ export function LeadRoulette() {
  <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
  <div className="flex-1">
  <label className="block text-xs font-bold text-muted-foreground mb-1">Etapa (status do lead)</label>
- <input
+ <select
  value={newStage}
- onChange={(e) => setNewStage(e.target.value.toUpperCase())}
- placeholder="Ex.: NEW, QUALIFIED, PROPOSAL..."
- className="w-full px-3 py-2 rounded-xl border border-border text-sm"
- />
+ onChange={(e) => setNewStage(e.target.value)}
+ className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+ >
+   {LEAD_STAGES.map(stage => (
+     <option key={stage.value} value={stage.value}>{stage.label} ({stage.value})</option>
+   ))}
+ </select>
  </div>
  <div className="flex gap-2">
  <button
@@ -800,14 +814,6 @@ export function LeadRoulette() {
  Corretores disponíveis: <span className="text-foreground">{eligibleBrokers.length}</span>
  <span className="text-muted-foreground font-medium"> (apenas os ativos na roleta)</span>
  </div>
- <div className="w-full sm:w-72">
- <input
- value={brokerSearch}
- onChange={(e) => setBrokerSearch(e.target.value)}
- placeholder="Buscar corretor..."
- className="w-full px-3 py-2 rounded-xl border border-border text-sm"
- />
- </div>
  </div>
 
  {stagePools.length === 0 ? (
@@ -863,7 +869,10 @@ export function LeadRoulette() {
  <div className="w-full lg:w-72">
  <button
  onClick={() => {
- setOpenStage(prev => (prev === row.stage ? null : row.stage));
+ setOpenStage(prev => {
+   if (prev !== row.stage) setBrokerSearch('');
+   return prev === row.stage ? null : row.stage;
+ });
  }}
  className="w-full px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
  >
@@ -873,12 +882,23 @@ export function LeadRoulette() {
  {openStage === row.stage && (
  <div className="mt-2 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
  <div className="max-h-56 overflow-auto p-2">
- {(eligibleBrokersFiltered.length === 0 ? eligibleBrokers : eligibleBrokersFiltered).map(b => (
+ <div className="px-2 pb-2 mb-2 border-b border-border sticky top-0 bg-card z-10">
+   <input
+     type="text"
+     value={brokerSearch}
+     onChange={(e) => setBrokerSearch(e.target.value)}
+     placeholder="Buscar corretor para adicionar..."
+     className="w-full px-3 py-1.5 rounded-lg border border-border text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+     onClick={(e) => e.stopPropagation()}
+   />
+ </div>
+ {(eligibleBrokersFiltered.length === 0 && brokerSearch === '' ? eligibleBrokers : eligibleBrokersFiltered).map(b => (
  <label key={b.id} className="flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-muted cursor-pointer">
  <input
  type="checkbox"
  checked={selected.includes(b.id)}
  onChange={() => toggleBrokerInStage(row.stage, b.id)}
+ className="rounded border-border text-primary-600 focus:ring-primary-600"
  />
  <span className="text-sm font-bold text-foreground">{b.name}</span>
  </label>
@@ -908,7 +928,15 @@ export function LeadRoulette() {
  <div className="flex flex-col sm:flex-row gap-3">
  <div className="flex-1">
  <label className="block text-xs font-bold text-muted-foreground mb-1">Stage</label>
- <input value={simStage} onChange={(e) => setSimStage(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
+ <select 
+   value={simStage} 
+   onChange={(e) => setSimStage(e.target.value)} 
+   className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+ >
+   {LEAD_STAGES.map(stage => (
+     <option key={stage.value} value={stage.value}>{stage.label} ({stage.value})</option>
+   ))}
+ </select>
  </div>
  <div className="w-full sm:w-40">
  <label className="block text-xs font-bold text-muted-foreground mb-1">Quantidade</label>
@@ -936,9 +964,57 @@ export function LeadRoulette() {
  </button>
 
  {simResult && (
- <pre className="text-xs bg-muted border border-border rounded-xl p-3 overflow-x-auto">
-{JSON.stringify(simResult, null, 2)}
- </pre>
+ <div className="mt-4 p-5 border border-primary-200 bg-primary-50/30 rounded-2xl">
+ <h4 className="text-sm font-bold text-primary-900 mb-4 flex items-center gap-2">
+ <Activity className="w-4 h-4" /> Resultado da Simulação ({simResult.count} leads)
+ </h4>
+ 
+ <div className="space-y-4">
+ {simResult.assignments?.map((item: any, idx: number) => {
+ const brokerName = eligibleBrokers.find(b => b.id === item.broker_id)?.name || item.broker_id;
+ return (
+ <motion.div 
+ initial={{ opacity: 0, x: -10 }} 
+ animate={{ opacity: 1, x: 0 }} 
+ transition={{ delay: idx * 0.1 }}
+ key={idx} 
+ className="flex items-start gap-4"
+ >
+ <div className="flex flex-col items-center mt-1">
+ <div className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-xs font-bold border border-primary-200">
+ {item.n}
+ </div>
+ {idx < simResult.assignments.length - 1 && (
+ <div className="w-px h-10 bg-primary-200 my-1"></div>
+ )}
+ </div>
+ 
+ <div className="flex-1 bg-card border border-border p-3 rounded-xl shadow-sm">
+ <div className="flex items-center justify-between">
+ <div>
+ <span className="text-xs text-muted-foreground font-medium block">Atribuído para</span>
+ <span className="text-sm font-bold text-foreground flex items-center gap-2 mt-0.5">
+ <Users className="w-4 h-4 text-primary-600" /> {brokerName}
+ </span>
+ </div>
+ <div className="text-right">
+ <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200">
+ {simResult.stage || 'GERAL'}
+ </span>
+ </div>
+ </div>
+ </div>
+ </motion.div>
+ );
+ })}
+
+ {(!simResult.assignments || simResult.assignments.length === 0) && (
+ <div className="text-sm text-muted-foreground p-4 bg-card rounded-xl border border-border text-center">
+ Nenhum corretor elegível encontrado para esta configuração.
+ </div>
+ )}
+ </div>
+ </div>
  )}
  </div>
  </div>
