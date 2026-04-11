@@ -41,8 +41,8 @@ type RouletteHistory = { id: string; lead: string; intent: string; broker: strin
 type TabState = 'geral' | 'regras' | 'historico' | 'qualificacao' | 'aovivo';
 
 export function LeadRoulette() {
- const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents } = useCRM();
- const [activeTab, setActiveTab] = useState<TabState>('aovivo');
+  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents, refreshBrokers } = useCRM();
+  const [activeTab, setActiveTab] = useState<TabState>('aovivo');
  const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
  const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
  const [stagePoolsError, setStagePoolsError] = useState<string>('');
@@ -56,67 +56,29 @@ export function LeadRoulette() {
  const [simPersist, setSimPersist] = useState<boolean>(false);
  const [simResult, setSimResult] = useState<any | null>(null);
 
- // Broker display state — loaded from API and enriched with roulette status
- const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
+ // Broker display state — mapped directly from agents
+  const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
 
- // Load brokers from backend and map roulette status from context
   useEffect(() => {
-    const fetchBrokersAndPerms = async () => {
-      try {
-        let allowedRoles = ['corretor'];
-        try {
-          const rolePerms = await settingsService.getPermissions();
-          const roulettePerm = rolePerms.permissions.find(p => p.id === 'leads:receive_roulette');
-          if (roulettePerm) {
-            allowedRoles = Object.entries(roulettePerm.roles)
-              .filter(([_, hasPerm]) => hasPerm)
-              .map(([role]) => role.toLowerCase());
-              
-            if (allowedRoles.includes('admin') && !allowedRoles.includes('owner')) {
-              allowedRoles.push('owner');
-            }
-          }
-        } catch (e) {
-          console.error("Erro ao buscar permissões para roleta:", e);
-        }
-
-        const res = await brokerService.getAll();
-        const data = res.data?.data || [];
-        const validBrokers = data.filter(b => allowedRoles.includes((b.role || '').toLowerCase()) && b.active !== false);
-        
-        const uniqueBrokers = validBrokers.filter((b, index, self) =>
-          index === self.findIndex((t) => (
-            t.id === b.id || (t.name === b.name && t.name)
-          ))
-        );
-        
-        setBrokers(uniqueBrokers.map(b => ({
-          id: b.id,
-          name: b.name,
-          avatar: b.avatar || '',
-          status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
-          load: 0,
-          maxLoad: 10,
-          specialty: [b.role || 'Geral'],
-          region: 'Todas',
-          lastAssigned: 'Nunca',
-        })));
-      } catch (err) {
-        console.error("Erro ao carregar corretores:", err);
-      }
-    };
-    fetchBrokersAndPerms();
+    refreshBrokers(); // Sync auth users into broker users when visiting the roulette page
   }, []);
 
- // Sync roulette status when activeRouletteAgents changes
- useEffect(() => {
- setBrokers(prev => prev.map(b => ({
- ...b,
- status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
- })));
- }, [activeRouletteAgents]);
+  // Sync roulette status when activeRouletteAgents or agents changes
+  useEffect(() => {
+    setBrokers(agents.map(b => ({
+      id: b.id,
+      name: b.name,
+      avatar: b.avatar || '',
+      status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+      load: 0,
+      maxLoad: 10,
+      specialty: [b.role || 'Geral'],
+      region: 'Todas',
+      lastAssigned: 'Nunca',
+    })));
+  }, [activeRouletteAgents, agents]);
 
- // Carrega stage_broker_pools quando abrir a aba de regras
+  // Carrega stage_broker_pools quando abrir a aba de regras
  useEffect(() => {
  if (activeTab !== 'regras') return;
  leadService.getRouletteConfig()

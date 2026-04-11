@@ -121,9 +121,10 @@ interface CRMContextType {
  contracts: Contract[];
  setContracts: React.Dispatch<React.SetStateAction<Contract[]>>;
  leads: Lead[];
- setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
- agents: Agent[];
- transactions: Transaction[];
+  setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
+  agents: Agent[];
+  refreshBrokers: () => Promise<void>;
+  transactions: Transaction[];
  addTransaction: (t: Transaction) => Promise<void>;
  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
  deleteTransaction: (id: string) => Promise<void>;
@@ -1128,11 +1129,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             // Sync roles and names if they changed in Auth
             if (existingBroker) {
               const incomingRole = m.functional_role || m.profile;
-              if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email)) {
+              const expectedActive = allowedRoles.includes((incomingRole || '').toLowerCase());
+              if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email) || existingBroker.active !== expectedActive) {
                 await brokerService.update(existingBroker.id, {
                   name: m.name || m.email,
                   role: incomingRole, // Always sync the exact role from Auth
-                  active: allowedRoles.includes((incomingRole || '').toLowerCase()) ? existingBroker.active : false
+                  active: expectedActive
                 });
                 needsRefetch = true;
               }
@@ -1188,8 +1190,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
                );
                
                if (validActiveBrokers.length !== config.active_brokers.length) {
-                 await leadService.updateRouletteConfig({ active_brokers: validActiveBrokers });
-               }
+                await leadService.updateRouletteConfig({ active_brokers: validActiveBrokers });
+              }
+              // Update state to match backend
+              setActiveRouletteAgentsState(validActiveBrokers);
             }
           } catch (e) {
             console.error("Failed to sync roulette active brokers", e);
@@ -2452,9 +2456,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  <CRMContext.Provider value={{
  properties, setProperties,
  contracts, setContracts,
- leads, setLeads,
- agents,
- transactions, addTransaction, updateTransaction, deleteTransaction,
+ leads,
+    setLeads,
+    agents,
+    refreshBrokers: fetchBrokers,
+    transactions, addTransaction, updateTransaction, deleteTransaction,
  updatePropertyStatus, createContract, createContractFromDeal, addProperty, updateProperty,
  isRouletteEnabled, setIsRouletteEnabled,
  activeRouletteAgents, setActiveRouletteAgents,
