@@ -296,6 +296,7 @@ export function Reports() {
  id: agent.id,
  name: agent.name,
  role: agent.role,
+ avatar: agent.avatar,
  deals: agentDeals.length,
  dealsValue: agentDeals.reduce((s, d) => s + d.value, 0),
  leads: agentLeads.length,
@@ -1558,9 +1559,13 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  className="bg-card rounded-2xl border border-border shadow-sm p-5"
  >
  <div className="flex items-center gap-3 mb-4">
- <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm">
+ {agent.avatar ? (
+ <img src={agent.avatar} alt={agent.name} className="w-11 h-11 rounded-full object-cover border border-border shrink-0" />
+ ) : (
+ <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
  {agent.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2)}
  </div>
+ )}
  <div>
  <h3 className="text-sm font-bold text-foreground">{agent.name}</h3>
  <p className="text-[11px] text-muted-foreground">{agent.role}</p>
@@ -1676,9 +1681,18 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  </span>
  </td>
  <td className="px-5 py-3">
+ <div className="flex items-center gap-3">
+ {agent.avatar ? (
+ <img src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover border border-border shrink-0" />
+ ) : (
+ <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-xs shrink-0">
+ {agent.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2)}
+ </div>
+ )}
  <div>
  <p className="font-bold text-foreground">{agent.name}</p>
  <p className="text-[11px] text-muted-foreground">{agent.role}</p>
+ </div>
  </div>
  </td>
  <td className="px-5 py-3 text-right font-bold text-foreground">{agent.deals}</td>
