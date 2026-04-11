@@ -250,7 +250,16 @@ func (h *LeadHandler) List(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient)
+	// Get user context to enforce visibility
+	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	
+	var brokerID string
+	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+		brokerID = accountID
+	}
+
+	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient, brokerID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -304,7 +313,15 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 		tenantID = accountID
 	}
 
-	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID)
+	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	
+	var brokerID string
+	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+		brokerID = accountID
+	}
+
+	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
