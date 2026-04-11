@@ -196,6 +196,16 @@ export function Messages() {
  return id.length > 8 ? id.substring(0, 8) : id;
  }, [leads, agents, userId, user]);
 
+ const resolveParticipantAvatar = useCallback((id: string, fallbackUrl?: string) => {
+ const agent = agents.find(a => a.id === id);
+ if (agent && agent.avatar) return agent.avatar;
+ const lead = leads.find(l => l.id === id);
+ if (lead && (lead as any).avatar) return (lead as any).avatar; // Handle if lead has avatar
+ if (id === userId && user?.avatar) return user.avatar;
+
+ return fallbackUrl;
+ }, [agents, leads, userId, user]);
+
  // Channel state
  const [channels, setChannels] = useState<Channel[]>([]);
  const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
@@ -1315,8 +1325,8 @@ export function Messages() {
  <div className="relative flex-shrink-0">
  {channel.type === "direct" ? (
  <Avatar className="w-12 h-12">
- {channel.avatar_url && (
- <AvatarImage src={getMediaUrl(channel.avatar_url)} alt="Avatar" />
+ {resolveParticipantAvatar(channel.name, channel.avatar_url) && (
+ <AvatarImage src={getMediaUrl(resolveParticipantAvatar(channel.name, channel.avatar_url)!)} alt="Avatar" />
  )}
  <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(channel.id))}>
  {getInitials(channel.type === 'direct' ? resolveParticipantName(channel.name, channel.name) : channel.name)}
@@ -1579,8 +1589,8 @@ export function Messages() {
               </button>
               {activeChannel.type === "direct" ? (
  <Avatar className="w-10 h-10 flex-shrink-0">
- {activeChannel.avatar_url && (
- <AvatarImage src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" />
+ {resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url) && (
+ <AvatarImage src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)} alt="Avatar" />
  )}
  <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
  {getInitials(activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name)}
@@ -1645,8 +1655,8 @@ CHANNEL_TYPE_META[activeChannel.type]?.color || "text-muted-foreground bg-muted"
  className="w-full text-left px-4 py-2.5 hover:bg-muted dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
  >
  <Avatar className="w-8 h-8">
- {r.avatar_url && (
- <AvatarImage src={getMediaUrl(r.avatar_url)} alt="Avatar" />
+ {resolveParticipantAvatar(r.id, r.avatar_url) && (
+ <AvatarImage src={getMediaUrl(resolveParticipantAvatar(r.id, r.avatar_url)!)} alt="Avatar" />
  )}
  <AvatarFallback className={clsx("text-white text-xs font-bold", avatarColor(r.id))}>
  {getInitials(r.name)}
@@ -1768,8 +1778,8 @@ CHANNEL_TYPE_META[activeChannel.type]?.color || "text-muted-foreground bg-muted"
               {/* Avatar */}
               {!isMe && (
                 <Avatar className="w-6 h-6 sm:w-8 sm:h-8 flex-shrink-0 mb-1" title={resolveParticipantName(msg.sender_id, msg.sender_name)}>
- {(msg as any).sender_avatar_url && (
- <AvatarImage src={getMediaUrl((msg as any).sender_avatar_url)} alt="Avatar" />
+ {resolveParticipantAvatar(msg.sender_id, (msg as any).sender_avatar_url) && (
+ <AvatarImage src={getMediaUrl(resolveParticipantAvatar(msg.sender_id, (msg as any).sender_avatar_url)!)} alt="Avatar" />
  )}
  <AvatarFallback className={clsx("text-white text-[11px] font-bold", avatarColor(msg.sender_id))}>
  {getInitials(resolveParticipantName(msg.sender_id, msg.sender_name))}
@@ -2279,8 +2289,8 @@ onClick={() => setShowTemplates(!showTemplates)}
  )}
  >
  {activeChannel.type === "direct" ? (
- activeChannel.avatar_url ? (
- <img src={getMediaUrl(activeChannel.avatar_url)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
+ resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url) ? (
+ <img src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
  ) : (
  getInitials(resolveParticipantName(activeChannel.name, activeChannel.name))
  )
@@ -2352,8 +2362,8 @@ onClick={() => setShowTemplates(!showTemplates)}
  <div key={pId} className="flex items-center justify-between group py-1">
  <div className="flex items-center gap-3 min-w-0">
  <Avatar className="w-9 h-9 flex-shrink-0">
- {(participant as any).avatar_url && (
- <AvatarImage src={getMediaUrl((participant as any).avatar_url)} alt="Avatar" />
+ {resolveParticipantAvatar(pId, (participant as any).avatar_url) && (
+ <AvatarImage src={getMediaUrl(resolveParticipantAvatar(pId, (participant as any).avatar_url)!)} alt="Avatar" />
  )}
  <AvatarFallback className={clsx("text-white text-xs font-bold", avatarColor(pId))}>
  {getInitials(pName)}
