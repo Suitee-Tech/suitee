@@ -62,7 +62,7 @@ export function LeadRoulette() {
  useEffect(() => {
     brokerService.getAll().then(res => {
       const data = res.data?.data || [];
-      const validBrokers = data.filter(b => ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes((b.role || '').toLowerCase()));
+      const validBrokers = data.filter(b => ['corretor', 'gestor', 'gerente'].includes((b.role || '').toLowerCase()) && b.active !== false);
       
       const uniqueBrokers = validBrokers.filter((b, index, self) =>
         index === self.findIndex((t) => (
