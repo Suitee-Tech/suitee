@@ -1105,7 +1105,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             if (roulettePerm) {
               allowedRoles = Object.entries(roulettePerm.roles)
                 .filter(([_, hasPerm]) => hasPerm)
-                .map(([role]) => role.toLowerCase());
+                .map(([role]) => {
+                  // Admin and owner are always implicitly mapped if not explicitly defined
+                  return role.toLowerCase();
+                });
+                
+              // Manually push owner to allowedRoles if admin is there, to cover edge cases
+              if (allowedRoles.includes('admin') && !allowedRoles.includes('owner')) {
+                allowedRoles.push('owner');
+              }
             }
           } catch (e) {
             console.error("Failed to fetch permissions for roulette roles", e);
@@ -1168,6 +1176,23 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           } else {
             // Apply filtering if no refetch was needed
             mappedAgents = mappedAgents.filter((b) => allowedRoles.includes((b.role || '').toLowerCase()) && brokersData.find(br => br.id === b.id)?.active !== false);
+          }
+          
+          // Re-sync active roulette agents directly with the latest state of eligible brokers
+          try {
+            const config = await leadService.getRouletteConfig();
+            if (config && config.active_brokers) {
+               // Only keep brokers that are still in the mappedAgents (i.e. still have allowed role and are active)
+               const validActiveBrokers = config.active_brokers.filter(brokerId => 
+                 mappedAgents.some(agent => agent.id === brokerId)
+               );
+               
+               if (validActiveBrokers.length !== config.active_brokers.length) {
+                 await leadService.updateRouletteConfig({ active_brokers: validActiveBrokers });
+               }
+            }
+          } catch (e) {
+            console.error("Failed to sync roulette active brokers", e);
           }
         } catch (e) {
           console.error("Failed to sync auth members to crm brokers", e);
