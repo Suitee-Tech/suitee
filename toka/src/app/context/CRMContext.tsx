@@ -1130,11 +1130,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             if (existingBroker) {
               const incomingRole = m.functional_role || m.profile;
               const expectedActive = allowedRoles.includes((incomingRole || '').toLowerCase());
-              if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email) || existingBroker.active !== expectedActive) {
+              if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email) || existingBroker.active !== expectedActive || existingBroker.avatar !== m.avatar_url) {
                 await brokerService.update(existingBroker.id, {
                   name: m.name || m.email,
                   role: incomingRole, // Always sync the exact role from Auth
-                  active: expectedActive
+                  active: expectedActive,
+                  avatar: m.avatar_url
                 });
                 needsRefetch = true;
               }
