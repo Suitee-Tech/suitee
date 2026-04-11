@@ -124,6 +124,16 @@ export interface CreateAPIKeyResponse {
  raw_key: string;
 }
 
+export interface CompanyMember {
+  account_id: string;
+  name: string;
+  email: string;
+  profile: string;
+  functional_role?: string;
+  status: string;
+  avatar_url?: string;
+}
+
 export interface GroupMember {
   account_id: string;
   added_at: string;
@@ -187,9 +197,9 @@ export const settingsService = {
     return unwrapApiData<any[]>(response);
   },
 
-  listCompanyMembers: async (companyId: string): Promise<any[]> => {
+  listCompanyMembers: async (companyId: string): Promise<CompanyMember[]> => {
     const response = await api.get(`/companies/${companyId}/members`);
-    return unwrapApiData<any[]>(response);
+    return unwrapApiData<CompanyMember[]>(response);
   },
 
   removeCompanyMember: async (companyId: string, memberId: string): Promise<void> => {
