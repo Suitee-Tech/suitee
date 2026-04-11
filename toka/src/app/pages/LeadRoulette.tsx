@@ -71,6 +71,10 @@ export function LeadRoulette() {
             allowedRoles = Object.entries(roulettePerm.roles)
               .filter(([_, hasPerm]) => hasPerm)
               .map(([role]) => role.toLowerCase());
+              
+            if (allowedRoles.includes('admin') && !allowedRoles.includes('owner')) {
+              allowedRoles.push('owner');
+            }
           }
         } catch (e) {
           console.error("Erro ao buscar permissões para roleta:", e);
@@ -240,16 +244,23 @@ export function LeadRoulette() {
  }, [activeTab, leads, agents]);
 
  const toggleBrokerStatus = (brokerId: string, currentStatus: string) => {
-    if (currentStatus === 'paused') {
-      // Activate
-      setActiveRouletteAgents(prev => {
-        if (prev.includes(brokerId)) return prev;
-        return [...prev, brokerId];
+    setActiveRouletteAgents(prev => {
+      let newAgents;
+      if (currentStatus === 'paused') {
+        // Activate
+        newAgents = prev.includes(brokerId) ? prev : [...prev, brokerId];
+      } else {
+        // Pause
+        newAgents = prev.filter(id => id !== brokerId);
+      }
+      
+      // Update backend immediately
+      leadService.updateRouletteConfig({ active_brokers: newAgents }).catch(error => {
+        console.error("Erro ao atualizar agentes da roleta:", error);
       });
-    } else {
-      // Pause
-      setActiveRouletteAgents(prev => prev.filter(id => id !== brokerId));
-    }
+      
+      return newAgents;
+    });
   };
 
  const getStatusColor = (status: string) => {
