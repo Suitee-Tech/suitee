@@ -201,7 +201,7 @@ export function Messages() {
  if (agent && agent.avatar) return agent.avatar;
  const lead = leads.find(l => l.id === id);
  if (lead && (lead as any).avatar) return (lead as any).avatar; // Handle if lead has avatar
- if (id === userId && user?.avatar) return user.avatar;
+ if (id === userId && user?.avatar_url) return user.avatar_url;
 
  return fallbackUrl;
  }, [agents, leads, userId, user]);
