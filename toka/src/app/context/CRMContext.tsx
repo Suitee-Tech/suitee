@@ -1080,7 +1080,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const brokersData: BrokerDTO[] = response.data?.data || [];
       
             let mappedAgents: Agent[] = brokersData
-              .filter((b) => ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes((b.role || '').toLowerCase()))
+              .filter((b) => ['corretor', 'gestor', 'gerente'].includes((b.role || '').toLowerCase()) && b.active !== false)
               .map((b) => ({
               id: b.id,
               name: b.name,
@@ -1107,21 +1107,22 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             
             // Sync roles and names if they changed in Auth
             if (existingBroker) {
-              if (existingBroker.role !== m.profile || existingBroker.name !== (m.name || m.email)) {
+              const incomingRole = m.functional_role || m.profile;
+              if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email)) {
                 await brokerService.update(existingBroker.id, {
                   name: m.name || m.email,
-                  role: m.profile, // Always sync the exact role from Auth
+                  role: incomingRole, // Always sync the exact role from Auth
+                  active: ['corretor', 'gestor', 'gerente'].includes((incomingRole || '').toLowerCase()) ? existingBroker.active : false
                 });
                 needsRefetch = true;
               }
             } else if (
-              m.account_id !== user.id && 
-              ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes(m.profile?.toLowerCase() || '')
+              ['corretor', 'gestor', 'gerente'].includes((m.functional_role || m.profile)?.toLowerCase() || '')
             ) {
               await brokerService.create({
                 id: m.account_id,
                 name: m.name || m.email,
-                role: m.profile || 'corretor',
+                role: m.functional_role || m.profile || 'corretor',
                 email: m.email,
                 avatar: m.avatar_url,
                 active: true
@@ -1145,7 +1146,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             const newRes = await brokerService.getAll();
             const newBrokersData = newRes.data?.data || [];
             mappedAgents = newBrokersData
-              .filter((b) => ['corretor', 'gestor', 'gerente', 'admin', 'owner'].includes((b.role || '').toLowerCase()))
+                .filter((b) => ['corretor', 'gestor', 'gerente'].includes((b.role || '').toLowerCase()) && b.active !== false)
               .map((b) => ({
                 id: b.id,
                 name: b.name,

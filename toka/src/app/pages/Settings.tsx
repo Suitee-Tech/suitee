@@ -1408,7 +1408,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </td>
                     <td className="px-4 py-3">
                       <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium capitalize">
-                        {member.profile === 'owner' || member.profile === 'admin' ? 'Administrador' : member.profile || 'Corretor'}
+                        {member.functional_role === 'owner' || member.functional_role === 'admin' ? 'Administrador' : member.functional_role || member.profile || 'Corretor'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
