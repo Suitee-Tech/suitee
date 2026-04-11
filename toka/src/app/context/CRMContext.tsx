@@ -1080,13 +1080,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       const brokersData: BrokerDTO[] = response.data?.data || [];
       
             let mappedAgents: Agent[] = brokersData
-              .filter((b) => ['corretor', 'gestor', 'gerente'].includes((b.role || '').toLowerCase()) && b.active !== false)
               .map((b) => ({
-              id: b.id,
-              name: b.name,
-              role: b.role,
-              avatar: b.avatar,
-            }));
+                id: b.id,
+                name: b.name,
+                role: b.role,
+                avatar: b.avatar,
+              }));
             
           // If we had duplicate users with same email or something, deduplicate them
           mappedAgents = mappedAgents.filter((agent, index, self) =>
@@ -1099,6 +1098,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         const companyId = user.current_company_id || user.companies[0].id;
         try {
           const members = await settingsService.listCompanyMembers(companyId);
+          let allowedRoles = ['corretor']; // default fallback
+          try {
+            const rolePerms = await settingsService.getPermissions();
+            const roulettePerm = rolePerms.permissions.find(p => p.id === 'leads:receive_roulette');
+            if (roulettePerm) {
+              allowedRoles = Object.entries(roulettePerm.roles)
+                .filter(([_, hasPerm]) => hasPerm)
+                .map(([role]) => role.toLowerCase());
+            }
+          } catch (e) {
+            console.error("Failed to fetch permissions for roulette roles", e);
+          }
+          
           let needsRefetch = false;
           
           // Sync profile changes and check for duplicates by email
@@ -1112,12 +1124,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
                 await brokerService.update(existingBroker.id, {
                   name: m.name || m.email,
                   role: incomingRole, // Always sync the exact role from Auth
-                  active: ['corretor', 'gestor', 'gerente'].includes((incomingRole || '').toLowerCase()) ? existingBroker.active : false
+                  active: allowedRoles.includes((incomingRole || '').toLowerCase()) ? existingBroker.active : false
                 });
                 needsRefetch = true;
               }
             } else if (
-              ['corretor', 'gestor', 'gerente'].includes((m.functional_role || m.profile)?.toLowerCase() || '')
+              allowedRoles.includes((m.functional_role || m.profile)?.toLowerCase() || '')
             ) {
               await brokerService.create({
                 id: m.account_id,
@@ -1146,13 +1158,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             const newRes = await brokerService.getAll();
             const newBrokersData = newRes.data?.data || [];
             mappedAgents = newBrokersData
-                .filter((b) => ['corretor', 'gestor', 'gerente'].includes((b.role || '').toLowerCase()) && b.active !== false)
+                .filter((b) => allowedRoles.includes((b.role || '').toLowerCase()) && b.active !== false)
               .map((b) => ({
                 id: b.id,
                 name: b.name,
                 role: b.role,
                 avatar: b.avatar,
               }));
+          } else {
+            // Apply filtering if no refetch was needed
+            mappedAgents = mappedAgents.filter((b) => allowedRoles.includes((b.role || '').toLowerCase()) && brokersData.find(br => br.id === b.id)?.active !== false);
           }
         } catch (e) {
           console.error("Failed to sync auth members to crm brokers", e);

@@ -34,6 +34,7 @@ import { SLARulesConfig } from "../components/SLARulesConfig";
 import { useCRM } from "../context/CRMContext";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { getWsUrl, getAccessToken } from "../services/api";
+import settingsService from "../services/settings.service";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
@@ -59,29 +60,48 @@ export function LeadRoulette() {
  const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
 
  // Load brokers from backend and map roulette status from context
- useEffect(() => {
-    brokerService.getAll().then(res => {
-      const data = res.data?.data || [];
-      const validBrokers = data.filter(b => ['corretor', 'gestor', 'gerente'].includes((b.role || '').toLowerCase()) && b.active !== false);
-      
-      const uniqueBrokers = validBrokers.filter((b, index, self) =>
-        index === self.findIndex((t) => (
-          t.id === b.id || (t.name === b.name && t.name)
-        ))
-      );
-      
-      setBrokers(uniqueBrokers.map(b => ({
-        id: b.id,
-        name: b.name,
-        avatar: b.avatar || '',
-        status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
-        load: 0,
-        maxLoad: 10,
-        specialty: [b.role || 'Geral'],
-        region: 'Todas',
-        lastAssigned: 'Nunca',
-      })));
-    }).catch(err => console.error("Erro ao carregar corretores:", err));
+  useEffect(() => {
+    const fetchBrokersAndPerms = async () => {
+      try {
+        let allowedRoles = ['corretor'];
+        try {
+          const rolePerms = await settingsService.getPermissions();
+          const roulettePerm = rolePerms.permissions.find(p => p.id === 'leads:receive_roulette');
+          if (roulettePerm) {
+            allowedRoles = Object.entries(roulettePerm.roles)
+              .filter(([_, hasPerm]) => hasPerm)
+              .map(([role]) => role.toLowerCase());
+          }
+        } catch (e) {
+          console.error("Erro ao buscar permissões para roleta:", e);
+        }
+
+        const res = await brokerService.getAll();
+        const data = res.data?.data || [];
+        const validBrokers = data.filter(b => allowedRoles.includes((b.role || '').toLowerCase()) && b.active !== false);
+        
+        const uniqueBrokers = validBrokers.filter((b, index, self) =>
+          index === self.findIndex((t) => (
+            t.id === b.id || (t.name === b.name && t.name)
+          ))
+        );
+        
+        setBrokers(uniqueBrokers.map(b => ({
+          id: b.id,
+          name: b.name,
+          avatar: b.avatar || '',
+          status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+          load: 0,
+          maxLoad: 10,
+          specialty: [b.role || 'Geral'],
+          region: 'Todas',
+          lastAssigned: 'Nunca',
+        })));
+      } catch (err) {
+        console.error("Erro ao carregar corretores:", err);
+      }
+    };
+    fetchBrokersAndPerms();
   }, []);
 
  // Sync roulette status when activeRouletteAgents changes
