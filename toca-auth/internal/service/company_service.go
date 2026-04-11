@@ -168,13 +168,18 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 			email = cred.Email
 		}
 
+		role := m.FunctionalRole
+		if role == "" {
+			role = "corretor"
+		}
+
 		details = append(details, CompanyMemberDetail{
 			AccountID: m.AccountID,
 			Email:     email,
 			Name:      userAcc.Individual.FullName,
 			AvatarURL: userAcc.Individual.AvatarURL,
 			Profile:   m.Profile,
-			Role:      m.FunctionalRole,
+			Role:      role,
 		})
 	}
 	return details, nil
