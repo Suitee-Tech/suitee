@@ -812,7 +812,8 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       setMovingMemberId(null);
       setTargetGroupId("");
       loadGroups();
-      loadInvitations();
+      loadInvitations(); // This reloads both invitations and teamMembers
+      loadCompanyMembers(); // Explicitly reload members to update UI immediately
     } catch (error: any) {
       toast.error(error.message || "Erro ao mover membro");
     }
@@ -942,6 +943,18 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     diasOperacao: ["Seg", "Ter", "Qua", "Qui", "Sex"],
     logoPreview: undefined,
   });
+
+  const loadCompanyMembers = async () => {
+    try {
+      const currentCompany = companies.find(c => c.id === user?.current_company_id) || companies[0];
+      if (currentCompany) {
+        const members = await settingsService.listCompanyMembers(currentCompany.id);
+        setTeamMembers(members);
+      }
+    } catch (error) {
+      console.error("Erro ao carregar membros da empresa:", error);
+    }
+  };
 
   useEffect(() => {
     if (user && companies.length > 0) {
