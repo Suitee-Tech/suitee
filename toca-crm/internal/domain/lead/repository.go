@@ -11,9 +11,9 @@ GetByID(ctx context.Context, id string) (*Lead, error)
 Update(ctx context.Context, l *Lead) error
 AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error)
 Delete(ctx context.Context, id string) error
-List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool) ([]*Lead, int64, error)
+List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*Lead, int64, error)
 ListUnassigned(ctx context.Context, tenantID string, limit int64) ([]*Lead, error)
-GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, float64, error)
+GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error)
 GetActiveLeadCountsByBroker(ctx context.Context, tenantID string, brokerIDs []string) (map[string]int, error)
 ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, tierID string, maxRetries int, cutoff time.Time, limit int64) ([]*Lead, error)
 ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error)

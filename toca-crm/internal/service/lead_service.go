@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -23,7 +24,7 @@ type LeadCreatedEvent struct {
 	Timestamp        time.Time `json:"timestamp"`
 }
 
-func (e LeadCreatedEvent) EventID() string      { return e.LeadID }
+func (e LeadCreatedEvent) EventID() string      { return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano()) }
 func (e LeadCreatedEvent) Name() string      { return "lead.created" }
 func (e LeadCreatedEvent) Payload() interface{} { return e }
 
@@ -36,7 +37,7 @@ type LeadStatusChangedEvent struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
-func (e LeadStatusChangedEvent) EventID() string      { return e.LeadID }
+func (e LeadStatusChangedEvent) EventID() string      { return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano()) }
 func (e LeadStatusChangedEvent) Name() string      { return "lead.status_changed" }
 func (e LeadStatusChangedEvent) Payload() interface{} { return e }
 
@@ -87,6 +88,25 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			Timestamp:        time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
+
+		// Se o lead já nascer com um corretor atribuído (ex: cadastro manual pelo Admin), dispara notificação
+		if l.AssignedBrokerID != "" {
+			channels := []string{}
+			if cfg, _ := s.rouletteRepo.GetConfig(ctx, l.TenantID); cfg != nil {
+				for _, ch := range cfg.NotifChannels {
+					if ch.Enabled {
+						channels = append(channels, ch.Name)
+					}
+				}
+			}
+			
+			_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+				LeadID:   l.ID,
+				TenantID: l.TenantID,
+				BrokerID: l.AssignedBrokerID,
+				Channels: channels,
+			})
+		}
 	}
 
 	// Garantia de tempo real: tenta atribuir imediatamente no create quando vier sem corretor.
@@ -112,6 +132,26 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 		return err
 	}
 
+	// Publish lead.assigned event if broker changed
+	if s.eventBus != nil && existing.AssignedBrokerID != l.AssignedBrokerID && l.AssignedBrokerID != "" {
+		// Try to load roulette config to see which channels to notify
+		channels := []string{}
+		if cfg, _ := s.rouletteRepo.GetConfig(ctx, l.TenantID); cfg != nil {
+			for _, ch := range cfg.NotifChannels {
+				if ch.Enabled {
+					channels = append(channels, ch.Name)
+				}
+			}
+		}
+		
+		_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+			LeadID:   l.ID,
+			TenantID: l.TenantID,
+			BrokerID: l.AssignedBrokerID,
+			Channels: channels,
+		})
+	}
+
 	// Publish lead.status_changed event if status changed
 	if s.eventBus != nil && existing.Status != l.Status {
 		evt := LeadStatusChangedEvent{
@@ -131,11 +171,11 @@ func (s *LeadService) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)
 }
 
-func (s *LeadService) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool) ([]*lead.Lead, int64, error) {
-	return s.repo.List(ctx, tenantID, limit, offset, status, search, role, isClient)
+func (s *LeadService) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*lead.Lead, int64, error) {
+	return s.repo.List(ctx, tenantID, limit, offset, status, search, role, isClient, brokerID)
 }
 
-func (s *LeadService) GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, float64, error) {
-	return s.repo.GetStats(ctx, tenantID)
+func (s *LeadService) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {
+	return s.repo.GetStats(ctx, tenantID, brokerID)
 }
 

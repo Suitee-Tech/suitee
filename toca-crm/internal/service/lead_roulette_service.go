@@ -2,6 +2,7 @@ package service
 
 import (
 "context"
+"fmt"
 "math/rand"
 "time"
 
@@ -316,10 +317,13 @@ method = lead.DistMethodSequential
 }
 
 // Apply assignment via repo (idempotent)
-ok, err := s.leadRepo.AssignBrokerIfUnassigned(ctx, l.ID, l.TenantID, brokerID, string(method))
-if err != nil || !ok {
-return false, err // Já foi atribuído ou erro
-}
+	ok, err := s.leadRepo.AssignBrokerIfUnassigned(ctx, l.ID, l.TenantID, brokerID, string(method))
+	if err != nil || !ok {
+		return false, err // Já foi atribuído ou erro
+	}
+
+	// Important: update the struct in memory because subsequent operations might overwrite it in DB
+	l.AssignedBrokerID = brokerID
 
 // Save History
 if s.historyRepo != nil {
@@ -380,7 +384,7 @@ TenantID string   `json:"tenant_id"`
 BrokerID string   `json:"broker_id"`
 Channels []string `json:"channels"`
 }
-func (e LeadAssignedEvent) EventID() string      { return e.LeadID }
+func (e LeadAssignedEvent) EventID() string      { return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano()) }
 func (e LeadAssignedEvent) Name() string      { return "lead.assigned" }
 func (e LeadAssignedEvent) Payload() interface{} { return e }
 
