@@ -70,6 +70,20 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 	return ch, nil
 }
 
+func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Channel) error {
+	userID, _ := pkgcontext.GetAccountID(ctx)
+	if userID == "" {
+		return nil // system call or no user context
+	}
+	
+	for _, p := range ch.Participants {
+		if p == userID {
+			return nil
+		}
+	}
+	return errors.New("user is not a participant of this channel")
+}
+
 // GetChannel retrieves a channel by ID, scoped to the tenant
 func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*message.Channel, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
@@ -79,6 +93,10 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
 
@@ -104,8 +122,9 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 	if err != nil {
 		return nil, errors.New("tenant ID is required")
 	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	channels, err := s.repo.ListChannels(ctx, tenantID, entityID)
+	channels, err := s.repo.ListChannels(ctx, tenantID, userID, entityID)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +159,10 @@ func (s *MessageService) UpdateChannel(ctx context.Context, channelID string, up
 		return nil, err
 	}
 
+	if err := s.checkParticipant(ctx, ch); err != nil {
+		return nil, err
+	}
+
 	updated, err := s.repo.UpdateChannel(ctx, channelID, tenantID, updates)
 	if err != nil {
 		return nil, err
@@ -164,6 +187,10 @@ func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, 
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
 
@@ -207,6 +234,10 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 		return err
 	}
 
+	if err := s.checkParticipant(ctx, ch); err != nil {
+		return err
+	}
+
 	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
 	if err != nil {
 		return err
@@ -240,6 +271,9 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
 	if ch.Status == message.ChannelStatusClosed {
@@ -351,8 +385,11 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 	}
 
 	// Ensure channel exists and belongs to tenant
-	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, 0, err
 	}
 
@@ -379,8 +416,11 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
 	// Ensure channel exists
-	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
@@ -397,6 +437,9 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
@@ -467,8 +510,11 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 
 	// Verify channel exists
-	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
 
@@ -519,7 +565,34 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 		limit = 50
 	}
 
-	return s.repo.SearchMessages(ctx, tenantID, query, channelID, hashtag, mention, limit, offset)
+	userID, _ := pkgcontext.GetAccountID(ctx)
+	
+	var channelIDs []string
+	if channelID != "" {
+		// Validate that the user is in this specific channel
+		ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := s.checkParticipant(ctx, ch); err != nil {
+			return nil, 0, err
+		}
+		channelIDs = []string{channelID}
+	} else {
+		// Get all channels for user
+		channels, err := s.repo.ListChannels(ctx, tenantID, userID, "")
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, ch := range channels {
+			channelIDs = append(channelIDs, ch.ID)
+		}
+		if len(channelIDs) == 0 {
+			return make([]*message.Message, 0), 0, nil
+		}
+	}
+
+	return s.repo.SearchMessages(ctx, tenantID, query, channelIDs, hashtag, mention, limit, offset)
 }
 
 // TogglePinMessage pins or unpins a message
@@ -531,6 +604,9 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
@@ -611,8 +687,11 @@ func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string,
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
@@ -627,8 +706,11 @@ func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	_, err = s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
@@ -696,6 +778,9 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 	if err != nil {
 		return err
 	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
+		return err
+	}
 
 	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
 	if err != nil {
@@ -750,6 +835,9 @@ func (s *MessageService) SendTyping(ctx context.Context, channelID string) error
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
