@@ -7,7 +7,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Can } from "../../lib/permissions/Can";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { clsx } from "clsx";
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { useAuth } from "../context/AuthContext";
 
 interface PropertyModalProps {
  isOpen: boolean;
@@ -28,6 +29,20 @@ const PROPERTY_TYPES = ['Apartamento', 'Casa', 'Cobertura', 'Terreno', 'Comercia
 
 export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps) {
  const { addProperty, updateProperty, leads, agents } = useCRM();
+ const { user } = useAuth();
+
+ const displayAgents = useMemo(() => {
+ const currentAgents = [...agents];
+ if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
+ currentAgents.push({
+ id: user.id,
+ name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você',
+ role: user.role || user.permission || 'Corretor',
+ avatar: user.avatar_url || ''
+ });
+ }
+ return currentAgents;
+ }, [agents, user]);
 
  const { register, control, handleSubmit, formState: { errors }, reset, watch, setValue } = useForm<PropertyFormData>({
  defaultValues: property ? {
@@ -67,7 +82,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  propertyTax: 0,
  amenities: [],
  owners: [],
- capturingBrokers: [],
+ capturingBrokers: user ? [{ id: user.id, role: "captador" }] : [],
  availableFor: ['sale'],
  intermediationContractId: '',
  }
@@ -484,7 +499,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  
  {brokerFields.map((field, index) => {
  const currentBrokerId = watch(`capturingBrokers.${index}.id`);
- const selectedBroker = agents.find(a => a.id === currentBrokerId);
+ const selectedBroker = displayAgents.find(a => a.id === currentBrokerId);
 
  return (
  <div key={field.id} className="flex gap-2 items-start">
@@ -518,7 +533,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <CommandList>
  <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
  <CommandGroup>
- {agents.map(agent => (
+ {displayAgents.map(agent => (
  <CommandItem
  key={agent.id}
  value={agent.name}
