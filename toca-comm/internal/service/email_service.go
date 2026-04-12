@@ -111,7 +111,7 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 	if portalBase == "" {
 		portalBase = "https://portal.suitee.com.br"
 	}
-	portalURL := portalBase + "/portal/login?email=" + to
+	portalURL := portalBase + "/login?email=" + to
 
 	htmlContent := s.buildEmailHTML(
 		"Você foi convidado para o Portal do Cliente",
