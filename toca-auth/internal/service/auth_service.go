@@ -15,9 +15,11 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
+	domainEvents "github.com/oginoino/toca-auth/internal/domain/events"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
+	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca-auth/internal/repository/mongodb"
 	"github.com/oginoino/toca/pkg/events"
@@ -37,6 +39,7 @@ type AuthService struct {
 	config             *app.Config
 	sessionStore       *session.Store
 	blacklist          *session.Blacklist
+	redis              *redisclient.Client
 }
 
 func NewAuthService(
@@ -51,6 +54,7 @@ func NewAuthService(
 	cfg *app.Config,
 	sessionStore *session.Store,
 	blacklist *session.Blacklist,
+	redis *redisclient.Client,
 ) *AuthService {
 	return &AuthService{
 		accountRepo:        accRepo,
@@ -64,6 +68,7 @@ func NewAuthService(
 		config:             cfg,
 		sessionStore:       sessionStore,
 		blacklist:          blacklist,
+		redis:              redis,
 	}
 }
 
@@ -482,6 +487,132 @@ func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *
 	acc.UpdatedAt = time.Now()
 
 	return s.accountRepo.Update(ctx, acc)
+}
+
+// RequestOTP generates a 6-digit OTP, stores it in Redis, and emits an event.
+func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) error {
+	if s.redis == nil {
+		return errors.New("redis is not available, cannot process OTP")
+	}
+
+	// Simple anti-abuse rate limit
+	rlKey := fmt.Sprintf("otp:rate_limit:%s", contact)
+	exists, err := s.redis.Exists(ctx, rlKey)
+	if err == nil && exists {
+		return errors.New("please wait before requesting another code")
+	}
+
+	// Generate 6-digit code
+	codeBytes := make([]byte, 3)
+	_, _ = rand.Read(codeBytes)
+	code := fmt.Sprintf("%06d", int(codeBytes[0])<<16|int(codeBytes[1])<<8|int(codeBytes[2]))
+	code = code[len(code)-6:]
+
+	otpKey := fmt.Sprintf("otp:client:%s", contact)
+	if err := s.redis.Set(ctx, otpKey, code, 10*time.Minute); err != nil {
+		return fmt.Errorf("failed to store OTP: %w", err)
+	}
+
+	// Set rate limit for 1 minute
+	_ = s.redis.Set(ctx, rlKey, "1", 1*time.Minute)
+
+	event := domainEvents.OTPRequestedEvent{
+		Contact: contact,
+		Method:  method,
+		Code:    code,
+	}
+
+	return s.eventBus.Publish(ctx, event)
+}
+
+// VerifyOTP validates the code, creates an account if needed, and returns a token.
+func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*auth.TokenPair, error) {
+	if s.redis == nil {
+		return nil, errors.New("redis is not available")
+	}
+
+	otpKey := fmt.Sprintf("otp:client:%s", contact)
+	storedCode, err := s.redis.Get(ctx, otpKey)
+	if err != nil {
+		return nil, errors.New("invalid or expired code")
+	}
+
+	if storedCode != code {
+		return nil, errors.New("incorrect code")
+	}
+
+	// Delete the OTP once verified
+	_ = s.redis.Delete(ctx, otpKey)
+
+	// Get or Create Account
+	accID, err := s.EnsureClientAccount(ctx, contact, "Cliente", "")
+	if err != nil {
+		return nil, fmt.Errorf("failed to ensure client account: %w", err)
+	}
+
+	acc, err := s.accountRepo.GetByID(ctx, accID)
+	if err != nil || acc == nil {
+		return nil, errors.New("failed to retrieve client account")
+	}
+
+	// For clients, we don't have a specific TenantID in this context.
+	// FunctionalRole is "cliente".
+	return s.GenerateTokenPair(
+		acc.ID,
+		contact,
+		acc.Individual.FullName,
+		acc.Individual.AvatarURL,
+		"user", // base role
+		"",     // permission
+		"cliente", // functionalRole
+		string(acc.Type),
+		"", // tenantID empty for portal access
+	)
+}
+
+// EnsureClientAccount checks if an account exists for the email/phone. If not, creates it.
+func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phone string) (string, error) {
+	// Check if exists by email
+	cred, err := s.credentialRepo.GetByEmail(ctx, email)
+	if err == nil && cred != nil {
+		return cred.AccountID, nil
+	}
+
+	// If not exists, create Account
+	acc := &account.Account{
+		Type: account.AccountTypeIndividual,
+		Individual: &user.User{
+			FirstName: name,
+			LastName:  "",
+			FullName:  name,
+			Email:     email,
+			Phone:     phone,
+			Role:      "user",
+			IsActive:  true,
+		},
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+
+	if err := s.accountRepo.Create(ctx, acc); err != nil {
+		return "", fmt.Errorf("failed to create account: %w", err)
+	}
+
+	// Create dummy credential just to reserve the email (passwordless)
+	newCred := &auth.Credential{
+		AccountID:    acc.ID,
+		Email:        email,
+		PasswordHash: "passwordless", // invalid hash, cannot be used for password login
+		Role:         "user",
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+
+	if err := s.credentialRepo.Create(ctx, newCred); err != nil {
+		return "", fmt.Errorf("failed to create credential: %w", err)
+	}
+
+	return acc.ID, nil
 }
 
 // Logout invalidates a single session and blacklists its tokens.

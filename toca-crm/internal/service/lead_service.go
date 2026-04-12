@@ -179,3 +179,41 @@ func (s *LeadService) GetStats(ctx context.Context, tenantID string, brokerID st
 	return s.repo.GetStats(ctx, tenantID, brokerID)
 }
 
+// ClientInvitedEvent is published when a client is invited to the portal
+type ClientInvitedEvent struct {
+	Email      string `json:"email"`
+	ClientName string `json:"name"`
+	Phone      string `json:"phone"`
+}
+
+func (e ClientInvitedEvent) EventID() string {
+	return fmt.Sprintf("%s-%s-%d", e.Name(), e.Email, time.Now().UnixNano())
+}
+func (e ClientInvitedEvent) Name() string      { return "auth.client.invited" }
+func (e ClientInvitedEvent) Payload() interface{} { return e }
+
+func (s *LeadService) InviteClient(ctx context.Context, id string) error {
+	l, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if l == nil {
+		return fmt.Errorf("lead not found")
+	}
+
+	if l.Email == "" {
+		return fmt.Errorf("lead must have an email to be invited")
+	}
+
+	if s.eventBus != nil {
+		evt := ClientInvitedEvent{
+			Email:      l.Email,
+			ClientName: l.Name,
+			Phone:      l.Phone,
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return nil
+}
+

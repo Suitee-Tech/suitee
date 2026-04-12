@@ -248,8 +248,18 @@ export function LeadDetails() {
  };
 
  const handleConvertToClient = async () => {
- if (!id || !lead) return;
- setIsCreatingDeal(true);
+  if (!id || !lead) return;
+  setIsCreatingDeal(true);
+ };
+
+ const handleInviteClient = async () => {
+  if (!id || !lead) return;
+  try {
+   await leadService.inviteClient(id);
+   toast.success("Convite enviado com sucesso para o portal do cliente!");
+  } catch (error: any) {
+   toast.error(error.response?.data?.error || "Erro ao enviar convite.");
+  }
  };
 
  // ── Guard ────────────────────────────────────────────────────────
@@ -341,20 +351,36 @@ export function LeadDetails() {
  <Edit className="w-4 h-4" /> Editar
  </button>
  {isClient ? (
- <button
- onClick={() => setIsCreatingDeal(true)}
- className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
- >
- <Briefcase className="w-4 h-4" /> Novo Negocio
- </button>
+  <div className="flex gap-2">
+   <button
+    onClick={handleInviteClient}
+    className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 text-sm font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
+   >
+    <Mail className="w-4 h-4" /> Convidar para Portal
+   </button>
+   <button
+    onClick={() => setIsCreatingDeal(true)}
+    className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
+   >
+    <Briefcase className="w-4 h-4" /> Novo Negocio
+   </button>
+  </div>
  ) : (
- <button
- onClick={handleConvertToClient}
- disabled={isConverting}
- className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
- >
- <CheckCircle2 className="w-4 h-4" /> {isConverting ? 'Convertendo...' : 'Converter Lead'}
- </button>
+  <div className="flex gap-2">
+   <button
+    onClick={handleInviteClient}
+    className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 text-sm font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
+   >
+    <Mail className="w-4 h-4" /> Convidar para Portal
+   </button>
+   <button
+    onClick={handleConvertToClient}
+    disabled={isConverting}
+    className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
+   >
+    <CheckCircle2 className="w-4 h-4" /> {isConverting ? 'Convertendo...' : 'Converter Lead'}
+   </button>
+  </div>
  )}
  </>
  )}

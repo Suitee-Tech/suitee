@@ -73,6 +73,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		leads.POST("/:id/notes", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.AddNote)
 		// Lead → Client conversion (single source of truth: same ID, new role)
 		leads.POST("/:id/convert", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.ConvertToClient)
+		leads.POST("/:id/invite", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.InviteClient)
 	}
 
 	// Brokers: single registration, reused across properties, leads, and deals

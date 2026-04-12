@@ -155,6 +155,7 @@ interface CRMContextType {
  updateDueDiligence: (dealId: string, data: UpdateDueDiligenceDTO) => Promise<void>;
  addSigner: (dealId: string, signer: AddSignerDTO) => Promise<void>;
  updateSignerStatus: (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => Promise<void>;
+ inviteSigner: (dealId: string, signerId: string) => Promise<void>;
 
  // Manutenções & Vistorias
  tickets: MaintenanceTicket[];
@@ -256,6 +257,7 @@ const defaultContextValue: CRMContextType = {
  updateDueDiligence: async () => { },
  addSigner: async () => { },
  updateSignerStatus: async () => { },
+ inviteSigner: async () => { },
  tickets: [],
  addTicket: noop,
  updateTicket: noop,
@@ -1925,6 +1927,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
+ const inviteSigner = async (dealId: string, signerId: string) => {
+ try {
+ await dealService.inviteSigner(dealId, signerId);
+ toast.success("Convite enviado com sucesso para o portal do cliente!");
+ } catch (error: any) {
+ console.error("Erro ao enviar convite:", error);
+ toast.error(error.response?.data?.error || "Erro ao enviar convite.");
+ }
+ };
+
  const addTicket = async (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => {
  try {
  // Map frontend model to backend DTO
@@ -2468,7 +2480,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  activeRouletteAgents, setActiveRouletteAgents,
  addLead, updateLead, updateLeadStatus,
  deals, addDeal, updateDeal, deleteDeal, moveDeal,
- addProposal, updateDueDiligence, addSigner, updateSignerStatus,
+ addProposal, updateDueDiligence, addSigner, updateSignerStatus, inviteSigner,
  tickets, addTicket, updateTicket,
  documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
  auditLog, getAuditLog,
@@ -2552,6 +2564,7 @@ export type DealsDomain = Pick<
  | "updateDueDiligence"
  | "addSigner"
  | "updateSignerStatus"
+ | "inviteSigner"
 >;
 
 export function useDealsDomain(): DealsDomain {
@@ -2565,6 +2578,7 @@ export function useDealsDomain(): DealsDomain {
  updateDueDiligence,
  addSigner,
  updateSignerStatus,
+ inviteSigner,
  } = useCRM();
  return {
  deals,
@@ -2576,6 +2590,7 @@ export function useDealsDomain(): DealsDomain {
  updateDueDiligence,
  addSigner,
  updateSignerStatus,
+ inviteSigner,
  };
 }
 
