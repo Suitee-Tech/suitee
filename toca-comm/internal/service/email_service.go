@@ -109,9 +109,9 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name string) error {
 	portalBase := s.cfg.PortalURL
 	if portalBase == "" {
-		portalBase = "https://portal.suitee.com"
+		portalBase = "https://portal.suitee.com.br"
 	}
-	portalURL := portalBase + "/login?email=" + to
+	portalURL := portalBase + "/portal/login?email=" + to
 
 	htmlContent := s.buildEmailHTML(
 		"Você foi convidado para o Portal do Cliente",
