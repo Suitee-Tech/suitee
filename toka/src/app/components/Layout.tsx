@@ -115,15 +115,14 @@ const navGroups: { title: string; permission?: string; items: { icon: any; label
  ]
  },
  {
- title: "Administração",
- permission: "module:admin",
- items: [
- { icon: Building2, label: "Empresas", to: "/empresas", permission: "company:read_members" },
- { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura" },
- { icon: History, label: "Audit Trail", to: "/audit-trail", permission: "system:view_audit_trail" },
- { icon: Settings, label: "Configurações", to: "/configuracoes" },
- ]
- }
+    title: "Administração",
+    items: [
+      { icon: Building2, label: "Empresas", to: "/empresas", permission: "company:read_members" },
+      { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura", permission: "module:admin" },
+      { icon: History, label: "Audit Trail", to: "/audit-trail", permission: "system:view_audit_trail" },
+      { icon: Settings, label: "Configurações", to: "/configuracoes" },
+    ]
+  }
 ];
 
 export function Layout() {
