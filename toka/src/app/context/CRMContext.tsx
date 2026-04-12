@@ -230,7 +230,8 @@ const defaultContextValue: CRMContextType = {
  leads: [],
  setLeads: noop as any,
  agents: [],
- transactions: [],
+  refreshBrokers: async () => {},
+  transactions: [],
  addTransaction: async () => { },
  updateTransaction: async () => { },
  deleteTransaction: async () => { },
@@ -1096,7 +1097,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           );
 
       if (user?.current_company_id || user?.companies?.[0]?.id) {
-        const companyId = user.current_company_id || user.companies[0].id;
+        const companyId = user?.current_company_id || user?.companies?.[0]?.id;
         try {
           const members = await settingsService.listCompanyMembers(companyId);
           let allowedRoles = ['corretor']; // default fallback

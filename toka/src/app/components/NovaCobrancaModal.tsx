@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, DollarSign } from 'lucide-react';
-import { CreateChargeDTO } from '../../services/charge.service';
+import { CreateChargeDTO } from '../services/charge.service';
 import { toast } from 'sonner';
 
 interface NovaCobrancaModalProps {

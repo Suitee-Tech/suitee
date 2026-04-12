@@ -187,12 +187,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
  setSettings(prev => ({
  ...prev,
  ...apiSettings,
- logoUrl: companySettings?.logoPreview || companySettings?.logo_url || prev.logoUrl
- }));
- } else if (companySettings?.logoPreview || companySettings?.logo_url) {
+      sidebarStyle: (apiSettings.sidebarStyle as "default" | "compact" | "minimal") || prev.sidebarStyle,
+      logoUrl: companySettings?.logoPreview || prev.logoUrl
+    }));
+ } else if (companySettings?.logoPreview) {
  setSettings(prev => ({
  ...prev,
- logoUrl: companySettings.logoPreview || companySettings.logo_url
+ logoUrl: companySettings.logoPreview
  }));
  }
  }).catch(console.error);

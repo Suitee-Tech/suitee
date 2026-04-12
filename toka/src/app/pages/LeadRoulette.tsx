@@ -83,9 +83,9 @@ export function LeadRoulette() {
        const activeLeadsCount = leads.filter(l => l.agentId === b.id && !['Perdido', 'Concluído'].includes(l.status)).length;
        
        // Calcular data do último lead
-       const agentLeads = leads.filter(l => l.agentId === b.id && l.created_at);
-       agentLeads.sort((x, y) => new Date(y.created_at!).getTime() - new Date(x.created_at!).getTime());
-       const lastAssignedStr = agentLeads.length > 0 ? new Date(agentLeads[0].created_at!).toLocaleDateString() : 'Nunca';
+       const agentLeads = leads.filter(l => l.agentId === b.id && (l as any).created_at);
+        agentLeads.sort((x, y) => new Date((y as any).created_at!).getTime() - new Date((x as any).created_at!).getTime());
+        const lastAssignedStr = agentLeads.length > 0 ? new Date((agentLeads[0] as any).created_at!).toLocaleDateString() : 'Nunca';
 
        return {
          id: b.id,
@@ -254,8 +254,8 @@ export function LeadRoulette() {
   
   // A simplistic "Leads Hoje" logic from leads data
   const leadsHoje = leads.filter(l => {
-    if (!l.created_at) return false;
-    const date = new Date(l.created_at);
+    if (!(l as any).created_at) return false;
+    const date = new Date((l as any).created_at);
     const today = new Date();
     return date.getDate() === today.getDate() && date.getMonth() === today.getMonth() && date.getFullYear() === today.getFullYear();
   }).length;
