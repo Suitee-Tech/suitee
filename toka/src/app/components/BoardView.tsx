@@ -17,6 +17,7 @@ import {
  Home
 } from "lucide-react";
 import { Lead, LeadStatus } from "../data";
+import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 
@@ -50,6 +51,7 @@ const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; b
 ];
 
 export function BoardView({ leads, onMoveLead }: BoardViewProps) {
+ const { user } = useAuth();
  return (
  <div className="flex gap-6 h-full overflow-x-auto pb-4 custom-scrollbar">
  {COLUMNS.map((col) => (
@@ -58,13 +60,14 @@ export function BoardView({ leads, onMoveLead }: BoardViewProps) {
  column={col} 
  leads={leads.filter((l) => l.status === col.id)} 
  onDropCard={(id: string) => onMoveLead(id, col.id)}
+ user={user}
  />
  ))}
  </div>
  );
 }
 
-function Column({ column, leads, onDropCard }: any) {
+function Column({ column, leads, onDropCard, user }: { column: typeof COLUMNS[0]; leads: Lead[]; onDropCard: (id: string) => void; user?: any }) {
  const [{ isOver }, dropRef] = useDrop(() => ({
  accept: ItemTypes.CARD,
  drop: (item: { id: string }) => onDropCard(item.id),
@@ -107,7 +110,7 @@ function Column({ column, leads, onDropCard }: any) {
  <div className="flex-1 overflow-y-auto p-4 space-y-4">
  <AnimatePresence>
  {leads.map((lead: Lead) => (
- <Card key={lead.id} lead={lead} column={column} />
+ <Card key={lead.id} lead={lead} column={column} user={user} />
  ))}
  </AnimatePresence>
  </div>
@@ -115,7 +118,7 @@ function Column({ column, leads, onDropCard }: any) {
  );
 }
 
-function Card({ lead, column }: { lead: Lead; column: any }) {
+function Card({ lead, column, user }: { lead: Lead; column: typeof COLUMNS[0]; user?: any }) {
  const navigate = useNavigate();
  const { agents } = useCRM();
  const [{ isDragging }, dragRef] = useDrag(() => ({
@@ -132,7 +135,8 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
  maximumFractionDigits: 0,
  }).format(lead.budget);
 
- const assignedAgent = agents.find(a => a.id === lead.agentId);
+ const agent = agents.find(a => a.id === lead.agentId);
+ const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
  const leadTypeDetails = getLeadTypeDetails(lead.leadType);
  const TypeIcon = leadTypeDetails.icon;
 
@@ -153,11 +157,10 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
  onClick={(e) => { e.stopPropagation(); navigate(`/leads/${lead.id}`); }}
  >
  <div className="flex items-center gap-3">
- <img 
- src={lead.avatar} 
- alt={lead.name} 
- className="w-10 h-10 rounded-full object-cover border border-border"
- />
+ <Avatar className="w-10 h-10 border border-border">
+ <AvatarImage src={lead.avatar} alt={lead.name} />
+ <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div>
  <h4 className="text-sm font-semibold text-foreground group-hover:text-primary-600 transition-colors flex items-center gap-2">
  {lead.name}
