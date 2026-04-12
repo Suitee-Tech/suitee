@@ -29,7 +29,7 @@ import { CompanyLogo } from "../components/CompanyLogo";
 
 // ── Types ──────────────────────────────────────────────────────────
 
-type VerificationMethod = "email" | "sms";
+type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify" | "dashboard";
 type ClientRole = "owner" | "buyer" | "tenant" | "seller" | "landlord" | "guarantor";
 
@@ -117,6 +117,26 @@ export function ClientPortal() {
 
  const [isLoading, setIsLoading] = useState(false);
 
+  const fetchDealData = useCallback(async () => {
+    if (token) {
+      setLoadingDeal(true);
+      try {
+        const response = await dealService.getPortalDeal(token);
+        setDealData(unwrapApiData<DealDTO>(response));
+        setStep("dashboard"); // Automatically skip login if token works
+        return true;
+      } catch (error) {
+        console.error(error);
+        return false;
+      } finally {
+        setLoadingDeal(false);
+      }
+    } else {
+      setLoadingDeal(false);
+      return false;
+    }
+  }, [token]);
+
   useEffect(() => {
     // If the URL has ?email=joao@email.com, pre-fill it.
     const searchParams = new URLSearchParams(window.location.search);
@@ -126,18 +146,13 @@ export function ClientPortal() {
       setMethod('email');
     }
 
+    // Try to fetch deal data if token exists (user might already be authenticated)
     if (token) {
-      setLoadingDeal(true);
-      dealService.getPortalDeal(token)
-        .then(response => {
-          setDealData(unwrapApiData<DealDTO>(response));
-        })
-        .catch(console.error)
-        .finally(() => setLoadingDeal(false));
+      fetchDealData();
     } else {
       setLoadingDeal(false);
     }
-  }, [token]);
+  }, [token, fetchDealData]);
 
   const handleSendCode = async () => {
     if (!contact.trim()) {
@@ -180,6 +195,15 @@ export function ClientPortal() {
         const response = await verifyOtp(contact, fullCode);
         setAccessToken(response.access_token);
         toast.success("Identidade verificada com sucesso!");
+        if (token) {
+          const success = await fetchDealData();
+          if (!success) {
+            toast.error("Você não tem acesso a este negócio.");
+            setStep("identify");
+            setCode(["", "", "", "", "", ""]);
+            return;
+          }
+        }
         setStep("dashboard");
       } catch (error: any) {
         toast.error(error.response?.data?.error || "Código inválido ou expirado.");
@@ -291,13 +315,13 @@ function LoginScreen({
  <Mail className="w-4 h-4" /> E-mail
  </button>
  <button
- onClick={() => setMethod("sms")}
+ onClick={() => setMethod("whatsapp")}
  className={clsx(
  "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all",
- method === "sms" ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground"
+ method === "whatsapp" ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground"
  )}
  >
- <Smartphone className="w-4 h-4" /> SMS / WhatsApp
+ <Smartphone className="w-4 h-4" /> WhatsApp
  </button>
  </div>
 
