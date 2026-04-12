@@ -1,131 +1,127 @@
-# Suitee Platform
+# 🏢 Suitee Platform
 
-Este é o repositório do projeto Suitee, uma plataforma de gestão imobiliária baseada em microsserviços.
+**Plataforma moderna de gestão imobiliária baseada em microsserviços.**
 
-## Estrutura do Projeto
+---
 
-O projeto segue uma arquitetura de microsserviços orquestrada via Docker Compose.
+O **Suitee** é uma plataforma completa e modular projetada para simplificar a gestão imobiliária, englobando desde o CRM e atendimento de leads, até a esteira de propostas, geração de contratos e gestão financeira (comissões e recebíveis).
 
-- **Gateway** (:8080): Ponto de entrada único.
-- **Auth Service** (:8081): Autenticação e Gestão de Usuários.
-- **Core Service** (:8082): Domínio Imobiliário (Propriedades, Contas).
-- **Financial Service** (:8083): Gestão de Comissões e Pagamentos.
-- **CRM Service** (:8084): Gestão de Leads e Atendimento.
-- **Deal Service** (:8085): Gestão de Propostas e Contratos.
-- **Comm Service** (:8086): Notificações (Email, SMS).
+## 🚀 Tecnologias
 
-## Como Rodar
+- **Backend**: Go 1.25+, RabbitMQ, MongoDB, Redis
+- **Frontend**: React, Vite, TypeScript, TailwindCSS
+- **Infraestrutura**: Docker, Docker Compose
+
+## 🏗️ Estrutura de Microsserviços
+
+O backend é orquestrado via Docker Compose, dividido por domínios de negócio:
+
+| Serviço | Porta | Descrição |
+|---------|-------|-----------|
+| **Gateway** | `:8080` | Ponto de entrada único (API Gateway). |
+| **Auth Service** | `:8081` | Autenticação, Autorização e Gestão de Usuários. |
+| **Core Service** | `:8082` | Domínio Base (Propriedades, Configurações de Tenant). |
+| **Financial Service**| `:8083` | Gestão Financeira (Comissões, Faturas, Pagamentos). |
+| **CRM Service** | `:8084` | Gestão de Leads, Roleta de Corretores e Atendimento. |
+| **Deal Service** | `:8085` | Esteira de Negócios, Propostas e Contratos. |
+| **Comm Service** | `:8086` | Comunicação e Notificações (Email, SMS, In-app, WebSockets). |
+| **Ops Service** | `:8087` | Operações, Vistorias e Manutenções. |
+| **Calendar Service** | `:8088` | Agendamentos e Calendários. |
+| **Portal Service** | `:8089` | Integrações com portais externos. |
+| **Frontend (Toka)** | `:5173` | Aplicação web SPA em React. |
+
+*(Nota: Consulte o `docker-compose.yml` para as portas exatas e serviços ativos).*
+
+## 📖 Documentação
+
+A documentação detalhada foi dividida por tópicos para facilitar a navegação.
+
+👉 **[Acesse o Índice da Documentação](./docs/README.md)**
+
+### Tópicos Rápidos:
+- 🏗️ **[Arquitetura do Sistema](./docs/architecture/system-overview.md)**
+- 💻 **[Guia de Desenvolvimento e Testes](./docs/development/testing.md)**
+- 🚀 **[Guia de Deploy (Hostinger)](./docs/deployment/hostinger.md)**
+- 🏢 **[Visão de Produto e Domínio](./docs/product/plataforma-suite-imobiliarias.md)**
+
+## 🛠️ Como Iniciar (Ambiente Local)
 
 ### Pré-requisitos
-- Docker
-- Docker Compose
-- Go 1.25+ (para desenvolvimento local)
-- Make (opcional, mas recomendado)
+- [Docker](https://www.docker.com/) e Docker Compose
+- [Go 1.25+](https://golang.org/) (para desenvolvimento backend local)
+- [Node.js](https://nodejs.org/) 20+ e [pnpm](https://pnpm.io/) (para desenvolvimento frontend local)
+- `make` (opcional, recomendado)
 
-### Configuração Inicial
+### 1. Configuração Inicial
 
-1. Copie o arquivo de exemplo de variáveis de ambiente:
-   ```bash
-   cp .env.example .env
-   ```
-2. Edite o arquivo `.env` conforme necessário (ex: altere senhas e portas).
-
-### Comandos Rápidos
-
-Use o `Makefile` para facilitar a execução:
+Clone o repositório e configure as variáveis de ambiente:
 
 ```bash
-# Iniciar todos os serviços
+cp .env.example .env
+```
+*(Edite o `.env` conforme necessário para o seu ambiente).*
+
+### 2. Rodando os Serviços
+
+Você pode utilizar o `Makefile` para gerenciar o ambiente de forma simples:
+
+```bash
+# Inicia todos os serviços (backend + bancos + infra) em background
 make run
 
-# (Opcional) Subir o frontend em Docker (porta 3000 por padrão)
-make run-frontend
-
-# Parar todos os serviços
-make stop
-
-# Ver logs
+# Acompanha os logs de todos os serviços
 make logs
 
-# Rodar testes E2E (requer que o stack esteja rodando)
-make test-e2e
+# Para todos os serviços
+make stop
 
-# Limpar volumes e containers
+# Remove os containers e volumes (Limpeza completa)
 make clean
 ```
 
-### Endpoints Principais
+### 3. Rodando o Frontend (Toka)
 
-Acesse via Gateway (http://localhost:8080):
+Para desenvolvimento frontend com Hot Module Replacement (HMR):
 
-- **Health Check**: `GET /health`
-- **Auth**: `/api/v1/auth/...`
-- **Core**: `/api/v1/properties`, `/api/v1/health`
-- **CRM**: `/api/v1/leads`
-- **Financial**: `/api/v1/commissions`
-- **Deal**: `/api/v1/deals`
-- **Comm**: `/api/v1/notifications`
+```bash
+cd toka
+pnpm install
+pnpm dev
+```
+O painel estará disponível em `http://localhost:5173`.
 
-### Frontend (Toka)
+> **Alternativa com Docker:** Você pode rodar o frontend no docker via `make run-frontend` (disponível em `http://localhost:3000`).
 
-O frontend fica em `./toka` e pode rodar de duas formas:
+## 🔌 APIs e Swagger
 
-- **Local (Vite)**: `cd toka && pnpm install && pnpm dev` (padrão `http://localhost:5173`)
-- **Docker (opcional)**: `make run-frontend` (padrão `http://localhost:3000`, com proxy para `/api` e `/uploads`)
+Cada microsserviço expõe sua própria documentação Swagger gerada automaticamente.
+*(Nota: O Gateway não agrega o Swagger, acesse diretamente a porta do serviço desejado)*
 
-## Documentação
+- **Auth**: [http://localhost:8081/api/v1/swagger/index.html](http://localhost:8081/api/v1/swagger/index.html)
+- **Core**: [http://localhost:8082/api/v1/swagger/index.html](http://localhost:8082/api/v1/swagger/index.html)
+- **Financial**: [http://localhost:8083/api/v1/swagger/index.html](http://localhost:8083/api/v1/swagger/index.html)
+- **CRM**: [http://localhost:8084/api/v1/swagger/index.html](http://localhost:8084/api/v1/swagger/index.html)
+- **Deal**: [http://localhost:8085/api/v1/swagger/index.html](http://localhost:8085/api/v1/swagger/index.html)
+- **Comm**: [http://localhost:8086/api/v1/swagger/index.html](http://localhost:8086/api/v1/swagger/index.html)
+- *(Outros serviços seguem o mesmo padrão, basta alterar a porta).*
 
-A documentação completa da plataforma (arquitetura, deploy, testes, etc.) foi movida e reorganizada.
-👉 **[Acesse a Documentação Completa (Índice)](./docs/README.md)**
+## 📊 Ferramentas de Infraestrutura
 
-Principais tópicos:
-- 🏗️ **[Arquitetura](./docs/architecture/system-overview.md)**
-- 🚀 **[Deployment na Hostinger](./docs/deployment/hostinger.md)**
-- 💻 **[Desenvolvimento e Testes](./docs/development/testing.md)**
-- 🏢 **[Domínio e Produto](./docs/product/plataforma-suite-imobiliarias.md)**
+Serviços de apoio que sobem automaticamente com o `make run`:
 
-## Acesso a Painéis e Ferramentas
+| Ferramenta | URL | Usuário / Senha Padrão | Descrição |
+|------------|-----|-------------------------|-----------|
+| **RabbitMQ** | [http://localhost:15672](http://localhost:15672) | `guest` / `guest` | Interface de mensageria |
+| **MongoDB** | `mongodb://localhost:27017` | - | Banco de Dados Principal |
+| **Redis** | `localhost:6379` | - | Cache e Filas em Memória |
+| **MinIO** | [http://localhost:9001](http://localhost:9001) | `minioadmin` / `minioadmin` | Armazenamento de Arquivos (S3-compatible) |
 
-Documentação de acesso aos serviços de infraestrutura e monitoramento rodando no Docker.
-
-### RabbitMQ Management
-Interface para gerenciamento de filas e exchanges.
-- **URL**: [http://localhost:15672](http://localhost:15672)
-- **Credenciais**: Consulte `RABBITMQ_DEFAULT_USER` e `RABBITMQ_DEFAULT_PASS` no arquivo `.env` (padrão: `guest`/`guest` em dev).
-- **Porta AMQP**: `5672` (para conexão de aplicações)
-
-### MongoDB
-Banco de dados NoSQL utilizado pelos serviços.
-- **Connection String**: Consulte `DATABASE_URI` no arquivo `.env`.
-- **Host**: `localhost`
-- **Porta**: `27017`
-- **Ferramentas Recomendadas**: [MongoDB Compass](https://www.mongodb.com/products/compass), Studio 3T
-
-### Redis
-Cache e armazenamento em memória.
-- **Connection String**: Consulte `REDIS_URI` no arquivo `.env`.
-- **Host**: `localhost`
-- **Porta**: `6379`
-- **Ferramentas Recomendadas**: [Redis Insight](https://redis.com/redis-enterprise/redis-insight/), `redis-cli`
-
-## Documentação da API (Swagger)
-
-A documentação Swagger está disponível individualmente em cada serviço:
-
-- **Auth Service**: [http://localhost:8081/api/v1/swagger/index.html](http://localhost:8081/api/v1/swagger/index.html)
-- **Core Service**: [http://localhost:8082/api/v1/swagger/index.html](http://localhost:8082/api/v1/swagger/index.html)
-- **Financial Service**: [http://localhost:8083/api/v1/swagger/index.html](http://localhost:8083/api/v1/swagger/index.html)
-- **CRM Service**: [http://localhost:8084/api/v1/swagger/index.html](http://localhost:8084/api/v1/swagger/index.html)
-- **Deal Service**: [http://localhost:8085/api/v1/swagger/index.html](http://localhost:8085/api/v1/swagger/index.html)
-- **Comm Service**: [http://localhost:8086/api/v1/swagger/index.html](http://localhost:8086/api/v1/swagger/index.html)
-
-**Nota**: O Gateway (porta 8080) não expõe a documentação Swagger agregada. Acesse diretamente pela porta do serviço.
-
-## Desenvolvimento
+## 🤝 Como Contribuir
 
 Para adicionar uma nova funcionalidade:
-1. Identifique o serviço responsável.
-2. Crie a entidade de domínio e repositório.
-3. Exponha via Handler/Router.
-4. Atualize o `docker-compose.yml` se houver novas variáveis de ambiente.
-5. Verifique o roteamento no Gateway.
+1. Identifique o serviço responsável (ou crie um novo usando o [Guia de Criação de Microsserviços](./docs/development/creating-microservices.md)).
+2. Crie a entidade de domínio e o repositório correspondente.
+3. Exponha os endpoints via Handler/Router.
+4. Gere a documentação Swagger (`swag init`).
+5. Atualize o `docker-compose.yml` se houver novas dependências de infraestrutura ou variáveis.
+6. Atualize as rotas no **Gateway**.

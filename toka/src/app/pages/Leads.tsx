@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -18,6 +18,7 @@ import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 
+import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
 import { useCan } from "../../lib/permissions/usePermission";
 
@@ -454,9 +455,25 @@ const leadTypeOptions: { value: LeadType; label: string; description: string; ic
 // Subcomponent: New Lead Side Panel
 function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead: Lead) => void }) {
  const { properties, agents } = useCRM();
+ const { user } = useAuth();
  const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
  const [brokerComboOpen, setBrokerComboOpen] = useState(false);
  const [propertyComboOpen, setPropertyComboOpen] = useState(false);
+ const hasPreSelected = useRef(false);
+
+ const displayAgents = useMemo(() => {
+ const currentAgents = [...agents];
+ if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
+ // Adiciona o usuário logado à lista de seleção mesmo que ele não tenha permissão para listar todos os membros
+ currentAgents.push({
+ id: user.id,
+ name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você',
+ role: user.role || user.permission || 'Corretor',
+ avatar: user.avatar_url || ''
+ });
+ }
+ return currentAgents;
+ }, [agents, user]);
 
  const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm<LeadFormData>({
  resolver: zodResolver(leadSchema as any) as any,
@@ -472,8 +489,28 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  }
  });
 
+ useEffect(() => {
+ if (user && !hasPreSelected.current) {
+ // Para administradores, a lista agents é preenchida. Para corretores, pode não ser.
+ // De qualquer forma, o corretor logado deve ser o responsável padrão.
+ const role = user.permission?.toLowerCase() || user.role?.toLowerCase() || '';
+ const isAdmin = role.includes('admin') || role.includes('owner');
+ 
+ // Se NÃO for admin, obrigatoriamente pré-seleciona o próprio usuário
+ if (!isAdmin) {
+ setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
+ } else {
+ // Se for admin, também pré-seleciona ele mesmo por conveniência (ele pode mudar para a Roleta se quiser)
+ setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
+ }
+ 
+ hasPreSelected.current = true;
+ }
+ }, [user, setValue]);
+
  const selectedBrokerId = watch("agentId");
- const selectedBroker = agents.find(a => a.id === selectedBrokerId);
+ const selectedBroker = displayAgents.find(a => a.id === selectedBrokerId) || 
+ (selectedBrokerId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você' } : undefined);
  const selectedPropertyId = watch("property");
  const selectedProperty = properties.find(p => p.id === selectedPropertyId);
 
@@ -641,7 +678,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  <Check className={clsx("w-4 h-4 mr-2", !selectedBrokerId ? "opacity-100" : "opacity-0")} />
  <span className="italic text-muted-foreground">Distribuir automaticamente (Roleta)</span>
  </CommandItem>
- {agents.map((agent) => (
+ {displayAgents.map((agent) => (
  <CommandItem
  key={agent.id}
  value={agent.name}
