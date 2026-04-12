@@ -45,6 +45,7 @@ import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO }
 import { LeadStatus, Lead, LeadType, LeadSource } from "../data";
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { useAuth } from "../context/AuthContext";
 import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -86,6 +87,7 @@ const fmtDate = (d: string) => {
 export function LeadDetails() {
  const { id } = useParams();
  const navigate = useNavigate();
+ const { user } = useAuth();
  const { leads, updateLead, updateLeadStatus, agents, deals, properties, contracts, appointments } = useCRM();
 
  const originalLead = leads.find(l => l.id === id);
@@ -277,7 +279,10 @@ export function LeadDetails() {
  </button>
  <div className="flex-1 flex items-center justify-between">
  <div className="flex items-center gap-4">
- <img src={lead.avatar} alt={lead.name} className="w-12 h-12 rounded-full object-cover border border-border shrink-0" />
+ <Avatar className="w-12 h-12 border border-border">
+ <AvatarImage src={lead.avatar} alt={lead.name} />
+ <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div>
  {isEditing ? (
  <input
@@ -446,10 +451,11 @@ export function LeadDetails() {
  <div className="flex items-center gap-2">
  {(() => {
  const agent = agents.find(a => a.id === lead.agentId);
- return agent ? (
+ const agentToDisplay = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
+ return agentToDisplay ? (
  <Avatar className="w-5 h-5 border border-border">
- <AvatarImage src={agent.avatar} alt={agent.name} />
- <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ <AvatarImage src={agentToDisplay.avatar} alt={agentToDisplay.name} />
+ <AvatarFallback className="text-[10px] font-bold">{agentToDisplay.name.charAt(0).toUpperCase()}</AvatarFallback>
  </Avatar>
  ) : (
  <Avatar className="w-5 h-5 border border-border">
@@ -457,7 +463,13 @@ export function LeadDetails() {
  </Avatar>
  );
  })()}
- <span className="truncate">{agents.find(a => a.id === lead.agentId)?.name || "Corretor desconhecido"}</span>
+ <span className="truncate">
+ {(() => {
+ const agent = agents.find(a => a.id === lead.agentId);
+ const agentToDisplay = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
+ return agentToDisplay?.name || "Corretor desconhecido";
+ })()}
+ </span>
  </div>
  ) : (
  <span className="text-muted-foreground">Nao atribuido</span>
@@ -508,7 +520,7 @@ export function LeadDetails() {
  </PopoverContent>
  </Popover>
  ) : (
- <AgentDisplay agentId={lead.agentId} agents={agents} />
+ <AgentDisplay agentId={lead.agentId} agents={agents} user={user} />
  )}
  </div>
  </Card>
@@ -1357,18 +1369,19 @@ function Label({ children }: { children: React.ReactNode }) {
  return <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">{children}</p>;
 }
 
-function AgentDisplay({ agentId, agents }: { agentId?: string; agents: { id: string; name: string; role: string; avatar?: string }[] }) {
+function AgentDisplay({ agentId, agents, user }: { agentId?: string; agents: { id: string; name: string; role: string; avatar?: string }[]; user?: any }) {
  const agent = agents.find(a => a.id === agentId);
- if (!agent) return <div className="text-sm font-medium text-muted-foreground italic">Nao atribuido</div>;
+ const agentToDisplay = agent || (agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
+ if (!agentToDisplay) return <div className="text-sm font-medium text-muted-foreground italic">Nao atribuido</div>;
  return (
  <div className="flex items-center gap-3">
  <Avatar className="w-8 h-8 border border-border">
- <AvatarImage src={agent.avatar} alt={agent.name} />
- <AvatarFallback className="text-sm font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ <AvatarImage src={agentToDisplay.avatar} alt={agentToDisplay.name} />
+ <AvatarFallback className="text-sm font-bold">{agentToDisplay.name.charAt(0).toUpperCase()}</AvatarFallback>
  </Avatar>
  <div>
- <div className="text-sm font-bold text-foreground">{agent.name}</div>
- <div className="text-xs text-muted-foreground">{agent.role}</div>
+ <div className="text-sm font-bold text-foreground">{agentToDisplay.name}</div>
+ <div className="text-xs text-muted-foreground">{agentToDisplay.role}</div>
  </div>
  </div>
  );

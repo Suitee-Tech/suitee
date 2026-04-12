@@ -1,6 +1,7 @@
 import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User, Building2, ShoppingBag, Key, Home } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Lead } from "../data";
+import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 
@@ -20,6 +21,7 @@ const getLeadTypeDetails = (type?: string) => {
 export function ListView({ leads }: ListViewProps) {
  const navigate = useNavigate();
  const { agents } = useCRM();
+ const { user } = useAuth();
 
  return (
  <div className="bg-card rounded-xl shadow-sm border border-border overflow-hidden h-full flex flex-col">
@@ -51,7 +53,8 @@ export function ListView({ leads }: ListViewProps) {
  year: "numeric",
  }).format(new Date(lead.date));
 
- const assignedAgent = agents.find(a => a.id === lead.agentId);
+ const agent = agents.find(a => a.id === lead.agentId);
+ const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
 
  return (
  <tr 
@@ -61,11 +64,10 @@ export function ListView({ leads }: ListViewProps) {
  >
  <td className="px-6 py-4 whitespace-nowrap">
  <div className="flex items-center gap-3">
- <img 
- src={lead.avatar} 
- alt={lead.name} 
- className="w-10 h-10 rounded-full object-cover border border-border"
- />
+ <Avatar className="w-10 h-10 border border-border">
+ <AvatarImage src={lead.avatar} alt={lead.name} />
+ <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div>
  <div className="font-semibold text-foreground group-hover:text-primary-600 transition-colors flex items-center gap-2">
  {lead.name}
