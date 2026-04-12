@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { X, Hand } from 'lucide-react';
-import { CreateTransferDTO } from '../../services/transfer.service';
+import { CreateTransferDTO } from '../services/transfer.service';
 import { toast } from 'sonner';
 
 interface NovoRepasseModalProps {

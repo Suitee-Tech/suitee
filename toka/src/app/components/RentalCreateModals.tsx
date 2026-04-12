@@ -349,7 +349,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  Aluguel Vigente
  </p>
  <p className="text-sm font-bold text-primary-600">
- {formatCurrency(contract.value)}
+ {formatCurrency(contract.value || 0)}
  </p>
  </div>
  </div>
@@ -452,7 +452,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  )}
  {form.category === "Aluguel" && (
  <p className="text-[10px] text-muted-foreground mt-1">
- Valor do aluguel vigente: {formatCurrency(contract.value)}
+ Valor do aluguel vigente: {formatCurrency(contract.value || 0)}
  </p>
  )}
  </div>
@@ -896,7 +896,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  Aluguel Vigente
  </p>
  <p className="text-sm font-bold text-primary-600">
- {formatCurrency(contract.value)}
+ {formatCurrency(contract.value || 0)}
  </p>
  </div>
  </div>
