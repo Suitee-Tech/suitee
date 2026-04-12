@@ -2,6 +2,7 @@ import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User, Building2, Sho
 import { useNavigate } from "react-router";
 import { Lead } from "../data";
 import { useCRM } from "../context/CRMContext";
+import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 
 interface ListViewProps {
  leads: Lead[];
@@ -85,17 +86,10 @@ export function ListView({ leads }: ListViewProps) {
  <td className="px-6 py-4 whitespace-nowrap">
  {assignedAgent ? (
  <div className="flex items-center gap-2">
- {assignedAgent.avatar ? (
- <img 
- src={assignedAgent.avatar} 
- alt={assignedAgent.name} 
- className="w-6 h-6 rounded-full object-cover border border-border"
- />
- ) : (
- <div className="w-6 h-6 rounded-full bg-primary-100 flex items-center justify-center text-xs font-bold text-primary-700">
- {assignedAgent.name.charAt(0)}
- </div>
- )}
+ <Avatar className="w-6 h-6 border border-border">
+ <AvatarImage src={assignedAgent.avatar} alt={assignedAgent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{assignedAgent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span className="text-sm text-foreground font-medium">{assignedAgent.name}</span>
  </div>
  ) : (
