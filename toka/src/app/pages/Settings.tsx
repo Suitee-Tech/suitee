@@ -122,7 +122,7 @@ const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; permiss
   { id: "company", label: "Empresa & Equipe", icon: Building2, permission: "company:manage_members" },
   { id: "appearance", label: "Aparencia (White-label)", icon: Paintbrush, permission: "settings:manage_appearance" },
   { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
-  { id: "notifications", label: "Notificacoes", icon: Bell, permission: "settings:manage_general" },
+  { id: "notifications", label: "Notificacoes", icon: Bell, permission: "settings:manage_notifications" },
   { id: "integrations", label: "Integracoes & APIs", icon: Link2, permission: "settings:manage_integrations" },
   { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
 ];
