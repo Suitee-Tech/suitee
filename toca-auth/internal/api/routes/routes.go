@@ -61,7 +61,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	tenantSettingsRepo := mongodb.NewTenantSettingsRepository(db.Client)
 	groupRepo := mongodb.NewGroupRepository(db.DB)
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist, rdb)
 
 	regService := service.NewRegistrationService(
 		accountRepo,
@@ -125,6 +125,11 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			auth.GET("/reset-password/verify", authHandler.VerifyResetPassword)
 			auth.GET("/invitations/:token", authHandler.GetInvitation)
 			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
+			auth.POST("/otp/request", authHandler.RequestOTP)
+			auth.POST("/otp/verify", authHandler.VerifyOTP)
+			
+			// Internal endpoints
+			auth.POST("/internal/accounts/ensure-client", authHandler.EnsureClientAccount)
 			
 			// Protected routes
 			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))

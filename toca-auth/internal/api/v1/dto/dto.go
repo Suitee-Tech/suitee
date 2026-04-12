@@ -27,6 +27,34 @@ type UpdateCompanyRequest struct {
 	Type string `json:"type"`
 }
 
+type OTPRequest struct {
+	Contact string `json:"contact" validate:"required"`
+	Method  string `json:"method" validate:"required,oneof=email whatsapp"`
+}
+
+func (r *OTPRequest) Validate() error {
+	return validate.Struct(r)
+}
+
+type OTPVerify struct {
+	Contact string `json:"contact" validate:"required"`
+	Code    string `json:"code" validate:"required,len=6"`
+}
+
+func (r *OTPVerify) Validate() error {
+	return validate.Struct(r)
+}
+
+type EnsureClientRequest struct {
+	Email string `json:"email" validate:"required,email"`
+	Name  string `json:"name" validate:"required"`
+	Phone string `json:"phone"`
+}
+
+func (r *EnsureClientRequest) Validate() error {
+	return validate.Struct(r)
+}
+
 var validate = validator.New()
 
 func (r *UpdateCompanyRequest) Validate() error {

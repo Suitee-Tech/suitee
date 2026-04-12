@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -210,6 +211,20 @@ func (s *DealService) UpdateSignerStatus(ctx context.Context, tenantID, dealID, 
 	return d, nil
 }
 
+func (s *DealService) RemoveSigner(ctx context.Context, tenantID, dealID, signerID, userID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d.RemoveSigner(signerID)
+	d.AddHistory(d.Status, userID, "Signer removed")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 // AddBrokerParticipation adds a broker with a role to a deal (idempotent by broker+role).
 func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, dealID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
 	d, err := s.repo.GetByID(ctx, tenantID, dealID)
@@ -394,4 +409,84 @@ func (e DealConvertedEvent) EventID() string {
 
 func (e DealCreatedEvent) EventID() string {
 	return ""
+}
+
+// DeleteProposal removes a proposal from a deal
+func (s *DealService) DeleteProposal(ctx context.Context, tenantID, dealID, proposalID string) error {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return errors.New("deal not found")
+	}
+
+	found := false
+	var updatedProposals []deal.Proposal
+	for _, p := range d.Proposals {
+		if p.ID == proposalID {
+			found = true
+		} else {
+			updatedProposals = append(updatedProposals, p)
+		}
+	}
+
+	if !found {
+		return errors.New("proposal not found")
+	}
+
+	d.Proposals = updatedProposals
+	d.UpdatedAt = time.Now()
+
+	return s.repo.Update(ctx, d)
+}
+
+// ClientInvitedEvent is published when a client is invited to the portal
+type ClientInvitedEvent struct {
+	Email      string `json:"email"`
+	ClientName string `json:"name"`
+	Phone      string `json:"phone"`
+}
+
+func (e ClientInvitedEvent) EventID() string {
+	return fmt.Sprintf("%s-%s-%d", e.Name(), e.Email, time.Now().UnixNano())
+}
+func (e ClientInvitedEvent) Name() string      { return "auth.client.invited" }
+func (e ClientInvitedEvent) Payload() interface{} { return e }
+
+func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, signerID string) error {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return errors.New("deal not found")
+	}
+
+	var targetSigner *deal.Signer
+	for i := range d.Signers {
+		if d.Signers[i].ID == signerID {
+			targetSigner = &d.Signers[i]
+			break
+		}
+	}
+
+	if targetSigner == nil {
+		return errors.New("signer not found")
+	}
+
+	if targetSigner.Email == "" {
+		return errors.New("signer must have an email to be invited")
+	}
+
+	if s.eventBus != nil {
+		evt := ClientInvitedEvent{
+			Email:      targetSigner.Email,
+			ClientName: targetSigner.Name,
+			Phone:      "",
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return nil
 }
