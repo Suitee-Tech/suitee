@@ -14,7 +14,7 @@ import (
 type MessageRepository interface {
 	CreateChannel(ctx context.Context, ch *message.Channel) error
 	GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error)
-	ListChannels(ctx context.Context, tenantID, entityID string) ([]*message.Channel, error)
+	ListChannels(ctx context.Context, tenantID, userID, entityID string) ([]*message.Channel, error)
 	UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error
 	UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error
 	UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error
@@ -31,7 +31,7 @@ type MessageRepository interface {
 	UpdateMessagePinStatus(ctx context.Context, messageID, channelID, tenantID string, isPinned bool) error
 	UpdateMessageContent(ctx context.Context, messageID, channelID, tenantID, content string) error
 	DeleteMessage(ctx context.Context, messageID, channelID, tenantID string) error
-	SearchMessages(ctx context.Context, tenantID, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error)
+	SearchMessages(ctx context.Context, tenantID, query string, channelIDs []string, hashtag, mention string, limit, offset int) ([]*message.Message, int, error)
 
 	CreateTemplate(ctx context.Context, tmpl *message.Template) error
 	GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error)
@@ -72,8 +72,13 @@ func (r *MongoMessageRepository) GetChannel(ctx context.Context, id, tenantID st
 	return &ch, nil
 }
 
-func (r *MongoMessageRepository) ListChannels(ctx context.Context, tenantID, entityID string) ([]*message.Channel, error) {
-	filter := bson.M{"tenantid": tenantID}
+func (r *MongoMessageRepository) ListChannels(ctx context.Context, tenantID, userID, entityID string) ([]*message.Channel, error) {
+	filter := bson.M{
+		"tenantid": tenantID,
+	}
+	if userID != "" {
+		filter["participants"] = userID
+	}
 	if entityID != "" {
 		filter["entityid"] = entityID
 	}
@@ -239,11 +244,14 @@ func (r *MongoMessageRepository) UpdateMessagePinStatus(ctx context.Context, mes
 	return err
 }
 
-func (r *MongoMessageRepository) SearchMessages(ctx context.Context, tenantID, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error) {
+func (r *MongoMessageRepository) SearchMessages(ctx context.Context, tenantID, query string, channelIDs []string, hashtag, mention string, limit, offset int) ([]*message.Message, int, error) {
 	filter := bson.M{"tenantid": tenantID}
 
-	if channelID != "" {
-		filter["channelid"] = channelID
+	if len(channelIDs) > 0 {
+		filter["channelid"] = bson.M{"$in": channelIDs}
+	} else {
+		// If user has no channels, return empty
+		return make([]*message.Message, 0), 0, nil
 	}
 	if query != "" {
 		// O campo "content" e "sendername" do MongoDB precisam ter os dados da busca, 
