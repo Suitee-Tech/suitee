@@ -44,6 +44,73 @@ func NewAuthHandler(
 	}
 }
 
+func (h *AuthHandler) RequestOTP(c *gin.Context) {
+	var req dto.OTPRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := h.authService.RequestOTP(c.Request.Context(), req.Contact, req.Method); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	response.Success(c, "OTP requested successfully", nil)
+}
+
+func (h *AuthHandler) VerifyOTP(c *gin.Context) {
+	var req dto.OTPVerify
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tokens, err := h.authService.VerifyOTP(c.Request.Context(), req.Contact, req.Code)
+	if err != nil {
+		response.Error(c, http.StatusUnauthorized, err.Error())
+		return
+	}
+
+	response.Success(c, "OTP verified successfully", gin.H{
+		"access_token":  tokens.AccessToken,
+		"refresh_token": tokens.RefreshToken,
+	})
+}
+
+func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
+	var req dto.EnsureClientRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	accID, err := h.authService.EnsureClientAccount(c.Request.Context(), req.Email, req.Name, req.Phone)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.Success(c, "Client account ensured", gin.H{
+		"account_id": accID,
+	})
+}
+
 const refreshTokenCookieName = "refresh_token"
 const refreshTokenCookiePath = "/api/v1/auth"
 

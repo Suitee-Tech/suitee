@@ -208,9 +208,19 @@ func New(dealType Type, propertyID, ownerID, customerID, brokerID string, value 
 	return d, nil
 }
 
+func (d *Deal) RemoveSigner(signerID string) {
+	var updated []Signer
+	for _, s := range d.Signers {
+		if s.ID != signerID {
+			updated = append(updated, s)
+		}
+	}
+	d.Signers = updated
+	d.UpdatedAt = time.Now()
+}
+
 // AddBrokerParticipation adds a broker with a specific role to the deal (idempotent by broker+role).
-func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationRole, commission, percentage float64) {
-	for _, bp := range d.BrokerParticipations {
+func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationRole, commission, percentage float64) {	for _, bp := range d.BrokerParticipations {
 		if bp.BrokerID == brokerID && bp.Role == role {
 			return // already registered
 		}

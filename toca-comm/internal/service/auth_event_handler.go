@@ -85,3 +85,50 @@ func (h *AuthEventHandler) HandleInvitationCreated(ctx context.Context, event ev
 	logger.Info("Processing invitation event", "email", data.Email)
 	return h.emailService.SendInvitationEmail(ctx, data.Email, data.CompanyName, data.InviteURL)
 }
+
+type OTPRequestedEvent struct {
+	Contact string `json:"contact"`
+	Method  string `json:"method"`
+	Code    string `json:"code"`
+}
+
+func (h *AuthEventHandler) HandleOTPRequested(ctx context.Context, event events.Event) error {
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return err
+	}
+
+	var data OTPRequestedEvent
+	if err := json.Unmarshal(payloadBytes, &data); err != nil {
+		return err
+	}
+
+	logger.Info("Processing OTP request event", "contact", data.Contact, "method", data.Method)
+	if data.Method == "email" {
+		return h.emailService.SendOTPEmail(ctx, data.Contact, data.Code)
+	}
+	// Future: implement WhatsApp OTP
+	logger.Info("WhatsApp OTP not yet implemented", "contact", data.Contact)
+	return nil
+}
+
+type ClientInvitedEvent struct {
+	Email      string `json:"email"`
+	ClientName string `json:"name"`
+	Phone      string `json:"phone"`
+}
+
+func (h *AuthEventHandler) HandleClientInvited(ctx context.Context, event events.Event) error {
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return err
+	}
+
+	var data ClientInvitedEvent
+	if err := json.Unmarshal(payloadBytes, &data); err != nil {
+		return err
+	}
+
+	logger.Info("Processing client invited event", "email", data.Email)
+	return h.emailService.SendClientInvitationEmail(ctx, data.Email, data.ClientName)
+}
