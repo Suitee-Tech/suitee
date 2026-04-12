@@ -17,6 +17,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
+import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 
 import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
@@ -396,9 +397,10 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
  )}
  >
  <div className="flex items-center gap-3">
- <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground">
- {agent.name.charAt(0)}
- </div>
+ <Avatar className="w-8 h-8 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-xs font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div>
  <p className="text-sm font-bold text-foreground">{agent.name}</p>
  <p className="text-xs text-muted-foreground">{agent.role}</p>
@@ -650,9 +652,10 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  >
  {selectedBroker ? (
  <div className="flex items-center gap-2">
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {selectedBroker.name.charAt(0)}
- </div>
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={selectedBroker.avatar} alt={selectedBroker.name} />
+ <AvatarFallback className="text-[10px] font-bold">{selectedBroker.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span className="truncate">{selectedBroker.name}</span>
  </div>
  ) : (
@@ -690,9 +693,10 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  >
  <Check className={clsx("w-4 h-4 mr-2", selectedBrokerId === agent.id ? "opacity-100" : "opacity-0")} />
  <div className="flex items-center gap-2">
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {agent.name.charAt(0)}
- </div>
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span>{agent.name}</span>
  </div>
  </CommandItem>

@@ -29,6 +29,7 @@ import { clsx } from "clsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 
 import { Can } from "../../lib/permissions/Can";
 
@@ -837,9 +838,10 @@ export function PropertyDetails() {
  >
  {broker ? (
  <div className="flex items-center gap-2 truncate">
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {broker.name.charAt(0)}
- </div>
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={broker?.avatar} alt={broker?.name || 'Corretor'} />
+ <AvatarFallback className="text-[10px] font-bold">{broker ? broker.name.charAt(0).toUpperCase() : 'U'}</AvatarFallback>
+ </Avatar>
  <span className="truncate">{broker.name}</span>
  </div>
  ) : (
@@ -868,9 +870,10 @@ export function PropertyDetails() {
  >
  <Check className={clsx("w-4 h-4 mr-2", brokerData.id === agent.id ? "opacity-100" : "opacity-0")} />
  <div className="flex items-center gap-2">
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {agent.name.charAt(0)}
- </div>
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span>{agent.name}</span>
  </div>
  </CommandItem>
@@ -911,9 +914,12 @@ export function PropertyDetails() {
  <>
  {broker && (
  <div className="flex items-center gap-3">
- <div className="w-8 h-8 rounded-full bg-primary-200 flex items-center justify-center text-xs font-bold text-primary-700">
- {broker.name.charAt(0)}
- </div>
+ <Avatar className="w-8 h-8 border border-border">
+ <AvatarImage src={(broker as any).avatar} alt={broker.name} />
+ <AvatarFallback className="bg-primary-200 text-primary-700 text-xs font-bold">
+ {broker.name.charAt(0).toUpperCase()}
+ </AvatarFallback>
+ </Avatar>
  <div>
  <p className="text-sm font-bold text-primary-900">{broker.name}</p>
  <p className="text-xs text-primary-700 capitalize">{brokerData.role.replace('_', ' ')}</p>
