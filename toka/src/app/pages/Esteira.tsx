@@ -375,7 +375,7 @@ function EsteiraBoard() {
  <td className="px-6 py-4">
  <div className="flex items-center gap-3">
  {deal.avatarUrl ? (
- <img src={getMediaUrl(deal.avatarUrl)} alt={deal.client} className="w-8 h-8 rounded-full object-cover" />
+ <img src={getMediaUrl(deal.avatarUrl)} alt={deal.client} className="w-8 h-8 rounded-full object-cover shrink-0" />
  ) : (
  <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
  {deal.client?.charAt(0).toUpperCase() || 'C'}

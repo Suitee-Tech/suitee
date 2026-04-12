@@ -453,7 +453,7 @@ export function LeadRoulette() {
  "rounded-full overflow-hidden flex-shrink-0 border border-border shadow-sm",
  liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8"
  )}>
- <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
+ <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover shrink-0" />
  </div>
  ) : (
  <div className={clsx(
