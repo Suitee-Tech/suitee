@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/group"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
@@ -145,10 +146,15 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 	}
 
 	isMember := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID {
-			isMember = true
-			break
+	tenantID, _ := pkgcontext.GetTenantID(ctx)
+	if tenantID == companyID {
+		isMember = true
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID {
+				isMember = true
+				break
+			}
 		}
 	}
 	if !isMember {
