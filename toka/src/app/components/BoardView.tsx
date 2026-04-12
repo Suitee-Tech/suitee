@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Lead, LeadStatus } from "../data";
 import { useCRM } from "../context/CRMContext";
+import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 
 interface BoardViewProps {
  leads: Lead[];
@@ -178,18 +179,12 @@ function Card({ lead, column }: { lead: Lead; column: any }) {
  <span className="truncate">{lead.property}</span>
  </div>
  {assignedAgent && (
- assignedAgent.avatar ? (
- <img 
- src={assignedAgent.avatar} 
- alt={assignedAgent.name} 
- title={`Atribuído a ${assignedAgent.name}`}
- className="shrink-0 w-6 h-6 rounded-full object-cover border border-border"
- />
- ) : (
- <div className="flex items-center justify-center shrink-0 w-6 h-6 rounded-full bg-primary-100 text-primary-700 font-bold text-[10px]" title={`Atribuído a ${assignedAgent.name}`}>
- {assignedAgent.name.charAt(0)}
+ <div className="flex items-center gap-1.5" title={`Atribuído a ${assignedAgent.name}`}>
+ <Avatar className="w-6 h-6 border border-border shrink-0">
+ <AvatarImage src={assignedAgent.avatar} alt={assignedAgent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{assignedAgent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  </div>
- )
  )}
  </div>
  <div className="flex items-center text-sm font-medium text-foreground">

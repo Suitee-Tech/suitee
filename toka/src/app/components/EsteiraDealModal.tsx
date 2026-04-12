@@ -5,6 +5,7 @@ import { EsteiraDeal, DealStage } from "../context/CRMContext";
 
 interface EsteiraDealModalProps {
  onClose: () => void;
+ onSuccess?: (data: FormData) => void | Promise<void>;
  dealToEdit?: EsteiraDeal | null;
  initialLeadId?: string;
  initialPropertyTitle?: string;
@@ -19,7 +20,7 @@ interface FormData {
  avatarUrl: string;
 }
 
-export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
+export function EsteiraDealModal({ onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
  const { addDeal, updateDeal, leads, properties } = useCRM();
 
  // Try to find the property ID if initialPropertyTitle is provided
@@ -50,7 +51,7 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
  // Actually, let's keep it simple: The select will output the ID (or Name).
  // If we want to strictly select from DB, we should use IDs.
  
- const onSubmit = (data: FormData) => {
+ const onSubmit = async (data: FormData) => {
  // If we use IDs in the select values, 'data.client' and 'data.property' will be IDs.
  // We need to handle this in addDeal or convert back to names here.
  // Let's rely on addDeal being smart enough to handle IDs.
@@ -58,6 +59,9 @@ export function EsteiraDealModal({ onClose, dealToEdit, initialLeadId, initialPr
  updateDeal(dealToEdit.id, data);
  } else {
  addDeal(data);
+ }
+ if (onSuccess) {
+ await onSuccess(data);
  }
  onClose();
  };

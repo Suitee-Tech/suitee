@@ -50,6 +50,7 @@ import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { ContractStatus } from "../types";
+import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -246,23 +247,7 @@ export function LeadDetails() {
 
  const handleConvertToClient = async () => {
  if (!id || !lead) return;
- setIsConverting(true);
- try {
- const role = leadTypeToRole[lead.leadType || ''] || 'buyer';
- const apiResponse = await leadService.convertToClient(id, { role });
- // Update local state to reflect conversion (is_client=true, role set, status=Convertido)
- await updateLeadStatus(id, 'Convertido');
- setLead(prev => prev ? { ...prev, isClient: true, role, status: 'Convertido' } : prev);
- toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
- // Refresh API data to get server-side changes (is_client, role, history)
- await fetchLeadDetails();
  setIsCreatingDeal(true);
- } catch (error) {
- console.error("Erro ao converter lead:", error);
- toast.error("Erro ao converter lead.");
- } finally {
- setIsConverting(false);
- }
  };
 
  // ── Guard ────────────────────────────────────────────────────────
@@ -459,17 +444,19 @@ export function LeadDetails() {
  >
  {lead.agentId ? (
  <div className="flex items-center gap-2">
- {agents.find(a => a.id === lead.agentId)?.avatar ? (
- <img 
- src={agents.find(a => a.id === lead.agentId)?.avatar} 
- alt={agents.find(a => a.id === lead.agentId)?.name} 
- className="w-5 h-5 rounded-full object-cover border border-border shrink-0"
- />
+ {(() => {
+ const agent = agents.find(a => a.id === lead.agentId);
+ return agent ? (
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  ) : (
- <div className="w-5 h-5 rounded-full bg-primary-100 flex items-center justify-center text-[10px] font-bold text-primary-700 shrink-0">
- {agents.find(a => a.id === lead.agentId)?.name.charAt(0) || "U"}
- </div>
- )}
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarFallback className="text-[10px] font-bold bg-primary-100 text-primary-700">U</AvatarFallback>
+ </Avatar>
+ );
+ })()}
  <span className="truncate">{agents.find(a => a.id === lead.agentId)?.name || "Corretor desconhecido"}</span>
  </div>
  ) : (
@@ -507,17 +494,10 @@ export function LeadDetails() {
  >
  <Check className={clsx("w-4 h-4 mr-2", lead.agentId === agent.id ? "opacity-100" : "opacity-0")} />
  <div className="flex items-center gap-2">
- {agent.avatar ? (
- <img 
- src={agent.avatar} 
- alt={agent.name} 
- className="w-5 h-5 rounded-full object-cover border border-border shrink-0"
- />
- ) : (
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {agent.name.charAt(0)}
- </div>
- )}
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span>{agent.name}</span>
  </div>
  </CommandItem>
@@ -1329,7 +1309,27 @@ export function LeadDetails() {
  <EsteiraDealModal
  onClose={() => {
  setIsCreatingDeal(false);
+ }}
+ onSuccess={async () => {
+ if (!isClient) {
+ setIsConverting(true);
+ try {
+ const role = leadTypeToRole[lead.leadType || ''] || 'buyer';
+ await leadService.convertToClient(id!, { role });
+ await updateLeadStatus(id!, 'Convertido');
+ setLead(prev => prev ? { ...prev, isClient: true, role, status: 'Convertido' } : prev);
+ toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
+ await fetchLeadDetails();
  navigate('/esteira');
+ } catch (error) {
+ console.error("Erro ao converter lead:", error);
+ toast.error("Erro ao converter lead.");
+ } finally {
+ setIsConverting(false);
+ }
+ } else {
+ navigate('/esteira');
+ }
  }}
  initialLeadId={lead.id}
  initialPropertyTitle={lead.property}
@@ -1362,17 +1362,10 @@ function AgentDisplay({ agentId, agents }: { agentId?: string; agents: { id: str
  if (!agent) return <div className="text-sm font-medium text-muted-foreground italic">Nao atribuido</div>;
  return (
  <div className="flex items-center gap-3">
- {agent.avatar ? (
- <img 
- src={agent.avatar} 
- alt={agent.name} 
- className="w-8 h-8 rounded-full object-cover border border-border"
- />
- ) : (
- <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center text-sm font-bold text-primary-700">
- {agent.name.charAt(0)}
- </div>
- )}
+ <Avatar className="w-8 h-8 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-sm font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div>
  <div className="text-sm font-bold text-foreground">{agent.name}</div>
  <div className="text-xs text-muted-foreground">{agent.role}</div>

@@ -4,6 +4,8 @@ import { Property, PropertyStatus, PropertyAddress } from "../data";
 import { useCRM } from "../context/CRMContext";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { Can } from "../../lib/permissions/Can";
+import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { clsx } from "clsx";
 import { useState } from "react";
 
@@ -498,9 +500,10 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  >
  {selectedBroker ? (
  <div className="flex items-center gap-2 truncate">
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {selectedBroker.name.charAt(0)}
- </div>
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={selectedBroker.avatar} alt={selectedBroker.name} />
+ <AvatarFallback className="text-[10px] font-bold">{selectedBroker.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span className="truncate">{selectedBroker.name}</span>
  </div>
  ) : (
@@ -527,9 +530,10 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  >
  <Check className={clsx("w-4 h-4 mr-2", currentBrokerId === agent.id ? "opacity-100" : "opacity-0")} />
  <div className="flex items-center gap-2">
- <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
- {agent.name.charAt(0)}
- </div>
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={agent.avatar} alt={agent.name} />
+ <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <span>{agent.name}</span>
  </div>
  </CommandItem>
