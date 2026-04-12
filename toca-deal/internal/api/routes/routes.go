@@ -56,16 +56,16 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	// Swagger
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	// Public portal endpoints (no auth required)
+	// Apply Auth Middleware
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+
+	// Public portal endpoints (no auth required) - now requires auth via OTP!
 	portal := v1.Group("/portal")
 	{
 		portal.GET("/:token", dealHandler.GetPortalDeal)
 		portal.GET("/:token/checklist", dealHandler.GetPortalChecklist)
 		portal.PATCH("/:token/checklist/:itemId/upload", dealHandler.PortalUploadChecklistItem)
 	}
-
-	// Apply Auth Middleware
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
 	deals := v1.Group("/deals")
 	{
@@ -81,6 +81,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateDueDiligence)
 		deals.POST("/:id/signers", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateSignerStatus)
+		deals.DELETE("/:id/signers/:signerId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.RemoveSigner)
+		deals.POST("/:id/signers/:signerId/invite", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.InviteSigner)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
 		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddBrokerParticipation)
 

@@ -285,3 +285,12 @@ export const refreshTokenRequest = async (): Promise<LoginResponse> => {
   const response = await api.post<any>('/auth/refresh', {});
   return extractData<LoginResponse>(response);
 };
+
+export const requestOtp = async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
+  await api.post('/auth/otp/request', { contact, method });
+};
+
+export const verifyOtp = async (contact: string, code: string): Promise<LoginResponse> => {
+  const response = await api.post<any>('/auth/otp/verify', { contact, code });
+  return extractData<LoginResponse>(response);
+};

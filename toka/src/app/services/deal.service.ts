@@ -212,6 +212,14 @@ class DealService {
  return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers/${signerId}`, data);
  }
 
+ async removeSigner(id: string, signerId: string) {
+ return api.delete(`${this.baseUrl}/${id}/signers/${signerId}`);
+ }
+
+ async inviteSigner(id: string, signerId: string) {
+ return api.post(`${this.baseUrl}/${id}/signers/${signerId}/invite`, {});
+ }
+
  /**
  * Add a broker with a role (captador, visitador, fechamento) to a deal.
  * Used to track participation for history and commission split.

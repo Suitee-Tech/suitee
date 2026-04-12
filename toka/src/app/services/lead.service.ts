@@ -289,6 +289,10 @@ class LeadService {
  return response.data;
  }
 
+ async inviteClient(id: string) {
+ await api.post(`${this.baseUrl}/${id}/invite`);
+ }
+
  // ── Roulette ───────────────────────────────────────────────────────────────
 
  async getRouletteConfig() {

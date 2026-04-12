@@ -492,7 +492,35 @@ func (h *LeadHandler) AddNote(c *gin.Context) {
 	response.Success(c, "Note added successfully", dto.MapLeadToDTO(l))
 }
 
-// ConvertToClient godoc
+// InviteClient godoc
+// @Summary      Invite lead to portal
+// @Description  Sends an invitation to the lead to access the client portal
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/invite [post]
+func (h *LeadHandler) InviteClient(c *gin.Context) {
+	id := c.Param("id")
+
+	if err := h.service.InviteClient(c.Request.Context(), id); err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, err.Error())
+		} else if err.Error() == "lead must have an email to be invited" {
+			response.Error(c, 400, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Client invited successfully", nil)
+}
 // @Summary      Convert lead to client
 // @Description  Promote a lead to a client with a specified role (owner, buyer, tenant, guarantor), preserving the unique ID
 // @Tags         leads

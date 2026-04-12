@@ -761,7 +761,7 @@ import { leadService, ApiLead } from "../services/lead.service";
 // ... existing imports ...
 
 function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
- const { createContractFromDeal } = useCRM();
+ const { createContractFromDeal, inviteSigner } = useCRM();
  const [isAdding, setIsAdding] = useState(false);
  const [name, setName] = useState('');
  const [email, setEmail] = useState('');
@@ -1617,8 +1617,16 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
  </div>
  <div className="text-sm text-muted-foreground">{signer.name} ({signer.email})</div>
  {signer.status === 'PENDING' && (
- <div className="mt-2">
- <button className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded hover:bg-primary-100">Reenviar link</button>
+ <div className="mt-2 flex flex-wrap gap-2">
+ <button className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded hover:bg-primary-100 transition-colors">Reenviar link doc</button>
+ {dealDetails && signer.id && (
+ <button 
+ onClick={() => inviteSigner(dealDetails.id, signer.id)} 
+ className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded border border-blue-200 hover:bg-blue-100 transition-colors shadow-sm"
+ >
+ Convidar para Portal
+ </button>
+ )}
  </div>
  )}
  </div>

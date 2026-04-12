@@ -432,6 +432,82 @@ func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
 	response.Success(c, "Signer status updated successfully", d)
 }
 
+// RemoveSigner godoc
+// @Summary      Remove signer
+// @Description  Remove a signer from the deal
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        signerId path string true "Signer ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/signers/{signerId} [delete]
+func (h *DealHandler) RemoveSigner(c *gin.Context) {
+	id := c.Param("id")
+	signerID := c.Param("signerId")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	userID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.RemoveSigner(c.Request.Context(), tenantID, id, signerID, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Signer removed successfully", d)
+}
+
+// InviteSigner godoc
+// @Summary      Invite signer
+// @Description  Send an invitation to a deal signer
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        signerId path string true "Signer ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/signers/{signerId}/invite [post]
+func (h *DealHandler) InviteSigner(c *gin.Context) {
+	id := c.Param("id")
+	signerID := c.Param("signerId")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	if err := h.service.InviteSigner(c.Request.Context(), tenantID, id, signerID); err != nil {
+		if err.Error() == "deal not found" || err.Error() == "signer not found" {
+			response.NotFound(c, err.Error())
+		} else if err.Error() == "signer must have an email to be invited" {
+			response.Error(c, 400, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Signer invited successfully", nil)
+}
+
 // ── Checklist handlers ──
 
 type InitChecklistRequest struct {
@@ -634,11 +710,28 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 
 // ── Portal (public) handlers ──
 
+func checkPortalAccess(c *gin.Context, d *deal.Deal) bool {
+	emailVal, exists := c.Get("email")
+	if !exists {
+		return false
+	}
+	email := emailVal.(string)
+
+	for _, s := range d.Signers {
+		if s.Email == email {
+			return true
+		}
+	}
+	// Optionally check Customer email if we had it, but Signers usually include the customer.
+	return false
+}
+
 // GetPortalDeal godoc
 // @Summary      Get portal deal
-// @Description  Get deal info for a deal via portal token (public, no auth)
+// @Description  Get deal info for a deal via portal token (authenticated via OTP)
 // @Tags         portal
 // @Produce      json
+// @Security     BearerAuth
 // @Param        token path string true "Portal Token (base64 encoded deal ID)"
 // @Success      200  {object}  response.Response{data=deal.Deal}
 // @Failure      400  {object}  response.Response
@@ -656,14 +749,21 @@ func (h *DealHandler) GetPortalDeal(c *gin.Context) {
 		response.NotFound(c, "deal not found")
 		return
 	}
+
+	if !checkPortalAccess(c, d) {
+		response.Forbidden(c, "you don't have access to this deal")
+		return
+	}
+
 	response.Success(c, "Deal retrieved successfully", d)
 }
 
 // GetPortalChecklist godoc
 // @Summary      Get portal checklist
-// @Description  Get checklist items for a deal via portal token (public, no auth)
+// @Description  Get checklist items for a deal via portal token (authenticated via OTP)
 // @Tags         portal
 // @Produce      json
+// @Security     BearerAuth
 // @Param        token path string true "Portal Token (base64 encoded deal ID)"
 // @Success      200  {object}  response.Response{data=[]deal.ChecklistItem}
 // @Failure      400  {object}  response.Response
@@ -676,19 +776,26 @@ func (h *DealHandler) GetPortalChecklist(c *gin.Context) {
 		response.ValidationError(c, "invalid portal token")
 		return
 	}
-	items, err := h.service.GetDealChecklist(c.Request.Context(), tenantID, dealID)
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID)
 	if err != nil {
 		response.NotFound(c, "deal not found")
 		return
 	}
-	response.Success(c, "Checklist retrieved successfully", items)
+
+	if !checkPortalAccess(c, d) {
+		response.Forbidden(c, "you don't have access to this deal")
+		return
+	}
+
+	response.Success(c, "Checklist retrieved successfully", d.Checklist)
 }
 
 // PortalUploadChecklistItem godoc
 // @Summary      Portal upload checklist item
-// @Description  Mark a checklist item as uploaded via client portal (public, no auth)
+// @Description  Mark a checklist item as uploaded via client portal (authenticated via OTP)
 // @Tags         portal
 // @Produce      json
+// @Security     BearerAuth
 // @Param        token path string true "Portal Token (base64 encoded deal ID)"
 // @Param        itemId path string true "Checklist Item ID"
 // @Success      200  {object}  response.Response{data=deal.Deal}
@@ -703,7 +810,19 @@ func (h *DealHandler) PortalUploadChecklistItem(c *gin.Context) {
 		response.ValidationError(c, "invalid portal token")
 		return
 	}
-	d, err := h.service.PortalUploadChecklistItem(c.Request.Context(), tenantID, dealID, itemID)
+
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID)
+	if err != nil {
+		response.NotFound(c, "deal not found")
+		return
+	}
+
+	if !checkPortalAccess(c, d) {
+		response.Forbidden(c, "you don't have access to this deal")
+		return
+	}
+
+	d, err = h.service.PortalUploadChecklistItem(c.Request.Context(), tenantID, dealID, itemID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

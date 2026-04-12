@@ -31,6 +31,15 @@ type InvitationCreatedEvent struct {
 func (e InvitationCreatedEvent) Name() string { return "auth.invitation.created" }
 func (e InvitationCreatedEvent) Payload() interface{} { return e }
 
+type OTPRequestedEvent struct {
+	Contact string `json:"contact"`
+	Method  string `json:"method"`
+	Code    string `json:"code"`
+}
+
+func (e OTPRequestedEvent) Name() string { return "auth.otp.requested" }
+func (e OTPRequestedEvent) Payload() interface{} { return e }
+
 func (e InvitationCreatedEvent) EventID() string {
 	return ""
 }
@@ -40,5 +49,9 @@ func (e PasswordResetRequestedEvent) EventID() string {
 }
 
 func (e UserRegisteredEvent) EventID() string {
+	return ""
+}
+
+func (e OTPRequestedEvent) EventID() string {
 	return ""
 }
