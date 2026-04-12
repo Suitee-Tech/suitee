@@ -1129,7 +1129,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             // Sync roles and names if they changed in Auth
             if (existingBroker) {
               const incomingRole = m.functional_role || m.profile;
-              const expectedActive = allowedRoles.includes((incomingRole || '').toLowerCase());
+              const expectedActive = m.profile !== 'removed'; // Any active member is a valid agent
               if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email) || existingBroker.active !== expectedActive || existingBroker.avatar !== m.avatar_url) {
                 await brokerService.update(existingBroker.id, {
                   name: m.name || m.email,
@@ -1140,7 +1140,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
                 needsRefetch = true;
               }
             } else if (
-              allowedRoles.includes((m.functional_role || m.profile)?.toLowerCase() || '')
+              m.profile !== 'removed'
             ) {
               await brokerService.create({
                 id: m.account_id,
@@ -1169,7 +1169,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             const newRes = await brokerService.getAll();
             const newBrokersData = newRes.data?.data || [];
             mappedAgents = newBrokersData
-                .filter((b) => allowedRoles.includes((b.role || '').toLowerCase()) && b.active !== false)
+                .filter((b) => b.active !== false)
               .map((b) => ({
                 id: b.id,
                 name: b.name,
@@ -1178,16 +1178,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
               }));
           } else {
             // Apply filtering if no refetch was needed
-            mappedAgents = mappedAgents.filter((b) => allowedRoles.includes((b.role || '').toLowerCase()) && brokersData.find(br => br.id === b.id)?.active !== false);
+            mappedAgents = mappedAgents.filter((b) => brokersData.find(br => br.id === b.id)?.active !== false);
           }
           
           // Re-sync active roulette agents directly with the latest state of eligible brokers
           try {
             const config = await leadService.getRouletteConfig();
             if (config && config.active_brokers) {
-               // Only keep brokers that are still in the mappedAgents (i.e. still have allowed role and are active)
+               // Only keep brokers that are still in the mappedAgents and allowed to receive roulette leads
                const validActiveBrokers = config.active_brokers.filter(brokerId => 
-                 mappedAgents.some(agent => agent.id === brokerId)
+                 mappedAgents.some(agent => agent.id === brokerId && allowedRoles.includes((agent.role || '').toLowerCase()))
                );
                
                if (validActiveBrokers.length !== config.active_brokers.length) {
