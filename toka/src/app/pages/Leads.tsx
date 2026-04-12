@@ -27,6 +27,7 @@ type ViewMode = "board" | "list";
 
 export function Leads() {
  const { leads, addLead, agents, isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, updateLeadStatus } = useCRM();
+ const { user } = useAuth();
  const [viewMode, setViewMode] = useState<ViewMode>("board");
 
  // Filtering and Search States
@@ -52,10 +53,15 @@ export function Leads() {
  const matchesStatus = statusFilter === "Todos" || lead.status === statusFilter;
  const matchesClient = isClientFilter === "Todos" || lead.isClient === isClientFilter;
  const matchesLeadType = leadTypeFilter === "Todos" || lead.leadType === leadTypeFilter;
+ 
+ // Se o usuário logado for um corretor (não-admin), ele deve ver apenas os próprios leads
+ const role = user?.permission?.toLowerCase() || user?.role?.toLowerCase() || '';
+ const isAdmin = role.includes('admin') || role.includes('owner');
+ const matchesAgent = isAdmin || lead.agentId === user?.id;
 
- return matchesSearch && matchesStatus && matchesClient && matchesLeadType;
+ return matchesSearch && matchesStatus && matchesClient && matchesLeadType && matchesAgent;
  });
- }, [leads, searchTerm, statusFilter, isClientFilter, leadTypeFilter]);
+ }, [leads, searchTerm, statusFilter, isClientFilter, leadTypeFilter, user]);
 
  const moveLead = (leadId: string, newStatus: LeadStatus) => {
  updateLeadStatus(leadId, newStatus);
