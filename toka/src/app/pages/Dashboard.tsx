@@ -332,7 +332,7 @@ export function Dashboard() {
  <div key={lead.id} className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-slate-600 transition-colors">
  <div className="flex items-start justify-between mb-3">
  <div className="flex items-center gap-3">
- <img src={lead.avatar} alt={lead.name} className="w-10 h-10 rounded-full object-cover border border-border " />
+ <img src={lead.avatar} alt={lead.name} className="w-10 h-10 rounded-full object-cover border border-border shrink-0" />
  <div>
  <h4 className="text-sm font-bold text-foreground ">{lead.name}</h4>
  <span className="text-[10px] text-muted-foreground dark:text-muted-foreground bg-muted px-1.5 py-0.5 rounded uppercase font-medium">

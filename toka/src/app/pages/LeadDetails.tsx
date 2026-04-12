@@ -292,7 +292,7 @@ export function LeadDetails() {
  </button>
  <div className="flex-1 flex items-center justify-between">
  <div className="flex items-center gap-4">
- <img src={lead.avatar} alt={lead.name} className="w-12 h-12 rounded-full object-cover border border-border" />
+ <img src={lead.avatar} alt={lead.name} className="w-12 h-12 rounded-full object-cover border border-border shrink-0" />
  <div>
  {isEditing ? (
  <input
