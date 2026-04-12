@@ -193,7 +193,7 @@ export const getUserCompanies = async (currentUserParam?: User): Promise<Company
  return accounts
  .filter(acc => acc.type === 'company' && acc.company)
  .map(acc => {
- const member = acc.company?.members?.find((m: any) => m.account_id === currentUser.id);
+ const member = acc.company?.members?.find((m: any) => m.account_id === currentUser?.id);
  return {
  id: acc.id,
  name: acc.company!.name,
@@ -204,7 +204,7 @@ export const getUserCompanies = async (currentUserParam?: User): Promise<Company
  address: acc.company!.address,
  type: acc.type,
  is_active: acc.company!.is_active,
-      profile: member?.profile || (acc.company!.owner_id === currentUser.id ? 'owner' : 'member'),
+      profile: member?.profile || (acc.company!.owner_id === currentUser?.id ? 'owner' : 'member'),
       members: acc.company!.members,
     };
   });
