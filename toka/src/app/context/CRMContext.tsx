@@ -139,7 +139,7 @@ interface CRMContextType {
  setIsRouletteEnabled: (enabled: boolean) => void;
  activeRouletteAgents: string[];
  setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
- addLead: (lead: Omit<Lead, 'agentId'>) => void;
+ addLead: (lead: Lead) => void;
  updateLead: (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => void;
  updateLeadStatus: (id: string, status: LeadStatus) => void;
 
@@ -1288,7 +1288,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     });
   };
 
- const addLead = async (lead: Omit<Lead, 'agentId'>) => {
+ const addLead = async (lead: Lead) => {
  // Logic moved to backend. Frontend only sends data.
  // If agentId is not provided, backend handles roulette if enabled.
 
@@ -1307,7 +1307,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  avatar: lead.avatar,
  status: (statusMap[lead.status as string] || 'NEW') as any,
  source: (lead.source ? sourceMap[lead.source] || 'MANUAL' : 'MANUAL') as any,
- assigned_broker_id: undefined, // Let backend decide
+ assigned_broker_id: lead.agentId || undefined, // Send the selected agentId, or let backend decide
  role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
  property_interest: {
  type: 'OTHER',
