@@ -100,7 +100,7 @@ func SetupRouter(
 			companySettings.PUT("/permissions", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.UpdatePermissions)
 			
 			companySettings.GET("/notifications", settingsHandler.GetNotifications)
-			companySettings.PUT("/notifications", settingsHandler.UpdateNotifications)
+			companySettings.PUT("/notifications", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_notifications"), settingsHandler.UpdateNotifications)
 			
 			companySettings.POST("/webhooks", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.CreateWebhook)
 			companySettings.GET("/webhooks", settingsHandler.ListWebhooks)

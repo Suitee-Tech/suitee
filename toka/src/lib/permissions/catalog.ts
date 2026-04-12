@@ -107,13 +107,14 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { id: 'reports:export', label: 'Exportar Relatórios', module: 'Relatórios', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: true, marketing: true, auditor: true, parceiro: false, cliente: false } },
 
   // Company
-  { id: 'company:read_members', label: 'Ver Membros', module: 'Empresa', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: true, marketing: true, auditor: true, parceiro: false, cliente: false } },
-  { id: 'company:manage_members', label: 'Gerenciar Membros', module: 'Empresa', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+  { id: 'company:read_members', label: 'Ver Membros', module: 'Empresa & Equipe', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: true, marketing: true, auditor: true, parceiro: false, cliente: false } },
+  { id: 'company:manage_members', label: 'Gerenciar Empresa & Equipe', module: 'Empresa & Equipe', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
 
   // Settings
   { id: 'settings:manage_appearance', label: 'Aparência', module: 'Configurações', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: true, auditor: false, parceiro: false, cliente: false } },
   { id: 'settings:manage_permissions', label: 'Permissões', module: 'Configurações', defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
   { id: 'settings:manage_general', label: 'Geral', module: 'Configurações', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+  { id: 'settings:manage_notifications', label: 'Notificações', module: 'Configurações', defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
   { id: 'settings:manage_integrations', label: 'Integrações', module: 'Configurações', defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: true, financeiro: false, marketing: true, auditor: false, parceiro: false, cliente: false } },
 
   // Audit
