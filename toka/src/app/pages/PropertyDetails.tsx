@@ -70,7 +70,7 @@ export function PropertyDetails() {
  const { properties, leads, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
  const { user } = useAuth();
 
- const originalProperty = properties.find(p => p.id === id);
+ const originalProperty = React.useMemo(() => properties.find(p => p.id === id), [properties, id]);
 
  const [isEditing, setIsEditing] = useState(false);
  const [property, setProperty] = useState<Property | null>(originalProperty || null);
@@ -87,15 +87,6 @@ export function PropertyDetails() {
  }
  }, [originalProperty, isEditing]);
 
- if (!property) {
- return (
- <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
- <h2 className="text-xl font-bold text-foreground">Imóvel não encontrado</h2>
- <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
- </div>
- );
- }
-
  const displayAgents = React.useMemo(() => {
  const currentAgents = Array.isArray(agents) ? [...agents] : [];
  if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
@@ -109,8 +100,17 @@ export function PropertyDetails() {
  return currentAgents;
  }, [agents, user]);
 
- const interestedLeads = leads.filter(l => l.property === property.title);
- const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
+ const interestedLeads = React.useMemo(() => property ? leads.filter(l => l.property === property.title) : [], [leads, property]);
+ const formatCurrency = React.useCallback((val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val), []);
+
+ if (!property) {
+ return (
+ <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
+ <h2 className="text-xl font-bold text-foreground">Imóvel não encontrado</h2>
+ <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
+ </div>
+ );
+ }
 
  const handleSave = () => {
  if (property) {
