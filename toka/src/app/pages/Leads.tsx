@@ -470,7 +470,7 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  const hasPreSelected = useRef(false);
 
  const displayAgents = useMemo(() => {
- const currentAgents = [...agents];
+ const currentAgents = [...(agents || [])];
  if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
  // Adiciona o usuário logado à lista de seleção mesmo que ele não tenha permissão para listar todos os membros
  currentAgents.push({

@@ -32,7 +32,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  const { user } = useAuth();
 
  const displayAgents = useMemo(() => {
- const currentAgents = [...agents];
+ const currentAgents = [...(agents || [])];
  if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
  currentAgents.push({
  id: user.id,
