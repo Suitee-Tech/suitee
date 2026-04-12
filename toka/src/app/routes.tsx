@@ -45,6 +45,8 @@ export const router = createBrowserRouter([
  { path: "/invite", Component: AcceptInvite },
  { path: "/company-selection", Component: CompanySelection },
  { path: "/onboarding", Component: Onboarding },
+ { path: "/portal", Component: ClientPortal },
+ { path: "/portal/login", Component: ClientPortal },
  { path: "/portal/:token", Component: ClientPortal },
  {
  element: <ProtectedRoute />,
