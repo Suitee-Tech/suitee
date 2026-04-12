@@ -23,6 +23,7 @@ Guias focados na infraestrutura de produção e implantação.
 
 - **[Deployment na Hostinger VPS](./deployment/hostinger.md)**: Passo a passo de como o sistema está hospedado atualmente e como fazer deploy de novas versões.
 - **[Otimização de Dockerfile](./deployment/dockerfile-optimization.md)**: Práticas adotadas para reduzir o tamanho e acelerar o build das imagens Docker.
+- **[Gestão Segura de Segredos (ENV e GitHub Secrets)](./deployment/secrets-management.md)**: Plano de ação, boas práticas locais, CI/CD e proteção de senhas no servidor.
 
 ### 💻 Desenvolvimento e Testes
 Instruções para quem vai colocar a mão no código.
