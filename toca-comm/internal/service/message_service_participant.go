@@ -19,6 +19,9 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 	if err != nil {
 		return err
 	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
+		return err
+	}
 
 	// Check if already in channel
 	for _, p := range ch.Participants {
@@ -55,6 +58,9 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
@@ -98,6 +104,9 @@ func (s *MessageService) UpdateChannelStatus(ctx context.Context, channelID stri
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err != nil {
+		return err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
 
