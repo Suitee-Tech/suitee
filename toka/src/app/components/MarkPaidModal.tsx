@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { X, CheckCircle2 } from 'lucide-react';
-import { MarkPaidDTO } from '../../services/charge.service';
+import { MarkPaidDTO } from '../services/charge.service';
 import { toast } from 'sonner';
 
 interface MarkPaidModalProps {
