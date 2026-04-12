@@ -246,23 +246,7 @@ export function LeadDetails() {
 
  const handleConvertToClient = async () => {
  if (!id || !lead) return;
- setIsConverting(true);
- try {
- const role = leadTypeToRole[lead.leadType || ''] || 'buyer';
- const apiResponse = await leadService.convertToClient(id, { role });
- // Update local state to reflect conversion (is_client=true, role set, status=Convertido)
- await updateLeadStatus(id, 'Convertido');
- setLead(prev => prev ? { ...prev, isClient: true, role, status: 'Convertido' } : prev);
- toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
- // Refresh API data to get server-side changes (is_client, role, history)
- await fetchLeadDetails();
  setIsCreatingDeal(true);
- } catch (error) {
- console.error("Erro ao converter lead:", error);
- toast.error("Erro ao converter lead.");
- } finally {
- setIsConverting(false);
- }
  };
 
  // ── Guard ────────────────────────────────────────────────────────
@@ -1329,7 +1313,27 @@ export function LeadDetails() {
  <EsteiraDealModal
  onClose={() => {
  setIsCreatingDeal(false);
+ }}
+ onSuccess={async () => {
+ if (!isClient) {
+ setIsConverting(true);
+ try {
+ const role = leadTypeToRole[lead.leadType || ''] || 'buyer';
+ await leadService.convertToClient(id!, { role });
+ await updateLeadStatus(id!, 'Convertido');
+ setLead(prev => prev ? { ...prev, isClient: true, role, status: 'Convertido' } : prev);
+ toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
+ await fetchLeadDetails();
  navigate('/esteira');
+ } catch (error) {
+ console.error("Erro ao converter lead:", error);
+ toast.error("Erro ao converter lead.");
+ } finally {
+ setIsConverting(false);
+ }
+ } else {
+ navigate('/esteira');
+ }
  }}
  initialLeadId={lead.id}
  initialPropertyTitle={lead.property}
