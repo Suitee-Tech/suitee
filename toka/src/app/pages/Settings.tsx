@@ -1372,7 +1372,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       {user?.avatar_url ? (
-                        <img src={getMediaUrl(user.avatar_url)} alt={user?.fullname || (user as any)?.name} className="w-8 h-8 rounded-full object-cover" />
+                        <img src={getMediaUrl(user.avatar_url)} alt={user?.fullname || (user as any)?.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
                           {(user?.fullname || (user as any)?.name) ? ((user?.fullname || (user as any)?.name) as string).charAt(0).toUpperCase() : 'U'}
@@ -1407,7 +1407,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         {member.avatar_url ? (
-                          <img src={getMediaUrl(member.avatar_url)} alt={member.name} className="w-8 h-8 rounded-full object-cover" />
+                          <img src={getMediaUrl(member.avatar_url)} alt={member.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs">
                             {member.name ? member.name.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
@@ -1641,7 +1641,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                           <div className="flex -space-x-2 overflow-hidden items-center">
                             {group.members?.slice(0, 5).map((m: any, idx: number) => (
                               m.avatar_url ? (
-                                <img key={idx} src={getMediaUrl(m.avatar_url)} alt={m.name} title={m.name} className="inline-block w-7 h-7 rounded-full ring-2 ring-card object-cover" />
+                                <img key={idx} src={getMediaUrl(m.avatar_url)} alt={m.name} title={m.name} className="inline-block w-7 h-7 rounded-full ring-2 ring-card object-cover shrink-0" />
                               ) : (
                                 <div key={idx} className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-primary-100 text-primary-700 items-center justify-center font-bold text-xs" title={m.name}>
                                   {m.name ? m.name.charAt(0).toUpperCase() : 'U'}

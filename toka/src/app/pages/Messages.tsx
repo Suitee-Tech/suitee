@@ -2370,7 +2370,7 @@ export function Messages() {
                 >
                   {activeChannel.type === "direct" ? (
                     resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url) ? (
-                      <img src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)} alt="Avatar" className="w-full h-full object-cover rounded-full" />
+                      <img src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)} alt="Avatar" className="w-full h-full object-cover rounded-full shrink-0" />
                     ) : (
                       getInitials(resolveParticipantName(activeChannel.name, activeChannel.name))
                     )

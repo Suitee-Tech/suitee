@@ -16,7 +16,7 @@ export function UserAvatar({ name, avatarUrl, className, fallbackClassName }: Pr
 
  return (
  <Avatar className={className}>
- {src ? <AvatarImage src={src} alt={name || "Avatar"} className="object-cover" /> : null}
+ {src ? <AvatarImage src={src} alt={name || "Avatar"} /> : null}
  <AvatarFallback className={fallbackClassName}>{initials}</AvatarFallback>
  </Avatar>
  );
