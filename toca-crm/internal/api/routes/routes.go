@@ -65,10 +65,11 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		leads.POST("/roulette/simulate", auth.RequirePermission(permissionRepo, "leads:configure_roulette"), leadHandler.SimulateRoulette)
 		leads.GET("/roulette/history", auth.RequirePermission(permissionRepo, "leads:configure_roulette"), historyHandler.ListRouletteHistory)
 		leads.POST("", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.Create)
-		leads.GET("", auth.RequirePermission(permissionRepo, "leads:read"), leadHandler.List)
+		// Everyone who is logged in should be able to read leads for communication/mentions
+		leads.GET("", auth.RequirePermission(permissionRepo, ""), leadHandler.List)
 		leads.PUT("/:id", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.Update)
 		leads.GET("/stats", auth.RequirePermission(permissionRepo, "leads:read"), leadHandler.GetStats)
-		leads.GET("/:id", auth.RequirePermission(permissionRepo, "leads:read"), leadHandler.GetByID)
+		leads.GET("/:id", auth.RequirePermission(permissionRepo, ""), leadHandler.GetByID)
 		leads.POST("/:id/notes", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.AddNote)
 		// Lead → Client conversion (single source of truth: same ID, new role)
 		leads.POST("/:id/convert", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.ConvertToClient)
@@ -78,8 +79,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	brokers := v1.Group("/brokers")
 	{
 		brokers.POST("", auth.RequirePermission(permissionRepo, "brokers:write"), brokerHandler.Create)
-		brokers.GET("", auth.RequirePermission(permissionRepo, "brokers:read"), brokerHandler.List)
-		brokers.GET("/:id", auth.RequirePermission(permissionRepo, "brokers:read"), brokerHandler.GetByID)
+		// Everyone who is logged in should be able to read brokers for communication/mentions
+		brokers.GET("", auth.RequirePermission(permissionRepo, ""), brokerHandler.List)
+		brokers.GET("/:id", auth.RequirePermission(permissionRepo, ""), brokerHandler.GetByID)
 		brokers.GET("/:id/performance", auth.RequirePermission(permissionRepo, "brokers:read"), brokerHandler.GetPerformance)
 		brokers.PUT("/:id", auth.RequirePermission(permissionRepo, "brokers:write"), brokerHandler.Update)
 		brokers.DELETE("/:id", auth.RequirePermission(permissionRepo, "brokers:delete"), brokerHandler.Delete)
