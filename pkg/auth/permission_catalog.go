@@ -68,12 +68,14 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "reports:read", Label: "Visualizar Relatórios", Module: "Relatórios", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "operacoes": true, "marketing": true, "auditor": true}},
 	{ID: "reports:export", Label: "Exportar Relatórios", Module: "Relatórios", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "auditor": true}},
 
-	{ID: "company:read_members", Label: "Visualizar Equipe", Module: "Empresa", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
-	{ID: "company:manage_members", Label: "Gerenciar Equipe", Module: "Empresa", DefaultRoles: map[string]bool{"admin": true}},
+	// Company
+	{ID: "company:read_members", Label: "Ver Membros", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
+	{ID: "company:manage_members", Label: "Gerenciar Empresa & Equipe", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true}},
 
 	{ID: "settings:manage_appearance", Label: "Aparência", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true, "marketing": true}},
 	{ID: "settings:manage_permissions", Label: "Permissões", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
 	{ID: "settings:manage_general", Label: "Geral", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
+	{ID: "settings:manage_notifications", Label: "Notificações", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
 	{ID: "settings:manage_integrations", Label: "Integrações", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
 
 	{ID: "system:view_audit_trail", Label: "Auditoria", Module: "Sistema", DefaultRoles: map[string]bool{"admin": true, "auditor": true, "operacoes": true}},
