@@ -30,6 +30,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
+import { useAuth } from "../context/AuthContext";
+import React from "react";
 
 import { Can } from "../../lib/permissions/Can";
 
@@ -66,6 +68,7 @@ export function PropertyDetails() {
  const { id } = useParams();
  const navigate = useNavigate();
  const { properties, leads, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
+ const { user } = useAuth();
 
  const originalProperty = properties.find(p => p.id === id);
 
@@ -93,8 +96,20 @@ export function PropertyDetails() {
  );
  }
 
- const interestedLeads = leads.filter(l => l.property === property.title);
+ const displayAgents = React.useMemo(() => {
+ const currentAgents = [...agents];
+ if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
+ currentAgents.push({
+ id: user.id,
+ name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você',
+ role: user.role || user.permission || 'Corretor',
+ avatar: user.avatar_url || ''
+ });
+ }
+ return currentAgents;
+ }, [agents, user]);
 
+ const interestedLeads = leads.filter(l => l.property === property.title);
  const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
 
  const handleSave = () => {
@@ -820,7 +835,7 @@ export function PropertyDetails() {
  {property.capturingBrokers && property.capturingBrokers.length > 0 ? (
  <div className="space-y-4">
  {property.capturingBrokers.map((brokerData, idx) => {
- const broker = agents.find(a => a.id === brokerData.id);
+ const broker = displayAgents.find(a => a.id === brokerData.id);
 
  return (
  <div key={idx} className="space-y-2 relative">
@@ -856,7 +871,7 @@ export function PropertyDetails() {
  <CommandList>
  <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
  <CommandGroup>
- {agents.map(agent => (
+ {displayAgents.map(agent => (
  <CommandItem
  key={agent.id}
  value={agent.name}
