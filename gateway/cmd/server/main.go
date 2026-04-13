@@ -218,6 +218,8 @@ func main() {
 	r.Any("/api/v1/documents/*path", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/portal", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/portal/*path", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/client-portal", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/client-portal/*path", reverseProxy(dealServiceURL))
 
 	// Comm Service
 	r.Any("/api/v1/messages", reverseProxy(commServiceURL))

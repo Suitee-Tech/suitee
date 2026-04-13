@@ -159,6 +159,7 @@ type Signer struct {
 	Status       SignerStatus  `json:"status" bson:"status"`
 	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
 	SignatureURL string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
+	AccountID    string        `json:"account_id,omitempty" bson:"account_id,omitempty"`
 }
 
 type Document struct {

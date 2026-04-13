@@ -94,7 +94,7 @@ function deriveKycChecks(dd: DealDTO["due_diligence"]) {
 
 // ── Main Component ─────────────────────────────────────────────────
 
-export function ClientPortal() {
+export function ClientPortalLegacy() {
  const { token } = useParams<{ token: string }>();
  const [step, setStep] = useState<PortalStep>("identify");
  const [method, setMethod] = useState<VerificationMethod>("email");

@@ -83,6 +83,7 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_auth
       - JWT_SECRET=${JWT_SECRET}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - REDIS_URI=${REDIS_URI}
@@ -171,6 +172,8 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_crm
       - JWT_SECRET=${JWT_SECRET}
+      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
       mongo:
@@ -198,6 +201,8 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_deal
       - JWT_SECRET=${JWT_SECRET}
+      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
       mongo:
@@ -231,6 +236,7 @@ services:
       - RESEND_API_KEY=${EMAIL_API_KEY}
       - EMAIL_FROM=${EMAIL_FROM:-update@suitee.com.br}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - PORTAL_URL=${PORTAL_URL}
       # URL pública usada para gerar links (ex.: anexos em /uploads)
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:

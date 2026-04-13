@@ -19,10 +19,19 @@ type DealRepository struct {
 }
 
 func NewDealRepository(db *mongo.Database) *DealRepository {
-	return &DealRepository{
+	repo := &DealRepository{
 		db:         db,
 		collection: db.Collection("deals"),
 	}
+	
+	// Ensure index on signers.email
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.M{"signers.email": 1},
+	})
+	
+	return repo
 }
 
 func (r *DealRepository) Create(ctx context.Context, d *deal.Deal) error {
@@ -164,4 +173,21 @@ func (r *DealRepository) GetStats(ctx context.Context, tenantID string) (int64, 
 	}
 
 	return proposalCount, totalSales, nil
+}
+
+func (r *DealRepository) FindBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	filter := bson.M{"signers.email": email}
+	opts := options.Find().SetSort(bson.M{"created_at": -1})
+	
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, err
+	}
+	return deals, nil
 }
