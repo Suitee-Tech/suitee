@@ -885,3 +885,178 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 
 	response.Success(c, "Broker participation added successfully", d)
 }
+
+// ── Client Portal Handlers ──
+
+// GetMyDeals godoc
+// @Summary      Get my deals
+// @Description  List deals where the current user is a signer
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]deal.Deal}
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals [get]
+func (h *DealHandler) GetMyDeals(c *gin.Context) {
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Deals retrieved successfully", deals)
+}
+
+// GetMyDeal godoc
+// @Summary      Get my deal
+// @Description  Get a deal by ID where the current user is a signer
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals/{id} [get]
+func (h *DealHandler) GetMyDeal(c *gin.Context) {
+	id := c.Param("id")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	var foundDeal *deal.Deal
+	for _, d := range deals {
+		if d.ID == id {
+			foundDeal = d
+			break
+		}
+	}
+
+	if foundDeal == nil {
+		response.Forbidden(c, "deal not found or access denied")
+		return
+	}
+
+	response.Success(c, "Deal retrieved successfully", foundDeal)
+}
+
+// GetMyDealChecklist godoc
+// @Summary      Get my deal checklist
+// @Description  Get the document checklist for a deal where the current user is a signer
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Success      200  {object}  response.Response{data=[]deal.ChecklistItem}
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals/{id}/checklist [get]
+func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
+	id := c.Param("id")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	var foundDeal *deal.Deal
+	for _, d := range deals {
+		if d.ID == id {
+			foundDeal = d
+			break
+		}
+	}
+
+	if foundDeal == nil {
+		response.Forbidden(c, "deal not found or access denied")
+		return
+	}
+
+	checklist, err := h.service.GetDealChecklist(c.Request.Context(), foundDeal.TenantID, id)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Checklist retrieved successfully", checklist)
+}
+
+// UploadMyChecklistItem godoc
+// @Summary      Upload my checklist item
+// @Description  Mark a checklist item as uploaded for a deal where the current user is a signer
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals/{id}/checklist/{itemId}/upload [post]
+func (h *DealHandler) UploadMyChecklistItem(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	var foundDeal *deal.Deal
+	for _, d := range deals {
+		if d.ID == id {
+			foundDeal = d
+			break
+		}
+	}
+
+	if foundDeal == nil {
+		response.Forbidden(c, "deal not found or access denied")
+		return
+	}
+
+	d, err := h.service.PortalUploadChecklistItem(c.Request.Context(), foundDeal.TenantID, id, itemID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Checklist item marked as uploaded", d)
+}

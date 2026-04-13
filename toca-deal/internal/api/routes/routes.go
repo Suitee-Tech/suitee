@@ -61,10 +61,23 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	// Public portal endpoints (no auth required) - now requires auth via OTP!
 	portal := v1.Group("/portal")
+	portal.Use(func(c *gin.Context) {
+		c.Header("X-Deprecated", "true")
+		c.Next()
+	})
 	{
 		portal.GET("/:token", dealHandler.GetPortalDeal)
 		portal.GET("/:token/checklist", dealHandler.GetPortalChecklist)
 		portal.PATCH("/:token/checklist/:itemId/upload", dealHandler.PortalUploadChecklistItem)
+	}
+
+	// Client portal routes (authenticated via JWT)
+	clientPortal := v1.Group("/client-portal")
+	{
+		clientPortal.GET("/deals", dealHandler.GetMyDeals)
+		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
+		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
+		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
 	}
 
 	deals := v1.Group("/deals")

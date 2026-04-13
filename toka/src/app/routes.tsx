@@ -26,7 +26,11 @@ import { Reports } from "./pages/Reports";
 import { Empresas } from "./pages/Empresas";
 import { Documents } from "./pages/Documents";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { ClientPortal } from "./pages/ClientPortal";
+import { PortalProtectedRoute } from "./components/PortalProtectedRoute";
+import { ClientPortalLegacy } from "./pages/ClientPortalLegacy";
+import { PortalLogin } from "./pages/PortalLogin";
+import { PortalDashboard } from "./pages/PortalDashboard";
+import { PortalDealDetail } from "./pages/PortalDealDetail";
 import { ContractTemplates } from "./pages/ContractTemplates";
 import { FiscalReports } from "./pages/FiscalReports";
 import { ForgotPassword } from "./pages/ForgotPassword";
@@ -44,12 +48,21 @@ export const router = createBrowserRouter([
  { path: "/reset-password", Component: ResetPassword },
  { path: "/invite", Component: AcceptInvite },
  { path: "/company-selection", Component: CompanySelection },
- { path: "/onboarding", Component: Onboarding },
- { path: "/portal/login", Component: ClientPortal },
- { path: "/portal/:token", Component: ClientPortal },
- { path: "/portal", Component: ClientPortal },
- {
- element: <ProtectedRoute />,
+  { path: "/onboarding", Component: Onboarding },
+  { path: "/portal/login", Component: PortalLogin },
+  { path: "/portal/:token", Component: ClientPortalLegacy },
+  { 
+    path: "/portal", 
+    element: <PortalProtectedRoute><PortalDashboard /></PortalProtectedRoute>,
+    errorElement: routeError
+  },
+  { 
+    path: "/portal/deals/:id", 
+    element: <PortalProtectedRoute><PortalDealDetail /></PortalProtectedRoute>,
+    errorElement: routeError
+  },
+  {
+    element: <ProtectedRoute />,
  errorElement: routeError,
  children: [
  {

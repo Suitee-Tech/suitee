@@ -112,6 +112,19 @@ func WithUserEmail(ctx context.Context, email string) context.Context {
 	return context.WithValue(ctx, UserEmailKey, email)
 }
 
+// GetEmail retrieves the user email from the context
+func GetEmail(ctx context.Context) (string, error) {
+	val := ctx.Value(UserEmailKey)
+	if val == nil {
+		return "", errors.New("user email not found in context")
+	}
+	email, ok := val.(string)
+	if !ok {
+		return "", errors.New("user email is not a string")
+	}
+	return email, nil
+}
+
 // GetUserName retrieves the user name from the context
 func GetUserName(ctx context.Context) (string, error) {
 	val := ctx.Value(UserNameKey)
