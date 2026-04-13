@@ -377,7 +377,7 @@ type visitorEntry struct {
 var limiter = &ipLimiter{visitors: make(map[string]*visitorEntry)}
 
 const (
-	generalRateLimit = 300 // requests per minute (increased from 100 to support heavy SPA loads)
+	generalRateLimit = 600 // increased from 300
 	authRateLimit    = 20  // requests per minute for auth endpoints
 	refillInterval   = time.Minute
 )
@@ -400,6 +400,12 @@ func rateLimitMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ip := c.ClientIP()
 		path := c.Request.URL.Path
+
+		// Bypass rate limiting for frontend/portal assets and uploads
+		if !strings.HasPrefix(path, "/api/") {
+			c.Next()
+			return
+		}
 
 		limit := generalRateLimit
 		if strings.HasPrefix(path, "/api/v1/auth/login") ||
