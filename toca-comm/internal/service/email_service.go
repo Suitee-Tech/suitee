@@ -110,12 +110,12 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 
 // SendClientInvitationEmail sends an email to the client with a magic link
 func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name string) error {
-	portalBase := os.Getenv("GATEWAY_URL")
+	portalBase := os.Getenv("PORTAL_URL")
 	if portalBase == "" {
 		portalBase = s.cfg.PortalURL
 	}
 	if portalBase == "" {
-		portalBase = "https://portal.suitee.com.br"
+		portalBase = "https://app.suitee.com.br"
 	}
 	portalBase = strings.TrimRight(portalBase, "/")
 	portalURL := portalBase + "/portal/login?email=" + url.QueryEscape(to)
