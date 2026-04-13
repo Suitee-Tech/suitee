@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sync"
@@ -246,6 +247,10 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if len(body) > 0 {
+			return fmt.Errorf("auth service returned status: %d: %s", resp.StatusCode, string(body))
+		}
 		return fmt.Errorf("auth service returned status: %d", resp.StatusCode)
 	}
 
