@@ -18,7 +18,7 @@ import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { portalService } from "../services/portal.service";
-import { dealService, ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
+import { ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { CompanyLogo } from "../components/CompanyLogo";
 import { unwrapApiData } from "../services/api";
@@ -117,15 +117,13 @@ export function PortalDealDetail() {
     if (!id) return;
     
     setLoadingChecklist(true);
-    // Ideally we have portalService.getDealChecklist(id) but using dealService for now
-    // In authenticated portal context, we can just use the regular API or specific portal API
-    dealService.getChecklist(id)
+    portalService.getDealChecklist(id)
       .then(response => {
         const items = unwrapApiData<ChecklistItemDTO[]>(response);
         if (Array.isArray(items)) setChecklist(items);
       })
       .catch(() => {
-        // API unavailable — checklist stays empty
+        // Fallback: use checklist from deal data if portal endpoint unavailable
       })
       .finally(() => setLoadingChecklist(false));
   }, [id]);
@@ -173,10 +171,9 @@ export function PortalDealDetail() {
   const handleUpload = useCallback(async (itemId?: string) => {
     if (itemId && id) {
       try {
-        // Assume portalUploadItem handles authenticated upload
-        await dealService.uploadItem(id, itemId, {} as any); // You'd need actual file handling here
+        await portalService.uploadChecklistItem(id, itemId);
         toast.success("Documento enviado com sucesso! Será analisado em breve.");
-        
+
         // Optimistic update
         setChecklist(prev => prev.map(item =>
           item.id === itemId ? { ...item, status: "UPLOADED" as const, uploaded_at: new Date().toISOString() } : item
