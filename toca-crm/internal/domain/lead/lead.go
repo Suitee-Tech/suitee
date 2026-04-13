@@ -87,6 +87,9 @@ type Lead struct {
 	// ContractID is set when the lead is converted to a client via a signed contract
 	ContractID string `bson:"contract_id,omitempty"`
 
+	// AccountID links to the unified auth account for client portal access
+	AccountID string `bson:"account_id,omitempty"`
+
 	// SLA retries por tier_id (controla redirecionamentos automáticos)
 	SLARetries map[string]int `bson:"sla_retries,omitempty"`
 

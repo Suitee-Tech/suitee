@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/config"
@@ -111,7 +113,8 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 	if portalBase == "" {
 		portalBase = "https://portal.suitee.com.br"
 	}
-	portalURL := portalBase + "/login?email=" + to
+	portalBase = strings.TrimRight(portalBase, "/")
+	portalURL := portalBase + "/portal/login?email=" + url.QueryEscape(to)
 
 	htmlContent := s.buildEmailHTML(
 		"Você foi convidado para o Portal do Cliente",
