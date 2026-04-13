@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -109,7 +110,10 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 
 // SendClientInvitationEmail sends an email to the client with a magic link
 func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name string) error {
-	portalBase := s.cfg.PortalURL
+	portalBase := os.Getenv("GATEWAY_URL")
+	if portalBase == "" {
+		portalBase = s.cfg.PortalURL
+	}
 	if portalBase == "" {
 		portalBase = "https://portal.suitee.com.br"
 	}
