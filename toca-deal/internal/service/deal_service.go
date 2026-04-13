@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"time"
@@ -525,6 +526,10 @@ func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, signer
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if len(body) > 0 {
+			return fmt.Errorf("auth service returned status: %d: %s", resp.StatusCode, string(body))
+		}
 		return fmt.Errorf("auth service returned status: %d", resp.StatusCode)
 	}
 

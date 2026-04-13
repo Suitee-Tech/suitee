@@ -51,6 +51,11 @@ func redisCacheMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			c.Next()
+			return
+		}
+
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
 			authHeader = c.Query("token")
@@ -92,6 +97,17 @@ func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
+	}
+
+	frontendURL := os.Getenv("FRONTEND_URL")
+	if frontendURL == "" {
+		frontendURL = "http://localhost:5173"
+	}
+	if strings.Contains(frontendURL, "localhost") {
+		frontendURL = strings.Replace(frontendURL, "localhost", "host.docker.internal", 1)
+	}
+	if strings.Contains(frontendURL, "127.0.0.1") {
+		frontendURL = strings.Replace(frontendURL, "127.0.0.1", "host.docker.internal", 1)
 	}
 
 	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
@@ -149,7 +165,6 @@ func main() {
 		corsConfig.AllowOrigins = strings.Split(allowedOrigins, ",")
 	} else {
 		// Fallback: use FRONTEND_URL or allow all in dev
-		frontendURL := os.Getenv("FRONTEND_URL")
 		if frontendURL != "" {
 			corsConfig.AllowOrigins = []string{frontendURL}
 		} else {
@@ -172,6 +187,9 @@ func main() {
 
 	// Rate limiting
 	r.Use(rateLimitMiddleware())
+
+	r.Any("/portal", reverseProxy(frontendURL))
+	r.Any("/portal/*path", reverseProxy(frontendURL))
 
 	// Auth Service
 	r.Any("/api/v1/auth", reverseProxy(authServiceURL))
