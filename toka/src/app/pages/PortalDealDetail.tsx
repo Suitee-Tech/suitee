@@ -21,7 +21,6 @@ import { portalService } from "../services/portal.service";
 import { ChecklistItemDTO, DealDTO, DealStatus } from "../services/deal.service";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { CompanyLogo } from "../components/CompanyLogo";
-import { unwrapApiData } from "../services/api";
 
 type ClientRole = "owner" | "buyer" | "tenant" | "seller" | "landlord" | "guarantor";
 
@@ -95,12 +94,16 @@ export function PortalDealDetail() {
 
   useEffect(() => {
     if (!id) return;
-    
+
     const fetchData = async () => {
       setLoadingDeal(true);
       try {
-        const response = await portalService.getDealById(id);
-        setDealData(unwrapApiData<DealDTO>(response));
+        const deal = await portalService.getDealById(id) as DealDTO;
+        setDealData(deal);
+        // Seed checklist from deal data immediately
+        if (deal?.checklist && Array.isArray(deal.checklist)) {
+          setChecklist(deal.checklist);
+        }
       } catch (error) {
         console.error(error);
         toast.error("Não foi possível carregar os detalhes do negócio.");
@@ -109,21 +112,20 @@ export function PortalDealDetail() {
         setLoadingDeal(false);
       }
     };
-    
+
     fetchData();
   }, [id, navigate]);
 
   useEffect(() => {
     if (!id) return;
-    
+
     setLoadingChecklist(true);
     portalService.getDealChecklist(id)
-      .then(response => {
-        const items = unwrapApiData<ChecklistItemDTO[]>(response);
-        if (Array.isArray(items)) setChecklist(items);
+      .then(items => {
+        if (Array.isArray(items) && items.length > 0) setChecklist(items);
       })
       .catch(() => {
-        // Fallback: use checklist from deal data if portal endpoint unavailable
+        // Deal data already seeds checklist above
       })
       .finally(() => setLoadingChecklist(false));
   }, [id]);
@@ -184,9 +186,9 @@ export function PortalDealDetail() {
     }
   }, [id]);
 
-  const pendingCount = dealData?.checklist?.filter((d: any) => d.status === 'PENDING').length || 0;
-  const docsApproved = dealData?.checklist?.filter((d: any) => d.status === 'APPROVED').length || 0;
-  const docsTotal = dealData?.checklist?.length || 0;
+  const pendingCount = checklist.filter(d => d.status === 'PENDING').length;
+  const docsApproved = checklist.filter(d => d.status === 'APPROVED').length;
+  const docsTotal = checklist.length;
 
   const clientName = user?.name || "Cliente";
   const clientRole: ClientRole = dealData?.type === 'SALE' ? 'buyer' : 'tenant';
