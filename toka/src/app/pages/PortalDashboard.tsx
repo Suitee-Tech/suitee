@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { portalService } from "../services/portal.service";
+import { unwrapApiData } from "../services/api";
 import { LogOut, FileText, ChevronRight, Briefcase } from "lucide-react";
 import suiteeLogo from "../../assets/logo.png";
 import { Toaster, toast } from "sonner";
@@ -15,8 +16,8 @@ export function PortalDashboard() {
     const fetchDeals = async () => {
       try {
         const response = await portalService.getDeals();
-        // Assume response.data or response is the array
-        setDeals(Array.isArray(response.data) ? response.data : Array.isArray(response) ? response : []);
+        const data = unwrapApiData<any[]>(response);
+        setDeals(Array.isArray(data) ? data : []);
       } catch (error) {
         console.error("Failed to fetch deals:", error);
         toast.error("Não foi possível carregar seus negócios.");
