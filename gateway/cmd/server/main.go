@@ -190,6 +190,7 @@ func main() {
 
 	r.Any("/portal", reverseProxy(frontendURL))
 	r.Any("/portal/*path", reverseProxy(frontendURL))
+	r.Any("/assets/*path", reverseProxy(frontendURL))
 
 	// Auth Service
 	r.Any("/api/v1/auth", reverseProxy(authServiceURL))
