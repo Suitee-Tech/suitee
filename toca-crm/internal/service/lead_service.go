@@ -1,8 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -184,6 +188,8 @@ type ClientInvitedEvent struct {
 	Email      string `json:"email"`
 	ClientName string `json:"name"`
 	Phone      string `json:"phone"`
+	AccountID  string `json:"account_id"`
+	TenantID   string `json:"tenant_id"`
 }
 
 func (e ClientInvitedEvent) EventID() string {
@@ -205,15 +211,80 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 		return fmt.Errorf("lead must have an email to be invited")
 	}
 
+	authBaseURL := os.Getenv("AUTH_SERVICE_URL")
+	internalKey := os.Getenv("INTERNAL_API_KEY")
+	if authBaseURL == "" {
+		return fmt.Errorf("AUTH_SERVICE_URL not configured")
+	}
+	if internalKey == "" {
+		return fmt.Errorf("INTERNAL_API_KEY not configured")
+	}
+	authURL := authBaseURL + "/api/v1/auth/internal/accounts/ensure-client"
+
+	payload := map[string]string{
+		"email": l.Email,
+		"name":  l.Name,
+		"phone": l.Phone,
+	}
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("failed to marshal payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, authURL, bytes.NewReader(payloadBytes))
+	if err != nil {
+		return fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-Key", internalKey)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to call auth service: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("auth service returned status: %d", resp.StatusCode)
+	}
+
+	var authResp struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+		Data    struct {
+			AccountID string `json:"account_id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&authResp); err != nil {
+		return fmt.Errorf("failed to decode auth response: %w", err)
+	}
+
+	if !authResp.Success {
+		if authResp.Message != "" {
+			return fmt.Errorf("failed to ensure client account: %s", authResp.Message)
+		}
+		return fmt.Errorf("failed to ensure client account")
+	}
+	if authResp.Data.AccountID == "" {
+		return fmt.Errorf("auth service did not return an account_id")
+	}
+
+	l.AccountID = authResp.Data.AccountID
+	if err := s.repo.Update(ctx, l); err != nil {
+		return fmt.Errorf("failed to update lead with account_id: %w", err)
+	}
+
 	if s.eventBus != nil {
 		evt := ClientInvitedEvent{
 			Email:      l.Email,
 			ClientName: l.Name,
 			Phone:      l.Phone,
+			AccountID:  l.AccountID,
+			TenantID:   l.TenantID,
 		}
 		_ = s.eventBus.Publish(ctx, evt)
 	}
 
 	return nil
 }
-

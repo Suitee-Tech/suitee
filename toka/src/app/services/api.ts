@@ -118,11 +118,15 @@ api.interceptors.response.use(
  originalRequest.headers.Authorization = `Bearer ${newToken}`;
  return api(originalRequest);
  } catch (refreshError) {
- setAccessToken(null);
- localStorage.removeItem('current_company_id');
- window.location.href = '/login';
- return Promise.reject(refreshError);
- }
+      setAccessToken(null);
+      localStorage.removeItem('current_company_id');
+      if (window.location.pathname.startsWith('/portal')) {
+        window.location.href = '/portal/login';
+      } else {
+        window.location.href = '/login';
+      }
+      return Promise.reject(refreshError);
+    }
  }
 
  return Promise.reject(error);

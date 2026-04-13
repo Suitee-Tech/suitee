@@ -82,10 +82,7 @@ func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "OTP verified successfully", gin.H{
-		"access_token":  tokens.AccessToken,
-		"refresh_token": tokens.RefreshToken,
-	})
+	h.respondWithTokens(c, "OTP verified successfully", tokens, http.StatusOK)
 }
 
 func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {

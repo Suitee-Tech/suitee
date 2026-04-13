@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
@@ -129,7 +130,14 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			auth.POST("/otp/verify", authHandler.VerifyOTP)
 			
 			// Internal endpoints
-			auth.POST("/internal/accounts/ensure-client", authHandler.EnsureClientAccount)
+			auth.POST("/internal/accounts/ensure-client", func(c *gin.Context) {
+				internalKey := os.Getenv("INTERNAL_API_KEY")
+				if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized internal access"})
+					return
+				}
+				c.Next()
+			}, authHandler.EnsureClientAccount)
 			
 			// Protected routes
 			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
