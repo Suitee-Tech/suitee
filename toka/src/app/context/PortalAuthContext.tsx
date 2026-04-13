@@ -1,14 +1,8 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import { portalService, PortalAuthResponse } from '../services/portal.service';
+import { portalService, type PortalUser } from '../services/portal.service';
 import { setAccessToken } from '../services/api';
 
-export interface PortalUser {
-  id: string;
-  email?: string;
-  phone?: string;
-  name: string;
-  role: string;
-}
+export type { PortalUser };
 
 interface PortalAuthContextType {
   user: PortalUser | null;
