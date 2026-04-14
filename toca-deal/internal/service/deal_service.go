@@ -15,6 +15,9 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+	
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type DealService struct {
@@ -22,14 +25,16 @@ type DealService struct {
 	propertyRepo *mongodb.PropertyRepository
 	leadRepo     *mongodb.LeadRepository
 	eventBus     events.EventBus
+	mongoClient  *mongo.Client
 }
 
-func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus) *DealService {
+func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus, mongoClient *mongo.Client) *DealService {
 	return &DealService{
 		repo:         repo,
 		propertyRepo: propertyRepo,
 		leadRepo:     leadRepo,
 		eventBus:     eventBus,
+		mongoClient:  mongoClient,
 	}
 }
 
@@ -129,6 +134,110 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, email, dealI
 	}
 
 	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
+}
+
+func (s *DealService) GetMyDealAppointments(ctx context.Context, email, dealID string) ([]bson.M, error) {
+	// Verify user is a signer in this deal
+	d, err := s.GetMyDealProperty(ctx, email, dealID)
+	if err != nil || d == nil {
+		return nil, errors.New("deal not found or access denied")
+	}
+
+	deals, err := s.repo.FindBySignerEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+
+	var foundDeal *deal.Deal
+	for _, deal := range deals {
+		if deal.ID == dealID {
+			foundDeal = deal
+			break
+		}
+	}
+
+	if foundDeal == nil {
+		return nil, errors.New("deal not found or access denied")
+	}
+
+	// Query calendar database
+	coll := s.mongoClient.Database("toca_calendar").Collection("appointments")
+	
+	filter := bson.M{
+		"tenant_id": foundDeal.TenantID,
+		"property_id": foundDeal.PropertyID,
+		"$or": []bson.M{
+			{"lead_id": foundDeal.CustomerID},
+			{"client_id": foundDeal.CustomerID},
+			{"client_id": foundDeal.OwnerID},
+		},
+	}
+	
+	cursor, err := coll.Find(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, err
+	}
+	
+	if results == nil {
+		results = []bson.M{}
+	}
+
+	return results, nil
+}
+
+func (s *DealService) GetMyDealCharges(ctx context.Context, email, dealID string) ([]bson.M, error) {
+	deals, err := s.repo.FindBySignerEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+
+	var foundDeal *deal.Deal
+	for _, deal := range deals {
+		if deal.ID == dealID {
+			foundDeal = deal
+			break
+		}
+	}
+
+	if foundDeal == nil {
+		return nil, errors.New("deal not found or access denied")
+	}
+
+	// Query financial database
+	coll := s.mongoClient.Database("toca_financial").Collection("charges")
+	
+	filter := bson.M{
+		"tenant_id": foundDeal.TenantID,
+		"property_id": foundDeal.PropertyID,
+		"$or": []bson.M{
+			{"tenant_party_id": foundDeal.CustomerID},
+			{"owner_id": foundDeal.OwnerID},
+			{"tenant_party_id": foundDeal.OwnerID},
+		},
+	}
+	
+	cursor, err := coll.Find(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var results []bson.M
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, err
+	}
+	
+	if results == nil {
+		results = []bson.M{}
+	}
+
+	return results, nil
 }
 
 func (s *DealService) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {

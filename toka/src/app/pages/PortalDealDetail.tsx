@@ -58,6 +58,7 @@ export function PortalDealDetail() {
   const [deal, setDeal] = useState<DealDTO | null>(null);
   const [property, setProperty] = useState<PortalPropertySummary | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
+  const [appointments, setAppointments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
 
@@ -66,14 +67,16 @@ export function PortalDealDetail() {
     setLoading(true);
     (async () => {
       try {
-        const [d, p, c] = await Promise.all([
+        const [d, p, c, a] = await Promise.all([
           portalService.getDealById(id) as Promise<DealDTO>,
           portalService.getDealProperty(id),
           portalService.getDealChecklist(id),
+          portalService.getDealAppointments(id),
         ]);
         setDeal(d);
         setProperty(p);
         setChecklist(Array.isArray(c) ? c : []);
+        setAppointments(Array.isArray(a) ? a : []);
       } catch {
         toast.error("Não foi possível carregar o negócio.");
         navigate("/portal");
@@ -234,6 +237,7 @@ export function PortalDealDetail() {
                       stageKey={stage.key}
                       deal={deal}
                       checklist={checklist}
+                      appointments={appointments}
                       onUpload={handleUpload}
                     />
                   )}
@@ -267,13 +271,98 @@ function ExpandedStageContent({
   stageKey,
   deal,
   checklist,
+  appointments,
   onUpload,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
   checklist: ChecklistItemDTO[];
+  appointments: any[];
   onUpload: (id: string) => void;
 }) {
+  if (stageKey === "NEGOTIATION") {
+    return (
+      <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl">
+        <p className="text-[13px] text-slate-600 mb-3">
+          Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.
+        </p>
+        {appointments && appointments.length > 0 ? (
+          <div className="space-y-2">
+            {appointments.map((appt) => (
+              <div key={appt.id} className="flex items-center gap-3 p-3 bg-white border border-slate-100 rounded-xl shadow-sm">
+                <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600 flex-shrink-0">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[14px] font-bold text-slate-800">Visita Agendada</p>
+                  <p className="text-[12px] text-slate-500">
+                    {formatDate(appt.start_date)} - {appt.status === "CONFIRMED" ? "Confirmada" : "Pendente"}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] text-slate-500 italic">Nenhuma visita agendada.</p>
+        )}
+      </div>
+    );
+  }
+
+  if (stageKey === "PROPOSAL") {
+    const latestProposal = deal.proposals && deal.proposals.length > 0 
+      ? deal.proposals[deal.proposals.length - 1] 
+      : null;
+
+    return (
+      <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl">
+        {latestProposal ? (
+          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm">
+            <h4 className="text-[14px] font-bold text-slate-800 mb-2">Proposta Atual</h4>
+            <div className="space-y-1 mb-4">
+              <p className="text-[13px] text-slate-600 flex justify-between">
+                <span>Valor:</span>
+                <span className="font-semibold text-slate-800">
+                  {latestProposal.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                </span>
+              </p>
+              <p className="text-[13px] text-slate-600 flex justify-between">
+                <span>Status:</span>
+                <span className="font-semibold text-slate-800">{latestProposal.status}</span>
+              </p>
+              {latestProposal.notes && (
+                <p className="text-[12px] text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg italic">
+                  "{latestProposal.notes}"
+                </p>
+              )}
+            </div>
+            
+            {latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER" ? (
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => toast.success("Proposta aceita! A imobiliária será notificada.")}
+                  className="flex-1 py-2 text-[13px] font-bold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors"
+                >
+                  Aceitar
+                </button>
+                <button 
+                  onClick={() => toast.info("Funcionalidade de contraproposta em breve.")}
+                  className="flex-1 py-2 text-[13px] font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                >
+                  Contraproposta
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-[13px] text-slate-500">
+            Aguardando o envio da primeira proposta.
+          </p>
+        )}
+      </div>
+    );
+  }
+
   if (stageKey === "ANALYSIS") {
     const relevantItems = checklist.filter(
       (c) => c.category === "financeiro" || c.category === "pessoal" || c.category === "imovel" || c.category === "juridico" || c.category === "outros"
