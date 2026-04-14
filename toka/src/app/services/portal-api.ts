@@ -1,0 +1,99 @@
+import axios from 'axios';
+
+/**
+ * Isolated axios instance for the client portal.
+ *
+ * Completely separate from the admin `api.ts`:
+ *  - Own in-memory access token (never touches the admin token)
+ *  - Own 401 interceptor (only redirects to /portal/login)
+ *  - Own refresh flow (uses the same HTTP-only cookie, but the
+ *    token lifecycle is independent on the frontend)
+ */
+
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
+
+// ── Isolated token management ──
+
+let portalAccessToken: string | null = null;
+
+export const setPortalAccessToken = (token: string | null) => {
+  portalAccessToken = token;
+};
+
+export const getPortalAccessToken = (): string | null => portalAccessToken;
+
+// ── Axios instance ──
+
+const portalApi = axios.create({
+  baseURL: API_URL,
+  withCredentials: true,
+});
+
+// Request: attach portal token
+portalApi.interceptors.request.use((config) => {
+  if (portalAccessToken) {
+    config.headers.Authorization = `Bearer ${portalAccessToken}`;
+  }
+  return config;
+});
+
+// Response: handle 401 with refresh, redirect to portal login on failure
+let portalRefreshPromise: Promise<string> | null = null;
+
+portalApi.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
+    if (!originalRequest) return Promise.reject(error);
+
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !originalRequest.url?.includes('/auth/otp/') &&
+      !originalRequest.url?.includes('/auth/refresh')
+    ) {
+      originalRequest._retry = true;
+
+      try {
+        if (!portalRefreshPromise) {
+          portalRefreshPromise = axios
+            .post(`${API_URL}/auth/refresh`, {}, { withCredentials: true })
+            .then((response) => {
+              const data = response.data.data || response.data;
+              const newToken = data.access_token;
+              setPortalAccessToken(newToken);
+              return newToken as string;
+            })
+            .finally(() => {
+              portalRefreshPromise = null;
+            });
+        }
+
+        const newToken = await portalRefreshPromise;
+        originalRequest.headers = originalRequest.headers ?? {};
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return portalApi(originalRequest);
+      } catch {
+        setPortalAccessToken(null);
+        window.location.href = '/portal/login';
+        return Promise.reject(error);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+// ── Unwrap helper (same logic as api.ts) ──
+
+export const unwrapPortalData = <T>(input: any): T => {
+  if (input && typeof input === 'object' && 'data' in input) {
+    if (input.data && typeof input.data === 'object' && 'data' in input.data) {
+      return input.data.data;
+    }
+    return input.data;
+  }
+  return input;
+};
+
+export default portalApi;

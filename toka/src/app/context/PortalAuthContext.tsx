@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { portalService, type PortalUser } from '../services/portal.service';
-import { setAccessToken } from '../services/api';
+import { setPortalAccessToken } from '../services/portal-api';
 
 export type { PortalUser };
 
@@ -25,7 +25,7 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const performLogout = useCallback(() => {
     if (logoutInProgress.current) return;
     logoutInProgress.current = true;
-    setAccessToken(null);
+    setPortalAccessToken(null);
     setUser(null);
     setIsAuthenticated(false);
     logoutInProgress.current = false;
@@ -46,9 +46,10 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useEffect(() => {
     const initAuth = async () => {
       try {
+        // Silent refresh: the portal-api interceptor handles 401 → refresh via cookie
         await fetchUserData();
       } catch {
-        setAccessToken(null);
+        setPortalAccessToken(null);
         setUser(null);
         setIsAuthenticated(false);
       } finally {
@@ -75,7 +76,7 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setIsLoading(true);
     try {
       const response = await portalService.verifyOtp(contact, code);
-      setAccessToken(response.access_token);
+      setPortalAccessToken(response.access_token);
       await fetchUserData();
     } catch (error) {
       console.error('OTP verification failed:', error);
