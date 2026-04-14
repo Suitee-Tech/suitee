@@ -129,6 +129,9 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			auth.POST("/otp/request", authHandler.RequestOTP)
 			auth.POST("/otp/verify", authHandler.VerifyOTP)
 			
+			// Portal isolated endpoints
+			auth.POST("/portal/refresh", authHandler.PortalRefreshToken)
+			
 			// Internal endpoints
 			auth.POST("/internal/accounts/ensure-client", func(c *gin.Context) {
 				internalKey := os.Getenv("INTERNAL_API_KEY")
