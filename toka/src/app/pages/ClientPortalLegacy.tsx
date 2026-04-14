@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useParams } from "react-router";
+import { useParams, Navigate } from "react-router";
 import {
  ShieldCheck,
  Mail,
@@ -95,162 +95,23 @@ function deriveKycChecks(dd: DealDTO["due_diligence"]) {
 // ── Main Component ─────────────────────────────────────────────────
 
 export function ClientPortalLegacy() {
- const { token } = useParams<{ token: string }>();
- const [step, setStep] = useState<PortalStep>("identify");
- const [method, setMethod] = useState<VerificationMethod>("email");
- const [contact, setContact] = useState("");
- const [code, setCode] = useState(["", "", "", "", "", ""]);
- const codeRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const { token } = useParams<{ token: string }>();
 
- const [dealData, setDealData] = useState<DealDTO | null>(null);
- const [loadingDeal, setLoadingDeal] = useState(true);
+  // Decode deal ID from token (format: "tenantID:dealID")
+  let dealId = "";
+  try {
+    const decoded = token ? atob(token) : "";
+    const parts = decoded.split(":");
+    dealId = parts.length === 2 ? parts[1] : decoded;
+  } catch {
+    dealId = token || "";
+  }
 
- // Decode deal ID from token (format: "tenantID:dealID")
- let dealId = "";
- try {
- const decoded = token ? atob(token) : "";
- const parts = decoded.split(":");
- dealId = parts.length === 2 ? parts[1] : decoded;
- } catch {
- dealId = token || "";
- }
+  if (dealId) {
+    return <Navigate to={`/portal/deals/${dealId}`} replace />;
+  }
 
- const [isLoading, setIsLoading] = useState(false);
-
-  const fetchDealData = useCallback(async () => {
-    if (token) {
-      setLoadingDeal(true);
-      try {
-        const response = await dealService.getPortalDeal(token);
-        setDealData(unwrapApiData<DealDTO>(response));
-        setStep("dashboard"); // Automatically skip login if token works
-        return true;
-      } catch (error) {
-        console.error(error);
-        return false;
-      } finally {
-        setLoadingDeal(false);
-      }
-    } else {
-      setLoadingDeal(false);
-      return false;
-    }
-  }, [token]);
-
-  useEffect(() => {
-    // If the URL has ?email=joao@email.com, pre-fill it.
-    const searchParams = new URLSearchParams(window.location.search);
-    const emailParam = searchParams.get('email');
-    if (emailParam) {
-      setContact(emailParam);
-      setMethod('email');
-    }
-
-    // Try to fetch deal data if token exists (user might already be authenticated)
-    if (token) {
-      fetchDealData();
-    } else {
-      setLoadingDeal(false);
-    }
-  }, [token, fetchDealData]);
-
-  const handleSendCode = async () => {
-    if (!contact.trim()) {
-      toast.error("Informe seu e-mail ou telefone.");
-      return;
-    }
-    
-    setIsLoading(true);
-    try {
-      await requestOtp(contact, method);
-      const via = method === "email" ? "e-mail" : "SMS/WhatsApp";
-      toast.success(`Código de verificação enviado via ${via} para ${contact}`);
-      setStep("verify");
-      setCode(["", "", "", "", "", ""]);
-      setTimeout(() => codeRefs.current[0]?.focus(), 100);
-    } catch (error: any) {
-      toast.error(error.response?.data?.error || "Erro ao solicitar o código.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleCodeChange = async (index: number, value: string) => {
-    if (value.length > 1) value = value.slice(-1);
-    if (!/^\d*$/.test(value)) return;
-
-    const newCode = [...code];
-    newCode[index] = value;
-    setCode(newCode);
-
-    if (value && index < 5) {
-      codeRefs.current[index + 1]?.focus();
-    }
-
-    // Auto-verify when all 6 digits entered
-    if (newCode.every(d => d !== "")) {
-      const fullCode = newCode.join("");
-      setIsLoading(true);
-      try {
-        const response = await verifyOtp(contact, fullCode);
-        setAccessToken(response.access_token);
-        toast.success("Identidade verificada com sucesso!");
-        if (token) {
-          const success = await fetchDealData();
-          if (!success) {
-            toast.error("Você não tem acesso a este negócio.");
-            setStep("identify");
-            setCode(["", "", "", "", "", ""]);
-            return;
-          }
-        }
-        setStep("dashboard");
-      } catch (error: any) {
-        toast.error(error.response?.data?.error || "Código inválido ou expirado.");
-        setCode(["", "", "", "", "", ""]);
-        codeRefs.current[0]?.focus();
-      } finally {
-        setIsLoading(false);
-      }
-    }
-  };
-
- const handleCodeKeyDown = (index: number, e: React.KeyboardEvent) => {
- if (e.key === "Backspace" && !code[index] && index > 0) {
- codeRefs.current[index - 1]?.focus();
- }
- };
-
- const handleLogout = () => {
- setStep("identify");
- setContact("");
- setCode(["", "", "", "", "", ""]);
- };
-
- return (
- <div className="min-h-screen bg-muted font-sans">
- <Toaster position="top-center" richColors />
-
- {step !== "dashboard" ? (
- <LoginScreen
- step={step}
- method={method}
- setMethod={setMethod}
- contact={contact}
- setContact={setContact}
- code={code}
- codeRefs={codeRefs}
- onSendCode={handleSendCode}
- onCodeChange={handleCodeChange}
- onCodeKeyDown={handleCodeKeyDown}
- onBack={() => { setStep("identify"); setCode(["", "", "", "", "", ""]); }}
- dealId={dealId}
- />
- ) : (
- <DashboardScreen onLogout={handleLogout} dealId={dealId} dealData={dealData} loadingDeal={loadingDeal} />
- )}
- </div>
- );
+  return <Navigate to="/portal" replace />;
 }
 
 // ── Login Screen ───────────────────────────────────────────────────
