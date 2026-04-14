@@ -33,8 +33,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	// Dependencies
 	dealRepo := mongodb.NewDealRepository(db.DB)
-	propertyRepo := mongodb.NewPropertyRepository(db.DB)
-	leadRepo := mongodb.NewLeadRepository(db.DB)
+	propertyRepo := mongodb.NewPropertyRepository(db.Client.Database("toca_core"))
+	leadRepo := mongodb.NewLeadRepository(db.Client.Database("toca_crm"))
 	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, db.Client, storageService)
 	dealHandler := handlers.NewDealHandler(dealService)
 
