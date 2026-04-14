@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import { portalService, PortalAppointment, PortalPropertySummary } from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
-import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
@@ -210,20 +210,20 @@ export function PortalDealDetail() {
         <div className="flex items-center gap-3 mb-3">
           <button
             onClick={() => navigate("/portal")}
-            className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 transition-colors hover:bg-slate-200"
+            className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 transition-colors hover:bg-slate-200 flex-shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="min-w-0">
-            <h1 className="text-[24px] font-bold text-slate-800 leading-tight tracking-tight truncate">Minha transação</h1>
-            <p className="text-[15px] text-slate-500 mt-0.5 truncate">{displayTitle}</p>
+            <h1 className="text-[22px] font-bold text-slate-800 leading-tight tracking-tight truncate">Minha transação</h1>
+            <p className="text-[14px] text-slate-500 mt-0.5 truncate">{displayTitle}</p>
           </div>
         </div>
       </header>
 
       <section className="px-5 mt-2">
-        <div className="flex items-center gap-4 bg-white rounded-[20px] border border-slate-100 p-4 shadow-sm">
-          <div className="w-16 h-16 rounded-2xl bg-slate-200 flex items-center justify-center flex-shrink-0 overflow-hidden">
+        <div className="flex items-center gap-4 bg-white rounded-3xl border border-slate-100 p-4 shadow-sm">
+          <div className="w-[60px] h-[60px] rounded-[14px] bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
             {property?.image_url ? (
               <img
                 src={toGatewayUrl(property.image_url)}
@@ -231,15 +231,15 @@ export function PortalDealDetail() {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
+              <div className="w-full h-full bg-slate-200" />
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[15px] font-bold text-slate-800 truncate">{displayTitle}</p>
-            {cityLine && <p className="text-[13px] text-slate-500 mt-0.5 truncate">{cityLine}</p>}
-            <div className="flex items-center gap-1.5 mt-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span className="text-[12px] text-slate-500 font-medium">Em andamento</span>
+            <p className="text-[14px] font-bold text-slate-800 truncate">{displayTitle}</p>
+            {cityLine && <p className="text-[12px] text-slate-500 mt-0.5 truncate">{cityLine}</p>}
+            <div className="flex items-center gap-1.5 mt-2">
+              <span className="w-[6px] h-[6px] rounded-full bg-emerald-500" />
+              <span className="text-[11px] text-slate-500 font-medium">Em andamento</span>
             </div>
           </div>
         </div>
@@ -255,11 +255,11 @@ export function PortalDealDetail() {
             const subtitle = stageTimestamp(stage.key, deal.history, deal.created_at);
 
             return (
-              <div key={stage.key} className="relative flex gap-5">
+              <div key={stage.key} className="relative flex gap-4">
                 {i < STAGES.length - 1 && (
                   <div
                     className={clsx(
-                      "absolute left-[11px] top-8 w-px bottom-[-8px]",
+                      "absolute left-[11px] top-8 w-[2px] bottom-[-8px]",
                       isCompleted ? "bg-slate-200" : "bg-slate-100"
                     )}
                   />
@@ -268,18 +268,18 @@ export function PortalDealDetail() {
                 <div className="relative z-10 flex-shrink-0 mt-1 bg-[#fafafa] py-1">
                   {isCompleted ? (
                     <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center">
-                      <CheckCircle2 className="w-4 h-4 text-white" />
+                      <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
                     </div>
                   ) : isCurrent ? (
-                    <div className="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center">
-                      <div className="w-2 h-2 rounded-full bg-white" />
+                    <div className="w-6 h-6 rounded-full border-2 border-emerald-500 bg-white flex items-center justify-center">
+                      <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                     </div>
                   ) : (
                     <div className="w-6 h-6 rounded-full border-2 border-slate-100 bg-[#fafafa]" />
                   )}
                 </div>
 
-                <div className={clsx("flex-1 pb-8", isFuture && "opacity-50")}>
+                <div className={clsx("flex-1 pb-6", isFuture && "opacity-50")}>
                   <button
                     onClick={() => setExpandedStage(isExpanded ? null : i)}
                     className="w-full flex items-center justify-between mt-1"
@@ -288,13 +288,13 @@ export function PortalDealDetail() {
                       <p
                         className={clsx(
                           "text-[15px] font-bold tracking-tight",
-                          isCurrent ? "text-slate-800" : isCompleted ? "text-slate-800" : "text-slate-500"
+                          isCurrent ? "text-slate-800" : isCompleted ? "text-slate-800" : "text-slate-400"
                         )}
                       >
                         {stage.label}
                       </p>
                       {subtitle && (
-                        <p className="text-[13px] text-slate-500 mt-1 font-medium">{subtitle}</p>
+                        <p className="text-[13px] text-slate-500 mt-0.5 font-medium">{subtitle}</p>
                       )}
                     </div>
                     <ChevronDown
@@ -609,19 +609,21 @@ function ChecklistRow({
   onUpload: (id: string, file: File) => void;
 }) {
   return (
-    <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
-      <div className="flex items-center gap-2.5 min-w-0">
-        {item.status === "APPROVED" && <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />}
-        {item.status === "UPLOADED" && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
-        {item.status === "PENDING" && <FileText className="w-5 h-5 text-slate-400 flex-shrink-0" />}
-        {item.status === "REJECTED" && <XCircle className="w-5 h-5 text-red-500 flex-shrink-0" />}
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground truncate">{item.name}</p>
-          <p className="text-xs text-muted-foreground">
+    <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3">
+      <div className="flex items-start gap-3 min-w-0">
+        <div className="mt-0.5">
+          {item.status === "APPROVED" && <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />}
+          {item.status === "UPLOADED" && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+          {item.status === "PENDING" && <FileText className="w-5 h-5 text-slate-400 flex-shrink-0" />}
+          {item.status === "REJECTED" && <XCircle className="w-5 h-5 text-red-500 flex-shrink-0" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-bold text-slate-800 leading-snug">{item.name}</p>
+          <p className="text-[12px] text-slate-500 mt-0.5">
             {CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category}
           </p>
           {item.status === "REJECTED" && item.rejection_reason && (
-            <p className="text-xs text-red-500 mt-1 font-medium">
+            <p className="text-[12px] text-red-500 mt-1 font-medium">
               Recusado: {item.rejection_reason}
             </p>
           )}
@@ -630,7 +632,7 @@ function ChecklistRow({
 
       {(item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
         <FileDropzone
-          className="mt-2"
+          className="mt-1"
           currentFile={
             (item.status === "UPLOADED") && item.file_url
               ? { name: item.name, url: toGatewayUrl(item.file_url) }
