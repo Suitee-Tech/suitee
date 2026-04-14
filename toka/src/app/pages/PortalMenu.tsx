@@ -23,13 +23,15 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
+import { Badge } from "../components/ui/badge";
 
 interface MenuItem {
   label: string;
   icon: typeof User;
   href?: string;
   onClick?: () => void;
+  disabled?: boolean;
 }
 
 interface MenuSection {
@@ -49,7 +51,9 @@ export function PortalMenu() {
         const list = Array.isArray(d) ? d : [];
         const open = list.find((x) => x.status !== "CONVERTED" && x.status !== "CANCELLED") || list[0] || null;
         setActiveDeal(open);
-      } catch {}
+      } catch {
+        toast.error("Erro ao carregar menu.");
+      }
     })();
   }, []);
 
@@ -62,16 +66,14 @@ export function PortalMenu() {
         .toUpperCase()
     : "LF";
 
-  const notReady = () => toast.info("Em breve.");
-
   const sections: MenuSection[] = [
     {
       title: "MINHA CONTA",
       items: [
-        { label: "Dados pessoais", icon: User },
+        { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
         { label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") },
-        { label: "Notificações", icon: Bell, onClick: notReady },
-        { label: "Segurança e senha", icon: Lock, onClick: notReady },
+        { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
+        { label: "Segurança e senha", icon: Lock, disabled: true },
       ],
     },
     {
@@ -84,31 +86,30 @@ export function PortalMenu() {
         },
         { label: "Histórico de pagamentos", icon: CreditCard, onClick: () => navigate("/portal/finance") },
         { label: "Chamados abertos", icon: Wrench, onClick: () => navigate("/portal/chamados") },
-        { label: "Reajuste e renovação", icon: RefreshCw, onClick: notReady },
+        { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
       ],
     },
     {
       title: "FINANCEIRO",
       items: [
         { label: "Boletos e 2ª via", icon: Wallet, onClick: () => navigate("/portal/finance") },
-        { label: "Extrato de pagamentos", icon: FileSpreadsheet, onClick: notReady },
-        { label: "Declaração para IR", icon: FileBarChart, onClick: notReady },
+        { label: "Extrato de pagamentos", icon: FileSpreadsheet, disabled: true },
+        { label: "Declaração para IR", icon: FileBarChart, disabled: true },
       ],
     },
     {
       title: "SUPORTE",
       items: [
         { label: "Chat com a IA Suitee", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
-        { label: "Falar com o corretor", icon: Phone, onClick: notReady },
-        { label: "Central de ajuda", icon: HelpCircle, onClick: notReady },
-        { label: "Avaliar o app", icon: Star, onClick: notReady },
+        { label: "Falar com o corretor", icon: Phone, onClick: () => navigate("/portal/suporte") },
+        { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
+        { label: "Avaliar o app", icon: Star, disabled: true },
       ],
     },
   ];
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <Toaster position="top-center" richColors />
       <div className="px-5 pt-8 pb-4">
         {/* Profile header */}
         <div className="flex items-center gap-4 mb-10">
@@ -136,16 +137,24 @@ export function PortalMenu() {
                     <button
                       key={item.label}
                       onClick={item.onClick}
+                      disabled={item.disabled}
                       className={clsx(
-                        "w-full flex items-center justify-between px-5 py-4 hover:bg-slate-50 transition-colors",
+                        "w-full flex items-center justify-between px-5 py-4 transition-colors",
+                        !item.disabled && "hover:bg-slate-50",
+                        item.disabled && "opacity-60 cursor-not-allowed",
                         !isLast && "border-b border-slate-100"
                       )}
                     >
                       <div className="flex items-center gap-3.5">
                         <Icon className="w-[18px] h-[18px] text-slate-400" />
                         <span className="text-[15px] font-medium text-slate-800">{item.label}</span>
+                        {item.disabled && (
+                          <Badge variant="secondary" className="ml-2 bg-slate-100 text-slate-500 font-medium text-[10px] py-0 px-2 h-5">
+                            Em breve
+                          </Badge>
+                        )}
                       </div>
-                      <ChevronRight className="w-4 h-4 text-slate-300" />
+                      {!item.disabled && <ChevronRight className="w-4 h-4 text-slate-300" />}
                     </button>
                   );
                 })}
