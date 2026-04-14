@@ -2,17 +2,9 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, QrCode, FileText } from "lucide-react";
 import { clsx } from "clsx";
-import { portalService } from "../services/portal.service";
+import { portalService, PortalCharge } from "../services/portal.service";
 import { DealDTO } from "../services/deal.service";
 import { format, differenceInDays } from "date-fns";
-
-interface Charge {
-  id: string;
-  description: string;
-  due_date: string;
-  amount: number;
-  status: "PENDING" | "PAID" | "OVERDUE" | "CANCELLED" | "PARTIALLY_PAID";
-}
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -23,7 +15,7 @@ export function PortalFinance() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
   const [deals, setDeals] = useState<DealDTO[]>([]);
-  const [charges, setCharges] = useState<Charge[]>([]);
+  const [charges, setCharges] = useState<PortalCharge[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -39,8 +31,7 @@ export function PortalFinance() {
           const dealCharges = await portalService.getDealCharges(activeDeal.id);
           setCharges(Array.isArray(dealCharges) ? dealCharges : []);
         }
-      } catch (error) {
-        console.error("Failed to load finance data:", error);
+      } catch {
       } finally {
         setIsLoading(false);
       }
@@ -60,6 +51,11 @@ export function PortalFinance() {
       new Date(prev.due_date) < new Date(curr.due_date) ? prev : curr
     );
   }, [charges]);
+
+  const openPayment = (charge: PortalCharge) => {
+    if (!charge.payment_url) return;
+    window.open(charge.payment_url, "_blank", "noopener,noreferrer");
+  };
 
   if (isLoading) {
     return (
@@ -84,17 +80,25 @@ export function PortalFinance() {
         <section className="px-5 mt-2">
           <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
             <p className="text-[13px] text-slate-400 font-medium mb-1">Próximo vencimento</p>
-            <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(nextDue.amount)}</h2>
+            <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}</h2>
             <p className="text-[14px] text-slate-400 mb-6">
               Vence em {differenceInDays(new Date(nextDue.due_date), new Date())} dias — {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
             </p>
             
             <div className="flex gap-3">
-              <button className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors">
+              <button
+                onClick={() => openPayment(nextDue)}
+                disabled={!nextDue.payment_url}
+                className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-white/10"
+              >
                 <QrCode className="w-4 h-4" />
                 Pagar via PIX
               </button>
-              <button className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors">
+              <button
+                onClick={() => openPayment(nextDue)}
+                disabled={!nextDue.payment_url}
+                className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-white/10"
+              >
                 <FileText className="w-4 h-4" />
                 Ver boleto
               </button>
@@ -163,12 +167,30 @@ export function PortalFinance() {
               </span>
             </div>
             
-            <p className="text-[18px] font-bold text-slate-800 mb-4">{formatCurrencyBRL(bill.amount)}</p>
+            <p className="text-[18px] font-bold text-slate-800 mb-4">{formatCurrencyBRL(bill.total_amount || bill.amount)}</p>
             
             <div className="flex items-center gap-4">
-              <button className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600">2ª via</button>
-              <button className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600">Comprovante</button>
-              <button className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600">PIX</button>
+              <button
+                onClick={() => openPayment(bill)}
+                disabled={!bill.payment_url}
+                className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600 disabled:text-slate-300 disabled:hover:text-slate-300"
+              >
+                2ª via
+              </button>
+              <button
+                onClick={() => openPayment(bill)}
+                disabled={!bill.payment_url}
+                className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600 disabled:text-slate-300 disabled:hover:text-slate-300"
+              >
+                Pagar
+              </button>
+              <button
+                onClick={() => openPayment(bill)}
+                disabled={!bill.payment_url}
+                className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600 disabled:text-slate-300 disabled:hover:text-slate-300"
+              >
+                PIX
+              </button>
             </div>
           </div>
         ))}

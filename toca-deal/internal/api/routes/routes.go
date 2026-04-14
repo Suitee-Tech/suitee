@@ -35,7 +35,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	dealRepo := mongodb.NewDealRepository(db.DB)
 	propertyRepo := mongodb.NewPropertyRepository(db.DB)
 	leadRepo := mongodb.NewLeadRepository(db.DB)
-	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, db.Client)
+	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, db.Client, storageService)
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := mongodb.NewContractRepository(db.DB)
@@ -80,10 +80,14 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
 		clientPortal.GET("/deals/:id/property", dealHandler.GetMyDealProperty)
 		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)
+		clientPortal.GET("/deals/:id/properties", dealHandler.SearchMyDealProperties)
 		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
 		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
+		clientPortal.POST("/deals/:id/appointments", dealHandler.CreateMyDealAppointment)
 		clientPortal.GET("/deals/:id/charges", dealHandler.GetMyDealCharges)
+		clientPortal.GET("/deals/:id/maintenance", dealHandler.GetMyDealMaintenanceTickets)
+		clientPortal.POST("/deals/:id/maintenance", dealHandler.CreateMyDealMaintenanceTicket)
 	}
 
 	deals := v1.Group("/deals")
