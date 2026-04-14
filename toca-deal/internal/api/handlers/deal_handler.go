@@ -983,6 +983,56 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 	response.Success(c, "Deal retrieved successfully", foundDeal)
 }
 
+type RejectProposalRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
+	id := c.Param("id")
+	proposalID := c.Param("proposalId")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.AcceptMyDealProposal(c.Request.Context(), accountID, email, id, proposalID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Proposal accepted successfully", d)
+}
+
+func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
+	id := c.Param("id")
+	proposalID := c.Param("proposalId")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req RejectProposalRequest
+	if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	d, err := h.service.RejectMyDealProposal(c.Request.Context(), accountID, email, id, proposalID, req.Reason)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Proposal rejected successfully", d)
+}
+
 func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
 	id := c.Param("id")
 	accountID, _ := context.GetAccountID(c.Request.Context())

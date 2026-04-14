@@ -231,22 +231,22 @@ export function PortalDashboard() {
             )}
 
             {activeDeal.status === "CONTRACT" && (
-              <Link
-                to={`/portal/deals/${activeDeal.id}`}
-                className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm"
-              >
-                <div className="flex items-center gap-3">
-                  <Clock className="w-5 h-5 text-slate-400" />
-                  <span className="text-sm font-medium text-slate-700">
-                    Contrato disponível para assinatura
-                  </span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-300" />
-              </Link>
-            )}
-          </div>
-        </section>
-      )}
+                <Link
+                  to={`/portal/deals/${activeDeal.id}`}
+                  className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm"
+                >
+                  <div className="flex items-center gap-3">
+                    <Clock className="w-5 h-5 text-slate-400" />
+                    <span className="text-sm font-medium text-slate-700">
+                      Contrato disponível para assinatura
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-300" />
+                </Link>
+              )}
+            </div>
+          </section>
+        )}
 
       <section className="px-5 mt-8">
         <h2 className="text-[17px] font-bold text-slate-800 mb-4">Acesso rápido</h2>

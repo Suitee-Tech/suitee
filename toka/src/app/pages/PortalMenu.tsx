@@ -97,8 +97,8 @@ export function PortalMenu() {
             <span className="text-[17px] font-bold text-slate-800">{initials}</span>
           </div>
           <div>
-            <p className="text-[17px] font-bold text-slate-800">{user?.name || "Lucas Ferreira"}</p>
-            <p className="text-[13px] text-slate-500 capitalize">{user?.role || "Locatário"}</p>
+            <p className="text-[17px] font-bold text-slate-800">{user?.name || "Cliente"}</p>
+            <p className="text-[13px] text-slate-500 capitalize">{user?.role || "Usuário"}</p>
           </div>
         </div>
 

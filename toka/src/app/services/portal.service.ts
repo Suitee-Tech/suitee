@@ -177,4 +177,14 @@ export const portalService = {
     });
     return unwrapPortalData(response);
   },
+
+  acceptProposal: async (dealId: string, proposalId: string) => {
+    const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/accept`);
+    return unwrapPortalData(response);
+  },
+
+  rejectProposal: async (dealId: string, proposalId: string, reason?: string) => {
+    const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/reject`, { reason });
+    return unwrapPortalData(response);
+  },
 };
