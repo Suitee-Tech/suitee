@@ -27,11 +27,12 @@ func NewLocalStorage(baseDir, baseURL string) (*LocalStorage, error) {
 
 func (s *LocalStorage) Upload(ctx context.Context, bucket, filename string, contentType string, content io.Reader) (string, error) {
 	dir := filepath.Join(s.baseDir, bucket)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	path := filepath.Join(dir, filename)
+
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return "", err
 	}
 
-	path := filepath.Join(dir, filename)
 	file, err := os.Create(path)
 	if err != nil {
 		return "", err
