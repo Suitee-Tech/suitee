@@ -3,7 +3,7 @@ import { ShieldCheck, Mail, Smartphone, ArrowRight } from "lucide-react";
 import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
 import { usePortalAuth } from "../context/PortalAuthContext";
-import { Navigate, useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import suiteeLogo from "../../assets/logo.png";
 
 type VerificationMethod = "email" | "whatsapp";
@@ -12,7 +12,8 @@ type PortalStep = "identify" | "verify";
 export function PortalLogin() {
   const { isAuthenticated, requestOtp, verifyOtp } = usePortalAuth();
   const location = useLocation();
-  
+  const navigate = useNavigate();
+
   const [step, setStep] = useState<PortalStep>("identify");
   const [method, setMethod] = useState<VerificationMethod>("email");
   const [contact, setContact] = useState("");
@@ -29,10 +30,16 @@ export function PortalLogin() {
     }
   }, []);
 
-  if (isAuthenticated) {
-    const from = (location.state as any)?.from?.pathname || "/portal";
-    return <Navigate to={from} replace />;
-  }
+  // Once the portal session is established (after initAuth or successful OTP
+  // verification), push the user into the authenticated portal experience.
+  // Using useEffect + useNavigate instead of <Navigate> avoids edge cases
+  // where the component is already committing state changes from verifyOtp.
+  useEffect(() => {
+    if (isAuthenticated) {
+      const from = (location.state as any)?.from?.pathname || "/portal";
+      navigate(from, { replace: true });
+    }
+  }, [isAuthenticated, location.state, navigate]);
 
   const handleSendCode = async () => {
     if (!contact.trim()) {
