@@ -569,21 +569,31 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
  <div key={item.id} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
  <div className="flex items-center gap-3">
  {item.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
- {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
- {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
- {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
- <div>
- <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-foreground")}>{item.name}</p>
- <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
- <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
- {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
- {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
- {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
- {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
- {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
- </div>
- </div>
- </div>
+              {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+              {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
+              {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
+              <div>
+                <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-foreground")}>{item.name}</p>
+                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                  <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
+                  {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
+                  {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
+                  {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
+                  {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
+                  {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
+                  {item.fileUrl && (
+                    <a
+                      href={`http://localhost:8080/api/v1${item.fileUrl}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"
+                    >
+                      Ver Arquivo
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
  <div className="flex items-center gap-1">
  {/* Approve */}
  {(item.status === 'uploaded' || item.status === 'pending') && (
