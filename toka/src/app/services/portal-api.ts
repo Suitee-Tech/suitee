@@ -40,10 +40,13 @@ portalApi.interceptors.request.use((config) => {
 // Response: handle 401 with refresh, redirect to portal login on failure
 let portalRefreshPromise: Promise<string> | null = null;
 
+const isOnPortalLogin = () =>
+  typeof window !== 'undefined' && window.location.pathname === '/portal/login';
+
 portalApi.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
+    const originalRequest = error.config as (typeof error.config & { _retry?: boolean; _silent?: boolean }) | undefined;
     if (!originalRequest) return Promise.reject(error);
 
     if (
@@ -75,7 +78,13 @@ portalApi.interceptors.response.use(
         return portalApi(originalRequest);
       } catch {
         setPortalAccessToken(null);
-        window.location.href = '/portal/login';
+        // Silent requests (initAuth probe) should not trigger a redirect —
+        // the component will handle the unauthenticated state. Also don't
+        // redirect if we're already on /portal/login, which would drop the
+        // ?email=... query param and create a loop.
+        if (!originalRequest._silent && !isOnPortalLogin()) {
+          window.location.href = '/portal/login';
+        }
         return Promise.reject(error);
       }
     }
