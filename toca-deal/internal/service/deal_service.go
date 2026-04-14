@@ -46,7 +46,14 @@ func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.Property
 	}
 }
 
-func (s *DealService) Create(ctx context.Context, dealType deal.Type, propertyID, ownerID, customerID, brokerID, leadID string, value float64, tenantID string) (*deal.Deal, error) {
+func (s *DealService) Create(
+	ctx context.Context,
+	dealType deal.Type,
+	propertyID, ownerID, customerID, brokerID, leadID string,
+	value float64,
+	tenantID string,
+	customerName, customerEmail, customerAccountID, customerRole string,
+) (*deal.Deal, error) {
 	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
 	if err != nil {
 		return nil, err
@@ -55,6 +62,27 @@ func (s *DealService) Create(ctx context.Context, dealType deal.Type, propertyID
 	// Override lead ID if explicitly provided (e.g., after lead/customer separation)
 	if leadID != "" {
 		d.LeadID = leadID
+	}
+
+	// Automatically add the customer as a signer if provided
+	if customerName != "" && customerEmail != "" {
+		role := deal.SignatoryRole(customerRole)
+		if role == "" {
+			if dealType == deal.TypeSale {
+				role = deal.SignatoryRoleComprador
+			} else {
+				role = deal.SignatoryRoleLocatario
+			}
+		}
+		if err := d.AddSigner(customerName, customerEmail, role); err == nil {
+			// Find the newly added signer and set their AccountID
+			for i := range d.Signers {
+				if d.Signers[i].Email == customerEmail {
+					d.Signers[i].AccountID = customerAccountID
+					break
+				}
+			}
+		}
 	}
 
 	if err := s.repo.Create(ctx, d); err != nil {
