@@ -104,7 +104,31 @@ func (s *DealService) Create(
 }
 
 func (s *DealService) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
-	return s.repo.GetByID(ctx, tenantID, id)
+	d, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+
+	// Add missing presigned URLs for checklist items
+	s.populateChecklistURLs(ctx, d)
+
+	return d, nil
+}
+
+// populateChecklistURLs dynamically populates FileURL with short-lived presigned URLs.
+func (s *DealService) populateChecklistURLs(ctx context.Context, d *deal.Deal) {
+	if s.storage == nil || d == nil {
+		return
+	}
+	for i := range d.Checklist {
+		item := &d.Checklist[i]
+		if item.StorageKey != "" {
+			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, 15*time.Minute)
+			if err == nil && url != "" {
+				item.FileURL = url
+			}
+		}
+	}
 }
 
 func (s *DealService) List(ctx context.Context, tenantID string, limit, offset int64) ([]*deal.Deal, int64, error) {
@@ -134,6 +158,7 @@ func (s *DealService) findMyDeal(ctx context.Context, accountID, email, dealID s
 	if found == nil {
 		return nil, errors.New("deal not found or access denied")
 	}
+	s.populateChecklistURLs(ctx, found)
 	return found, nil
 }
 
@@ -516,6 +541,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	}
 
 	fileURL := ""
+	var finalStorageKey string
 	if content != nil {
 		if s.storage == nil {
 			return nil, errors.New("storage service not configured")
@@ -532,6 +558,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 			return nil, err
 		}
 		fileURL = url
+		finalStorageKey = storageKey
 	}
 
 	now := time.Now()
@@ -541,13 +568,22 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 			d.Checklist[i].Status = deal.ChecklistUploaded
 			d.Checklist[i].RejectionReason = ""
 			d.Checklist[i].UploadedAt = &now
-			if fileURL != "" {
-				d.Checklist[i].FileURL = fileURL
+			
+			// Always set StorageKey when uploading
+			if finalStorageKey != "" {
+				d.Checklist[i].StorageKey = finalStorageKey
 				d.Checklist[i].FileName = filename
 				d.Checklist[i].ContentType = contentType
 				d.Checklist[i].FileSize = size
 				d.Checklist[i].UploadedBy = uploadedBy
+				
+				// Set FileURL dynamically (it might be empty on private S3)
+				// We'll expose it directly via gateway
+				d.Checklist[i].FileURL = fmt.Sprintf("/deals/%s/checklist/%s/download", d.ID, itemID)
+			} else if fileURL != "" {
+				d.Checklist[i].FileURL = fileURL
 			}
+			
 			found = true
 			break
 		}
@@ -884,7 +920,42 @@ func (s *DealService) GetDealChecklist(ctx context.Context, tenantID, dealID str
 	if err != nil {
 		return nil, err
 	}
+	s.populateChecklistURLs(ctx, d)
 	return d.Checklist, nil
+}
+
+// GetChecklistItemDownloadURL returns a presigned URL or public URL for a checklist item.
+func (s *DealService) GetChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, itemID string) (string, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return "", err
+	}
+
+	var item *deal.ChecklistItem
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			item = &d.Checklist[i]
+			break
+		}
+	}
+	if item == nil {
+		return "", errors.New("checklist item not found")
+	}
+
+	if item.StorageKey == "" && item.FileURL != "" {
+		// Fallback for older items that only have FileURL
+		return item.FileURL, nil
+	}
+
+	if item.StorageKey == "" {
+		return "", errors.New("no file uploaded for this item")
+	}
+
+	if s.storage == nil {
+		return "", errors.New("storage service not configured")
+	}
+
+	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, 15*time.Minute)
 }
 
 // PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).
@@ -902,6 +973,8 @@ func (s *DealService) PortalUploadChecklistItem(ctx context.Context, tenantID, d
 }
 
 func isValidTransition(current, next deal.Status) bool {
+	_ = current
+	_ = next
 	// Allow any transition for now to support flexible drag and drop in the CRM
 	return true
 }

@@ -1152,6 +1152,80 @@ func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
 	response.Success(c, "Charges retrieved successfully", charges)
 }
 
+// DownloadMyChecklistItem godoc
+// @Summary      Download checklist item file
+// @Description  Get a presigned URL to download a checklist item file and redirect to it
+// @Tags         client-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Success      302  {string}  string "Redirects to presigned URL"
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals/{id}/checklist/{itemId}/download [get]
+func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+
+	accountID := c.GetString("account_id")
+	email := c.GetString("email")
+
+	// Verify the user has access to this deal and get tenant ID
+	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
+	if err != nil {
+		response.NotFound(c, "deal not found or you don't have access")
+		return
+	}
+
+	var foundTenantID string
+	for _, d := range deals {
+		if d.ID == id {
+			foundTenantID = d.TenantID
+			break
+		}
+	}
+
+	if foundTenantID == "" {
+		response.NotFound(c, "deal not found")
+		return
+	}
+
+	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, itemID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Redirect(http.StatusFound, url)
+}
+
+// DownloadChecklistItem godoc
+// @Summary      Download checklist item file (CRM)
+// @Description  Get a presigned URL to download a checklist item file and redirect to it
+// @Tags         deals
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Success      302  {string}  string "Redirects to presigned URL"
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/checklist/{itemId}/download [get]
+func (h *DealHandler) DownloadChecklistItem(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	tenantID := c.GetString("tenant_id")
+
+	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), tenantID, id, itemID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Redirect(http.StatusFound, url)
+}
+
 // UploadMyChecklistItem godoc
 // @Summary      Upload my checklist item
 // @Description  Mark a checklist item as uploaded for a deal where the current user is a signer
