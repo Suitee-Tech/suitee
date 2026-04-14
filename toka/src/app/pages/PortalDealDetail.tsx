@@ -552,6 +552,19 @@ function ChecklistRow({
   onUpload: (id: string, file: File) => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setIsUploading(true);
+    try {
+      await onUpload(item.id, f);
+    } finally {
+      setIsUploading(false);
+      e.target.value = "";
+    }
+  };
 
   return (
     <div className="flex items-center justify-between bg-card border border-border rounded-xl p-3">
@@ -565,6 +578,11 @@ function ChecklistRow({
           <p className="text-[10px] text-muted-foreground">
             {CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category}
           </p>
+          {item.status === "REJECTED" && item.rejection_reason && (
+            <p className="text-[10px] text-red-500 mt-0.5 font-medium line-clamp-2">
+              Recusado: {item.rejection_reason}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex items-center gap-3">
@@ -584,19 +602,30 @@ function ChecklistRow({
               ref={inputRef}
               type="file"
               className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                onUpload(item.id, f);
-                e.target.value = "";
-              }}
+              onChange={handleFileChange}
+              disabled={isUploading}
             />
             <button
               onClick={() => inputRef.current?.click()}
-              className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 rounded-lg"
+              disabled={isUploading}
+              className={clsx(
+                "flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors",
+                isUploading 
+                  ? "bg-slate-100 text-slate-400 cursor-not-allowed" 
+                  : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+              )}
             >
-              <Upload className="w-3 h-3" />
-              Enviar
+              {isUploading ? (
+                <>
+                  <div className="w-3 h-3 border-2 border-slate-300 border-t-slate-500 rounded-full animate-spin" />
+                  Enviando...
+                </>
+              ) : (
+                <>
+                  <Upload className="w-3 h-3" />
+                  Enviar
+                </>
+              )}
             </button>
           </>
         )}
