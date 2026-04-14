@@ -7,6 +7,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { toGatewayUrl } from "../services/api";
+import { getPortalAccessToken } from "../services/portal-api";
 
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
@@ -628,15 +629,15 @@ function ChecklistRow({
             </p>
           )}
           {item.status === "APPROVED" && item.file_url && (
-            <a
-              href={toGatewayUrl(item.file_url)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-block mt-2 text-[12px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
-            >
-              Visualizar documento enviado
-            </a>
-          )}
+              <a
+                href={`${toGatewayUrl(item.file_url)}?token=${getPortalAccessToken()}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block mt-2 text-[12px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
+              >
+                Visualizar documento enviado
+              </a>
+            )}
         </div>
       </div>
 
