@@ -26,8 +26,11 @@ export const portalService = {
     await portalApi.post('/auth/logout');
   },
 
-  getCurrentUser: async (): Promise<PortalUser> => {
-    const response = await portalApi.get('/auth/me');
+  getCurrentUser: async (options?: { silent?: boolean }): Promise<PortalUser> => {
+    const response = await portalApi.get('/auth/me', {
+      // @ts-expect-error — custom flag consumed by portal-api interceptor
+      _silent: options?.silent ?? false,
+    } as any);
     return unwrapPortalData<PortalUser>(response);
   },
 
