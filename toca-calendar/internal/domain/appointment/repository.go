@@ -5,6 +5,7 @@ import "context"
 type ListFilters struct {
 	AgentID    string
 	PropertyID string
+	LeadID     string
 	StartDate  string
 	EndDate    string
 	Status     string

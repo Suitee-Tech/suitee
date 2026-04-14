@@ -1041,6 +1041,38 @@ func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 	response.Success(c, "Checklist retrieved successfully", checklist)
 }
 
+func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
+	id := c.Param("id")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	appts, err := h.service.GetMyDealAppointments(c.Request.Context(), email, id)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Appointments retrieved successfully", appts)
+}
+
+func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
+	id := c.Param("id")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	charges, err := h.service.GetMyDealCharges(c.Request.Context(), email, id)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Charges retrieved successfully", charges)
+}
+
 // UploadMyChecklistItem godoc
 // @Summary      Upload my checklist item
 // @Description  Mark a checklist item as uploaded for a deal where the current user is a signer

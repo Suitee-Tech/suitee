@@ -90,13 +90,20 @@ func (r *appointmentRepository) Delete(ctx context.Context, id string) error {
 }
 
 func (r *appointmentRepository) List(ctx context.Context, tenantID string, filters appointment.ListFilters) ([]*appointment.Appointment, int64, error) {
-	filter := bson.M{"tenant_id": tenantID}
+	filter := bson.M{}
+	
+	if tenantID != "" {
+		filter["tenant_id"] = tenantID
+	}
 
 	if filters.AgentID != "" {
 		filter["agent_id"] = filters.AgentID
 	}
 	if filters.PropertyID != "" {
 		filter["property_id"] = filters.PropertyID
+	}
+	if filters.LeadID != "" {
+		filter["lead_id"] = filters.LeadID
 	}
 	if filters.Status != "" {
 		filter["status"] = filters.Status
