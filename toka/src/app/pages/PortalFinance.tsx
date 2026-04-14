@@ -1,32 +1,73 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, QrCode, FileText } from "lucide-react";
 import { clsx } from "clsx";
+import { portalService } from "../services/portal.service";
+import { DealDTO } from "../services/deal.service";
+import { format, differenceInDays } from "date-fns";
 
-interface Bill {
+interface Charge {
   id: string;
-  title: string;
-  dueDate: string;
-  amount: string;
-  status: "OPEN" | "PAID";
+  description: string;
+  due_date: string;
+  amount: number;
+  status: "PENDING" | "PAID" | "OVERDUE" | "CANCELLED" | "PARTIALLY_PAID";
 }
 
-const MOCK_BILLS: Bill[] = [
-  { id: "1", title: "Aluguel Abril 2026", dueDate: "05/04/2026", amount: "2.800,00", status: "OPEN" },
-  { id: "2", title: "Aluguel Março 2026", dueDate: "05/03/2026", amount: "2.800,00", status: "PAID" },
-  { id: "3", title: "Aluguel Fevereiro 2026", dueDate: "05/02/2026", amount: "2.800,00", status: "PAID" },
-  { id: "4", title: "Aluguel Janeiro 2026", dueDate: "05/01/2026", amount: "2.800,00", status: "PAID" },
-];
+function formatCurrencyBRL(value: number) {
+  if (!Number.isFinite(value)) return "—";
+  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
 
 export function PortalFinance() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
+  const [deals, setDeals] = useState<DealDTO[]>([]);
+  const [charges, setCharges] = useState<Charge[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const filteredBills = MOCK_BILLS.filter(bill => {
-    if (filter === "OPEN") return bill.status === "OPEN";
-    if (filter === "PAID") return bill.status === "PAID";
+  useEffect(() => {
+    (async () => {
+      try {
+        const data = await portalService.getDeals();
+        const openDeals = Array.isArray(data) ? data : [];
+        setDeals(openDeals);
+        
+        const activeDeal = openDeals.find((d) => d.status !== "CONVERTED" && d.status !== "CANCELLED") || openDeals[0];
+        
+        if (activeDeal) {
+          const dealCharges = await portalService.getDealCharges(activeDeal.id);
+          setCharges(Array.isArray(dealCharges) ? dealCharges : []);
+        }
+      } catch (error) {
+        console.error("Failed to load finance data:", error);
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+  }, []);
+
+  const filteredBills = charges.filter(bill => {
+    if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
+    if (filter === "PAID") return bill.status === "PAID" || bill.status === "PARTIALLY_PAID";
     return true;
   });
+
+  const nextDue = useMemo(() => {
+    const open = charges.filter(c => c.status === "PENDING" || c.status === "OVERDUE");
+    if (open.length === 0) return null;
+    return open.reduce((prev, curr) => 
+      new Date(prev.due_date) < new Date(curr.due_date) ? prev : curr
+    );
+  }, [charges]);
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-[#fafafa]">
+        <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
@@ -39,24 +80,34 @@ export function PortalFinance() {
       </header>
 
       {/* Next Due Card */}
-      <section className="px-5 mt-2">
-        <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
-          <p className="text-[13px] text-slate-400 font-medium mb-1">Próximo vencimento</p>
-          <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">R$ 2.800,00</h2>
-          <p className="text-[14px] text-slate-400 mb-6">Vence em 5 dias — 05/04/2026</p>
-          
-          <div className="flex gap-3">
-            <button className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors">
-              <QrCode className="w-4 h-4" />
-              Pagar via PIX
-            </button>
-            <button className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors">
-              <FileText className="w-4 h-4" />
-              Ver boleto
-            </button>
+      {nextDue ? (
+        <section className="px-5 mt-2">
+          <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
+            <p className="text-[13px] text-slate-400 font-medium mb-1">Próximo vencimento</p>
+            <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(nextDue.amount)}</h2>
+            <p className="text-[14px] text-slate-400 mb-6">
+              Vence em {differenceInDays(new Date(nextDue.due_date), new Date())} dias — {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
+            </p>
+            
+            <div className="flex gap-3">
+              <button className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors">
+                <QrCode className="w-4 h-4" />
+                Pagar via PIX
+              </button>
+              <button className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors">
+                <FileText className="w-4 h-4" />
+                Ver boleto
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : (
+        <section className="px-5 mt-2">
+          <div className="bg-slate-100 rounded-3xl p-6 text-center text-slate-500">
+            <p>Você não tem cobranças pendentes.</p>
+          </div>
+        </section>
+      )}
 
       {/* Filters */}
       <div className="flex items-center gap-2 mt-8 px-5">
@@ -101,18 +152,18 @@ export function PortalFinance() {
           <div key={bill.id} className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
             <div className="flex items-start justify-between mb-3">
               <div>
-                <h3 className="text-[15px] font-bold text-slate-800">{bill.title}</h3>
-                <p className="text-[13px] text-slate-500 mt-0.5">Vencimento: {bill.dueDate}</p>
+                <h3 className="text-[15px] font-bold text-slate-800">{bill.description || "Cobrança"}</h3>
+                <p className="text-[13px] text-slate-500 mt-0.5">Vencimento: {format(new Date(bill.due_date), "dd/MM/yyyy")}</p>
               </div>
               <span className={clsx(
                 "px-2.5 py-1 rounded-md text-[11px] font-semibold tracking-wide",
-                bill.status === "OPEN" ? "bg-slate-100 text-slate-600" : "bg-slate-100 text-slate-600"
+                (bill.status === "PENDING" || bill.status === "OVERDUE") ? "bg-slate-100 text-slate-600" : "bg-emerald-50 text-emerald-600"
               )}>
-                {bill.status === "OPEN" ? "Em aberto" : "Pago"}
+                {(bill.status === "PENDING" || bill.status === "OVERDUE") ? "Em aberto" : "Pago"}
               </span>
             </div>
             
-            <p className="text-[18px] font-bold text-slate-800 mb-4">R$ {bill.amount}</p>
+            <p className="text-[18px] font-bold text-slate-800 mb-4">{formatCurrencyBRL(bill.amount)}</p>
             
             <div className="flex items-center gap-4">
               <button className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600">2ª via</button>
@@ -121,6 +172,9 @@ export function PortalFinance() {
             </div>
           </div>
         ))}
+        {filteredBills.length === 0 && (
+          <p className="text-center text-sm text-slate-500 mt-8">Nenhuma cobrança encontrada para este filtro.</p>
+        )}
       </section>
 
       <div className="h-4" />

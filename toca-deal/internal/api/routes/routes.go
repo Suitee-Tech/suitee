@@ -35,7 +35,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	dealRepo := mongodb.NewDealRepository(db.DB)
 	propertyRepo := mongodb.NewPropertyRepository(db.DB)
 	leadRepo := mongodb.NewLeadRepository(db.DB)
-	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus)
+	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, db.Client)
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := mongodb.NewContractRepository(db.DB)
@@ -82,6 +82,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)
 		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
+		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
+		clientPortal.GET("/deals/:id/charges", dealHandler.GetMyDealCharges)
 	}
 
 	deals := v1.Group("/deals")

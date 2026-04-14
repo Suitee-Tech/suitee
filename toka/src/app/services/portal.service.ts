@@ -76,6 +76,16 @@ export const portalService = {
     return unwrapPortalData(response);
   },
 
+  getDealAppointments: async (id: string) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/appointments`);
+    return unwrapPortalData(response);
+  },
+
+  getDealCharges: async (id: string) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/charges`);
+    return unwrapPortalData(response);
+  },
+
   uploadChecklistItem: async (dealId: string, itemId: string) => {
     const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`);
     return unwrapPortalData(response);
