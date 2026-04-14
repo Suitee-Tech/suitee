@@ -130,15 +130,19 @@ export interface DealDTO {
 }
 
 export interface CreateDealDTO {
- type: DealType;
- property_id: string;
- owner_id: string;
- /** Lead/Client ID — buyer or tenant */
- customer_id: string;
- /** Explicit lead ID if different from customer_id */
- lead_id?: string;
- broker_id: string;
- value: number;
+  type: DealType;
+  property_id: string;
+  owner_id: string;
+  /** Lead/Client ID — buyer or tenant */
+  customer_id: string;
+  /** Explicit lead ID if different from customer_id */
+  lead_id?: string;
+  broker_id: string;
+  value: number;
+  customer_name?: string;
+  customer_email?: string;
+  customer_account_id?: string;
+  customer_role?: string;
 }
 
 export interface UpdateDealStatusDTO {

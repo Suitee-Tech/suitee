@@ -24,9 +24,10 @@ export interface Lead {
  avatar: string;
  date: string;
  agentId?: string;
- role?: string;
- isClient?: boolean;
- leadType?: LeadType;
+  role?: string;
+  isClient?: boolean;
+  accountId?: string;
+  leadType?: LeadType;
  source?: LeadSource;
 }
 

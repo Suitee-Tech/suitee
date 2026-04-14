@@ -423,8 +423,9 @@ const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
  date: apiLead.created_at,
  agentId: apiLead.assigned_broker_id,
  role: apiLead.role,
- isClient: apiLead.is_client,
- leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
+    isClient: apiLead.is_client,
+    accountId: apiLead.account_id,
+    leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
  source: apiLead.source ? sourceMapReverse[apiLead.source] : undefined,
  };
 };
@@ -1835,13 +1836,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  try {
  const dto: CreateDealDTO = {
- type: deal.type === 'Venda' ? 'SALE' : 'RENT',
- property_id: property.id,
- owner_id: property.ownerId || 'unknown',
- customer_id: client.id,
- broker_id: user?.id || 'unknown',
- value: deal.value
- };
+      type: deal.type === 'Venda' ? 'SALE' : 'RENT',
+      property_id: property.id,
+      owner_id: property.ownerId || 'unknown',
+      customer_id: client.id,
+      broker_id: user?.id || 'unknown',
+      value: deal.value,
+      customer_name: client.name,
+      customer_email: client.email,
+      customer_account_id: client.accountId,
+      customer_role: client.role === 'buyer' ? 'comprador' : (client.role === 'tenant' ? 'locatario' : undefined)
+    };
 
  await dealService.create(dto);
  fetchDeals();
