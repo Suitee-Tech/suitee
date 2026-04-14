@@ -274,22 +274,62 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/me [get]
 func (h *AuthHandler) Me(c *gin.Context) {
-	userID, _ := c.Get("user_id")
-	// email, _ := c.Get("email")
-	// role, _ := c.Get("role")
+	userIDVal, _ := c.Get("user_id")
+	userID, ok := userIDVal.(string)
+	if !ok || userID == "" {
+		response.Unauthorized(c, "user_id missing from token")
+		return
+	}
 
-	userAcc, err := h.authService.GetUserInfo(c.Request.Context(), userID.(string))
+	userAcc, err := h.authService.GetUserInfo(c.Request.Context(), userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
-
-	res := dto.MapUserToDTO(userAcc.Individual)
-	if res != nil {
-		res.ID = userAcc.ID // ensure we return the Account ID
+	if userAcc == nil {
+		response.NotFound(c, "account not found")
+		return
 	}
 
-	response.Success(c, "User info retrieved successfully", res)
+	// Surface functional_role + account_type from JWT claims so the frontend
+	// can distinguish portal clients (functional_role = "cliente") from
+	// company users (corretor, admin, staff, etc.) — critical for keeping
+	// admin and portal auth contexts isolated.
+	functionalRole, _ := c.Get("functional_role")
+	accountType, _ := c.Get("type")
+
+	body := gin.H{
+		"id":              userAcc.ID,
+		"functional_role": functionalRole,
+		"account_type":    accountType,
+	}
+
+	// Individual accounts (including portal clients) have a user profile; company
+	// accounts may not. Fall back to empty strings so the frontend always gets a
+	// consistent shape instead of crashing on nil.
+	if res := dto.MapUserToDTO(userAcc.Individual); res != nil {
+		body["firstname"] = res.FirstName
+		body["lastname"] = res.LastName
+		body["fullname"] = res.FullName
+		body["email"] = res.Email
+		body["role"] = res.Role
+		body["is_active"] = res.IsActive
+		body["phone"] = res.Phone
+		body["bio"] = res.Bio
+		body["avatar_url"] = res.AvatarURL
+	} else {
+		body["firstname"] = ""
+		body["lastname"] = ""
+		body["fullname"] = ""
+		body["email"] = ""
+		body["role"] = ""
+		body["is_active"] = false
+		body["phone"] = ""
+		body["bio"] = ""
+		body["avatar_url"] = ""
+	}
+
+	response.Success(c, "User info retrieved successfully", body)
 }
 
 // CreateCompany godoc
