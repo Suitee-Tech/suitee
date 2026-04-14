@@ -12,6 +12,22 @@ export interface PortalUser {
   role: string;
 }
 
+export interface PortalPropertySummary {
+  id: string;
+  title: string;
+  address: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  image_url?: string;
+  price: number;
+  bedrooms?: number;
+  bathrooms?: number;
+  parking_spaces?: number;
+  total_area_m2?: number;
+  listing_type?: string;
+}
+
 export const portalService = {
   requestOtp: async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
     await portalApi.post('/auth/otp/request', { contact, method });
@@ -43,6 +59,16 @@ export const portalService = {
   getDealById: async (id: string) => {
     const response = await portalApi.get(`/client-portal/deals/${id}`);
     return unwrapPortalData(response);
+  },
+
+  getDealProperty: async (id: string): Promise<PortalPropertySummary> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/property`);
+    return unwrapPortalData<PortalPropertySummary>(response);
+  },
+
+  getDealRecommendations: async (id: string): Promise<PortalPropertySummary[]> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/recommendations`);
+    return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 
   getDealChecklist: async (id: string) => {

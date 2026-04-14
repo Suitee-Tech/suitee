@@ -13,18 +13,23 @@ import (
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
 )
 
 type DealService struct {
-	repo     *mongodb.DealRepository
-	eventBus events.EventBus
+	repo         *mongodb.DealRepository
+	propertyRepo *mongodb.PropertyRepository
+	leadRepo     *mongodb.LeadRepository
+	eventBus     events.EventBus
 }
 
-func NewDealService(repo *mongodb.DealRepository, eventBus events.EventBus) *DealService {
+func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus) *DealService {
 	return &DealService{
-		repo:     repo,
-		eventBus: eventBus,
+		repo:         repo,
+		propertyRepo: propertyRepo,
+		leadRepo:     leadRepo,
+		eventBus:     eventBus,
 	}
 }
 
@@ -67,6 +72,63 @@ func (s *DealService) List(ctx context.Context, tenantID string, limit, offset i
 
 func (s *DealService) ListBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
 	return s.repo.FindBySignerEmail(ctx, email)
+}
+
+func (s *DealService) GetMyDealProperty(ctx context.Context, email, dealID string) (*portal.PropertySummary, error) {
+	deals, err := s.repo.FindBySignerEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	var found *deal.Deal
+	for _, d := range deals {
+		if d.ID == dealID {
+			found = d
+			break
+		}
+	}
+	if found == nil {
+		return nil, errors.New("deal not found or access denied")
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+	return s.propertyRepo.GetSummaryByID(ctx, found.TenantID, found.PropertyID, found.Type)
+}
+
+func (s *DealService) GetMyDealRecommendations(ctx context.Context, email, dealID string, limit int64) ([]*portal.PropertySummary, error) {
+	deals, err := s.repo.FindBySignerEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	var found *deal.Deal
+	for _, d := range deals {
+		if d.ID == dealID {
+			found = d
+			break
+		}
+	}
+	if found == nil {
+		return nil, errors.New("deal not found or access denied")
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+
+	var interest *mongodb.LeadInterest
+	if s.leadRepo != nil {
+		leadID := found.LeadID
+		if leadID == "" {
+			leadID = found.CustomerID
+		}
+		if leadID != "" {
+			i, err := s.leadRepo.GetInterest(ctx, found.TenantID, leadID)
+			if err == nil {
+				interest = i
+			}
+		}
+	}
+
+	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
 }
 
 func (s *DealService) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
