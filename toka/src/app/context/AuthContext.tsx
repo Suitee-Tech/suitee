@@ -55,8 +55,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Execute os requests sequencialmente ou reduza o número de requests paralelos
       // para evitar o erro 429 (Too Many Requests)
       const userData = await getCurrentUser();
+
+      // Hard guard: clients (functional_role = "cliente") must NEVER be
+      // authenticated through the admin context. If a client's JWT somehow
+      // lands here, clear the session and kick them to the portal login.
+      if (userData?.functional_role === 'cliente') {
+        setAccessToken(null);
+        setUser(null);
+        setCompanies([]);
+        setIsAuthenticated(false);
+        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/portal')) {
+          window.location.href = '/portal/login';
+        }
+        return;
+      }
+
       const companiesData = await getUserCompanies(userData);
-      
+
       const companyList = Array.isArray(companiesData) ? companiesData : [];
 
  let currentCompanyId = localStorage.getItem('current_company_id');
@@ -117,6 +132,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  };
 
  useEffect(() => {
+ // Portal routes have their own isolated auth context (PortalAuthContext).
+ // The admin AuthContext must stay completely dormant on /portal/* to avoid:
+ //   1. Consuming the portal's refresh-token cookie (rotation kills the portal session)
+ //   2. Succeeding with a client-role JWT and incorrectly setting isAuthenticated=true
+ //      (which would let clients through the admin ProtectedRoute)
+ if (typeof window !== 'undefined' && window.location.pathname.startsWith('/portal')) {
+ setAccessToken(null);
+ setUser(null);
+ setCompanies([]);
+ setIsAuthenticated(false);
+ setIsLoading(false);
+ return;
+ }
+
  const initAuth = async () => {
  // Silent refresh: try to get a new access token using the HTTP-only cookie
  try {
