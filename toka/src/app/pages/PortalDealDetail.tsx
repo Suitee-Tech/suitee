@@ -8,6 +8,8 @@ import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { toGatewayUrl } from "../services/api";
 
+import { usePortalAuth } from "../context/PortalAuthContext";
+
 const STAGES: Array<{ key: DealStatus; label: string }> = [
   { key: "NEGOTIATION", label: "Em Negociação" },
   { key: "PROPOSAL", label: "Proposta" },
@@ -61,6 +63,7 @@ export function PortalDealDetail() {
   const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
+  const { user } = usePortalAuth();
 
   useEffect(() => {
     if (!id) return;
@@ -267,6 +270,7 @@ export function PortalDealDetail() {
                       appointments={appointments}
                       onUpload={handleUpload}
                       onCreateAppointment={handleCreateAppointment}
+                      userEmail={user?.email}
                     />
                   )}
                 </div>
@@ -302,6 +306,7 @@ function ExpandedStageContent({
   appointments,
   onUpload,
   onCreateAppointment,
+  userEmail,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
@@ -309,6 +314,7 @@ function ExpandedStageContent({
   appointments: PortalAppointment[];
   onUpload: (id: string, file: File) => void;
   onCreateAppointment: () => void;
+  userEmail?: string;
 }) {
   if (stageKey === "NEGOTIATION") {
     return (
@@ -451,13 +457,75 @@ function ExpandedStageContent({
   }
 
   if (stageKey === "CONTRACT") {
+    if (deal.status !== "CONTRACT" && deal.status !== "CONVERTED") {
+      return (
+        <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
+          <p className="text-[13px] text-slate-500">
+            O contrato será gerado após a aprovação da análise.
+          </p>
+        </div>
+      );
+    }
+
+    const mySignerInfo = deal.signers?.find(s => s.email === userEmail);
+    const otherSigners = deal.signers?.filter(s => s.email !== userEmail) || [];
+
     return (
-      <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
-        <p className="text-[13px] text-slate-500">
-          {deal.status === "CONTRACT" || deal.status === "CONVERTED"
-            ? "Contrato pronto para assinatura digital."
-            : "O contrato será gerado após a aprovação da análise."}
+      <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl space-y-4">
+        <p className="text-[13px] text-slate-600">
+          O contrato está pronto para assinatura digital.
         </p>
+
+        {mySignerInfo && (
+          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm">
+            <h4 className="text-[14px] font-bold text-slate-800 mb-1">Sua Assinatura</h4>
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-[12px] text-slate-500 capitalize">Papel: {mySignerInfo.role}</span>
+              <span className={clsx(
+                "text-[11px] font-bold px-2 py-0.5 rounded",
+                mySignerInfo.status === "SIGNED" ? "bg-emerald-50 text-emerald-600" :
+                mySignerInfo.status === "REJECTED" ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-600"
+              )}>
+                {mySignerInfo.status === "SIGNED" ? "Assinado" : 
+                 mySignerInfo.status === "REJECTED" ? "Rejeitado" : "Pendente"}
+              </span>
+            </div>
+            
+            {mySignerInfo.status === "PENDING" && (
+              <button 
+                onClick={() => {
+                  if (mySignerInfo.signature_url) {
+                    window.open(mySignerInfo.signature_url, "_blank", "noopener,noreferrer");
+                  } else {
+                    toast.info("Link de assinatura ainda não disponível.");
+                  }
+                }}
+                className="w-full py-2.5 text-[13px] font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+              >
+                Assinar Documento
+              </button>
+            )}
+          </div>
+        )}
+
+        {otherSigners.length > 0 && (
+          <div>
+            <h4 className="text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">Outros Assinantes</h4>
+            <div className="space-y-2">
+              {otherSigners.map(s => (
+                <div key={s.id} className="flex items-center justify-between bg-white border border-slate-100 rounded-lg p-3">
+                  <div>
+                    <p className="text-[13px] font-bold text-slate-800">{s.name}</p>
+                    <p className="text-[11px] text-slate-500 capitalize">{s.role}</p>
+                  </div>
+                  {s.status === "SIGNED" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                  {s.status === "PENDING" && <Clock className="w-4 h-4 text-amber-500" />}
+                  {s.status === "REJECTED" && <XCircle className="w-4 h-4 text-red-500" />}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }

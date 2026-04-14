@@ -1,5 +1,8 @@
+import { useEffect, useState } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
+import { portalService } from "../services/portal.service";
+import { DealDTO } from "../services/deal.service";
 import {
   User,
   Settings,
@@ -37,6 +40,18 @@ interface MenuSection {
 export function PortalMenu() {
   const { user, logout } = usePortalAuth();
   const navigate = useNavigate();
+  const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await portalService.getDeals();
+        const list = Array.isArray(d) ? d : [];
+        const open = list.find((x) => x.status !== "CONVERTED" && x.status !== "CANCELLED") || list[0] || null;
+        setActiveDeal(open);
+      } catch {}
+    })();
+  }, []);
 
   const initials = user?.name
     ? user.name
@@ -62,7 +77,11 @@ export function PortalMenu() {
     {
       title: "MEU IMÓVEL",
       items: [
-        { label: "Dados do contrato", icon: FileText, onClick: () => navigate("/portal") },
+        { 
+          label: "Dados do contrato", 
+          icon: FileText, 
+          onClick: () => activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal") 
+        },
         { label: "Histórico de pagamentos", icon: CreditCard, onClick: () => navigate("/portal/finance") },
         { label: "Chamados abertos", icon: Wrench, onClick: () => navigate("/portal/chamados") },
         { label: "Reajuste e renovação", icon: RefreshCw, onClick: notReady },

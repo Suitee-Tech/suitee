@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
@@ -76,6 +76,18 @@ export function PortalDashboard() {
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -139,7 +151,7 @@ export function PortalDashboard() {
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       <Toaster position="top-center" richColors />
 
-      <header className="px-5 pt-8 pb-6 flex items-start justify-between">
+      <header className="px-5 pt-8 pb-6 flex items-start justify-between relative">
         <div>
           <h1 className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
             Olá {firstName},
@@ -148,9 +160,55 @@ export function PortalDashboard() {
             seu novo lar está quase pronto.
           </p>
         </div>
-        <button className="relative p-2 rounded-full mt-1">
-          <Bell className="w-6 h-6 text-slate-700" />
-        </button>
+        <div className="relative" ref={notificationsRef}>
+          <button 
+            onClick={() => setShowNotifications(!showNotifications)}
+            className="relative p-2 rounded-full mt-1 bg-white border border-slate-100 shadow-sm hover:bg-slate-50 transition-colors"
+          >
+            <Bell className="w-5 h-5 text-slate-700" />
+            {activeDeal.history && activeDeal.history.length > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 border-2 border-white rounded-full"></span>
+            )}
+          </button>
+
+          {showNotifications && (
+            <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-100 z-50 overflow-hidden">
+              <div className="p-3 border-b border-slate-100 bg-slate-50">
+                <h3 className="text-[13px] font-bold text-slate-800">Notificações</h3>
+              </div>
+              <div className="max-h-80 overflow-y-auto">
+                {!activeDeal.history || activeDeal.history.length === 0 ? (
+                  <div className="p-4 text-center">
+                    <p className="text-[13px] text-slate-500">Nenhuma notificação</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col">
+                    {[...activeDeal.history].reverse().map((h) => (
+                      <div key={h.id} className="p-3 border-b border-slate-50 hover:bg-slate-50 transition-colors last:border-0">
+                        <div className="flex items-start gap-2">
+                          <div className="mt-0.5 min-w-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          <div>
+                            <p className="text-[12px] text-slate-700 font-medium">
+                              Etapa: {STAGE_LABELS[h.status] || h.status}
+                            </p>
+                            {h.notes && (
+                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                                {h.notes}
+                              </p>
+                            )}
+                            <p className="text-[10px] text-slate-400 mt-1">
+                              {new Date(h.timestamp).toLocaleString("pt-BR")}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </header>
 
       <section className="px-5">
