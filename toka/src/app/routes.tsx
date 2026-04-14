@@ -27,10 +27,13 @@ import { Empresas } from "./pages/Empresas";
 import { Documents } from "./pages/Documents";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PortalProtectedRoute } from "./components/PortalProtectedRoute";
+import { PortalRoot } from "./components/portal/PortalRoot";
+import { PortalLayout } from "./components/portal/PortalLayout";
 import { ClientPortalLegacy } from "./pages/ClientPortalLegacy";
 import { PortalLogin } from "./pages/PortalLogin";
 import { PortalDashboard } from "./pages/PortalDashboard";
 import { PortalDealDetail } from "./pages/PortalDealDetail";
+import { PortalMenu } from "./pages/PortalMenu";
 import { ContractTemplates } from "./pages/ContractTemplates";
 import { FiscalReports } from "./pages/FiscalReports";
 import { ForgotPassword } from "./pages/ForgotPassword";
@@ -49,17 +52,29 @@ export const router = createBrowserRouter([
  { path: "/invite", Component: AcceptInvite },
  { path: "/company-selection", Component: CompanySelection },
   { path: "/onboarding", Component: Onboarding },
-  { path: "/portal/login", Component: PortalLogin },
   { path: "/portal/:token", Component: ClientPortalLegacy },
-  { 
-    path: "/portal", 
-    element: <PortalProtectedRoute><PortalDashboard /></PortalProtectedRoute>,
-    errorElement: routeError
-  },
-  { 
-    path: "/portal/deals/:id", 
-    element: <PortalProtectedRoute><PortalDealDetail /></PortalProtectedRoute>,
-    errorElement: routeError
+  {
+    // PortalRoot provides PortalAuthContext — isolated from admin AuthContext
+    Component: PortalRoot,
+    errorElement: routeError,
+    children: [
+      { path: "/portal/login", Component: PortalLogin },
+      {
+        element: <PortalProtectedRoute />,
+        children: [
+          {
+            Component: PortalLayout,
+            children: [
+              { path: "/portal", Component: PortalDashboard },
+              { path: "/portal/deals/:id", Component: PortalDealDetail },
+              { path: "/portal/menu", Component: PortalMenu },
+              { path: "/portal/buscar", Component: () => <div className="max-w-lg mx-auto px-5 pt-8"><h1 className="text-xl font-bold text-foreground">Buscar</h1><p className="text-sm text-muted-foreground mt-2">Em breve</p></div> },
+              { path: "/portal/mensagens", Component: () => <div className="max-w-lg mx-auto px-5 pt-8"><h1 className="text-xl font-bold text-foreground">Mensagens</h1><p className="text-sm text-muted-foreground mt-2">Em breve</p></div> },
+            ],
+          },
+        ],
+      },
+    ],
   },
   {
     element: <ProtectedRoute />,
