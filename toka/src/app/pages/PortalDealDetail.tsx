@@ -1,113 +1,20 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
-import { usePortalAuth } from "../context/PortalAuthContext";
-import { portalService } from "../services/portal.service";
-import {
-  DealDTO,
-  DealStatus,
-  DealHistory,
-  ChecklistItemDTO,
-} from "../services/deal.service";
-import {
-  CheckCircle2,
-  Circle,
-  ChevronDown,
-  ChevronUp,
-  Upload,
-  FileText,
-  XCircle,
-  Clock,
-} from "lucide-react";
+import { portalService, PortalPropertySummary } from "../services/portal.service";
+import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
+import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock } from "lucide-react";
 import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
+import { toGatewayUrl } from "../services/api";
 
-// ── Stage definitions ──
-
-interface StageDefinition {
-  key: string;
-  label: string;
-  matchStatus: DealStatus[];
-}
-
-const RENT_STAGES: StageDefinition[] = [
-  { key: "proposal_sent", label: "Proposta enviada", matchStatus: ["PROPOSAL"] },
-  { key: "proposal_accepted", label: "Proposta aceita", matchStatus: ["PROPOSAL"] },
-  { key: "credit_analysis", label: "Análise de crédito", matchStatus: ["ANALYSIS"] },
-  { key: "contract_signing", label: "Assinatura do contrato", matchStatus: ["CONTRACT"] },
-  { key: "inspection", label: "Vistoria de entrada", matchStatus: ["CONVERTED"] },
-  { key: "key_delivery", label: "Entrega das chaves", matchStatus: ["CONVERTED"] },
+const STAGES: Array<{ key: DealStatus; label: string }> = [
+  { key: "NEGOTIATION", label: "Em Negociação" },
+  { key: "PROPOSAL", label: "Proposta" },
+  { key: "ANALYSIS", label: "Análise" },
+  { key: "CONTRACT", label: "Contrato" },
+  { key: "CONVERTED", label: "Concluído" },
 ];
-
-const SALE_STAGES: StageDefinition[] = [
-  { key: "proposal_sent", label: "Proposta enviada", matchStatus: ["PROPOSAL"] },
-  { key: "proposal_accepted", label: "Proposta aceita", matchStatus: ["PROPOSAL"] },
-  { key: "doc_analysis", label: "Análise documental", matchStatus: ["ANALYSIS"] },
-  { key: "contract_signing", label: "Assinatura do contrato", matchStatus: ["CONTRACT"] },
-  { key: "registry", label: "Registro em cartório", matchStatus: ["CONVERTED"] },
-  { key: "key_delivery", label: "Entrega das chaves", matchStatus: ["CONVERTED"] },
-];
-
-function getCurrentStageIndex(status: DealStatus): number {
-  switch (status) {
-    case "NEGOTIATION": return -1;
-    case "PROPOSAL": return 1;
-    case "ANALYSIS": return 2;
-    case "CONTRACT": return 3;
-    case "CONVERTED": return 5;
-    case "CANCELLED": return -1;
-    default: return -1;
-  }
-}
-
-function getStageDate(
-  stageIndex: number,
-  status: DealStatus,
-  history: DealHistory[] | undefined,
-  createdAt: string
-): string | null {
-  if (!history || history.length === 0) {
-    if (stageIndex === 0) {
-      return formatDate(createdAt);
-    }
-    return null;
-  }
-
-  const statusMap: Record<number, DealStatus[]> = {
-    0: ["PROPOSAL"],
-    1: ["PROPOSAL"],
-    2: ["ANALYSIS"],
-    3: ["CONTRACT"],
-    4: ["CONVERTED"],
-    5: ["CONVERTED"],
-  };
-
-  const targets = statusMap[stageIndex];
-  if (!targets) return null;
-
-  const entry = history.find((h) => targets.includes(h.status));
-  return entry ? formatDate(entry.timestamp) : null;
-}
-
-function getStageSubtitle(
-  stageIndex: number,
-  currentIndex: number,
-  deal: DealDTO
-): string | null {
-  const date = getStageDate(stageIndex, deal.status, deal.history, deal.created_at);
-  if (date) return date;
-
-  if (stageIndex === currentIndex) {
-    if (stageIndex === 2) {
-      return deal.due_diligence?.status === "IN_PROGRESS"
-        ? "Em análise"
-        : "Aguardando envio";
-    }
-    if (stageIndex === 3) return "Aguardando sua assinatura";
-  }
-
-  return null;
-}
 
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr);
@@ -118,42 +25,55 @@ function formatDate(dateStr: string): string {
   return `${day} ${months[d.getMonth()]}, ${hours}h${mins}`;
 }
 
-function getCTA(status: DealStatus): { label: string; color: string } | null {
+function stageTimestamp(
+  stage: DealStatus,
+  history: DealHistory[] | undefined,
+  createdAt: string
+): string | null {
+  if (history && history.length > 0) {
+    const entry = [...history].reverse().find((h) => h.status === stage);
+    if (entry) return formatDate(entry.timestamp);
+  }
+  if (stage === "NEGOTIATION") return formatDate(createdAt);
+  return null;
+}
+
+function getCTA(status: DealStatus): { label: string; description: string } | null {
   switch (status) {
     case "CONTRACT":
-      return { label: "Assinar contrato", color: "bg-primary-600 hover:bg-primary-700" };
+      return { label: "Assinar contrato", description: "Assine o contrato digitalmente para avançar para a próxima etapa." };
     case "ANALYSIS":
-      return { label: "Enviar documentos", color: "bg-primary-600 hover:bg-primary-700" };
+      return { label: "Enviar documentos", description: "Envie os documentos solicitados para avançar na análise." };
     case "PROPOSAL":
-      return { label: "Acompanhar proposta", color: "bg-primary-600 hover:bg-primary-700" };
+      return { label: "Acompanhar proposta", description: "Acompanhe o andamento da proposta e envie contraproposta se necessário." };
     default:
       return null;
   }
 }
 
-// ── Component ──
-
 export function PortalDealDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = usePortalAuth();
 
   const [deal, setDeal] = useState<DealDTO | null>(null);
+  const [property, setProperty] = useState<PortalPropertySummary | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<"RENT" | "SALE">("RENT");
 
   useEffect(() => {
     if (!id) return;
+    setLoading(true);
     (async () => {
       try {
-        const data = (await portalService.getDealById(id)) as DealDTO;
-        setDeal(data);
-        setActiveTab(data.type === "SALE" ? "SALE" : "RENT");
-        if (data.checklist && Array.isArray(data.checklist)) {
-          setChecklist(data.checklist);
-        }
+        const [d, p, c] = await Promise.all([
+          portalService.getDealById(id) as Promise<DealDTO>,
+          portalService.getDealProperty(id),
+          portalService.getDealChecklist(id),
+        ]);
+        setDeal(d);
+        setProperty(p);
+        setChecklist(Array.isArray(c) ? c : []);
       } catch {
         toast.error("Não foi possível carregar o negócio.");
         navigate("/portal");
@@ -162,15 +82,6 @@ export function PortalDealDetail() {
       }
     })();
   }, [id, navigate]);
-
-  useEffect(() => {
-    if (!id) return;
-    portalService.getDealChecklist(id)
-      .then((items) => {
-        if (Array.isArray(items) && items.length > 0) setChecklist(items);
-      })
-      .catch(() => {});
-  }, [id]);
 
   const handleUpload = useCallback(
     async (itemId: string) => {
@@ -192,17 +103,12 @@ export function PortalDealDetail() {
     [id]
   );
 
-  // Fallback to mock data for presentation if API fails
-  const safeDeal = deal || { 
-    id: "mock", 
-    status: "CONTRACT", 
-    type: "RENT",
-    display_id: "12345",
-    property_id: "Rua das Flores, 142, Apto 32",
-    created_at: new Date().toISOString()
-  } as any;
+  const currentIdx = useMemo(() => {
+    if (!deal) return -1;
+    return STAGES.findIndex((s) => s.key === deal.status);
+  }, [deal]);
 
-  if (loading && !deal) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
@@ -210,36 +116,51 @@ export function PortalDealDetail() {
     );
   }
 
-  const stages = activeTab === "SALE" ? SALE_STAGES : RENT_STAGES;
-  const currentIdx = getCurrentStageIndex(safeDeal.status);
-  const cta = getCTA(safeDeal.status);
-  const displayName = "Rua das Flores, 142, Apto 32";
+  if (!deal) {
+    return null;
+  }
+
+  const displayTitle = property?.address || property?.title || "Minha transação";
+  const cityLine = property
+    ? `${property.neighborhood || ""}${property.neighborhood ? ", " : ""}${property.city || ""}${property.city ? ", " : ""}${property.state || ""}`
+    : "";
+  const cta = getCTA(deal.status);
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       <Toaster position="top-center" richColors />
 
-      {/* Header */}
       <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4">
-        <h1 className="text-[24px] font-bold text-slate-800 leading-tight tracking-tight">Minha transação</h1>
-        <p className="text-[15px] text-slate-500 mt-1">{displayName}</p>
+        <div className="flex items-center gap-3 mb-3">
+          <button
+            onClick={() => navigate("/portal")}
+            className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 transition-colors hover:bg-slate-200"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-[24px] font-bold text-slate-800 leading-tight tracking-tight truncate">Minha transação</h1>
+            <p className="text-[15px] text-slate-500 mt-0.5 truncate">{displayTitle}</p>
+          </div>
+        </div>
       </header>
 
-      {/* Property card */}
       <section className="px-5 mt-2">
         <div className="flex items-center gap-4 bg-white rounded-[20px] border border-slate-100 p-4 shadow-sm">
           <div className="w-16 h-16 rounded-2xl bg-slate-200 flex items-center justify-center flex-shrink-0 overflow-hidden">
-            <img 
-              src="https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&q=80&w=200" 
-              alt="Property" 
-              className="w-full h-full object-cover"
-            />
+            {property?.image_url ? (
+              <img
+                src={toGatewayUrl(property.image_url)}
+                alt={property.title || "Imóvel"}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
+            )}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[15px] font-bold text-slate-800 truncate">{displayName}</p>
-            <p className="text-[13px] text-slate-500 mt-0.5">
-              Vila Madalena, SP
-            </p>
+            <p className="text-[15px] font-bold text-slate-800 truncate">{displayTitle}</p>
+            {cityLine && <p className="text-[13px] text-slate-500 mt-0.5 truncate">{cityLine}</p>}
             <div className="flex items-center gap-1.5 mt-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <span className="text-[12px] text-slate-500 font-medium">Em andamento</span>
@@ -248,58 +169,18 @@ export function PortalDealDetail() {
         </div>
       </section>
 
-      {/* Type tabs */}
-      <div className="flex items-center justify-center gap-2 mt-6 px-5">
-        <div className="flex p-1 bg-white border border-slate-100 rounded-full shadow-sm">
-          <button
-            onClick={() => setActiveTab("RENT")}
-            className={clsx(
-              "px-6 py-2 rounded-full text-sm font-semibold transition-all",
-              activeTab === "RENT"
-                ? "bg-slate-800 text-white shadow-sm"
-                : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            Locação
-          </button>
-          <button
-            onClick={() => setActiveTab("SALE")}
-            className={clsx(
-              "px-6 py-2 rounded-full text-sm font-semibold transition-all",
-              activeTab === "SALE"
-                ? "bg-slate-800 text-white shadow-sm"
-                : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            Compra
-          </button>
-        </div>
-      </div>
-
-      {/* Timeline */}
       <section className="px-5 mt-8">
         <div className="relative">
-          {stages.map((stage, i) => {
-            const isCompleted = i < currentIdx;
+          {STAGES.map((stage, i) => {
+            const isCompleted = currentIdx >= 0 && i < currentIdx;
             const isCurrent = i === currentIdx;
-            const isFuture = i > currentIdx;
+            const isFuture = currentIdx >= 0 && i > currentIdx;
             const isExpanded = expandedStage === i;
-            
-            // Mock dates for presentation
-            const mockDates = [
-              "12 Mar, 14h32",
-              "13 Mar, 09h15",
-              "Aprovado em 24h",
-              "Aguardando sua assinatura",
-              "Agendada para 20 Mar",
-              "Previsto: 21 Mar"
-            ];
-            const subtitle = mockDates[i];
+            const subtitle = stageTimestamp(stage.key, deal.history, deal.created_at);
 
             return (
               <div key={stage.key} className="relative flex gap-5">
-                {/* Vertical line */}
-                {i < stages.length - 1 && (
+                {i < STAGES.length - 1 && (
                   <div
                     className={clsx(
                       "absolute left-[11px] top-8 w-px bottom-[-8px]",
@@ -308,7 +189,6 @@ export function PortalDealDetail() {
                   />
                 )}
 
-                {/* Icon */}
                 <div className="relative z-10 flex-shrink-0 mt-1 bg-[#fafafa] py-1">
                   {isCompleted ? (
                     <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center">
@@ -323,7 +203,6 @@ export function PortalDealDetail() {
                   )}
                 </div>
 
-                {/* Content */}
                 <div className={clsx("flex-1 pb-8", isFuture && "opacity-50")}>
                   <button
                     onClick={() => setExpandedStage(isExpanded ? null : i)}
@@ -342,17 +221,18 @@ export function PortalDealDetail() {
                         <p className="text-[13px] text-slate-500 mt-1 font-medium">{subtitle}</p>
                       )}
                     </div>
-                    <ChevronDown className={clsx(
-                      "w-4 h-4 text-slate-300 transition-transform duration-200",
-                      isExpanded && "rotate-180"
-                    )} />
+                    <ChevronDown
+                      className={clsx(
+                        "w-4 h-4 text-slate-300 transition-transform duration-200",
+                        isExpanded && "rotate-180"
+                      )}
+                    />
                   </button>
 
-                  {/* Expanded content */}
                   {isExpanded && (
                     <ExpandedStageContent
-                      stageIndex={i}
-                      deal={safeDeal}
+                      stageKey={stage.key}
+                      deal={deal}
                       checklist={checklist}
                       onUpload={handleUpload}
                     />
@@ -364,19 +244,12 @@ export function PortalDealDetail() {
         </div>
       </section>
 
-      {/* CTA box */}
       {cta && (
         <section className="px-5 mt-2 mb-6">
           <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm">
             <p className="text-[15px] font-bold text-slate-800 mb-1.5">O que fazer agora</p>
-            <p className="text-[13px] text-slate-500 mb-5 leading-relaxed">
-              {safeDeal.status === "CONTRACT"
-                ? "Assine o contrato digitalmente para avançar para a próxima etapa."
-                : safeDeal.status === "ANALYSIS"
-                  ? "Envie os documentos solicitados para avançar na análise."
-                  : "Acompanhe o andamento da sua proposta."}
-            </p>
-            <button className={clsx("w-full py-3.5 text-white font-bold rounded-xl text-[15px] transition-colors", "bg-emerald-500 hover:bg-emerald-600")}>
+            <p className="text-[13px] text-slate-500 mb-5 leading-relaxed">{cta.description}</p>
+            <button className="w-full py-3.5 text-white font-bold rounded-xl text-[15px] transition-colors bg-emerald-500 hover:bg-emerald-600">
               {cta.label}
             </button>
           </div>
@@ -391,30 +264,29 @@ export function PortalDealDetail() {
 // ── Expanded stage content ──
 
 function ExpandedStageContent({
-  stageIndex,
+  stageKey,
   deal,
   checklist,
   onUpload,
 }: {
-  stageIndex: number;
+  stageKey: DealStatus;
   deal: DealDTO;
   checklist: ChecklistItemDTO[];
   onUpload: (id: string) => void;
 }) {
-  // Show relevant checklist items for analysis/document stages
-  if (stageIndex === 2) {
+  if (stageKey === "ANALYSIS") {
     const relevantItems = checklist.filter(
-      (c) => c.category === "financeiro" || c.category === "pessoal"
+      (c) => c.category === "financeiro" || c.category === "pessoal" || c.category === "imovel" || c.category === "juridico" || c.category === "outros"
     );
     if (relevantItems.length === 0) {
       return (
-        <div className="mt-3 p-3 bg-muted rounded-xl">
-          <p className="text-xs text-muted-foreground">
+        <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
+          <p className="text-[13px] text-slate-500">
             {deal.due_diligence?.status === "APPROVED"
               ? "Análise aprovada com sucesso."
               : deal.due_diligence?.score_serasa
                 ? `Score Serasa: ${deal.due_diligence.score_serasa}`
-                : "Aguardando início da análise."}
+                : "Aguardando documentos para iniciar a análise."}
           </p>
         </div>
       );
@@ -428,11 +300,10 @@ function ExpandedStageContent({
     );
   }
 
-  // Contract signing stage
-  if (stageIndex === 3) {
+  if (stageKey === "CONTRACT") {
     return (
-      <div className="mt-3 p-3 bg-muted rounded-xl">
-        <p className="text-xs text-muted-foreground">
+      <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
+        <p className="text-[13px] text-slate-500">
           {deal.status === "CONTRACT" || deal.status === "CONVERTED"
             ? "Contrato pronto para assinatura digital."
             : "O contrato será gerado após a aprovação da análise."}
@@ -441,21 +312,11 @@ function ExpandedStageContent({
     );
   }
 
-  // Generic stage info
-  const historyEntry = deal.history?.find((h) => {
-    const map: Record<number, DealStatus[]> = {
-      0: ["PROPOSAL"],
-      1: ["PROPOSAL"],
-      4: ["CONVERTED"],
-      5: ["CONVERTED"],
-    };
-    return map[stageIndex]?.includes(h.status);
-  });
-
+  const historyEntry = deal.history?.slice().reverse().find((h) => h.status === stageKey);
   if (historyEntry?.notes) {
     return (
-      <div className="mt-3 p-3 bg-muted rounded-xl">
-        <p className="text-xs text-muted-foreground">{historyEntry.notes}</p>
+      <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
+        <p className="text-[13px] text-slate-500">{historyEntry.notes}</p>
       </div>
     );
   }
@@ -475,10 +336,10 @@ function ChecklistRow({
   return (
     <div className="flex items-center justify-between bg-card border border-border rounded-xl p-3">
       <div className="flex items-center gap-2.5 min-w-0">
-        {item.status === "APPROVED" && <CheckCircle2 className="w-4 h-4 text-primary-600 flex-shrink-0" />}
+        {item.status === "APPROVED" && <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />}
         {item.status === "UPLOADED" && <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />}
-        {item.status === "PENDING" && <FileText className="w-4 h-4 text-muted-foreground flex-shrink-0" />}
-        {item.status === "REJECTED" && <XCircle className="w-4 h-4 text-destructive flex-shrink-0" />}
+        {item.status === "PENDING" && <FileText className="w-4 h-4 text-slate-400 flex-shrink-0" />}
+        {item.status === "REJECTED" && <XCircle className="w-4 h-4 text-red-500 flex-shrink-0" />}
         <div className="min-w-0">
           <p className="text-xs font-medium text-foreground truncate">{item.name}</p>
           <p className="text-[10px] text-muted-foreground">
@@ -489,7 +350,7 @@ function ChecklistRow({
       {(item.status === "PENDING" || item.status === "REJECTED") && (
         <button
           onClick={() => onUpload(item.id)}
-          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg"
+          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 rounded-lg"
         >
           <Upload className="w-3 h-3" />
           Enviar

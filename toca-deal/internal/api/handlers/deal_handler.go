@@ -959,6 +959,38 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 	response.Success(c, "Deal retrieved successfully", foundDeal)
 }
 
+func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
+	id := c.Param("id")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	p, err := h.service.GetMyDealProperty(c.Request.Context(), email, id)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Property retrieved successfully", p)
+}
+
+func (h *DealHandler) GetMyDealRecommendations(c *gin.Context) {
+	id := c.Param("id")
+	email, err := context.GetEmail(c.Request.Context())
+	if err != nil || email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	props, err := h.service.GetMyDealRecommendations(c.Request.Context(), email, id, 10)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Recommendations retrieved successfully", props)
+}
+
 // GetMyDealChecklist godoc
 // @Summary      Get my deal checklist
 // @Description  Get the document checklist for a deal where the current user is a signer
