@@ -594,6 +594,75 @@ func (s *DealService) Delete(ctx context.Context, tenantID, id string) error {
 	return nil
 }
 
+func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			d.Proposals[i].Status = deal.ProposalStatusAccepted
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return nil, errors.New("proposal not found")
+	}
+
+	d.AddHistory(d.Status, email, "Proposal accepted by client")
+	
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	return d, nil
+}
+
+func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID, reason string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			d.Proposals[i].Status = deal.ProposalStatusRejected
+			if reason != "" {
+				d.Proposals[i].Notes = reason
+			}
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return nil, errors.New("proposal not found")
+	}
+
+	d.AddHistory(d.Status, email, "Proposal rejected by client")
+	
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	return d, nil
+}
+
 func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
 	d, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
