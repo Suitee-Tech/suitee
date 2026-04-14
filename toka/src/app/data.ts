@@ -172,6 +172,7 @@ export interface DocumentChecklistItem {
  uploadedAt?: string;
  reviewedAt?: string;
  ocrValidated?: boolean;
+ fileUrl?: string;
  solicited?: boolean;
  solicitedAt?: string;
 }
