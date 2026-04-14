@@ -235,7 +235,14 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 	return pair, err
 }
 
-func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) (*auth.TokenPair, error) {
+// RefreshToken generates a new token pair from a valid refresh token.
+// isPortal specifies if the request is coming from the portal endpoint.
+func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, isPortal ...bool) (*auth.TokenPair, error) {
+	portal := false
+	if len(isPortal) > 0 {
+		portal = isPortal[0]
+	}
+
 	token, err := jwt.ParseWithClaims(refreshTokenStr, &auth.Claims{}, func(token *jwt.Token) (interface{}, error) {
 		return []byte(s.config.JWT.Secret), nil
 	})
@@ -251,6 +258,14 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 	// Reject access tokens being used as refresh tokens
 	if claims.TokenType == auth.TokenTypeAccess {
 		return nil, errors.New("access token cannot be used as refresh token")
+	}
+
+	// Strict separation: admin refresh endpoint cannot refresh portal tokens, and vice versa.
+	if portal && claims.FunctionalRole != "cliente" {
+		return nil, errors.New("portal refresh endpoint can only refresh portal tokens")
+	}
+	if !portal && claims.FunctionalRole == "cliente" {
+		return nil, errors.New("admin refresh endpoint cannot refresh portal tokens")
 	}
 
 	jti := claims.ID // RegisteredClaims.ID = JTI

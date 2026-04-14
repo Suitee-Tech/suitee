@@ -276,7 +276,7 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken)
+	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, false)
 	if err != nil {
 		h.clearRefreshTokenCookie(c, false)
 		response.Unauthorized(c, err.Error())
@@ -294,7 +294,7 @@ func (h *AuthHandler) PortalRefreshToken(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken)
+	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, true)
 	if err != nil {
 		h.clearRefreshTokenCookie(c, true)
 		response.Unauthorized(c, err.Error())
