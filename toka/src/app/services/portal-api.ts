@@ -53,14 +53,14 @@ portalApi.interceptors.response.use(
       error.response?.status === 401 &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/auth/otp/') &&
-      !originalRequest.url?.includes('/auth/refresh')
+      !originalRequest.url?.includes('/auth/portal/refresh')
     ) {
       originalRequest._retry = true;
 
       try {
         if (!portalRefreshPromise) {
           portalRefreshPromise = axios
-            .post(`${API_URL}/auth/refresh`, {}, { withCredentials: true })
+            .post(`${API_URL}/auth/portal/refresh`, {}, { withCredentials: true })
             .then((response) => {
               const data = response.data.data || response.data;
               const newToken = data.access_token;
