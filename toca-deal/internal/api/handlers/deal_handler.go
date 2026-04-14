@@ -5,6 +5,8 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -1197,6 +1199,21 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 		return
 	}
 
+	// Workaround for local storage: serve the file directly to avoid Nginx/volume issues
+	if strings.Contains(url, "/uploads/") {
+		parts := strings.Split(url, "/uploads/")
+		if len(parts) == 2 {
+			localPath := filepath.Join(os.Getenv("STORAGE_DIR"), parts[1])
+			if os.Getenv("STORAGE_DIR") == "" {
+				localPath = filepath.Join("/uploads", parts[1])
+			}
+			if _, err := os.Stat(localPath); err == nil {
+				c.File(localPath)
+				return
+			}
+		}
+	}
+
 	c.Redirect(http.StatusFound, url)
 }
 
@@ -1221,6 +1238,21 @@ func (h *DealHandler) DownloadChecklistItem(c *gin.Context) {
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
+	}
+
+	// Workaround for local storage: serve the file directly to avoid Nginx/volume issues
+	if strings.Contains(url, "/uploads/") {
+		parts := strings.Split(url, "/uploads/")
+		if len(parts) == 2 {
+			localPath := filepath.Join(os.Getenv("STORAGE_DIR"), parts[1])
+			if os.Getenv("STORAGE_DIR") == "" {
+				localPath = filepath.Join("/uploads", parts[1])
+			}
+			if _, err := os.Stat(localPath); err == nil {
+				c.File(localPath)
+				return
+			}
+		}
 	}
 
 	c.Redirect(http.StatusFound, url)
