@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
-import { portalService, PortalPropertySummary } from "../services/portal.service";
+import { portalService, PortalAppointment, PortalPropertySummary } from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
 import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock } from "lucide-react";
 import { clsx } from "clsx";
@@ -58,7 +58,7 @@ export function PortalDealDetail() {
   const [deal, setDeal] = useState<DealDTO | null>(null);
   const [property, setProperty] = useState<PortalPropertySummary | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
-  const [appointments, setAppointments] = useState<any[]>([]);
+  const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
 
@@ -87,24 +87,44 @@ export function PortalDealDetail() {
   }, [id, navigate]);
 
   const handleUpload = useCallback(
-    async (itemId: string) => {
+    async (itemId: string, file: File) => {
       if (!id) return;
       try {
-        await portalService.uploadChecklistItem(id, itemId);
+        await portalService.uploadChecklistItem(id, itemId, file);
         toast.success("Documento enviado com sucesso!");
-        setChecklist((prev) =>
-          prev.map((item) =>
-            item.id === itemId
-              ? { ...item, status: "UPLOADED" as const, uploaded_at: new Date().toISOString() }
-              : item
-          )
-        );
+        const c = await portalService.getDealChecklist(id);
+        setChecklist(Array.isArray(c) ? c : []);
       } catch {
         toast.error("Erro ao enviar documento.");
       }
     },
     [id]
   );
+
+  const handleCreateAppointment = useCallback(async () => {
+    if (!id) return;
+    const date = window.prompt("Qual data para a visita? (AAAA-MM-DD)");
+    if (!date) return;
+    const time = window.prompt("Qual horário de início? (HH:MM)");
+    if (!time) return;
+    const endTime = window.prompt("Qual horário de término? (HH:MM)");
+    if (!endTime) return;
+
+    try {
+      await portalService.createDealAppointment(id, {
+        title: "Visita",
+        type: "Visita",
+        date,
+        time,
+        end_time: endTime,
+      });
+      toast.success("Visita solicitada!");
+      const a = await portalService.getDealAppointments(id);
+      setAppointments(Array.isArray(a) ? a : []);
+    } catch {
+      toast.error("Não foi possível agendar a visita.");
+    }
+  }, [id]);
 
   const currentIdx = useMemo(() => {
     if (!deal) return -1;
@@ -239,6 +259,7 @@ export function PortalDealDetail() {
                       checklist={checklist}
                       appointments={appointments}
                       onUpload={handleUpload}
+                      onCreateAppointment={handleCreateAppointment}
                     />
                   )}
                 </div>
@@ -273,12 +294,14 @@ function ExpandedStageContent({
   checklist,
   appointments,
   onUpload,
+  onCreateAppointment,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
   checklist: ChecklistItemDTO[];
-  appointments: any[];
-  onUpload: (id: string) => void;
+  appointments: PortalAppointment[];
+  onUpload: (id: string, file: File) => void;
+  onCreateAppointment: () => void;
 }) {
   if (stageKey === "NEGOTIATION") {
     return (
@@ -286,6 +309,12 @@ function ExpandedStageContent({
         <p className="text-[13px] text-slate-600 mb-3">
           Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.
         </p>
+        <button
+          onClick={onCreateAppointment}
+          className="w-full mb-3 h-10 rounded-xl bg-emerald-500 text-white font-semibold text-sm"
+        >
+          Agendar visita
+        </button>
         {appointments && appointments.length > 0 ? (
           <div className="space-y-2">
             {appointments.map((appt) => (
@@ -294,9 +323,9 @@ function ExpandedStageContent({
                   <Clock className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-[14px] font-bold text-slate-800">Visita Agendada</p>
+                  <p className="text-[14px] font-bold text-slate-800">{appt.title || "Visita Agendada"}</p>
                   <p className="text-[12px] text-slate-500">
-                    {formatDate(appt.start_date)} - {appt.status === "CONFIRMED" ? "Confirmada" : "Pendente"}
+                    {appt.date} · {appt.time} — {appt.status}
                   </p>
                 </div>
               </div>
@@ -420,8 +449,10 @@ function ChecklistRow({
   onUpload,
 }: {
   item: ChecklistItemDTO;
-  onUpload: (id: string) => void;
+  onUpload: (id: string, file: File) => void;
 }) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
   return (
     <div className="flex items-center justify-between bg-card border border-border rounded-xl p-3">
       <div className="flex items-center gap-2.5 min-w-0">
@@ -436,15 +467,40 @@ function ChecklistRow({
           </p>
         </div>
       </div>
-      {(item.status === "PENDING" || item.status === "REJECTED") && (
-        <button
-          onClick={() => onUpload(item.id)}
-          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 rounded-lg"
-        >
-          <Upload className="w-3 h-3" />
-          Enviar
-        </button>
-      )}
+      <div className="flex items-center gap-3">
+        {item.status === "UPLOADED" && item.file_url && (
+          <a
+            href={toGatewayUrl(item.file_url)}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] font-bold text-slate-600 hover:text-slate-800"
+          >
+            Ver arquivo
+          </a>
+        )}
+        {(item.status === "PENDING" || item.status === "REJECTED") && (
+          <>
+            <input
+              ref={inputRef}
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                onUpload(item.id, f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              onClick={() => inputRef.current?.click()}
+              className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 rounded-lg"
+            >
+              <Upload className="w-3 h-3" />
+              Enviar
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

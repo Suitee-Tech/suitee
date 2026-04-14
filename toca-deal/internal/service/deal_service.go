@@ -9,15 +9,21 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
 	
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type DealService struct {
@@ -26,15 +32,17 @@ type DealService struct {
 	leadRepo     *mongodb.LeadRepository
 	eventBus     events.EventBus
 	mongoClient  *mongo.Client
+	storage      storage.Service
 }
 
-func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus, mongoClient *mongo.Client) *DealService {
+func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus, mongoClient *mongo.Client, storageService storage.Service) *DealService {
 	return &DealService{
 		repo:         repo,
 		propertyRepo: propertyRepo,
 		leadRepo:     leadRepo,
 		eventBus:     eventBus,
 		mongoClient:  mongoClient,
+		storage:      storageService,
 	}
 }
 
@@ -79,8 +87,12 @@ func (s *DealService) ListBySignerEmail(ctx context.Context, email string) ([]*d
 	return s.repo.FindBySignerEmail(ctx, email)
 }
 
-func (s *DealService) GetMyDealProperty(ctx context.Context, email, dealID string) (*portal.PropertySummary, error) {
-	deals, err := s.repo.FindBySignerEmail(ctx, email)
+func (s *DealService) ListBySignerIdentity(ctx context.Context, accountID, email string) ([]*deal.Deal, error) {
+	return s.repo.FindBySignerIdentity(ctx, accountID, email)
+}
+
+func (s *DealService) findMyDeal(ctx context.Context, accountID, email, dealID string) (*deal.Deal, error) {
+	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +105,14 @@ func (s *DealService) GetMyDealProperty(ctx context.Context, email, dealID strin
 	}
 	if found == nil {
 		return nil, errors.New("deal not found or access denied")
+	}
+	return found, nil
+}
+
+func (s *DealService) GetMyDealProperty(ctx context.Context, accountID, email, dealID string) (*portal.PropertySummary, error) {
+	found, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
 	}
 	if s.propertyRepo == nil {
 		return nil, errors.New("property repository not configured")
@@ -100,20 +120,10 @@ func (s *DealService) GetMyDealProperty(ctx context.Context, email, dealID strin
 	return s.propertyRepo.GetSummaryByID(ctx, found.TenantID, found.PropertyID, found.Type)
 }
 
-func (s *DealService) GetMyDealRecommendations(ctx context.Context, email, dealID string, limit int64) ([]*portal.PropertySummary, error) {
-	deals, err := s.repo.FindBySignerEmail(ctx, email)
+func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, email, dealID string, limit int64) ([]*portal.PropertySummary, error) {
+	found, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
-	}
-	var found *deal.Deal
-	for _, d := range deals {
-		if d.ID == dealID {
-			found = d
-			break
-		}
-	}
-	if found == nil {
-		return nil, errors.New("deal not found or access denied")
 	}
 	if s.propertyRepo == nil {
 		return nil, errors.New("property repository not configured")
@@ -136,28 +146,25 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, email, dealI
 	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
 }
 
-func (s *DealService) GetMyDealAppointments(ctx context.Context, email, dealID string) ([]bson.M, error) {
-	// Verify user is a signer in this deal
-	d, err := s.GetMyDealProperty(ctx, email, dealID)
-	if err != nil || d == nil {
-		return nil, errors.New("deal not found or access denied")
-	}
+type appointmentDoc struct {
+	ID          string    `bson:"_id"`
+	TenantID    string    `bson:"tenant_id"`
+	Title       string    `bson:"title"`
+	Date        string    `bson:"date"`
+	Time        string    `bson:"time"`
+	EndTime     string    `bson:"end_time"`
+	Type        string    `bson:"type"`
+	Status      string    `bson:"status"`
+	Description string    `bson:"description,omitempty"`
+	Property    string    `bson:"property"`
+	PropertyID  string    `bson:"property_id,omitempty"`
+	CreatedAt   time.Time `bson:"created_at"`
+}
 
-	deals, err := s.repo.FindBySignerEmail(ctx, email)
+func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, email, dealID string) ([]*portal.Appointment, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
-	}
-
-	var foundDeal *deal.Deal
-	for _, deal := range deals {
-		if deal.ID == dealID {
-			foundDeal = deal
-			break
-		}
-	}
-
-	if foundDeal == nil {
-		return nil, errors.New("deal not found or access denied")
 	}
 
 	// Query calendar database
@@ -179,34 +186,46 @@ func (s *DealService) GetMyDealAppointments(ctx context.Context, email, dealID s
 	}
 	defer cursor.Close(ctx)
 
-	var results []bson.M
-	if err := cursor.All(ctx, &results); err != nil {
+	var docs []*appointmentDoc
+	if err := cursor.All(ctx, &docs); err != nil {
 		return nil, err
 	}
 	
-	if results == nil {
-		results = []bson.M{}
+	results := make([]*portal.Appointment, 0, len(docs))
+	for _, d := range docs {
+		results = append(results, &portal.Appointment{
+			ID:          d.ID,
+			Title:       d.Title,
+			Date:        d.Date,
+			Time:        d.Time,
+			EndTime:     d.EndTime,
+			Type:        d.Type,
+			Status:      d.Status,
+			Description: d.Description,
+			Property:    d.Property,
+			CreatedAt:   d.CreatedAt,
+		})
 	}
 
 	return results, nil
 }
 
-func (s *DealService) GetMyDealCharges(ctx context.Context, email, dealID string) ([]bson.M, error) {
-	deals, err := s.repo.FindBySignerEmail(ctx, email)
+type chargeDoc struct {
+	ID             string     `bson:"_id"`
+	Description    string     `bson:"description"`
+	ReferenceMonth string     `bson:"reference_month"`
+	Amount         int64      `bson:"amount"`
+	TotalAmount    int64      `bson:"total_amount"`
+	DueDate        time.Time  `bson:"due_date"`
+	Status         string     `bson:"status"`
+	PaymentURL     string     `bson:"payment_url,omitempty"`
+	PaidAt         *time.Time `bson:"paid_at,omitempty"`
+}
+
+func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*portal.Charge, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
-	}
-
-	var foundDeal *deal.Deal
-	for _, deal := range deals {
-		if deal.ID == dealID {
-			foundDeal = deal
-			break
-		}
-	}
-
-	if foundDeal == nil {
-		return nil, errors.New("deal not found or access denied")
 	}
 
 	// Query financial database
@@ -228,16 +247,293 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, email, dealID string
 	}
 	defer cursor.Close(ctx)
 
-	var results []bson.M
-	if err := cursor.All(ctx, &results); err != nil {
+	var docs []*chargeDoc
+	if err := cursor.All(ctx, &docs); err != nil {
 		return nil, err
 	}
 	
-	if results == nil {
-		results = []bson.M{}
+	results := make([]*portal.Charge, 0, len(docs))
+	for _, d := range docs {
+		results = append(results, &portal.Charge{
+			ID:             d.ID,
+			Description:    d.Description,
+			ReferenceMonth: d.ReferenceMonth,
+			DueDate:        d.DueDate,
+			Amount:         float64(d.Amount) / 100.0,
+			TotalAmount:    float64(d.TotalAmount) / 100.0,
+			Status:         d.Status,
+			PaymentURL:     d.PaymentURL,
+			PaidAt:         d.PaidAt,
+		})
 	}
 
 	return results, nil
+}
+
+func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, email, dealID string, params mongodb.SearchParams) ([]*portal.PropertySummary, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+
+	if params.Limit <= 0 {
+		params.Limit = 20
+	}
+
+	return s.propertyRepo.Search(ctx, foundDeal.TenantID, foundDeal.Type, params)
+}
+
+type maintenanceTicketDoc struct {
+	ID            string     `bson:"_id"`
+	TenantID      string     `bson:"tenant_id"`
+	Type          string     `bson:"type"`
+	Category      string     `bson:"category"`
+	PropertyID    string     `bson:"property_id"`
+	PropertyTitle string     `bson:"property_title"`
+	Requester     string     `bson:"requester"`
+	Status        string     `bson:"status"`
+	Priority      string     `bson:"priority"`
+	Description   string     `bson:"description"`
+	CompletedAt   *time.Time `bson:"completed_at,omitempty"`
+	CreatedAt     time.Time  `bson:"created_at"`
+}
+
+func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID, email, dealID string) ([]*portal.MaintenanceTicket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	coll := s.mongoClient.Database("toca_ops").Collection("maintenance_tickets")
+	filter := bson.M{
+		"tenant_id":   foundDeal.TenantID,
+		"property_id": foundDeal.PropertyID,
+	}
+	opts := options.Find().SetSort(bson.M{"created_at": -1})
+
+	cursor, err := coll.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var docs []*maintenanceTicketDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+
+	results := make([]*portal.MaintenanceTicket, 0, len(docs))
+	for _, d := range docs {
+		results = append(results, &portal.MaintenanceTicket{
+			ID:            d.ID,
+			Type:          d.Type,
+			Category:      d.Category,
+			Status:        d.Status,
+			Priority:      d.Priority,
+			Description:   d.Description,
+			PropertyTitle: d.PropertyTitle,
+			CreatedAt:     d.CreatedAt,
+			CompletedAt:   d.CompletedAt,
+		})
+	}
+	return results, nil
+}
+
+func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateMaintenanceTicketRequest) (*portal.MaintenanceTicket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(req.Description) == "" {
+		return nil, errors.New("description is required")
+	}
+
+	now := time.Now()
+	doc := &maintenanceTicketDoc{
+		ID:            uuid.New().String(),
+		TenantID:      foundDeal.TenantID,
+		Type:          strings.TrimSpace(req.Type),
+		Category:      strings.TrimSpace(req.Category),
+		PropertyID:    foundDeal.PropertyID,
+		PropertyTitle: "",
+		Requester:     email,
+		Status:        "Em Análise",
+		Priority:      strings.TrimSpace(req.Priority),
+		Description:   strings.TrimSpace(req.Description),
+		CreatedAt:     now,
+	}
+
+	if doc.Type == "" {
+		doc.Type = "Manutenção"
+	}
+	if doc.Category == "" {
+		doc.Category = "Geral"
+	}
+	if doc.Priority == "" {
+		doc.Priority = "Media"
+	}
+	if strings.TrimSpace(name) != "" {
+		doc.Requester = strings.TrimSpace(name)
+	}
+
+	coll := s.mongoClient.Database("toca_ops").Collection("maintenance_tickets")
+	if _, err := coll.InsertOne(ctx, doc); err != nil {
+		return nil, err
+	}
+
+	return &portal.MaintenanceTicket{
+		ID:            doc.ID,
+		Type:          doc.Type,
+		Category:      doc.Category,
+		Status:        doc.Status,
+		Priority:      doc.Priority,
+		Description:   doc.Description,
+		PropertyTitle: doc.PropertyTitle,
+		CreatedAt:     doc.CreatedAt,
+	}, nil
+}
+
+func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, email, name, dealID string, req portal.CreateAppointmentRequest) (*portal.Appointment, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
+		return nil, errors.New("date, time and end_time are required")
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = "Visita"
+	}
+	apptType := strings.TrimSpace(req.Type)
+	if apptType == "" {
+		apptType = "Visita"
+	}
+
+	displayID := ""
+	seqName := "appointment"
+	if foundDeal.TenantID != "" {
+		seqName = foundDeal.TenantID + "_appointment"
+	}
+	if s.mongoClient != nil {
+		if seq, err := database.NextSequence(ctx, s.mongoClient.Database("toca_calendar"), seqName); err == nil {
+			displayID = fmt.Sprintf("APT-%04d", seq)
+		}
+	}
+
+	now := time.Now()
+	clientName := strings.TrimSpace(name)
+	if clientName == "" {
+		clientName = email
+	}
+
+	doc := bson.M{
+		"_id":         uuid.New().String(),
+		"display_id":  displayID,
+		"tenant_id":   foundDeal.TenantID,
+		"title":       title,
+		"date":        strings.TrimSpace(req.Date),
+		"time":        strings.TrimSpace(req.Time),
+		"end_time":    strings.TrimSpace(req.EndTime),
+		"type":        apptType,
+		"priority":    "Media",
+		"client":      clientName,
+		"property":    "",
+		"property_id": foundDeal.PropertyID,
+		"agent":       "Portal",
+		"status":      "Agendado",
+		"description": strings.TrimSpace(req.Description),
+		"created_at":  now,
+		"updated_at":  now,
+	}
+
+	coll := s.mongoClient.Database("toca_calendar").Collection("appointments")
+	if _, err := coll.InsertOne(ctx, doc); err != nil {
+		return nil, err
+	}
+
+	return &portal.Appointment{
+		ID:          doc["_id"].(string),
+		Title:       title,
+		Date:        doc["date"].(string),
+		Time:        doc["time"].(string),
+		EndTime:     doc["end_time"].(string),
+		Type:        apptType,
+		Status:      "Agendado",
+		Description: strings.TrimSpace(req.Description),
+		CreatedAt:   now,
+	}, nil
+}
+
+func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, email, name, dealID, itemID, filename, contentType string, size int64, content io.Reader) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	uploadedBy := strings.TrimSpace(name)
+	if uploadedBy == "" {
+		uploadedBy = email
+	}
+
+	fileURL := ""
+	if content != nil {
+		if s.storage == nil {
+			return nil, errors.New("storage service not configured")
+		}
+		ext := filepath.Ext(filename)
+		base := strings.TrimSuffix(filename, ext)
+		base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
+		if base == "" {
+			base = "document"
+		}
+		storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
+		url, err := s.storage.Upload(ctx, "toca-documents", storageKey, contentType, content)
+		if err != nil {
+			return nil, err
+		}
+		fileURL = url
+	}
+
+	now := time.Now()
+	found := false
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			d.Checklist[i].Status = deal.ChecklistUploaded
+			d.Checklist[i].RejectionReason = ""
+			d.Checklist[i].UploadedAt = &now
+			if fileURL != "" {
+				d.Checklist[i].FileURL = fileURL
+				d.Checklist[i].FileName = filename
+				d.Checklist[i].ContentType = contentType
+				d.Checklist[i].FileSize = size
+				d.Checklist[i].UploadedBy = uploadedBy
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("checklist item not found")
+	}
+
+	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	return d, nil
 }
 
 func (s *DealService) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {

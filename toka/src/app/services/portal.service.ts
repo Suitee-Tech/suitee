@@ -28,6 +28,69 @@ export interface PortalPropertySummary {
   listing_type?: string;
 }
 
+export interface PortalCharge {
+  id: string;
+  description: string;
+  due_date: string;
+  amount: number;
+  total_amount: number;
+  status: string;
+  payment_url?: string;
+  paid_at?: string | null;
+  reference_month?: string;
+}
+
+export interface PortalMaintenanceTicket {
+  id: string;
+  type: string;
+  category: string;
+  status: string;
+  priority: string;
+  description: string;
+  property_title?: string;
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export interface CreateMaintenanceTicketRequest {
+  type?: string;
+  category?: string;
+  priority?: string;
+  description: string;
+}
+
+export interface PortalAppointment {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  end_time: string;
+  type: string;
+  status: string;
+  description?: string;
+  property?: string;
+  created_at: string;
+}
+
+export interface CreateAppointmentRequest {
+  title?: string;
+  date: string;
+  time: string;
+  end_time: string;
+  type?: string;
+  description?: string;
+}
+
+export interface PropertySearchParams {
+  q?: string;
+  listing_type?: string;
+  min_bedrooms?: number;
+  min_price?: number;
+  max_price?: number;
+  limit?: number;
+  offset?: number;
+}
+
 export const portalService = {
   requestOtp: async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
     await portalApi.post('/auth/otp/request', { contact, method });
@@ -78,16 +141,40 @@ export const portalService = {
 
   getDealAppointments: async (id: string) => {
     const response = await portalApi.get(`/client-portal/deals/${id}/appointments`);
-    return unwrapPortalData(response);
+    return unwrapPortalData<PortalAppointment[]>(response);
   },
 
-  getDealCharges: async (id: string) => {
+  createDealAppointment: async (id: string, req: CreateAppointmentRequest): Promise<PortalAppointment> => {
+    const response = await portalApi.post(`/client-portal/deals/${id}/appointments`, req);
+    return unwrapPortalData<PortalAppointment>(response);
+  },
+
+  getDealCharges: async (id: string): Promise<PortalCharge[]> => {
     const response = await portalApi.get(`/client-portal/deals/${id}/charges`);
-    return unwrapPortalData(response);
+    return unwrapPortalData<PortalCharge[]>(response);
   },
 
-  uploadChecklistItem: async (dealId: string, itemId: string) => {
-    const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`);
+  getDealMaintenance: async (id: string): Promise<PortalMaintenanceTicket[]> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/maintenance`);
+    return unwrapPortalData<PortalMaintenanceTicket[]>(response);
+  },
+
+  createDealMaintenance: async (id: string, req: CreateMaintenanceTicketRequest): Promise<PortalMaintenanceTicket> => {
+    const response = await portalApi.post(`/client-portal/deals/${id}/maintenance`, req);
+    return unwrapPortalData<PortalMaintenanceTicket>(response);
+  },
+
+  searchProperties: async (dealId: string, params: PropertySearchParams = {}): Promise<PortalPropertySummary[]> => {
+    const response = await portalApi.get(`/client-portal/deals/${dealId}/properties`, { params });
+    return unwrapPortalData<PortalPropertySummary[]>(response);
+  },
+
+  uploadChecklistItem: async (dealId: string, itemId: string, file?: File | null) => {
+    const form = new FormData();
+    if (file) form.append("file", file);
+    const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
     return unwrapPortalData(response);
   },
 };

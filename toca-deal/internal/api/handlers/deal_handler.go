@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/base64"
 	"errors"
+	"mime/multipart"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -10,6 +12,8 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
+	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
 
@@ -900,13 +904,14 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /client-portal/deals [get]
 func (h *DealHandler) GetMyDeals(c *gin.Context) {
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -931,13 +936,14 @@ func (h *DealHandler) GetMyDeals(c *gin.Context) {
 // @Router       /client-portal/deals/{id} [get]
 func (h *DealHandler) GetMyDeal(c *gin.Context) {
 	id := c.Param("id")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -961,13 +967,14 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 
 func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
 	id := c.Param("id")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	p, err := h.service.GetMyDealProperty(c.Request.Context(), email, id)
+	p, err := h.service.GetMyDealProperty(c.Request.Context(), accountID, email, id)
 	if err != nil {
 		response.Forbidden(c, err.Error())
 		return
@@ -977,13 +984,14 @@ func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
 
 func (h *DealHandler) GetMyDealRecommendations(c *gin.Context) {
 	id := c.Param("id")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	props, err := h.service.GetMyDealRecommendations(c.Request.Context(), email, id, 10)
+	props, err := h.service.GetMyDealRecommendations(c.Request.Context(), accountID, email, id, 10)
 	if err != nil {
 		response.Forbidden(c, err.Error())
 		return
@@ -1007,13 +1015,14 @@ func (h *DealHandler) GetMyDealRecommendations(c *gin.Context) {
 // @Router       /client-portal/deals/{id}/checklist [get]
 func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 	id := c.Param("id")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
+	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -1043,13 +1052,14 @@ func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 
 func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 	id := c.Param("id")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	appts, err := h.service.GetMyDealAppointments(c.Request.Context(), email, id)
+	appts, err := h.service.GetMyDealAppointments(c.Request.Context(), accountID, email, id)
 	if err != nil {
 		response.Forbidden(c, err.Error())
 		return
@@ -1059,13 +1069,14 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 
 func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
 	id := c.Param("id")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	charges, err := h.service.GetMyDealCharges(c.Request.Context(), email, id)
+	charges, err := h.service.GetMyDealCharges(c.Request.Context(), accountID, email, id)
 	if err != nil {
 		response.Forbidden(c, err.Error())
 		return
@@ -1077,11 +1088,12 @@ func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
 // @Summary      Upload my checklist item
 // @Description  Mark a checklist item as uploaded for a deal where the current user is a signer
 // @Tags         portal
-// @Accept       json
+// @Accept       multipart/form-data
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Deal ID"
 // @Param        itemId path string true "Checklist Item ID"
+// @Param        file formData file false "File"
 // @Success      200  {object}  response.Response{data=deal.Deal}
 // @Failure      401  {object}  response.Response
 // @Failure      403  {object}  response.Response
@@ -1091,36 +1103,171 @@ func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
 func (h *DealHandler) UploadMyChecklistItem(c *gin.Context) {
 	id := c.Param("id")
 	itemID := c.Param("itemId")
-	email, err := context.GetEmail(c.Request.Context())
-	if err != nil || email == "" {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	name, _ := context.GetUserName(c.Request.Context())
+	if accountID == "" && email == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	deals, err := h.service.ListBySignerEmail(c.Request.Context(), email)
-	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
-	}
-
-	var foundDeal *deal.Deal
-	for _, d := range deals {
-		if d.ID == id {
-			foundDeal = d
-			break
+	var (
+		file   multipart.File
+		header *multipart.FileHeader
+	)
+	if strings.HasPrefix(c.GetHeader("Content-Type"), "multipart/") {
+		f, h2, err := c.Request.FormFile("file")
+		if err != nil && !errors.Is(err, http.ErrMissingFile) {
+			response.ValidationError(c, "invalid file upload")
+			return
+		}
+		file = f
+		header = h2
+		if file != nil {
+			defer file.Close()
 		}
 	}
 
-	if foundDeal == nil {
-		response.Forbidden(c, "deal not found or access denied")
-		return
+	filename := ""
+	contentType := ""
+	size := int64(0)
+	if header != nil {
+		filename = header.Filename
+		contentType = header.Header.Get("Content-Type")
+		size = header.Size
 	}
 
-	d, err := h.service.PortalUploadChecklistItem(c.Request.Context(), foundDeal.TenantID, id, itemID)
+	d, err := h.service.UploadMyChecklistItem(c.Request.Context(), accountID, email, name, id, itemID, filename, contentType, size, file)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Checklist item marked as uploaded", d)
+	response.Success(c, "Checklist item uploaded", d)
+}
+
+func (h *DealHandler) SearchMyDealProperties(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	limit := int64(20)
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	offset := int64(0)
+	if v := c.Query("offset"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+
+	var minBedrooms *int
+	if v := c.Query("min_bedrooms"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			minBedrooms = &n
+		}
+	}
+
+	var minPrice *float64
+	if v := c.Query("min_price"); v != "" {
+		if n, err := strconv.ParseFloat(v, 64); err == nil {
+			minPrice = &n
+		}
+	}
+
+	var maxPrice *float64
+	if v := c.Query("max_price"); v != "" {
+		if n, err := strconv.ParseFloat(v, 64); err == nil {
+			maxPrice = &n
+		}
+	}
+
+	params := mongodb.SearchParams{
+		Query:       c.Query("q"),
+		ListingType: c.Query("listing_type"),
+		MinBedrooms: minBedrooms,
+		MinPrice:    minPrice,
+		MaxPrice:    maxPrice,
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	props, err := h.service.SearchMyDealProperties(c.Request.Context(), accountID, email, id, params)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Properties retrieved successfully", props)
+}
+
+func (h *DealHandler) GetMyDealMaintenanceTickets(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	tickets, err := h.service.GetMyDealMaintenanceTickets(c.Request.Context(), accountID, email, id)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Maintenance tickets retrieved successfully", tickets)
+}
+
+func (h *DealHandler) CreateMyDealMaintenanceTicket(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	name, _ := context.GetUserName(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req portal.CreateMaintenanceTicketRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, "invalid request body")
+		return
+	}
+
+	ticket, err := h.service.CreateMyDealMaintenanceTicket(c.Request.Context(), accountID, email, name, id, req)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Maintenance ticket created successfully", ticket)
+}
+
+func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	name, _ := context.GetUserName(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req portal.CreateAppointmentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, "invalid request body")
+		return
+	}
+
+	appt, err := h.service.CreateMyDealAppointment(c.Request.Context(), accountID, email, name, id, req)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Appointment created successfully", appt)
 }
