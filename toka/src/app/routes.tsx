@@ -35,7 +35,6 @@ import { PortalDashboard } from "./pages/PortalDashboard";
 import { PortalDealDetail } from "./pages/PortalDealDetail";
 import { PortalMenu } from "./pages/PortalMenu";
 import { PortalFinance } from "./pages/PortalFinance";
-import { ClientPortalLegacy } from "./pages/ClientPortalLegacy";
 import { ContractTemplates } from "./pages/ContractTemplates";
 import { FiscalReports } from "./pages/FiscalReports";
 import { ForgotPassword } from "./pages/ForgotPassword";

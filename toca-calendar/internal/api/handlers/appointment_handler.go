@@ -209,8 +209,11 @@ func (h *AppointmentHandler) Delete(c *gin.Context) {
 }
 
 func (h *AppointmentHandler) List(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
+	tenantID, _ := context.GetTenantID(c.Request.Context())
+	functionalRole, _ := c.Get("functional_role")
+	roleStr, _ := functionalRole.(string)
+
+	if tenantID == "" && roleStr != "cliente" {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
@@ -240,9 +243,15 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 		endDate = c.Query("endDate")
 	}
 
+	leadID := c.Query("lead_id")
+	if leadID == "" {
+		leadID = c.Query("leadId")
+	}
+
 	filters := appointment.ListFilters{
 		AgentID:    agentID,
 		PropertyID: propertyID,
+		LeadID:     leadID,
 		StartDate:  startDate,
 		EndDate:    endDate,
 		Status:     c.Query("status"),
