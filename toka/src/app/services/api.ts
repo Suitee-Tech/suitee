@@ -28,8 +28,9 @@ export const toGatewayUrl = (resourceUrl: string): string => {
  const gatewayOrigin = getGatewayOrigin();
  const u = new URL(resourceUrl, gatewayOrigin); // suporta URL relativa
 
- // Se vier apontando para um host/porta interno (ex.: 8086), reescreve para o origin do gateway
- if (u.origin !== gatewayOrigin) {
+ // Se vier apontando para um host/porta interno (ex.: toca-core, localhost:8086), reescreve para o origin do gateway
+ const isInternalHost = u.hostname.startsWith('toca-') || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+ if (u.origin !== gatewayOrigin && isInternalHost) {
  const gw = new URL(gatewayOrigin);
  u.protocol = gw.protocol;
  u.host = gw.host;
