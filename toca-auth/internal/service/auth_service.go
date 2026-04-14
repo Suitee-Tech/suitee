@@ -522,6 +522,10 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 		Code:    code,
 	}
 
+	if s.eventBus == nil {
+		return errors.New("event bus unavailable, cannot deliver OTP")
+	}
+
 	return s.eventBus.Publish(ctx, event)
 }
 
