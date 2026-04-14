@@ -86,6 +86,13 @@ export function PortalDealDetail() {
     })();
   }, [id, navigate]);
 
+  useEffect(() => {
+    if (deal) {
+      const idx = STAGES.findIndex((s) => s.key === deal.status);
+      if (idx >= 0) setExpandedStage(idx);
+    }
+  }, [deal?.status]);
+
   const handleUpload = useCallback(
     async (itemId: string, file: File) => {
       if (!id) return;
@@ -357,7 +364,12 @@ function ExpandedStageContent({
               </p>
               <p className="text-[13px] text-slate-600 flex justify-between">
                 <span>Status:</span>
-                <span className="font-semibold text-slate-800">{latestProposal.status}</span>
+                <span className="font-semibold text-slate-800">
+                  {latestProposal.status === "SENT" ? "Enviada" : 
+                   latestProposal.status === "ACCEPTED" ? "Aceita" : 
+                   latestProposal.status === "REJECTED" ? "Rejeitada" : 
+                   latestProposal.status === "COUNTER_OFFER" ? "Contraproposta" : latestProposal.status}
+                </span>
               </p>
               {latestProposal.notes && (
                 <p className="text-[12px] text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg italic">
@@ -369,13 +381,33 @@ function ExpandedStageContent({
             {latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER" ? (
               <div className="flex gap-2">
                 <button 
-                  onClick={() => toast.success("Proposta aceita! A imobiliária será notificada.")}
+                  onClick={async () => {
+                    try {
+                      await portalService.acceptProposal(deal.id, latestProposal.id);
+                      toast.success("Proposta aceita! A imobiliária será notificada.");
+                      // Atualizar estado ou recarregar deal aqui
+                      window.location.reload();
+                    } catch (e) {
+                      toast.error("Erro ao aceitar proposta.");
+                    }
+                  }}
                   className="flex-1 py-2 text-[13px] font-bold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors"
                 >
                   Aceitar
                 </button>
                 <button 
-                  onClick={() => toast.info("Funcionalidade de contraproposta em breve.")}
+                  onClick={async () => {
+                    const reason = window.prompt("Motivo ou contraproposta:");
+                    if (reason !== null) {
+                      try {
+                        await portalService.rejectProposal(deal.id, latestProposal.id, reason);
+                        toast.success("Contraproposta enviada com sucesso.");
+                        window.location.reload();
+                      } catch (e) {
+                        toast.error("Erro ao enviar contraproposta.");
+                      }
+                    }
+                  }}
                   className="flex-1 py-2 text-[13px] font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
                 >
                   Contraproposta
