@@ -55,7 +55,9 @@ export interface User {
  firstname: string;
  lastname: string;
  fullname?: string;
- role: string; // functional role
+ role: string; // base role (e.g., "user")
+ functional_role?: string; // business role: admin, corretor, staff, cliente, etc.
+ account_type?: string; // account type: individual or company
  permission?: string; // company access profile
  avatar_url?: string;
  companies?: Company[];
