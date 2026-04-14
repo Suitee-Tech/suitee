@@ -93,6 +93,17 @@ api.interceptors.response.use(
  const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
  if (!originalRequest) return Promise.reject(error);
 
+ // Portal routes use a separate axios instance (portal-api.ts) with its own
+ // refresh lifecycle. The admin interceptor must not fire on /portal/* or it
+ // will race the portal for the shared refresh-token cookie and kill the
+ // portal session.
+ const isPortalRoute =
+   typeof window !== 'undefined' && window.location.pathname.startsWith('/portal');
+
+ if (isPortalRoute) {
+   return Promise.reject(error);
+ }
+
  if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login')) {
  originalRequest._retry = true;
 
@@ -120,11 +131,7 @@ api.interceptors.response.use(
  } catch (refreshError) {
       setAccessToken(null);
       localStorage.removeItem('current_company_id');
-      if (window.location.pathname.startsWith('/portal')) {
-        window.location.href = '/portal/login';
-      } else {
-        window.location.href = '/login';
-      }
+      window.location.href = '/login';
       return Promise.reject(refreshError);
     }
  }

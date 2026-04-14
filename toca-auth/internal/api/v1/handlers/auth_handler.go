@@ -275,8 +275,6 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 // @Router       /auth/me [get]
 func (h *AuthHandler) Me(c *gin.Context) {
 	userID, _ := c.Get("user_id")
-	// email, _ := c.Get("email")
-	// role, _ := c.Get("role")
 
 	userAcc, err := h.authService.GetUserInfo(c.Request.Context(), userID.(string))
 	if err != nil {
@@ -289,7 +287,29 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		res.ID = userAcc.ID // ensure we return the Account ID
 	}
 
-	response.Success(c, "User info retrieved successfully", res)
+	// Surface functional_role + account_type from JWT claims so the frontend
+	// can distinguish portal clients (functional_role = "cliente") from
+	// company users (corretor, admin, staff, etc.) — critical for keeping
+	// admin and portal auth contexts isolated.
+	functionalRole, _ := c.Get("functional_role")
+	accountType, _ := c.Get("type")
+
+	body := gin.H{
+		"id":              res.ID,
+		"firstname":       res.FirstName,
+		"lastname":        res.LastName,
+		"fullname":        res.FullName,
+		"email":           res.Email,
+		"role":            res.Role,
+		"is_active":       res.IsActive,
+		"phone":           res.Phone,
+		"bio":             res.Bio,
+		"avatar_url":      res.AvatarURL,
+		"functional_role": functionalRole,
+		"account_type":    accountType,
+	}
+
+	response.Success(c, "User info retrieved successfully", body)
 }
 
 // CreateCompany godoc
