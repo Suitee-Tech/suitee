@@ -59,8 +59,8 @@ type propertyDoc struct {
 		Images []struct {
 			URL   string `bson:"url"`
 			Order int    `bson:"order"`
-		} `bson:"images"`
-	} `bson:"media"`
+		} `bson:"images,omitempty"`
+	} `bson:"media,omitempty"`
 }
 
 func (r *PropertyRepository) GetSummaryByID(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
