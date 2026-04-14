@@ -83,6 +83,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		clientPortal.GET("/deals/:id/properties", dealHandler.SearchMyDealProperties)
 		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
+		clientPortal.GET("/deals/:id/checklist/:itemId/download", dealHandler.DownloadMyChecklistItem)
 		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
 		clientPortal.POST("/deals/:id/appointments", dealHandler.CreateMyDealAppointment)
 		clientPortal.GET("/deals/:id/charges", dealHandler.GetMyDealCharges)
@@ -117,6 +118,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		deals.DELETE("/:id/checklist/:itemId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.RemoveChecklistItem)
 		deals.PATCH("/:id/checklist/:itemId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateChecklistItemStatus)
 		deals.POST("/:id/checklist/:itemId/solicit", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.SolicitChecklistItem)
+		deals.GET("/:id/checklist/:itemId/download", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.DownloadChecklistItem)
 
 		// Contracts within Deals context
 		deals.GET("/:id/contracts", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.ListByDeal)

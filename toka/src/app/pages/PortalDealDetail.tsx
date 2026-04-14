@@ -627,6 +627,16 @@ function ChecklistRow({
               Recusado: {item.rejection_reason}
             </p>
           )}
+          {item.status === "APPROVED" && item.file_url && (
+            <a
+              href={toGatewayUrl(item.file_url)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block mt-2 text-[12px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
+            >
+              Visualizar documento enviado
+            </a>
+          )}
         </div>
       </div>
 
