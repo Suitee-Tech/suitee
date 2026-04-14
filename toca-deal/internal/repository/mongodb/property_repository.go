@@ -87,6 +87,16 @@ type LeadInterest struct {
 	MaxArea          *float64
 }
 
+type SearchParams struct {
+	Query       string
+	ListingType string
+	MinPrice    *float64
+	MaxPrice    *float64
+	MinBedrooms *int
+	Limit       int64
+	Offset      int64
+}
+
 func (r *PropertyRepository) ListRecommendations(ctx context.Context, tenantID string, dealType deal.Type, excludePropertyID string, interest *LeadInterest, limit int64) ([]*portal.PropertySummary, error) {
 	filter := bson.M{
 		"tenant_id": tenantID,
@@ -175,6 +185,76 @@ func (r *PropertyRepository) ListRecommendations(ctx context.Context, tenantID s
 	return summaries, nil
 }
 
+func (r *PropertyRepository) Search(ctx context.Context, tenantID string, dealType deal.Type, params SearchParams) ([]*portal.PropertySummary, error) {
+	filter := bson.M{
+		"tenant_id": tenantID,
+		"status": bson.M{
+			"$in": []string{"available", "published", "in_portfolio"},
+		},
+	}
+
+	listing := params.ListingType
+	if listing == "" {
+		if dealType == deal.TypeSale {
+			listing = "sale"
+		} else {
+			listing = "rent"
+		}
+	}
+	filter["listing_type"] = listing
+
+	if strings.TrimSpace(params.Query) != "" {
+		q := strings.TrimSpace(params.Query)
+		filter["$or"] = []bson.M{
+			{"title": bson.M{"$regex": q, "$options": "i"}},
+			{"address.neighborhood": bson.M{"$regex": q, "$options": "i"}},
+			{"address.city": bson.M{"$regex": q, "$options": "i"}},
+			{"address.formatted_address": bson.M{"$regex": q, "$options": "i"}},
+		}
+	}
+
+	if params.MinBedrooms != nil {
+		filter["features.bedrooms"] = bson.M{"$gte": *params.MinBedrooms}
+	}
+
+	priceField := "pricing.rent_price.current_amount"
+	if dealType == deal.TypeSale {
+		priceField = "pricing.sale_price.current_amount"
+	}
+	if params.MinPrice != nil || params.MaxPrice != nil {
+		m := bson.M{}
+		if params.MinPrice != nil {
+			m["$gte"] = *params.MinPrice
+		}
+		if params.MaxPrice != nil {
+			m["$lte"] = *params.MaxPrice
+		}
+		filter[priceField] = m
+	}
+
+	opts := options.Find().
+		SetLimit(params.Limit).
+		SetSkip(params.Offset).
+		SetSort(bson.M{"updated_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var props []*propertyDoc
+	if err := cursor.All(ctx, &props); err != nil {
+		return nil, err
+	}
+
+	summaries := make([]*portal.PropertySummary, 0, len(props))
+	for _, p := range props {
+		summaries = append(summaries, toSummary(p, dealType))
+	}
+	return summaries, nil
+}
+
 func toSummary(p *propertyDoc, dealType deal.Type) *portal.PropertySummary {
 	img := ""
 	if len(p.Media.Images) > 0 {
@@ -247,4 +327,3 @@ func toSummary(p *propertyDoc, dealType deal.Type) *portal.PropertySummary {
 		ListingType:   listing,
 	}
 }
-

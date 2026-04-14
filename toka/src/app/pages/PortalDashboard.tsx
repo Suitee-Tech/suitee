@@ -251,22 +251,22 @@ export function PortalDashboard() {
       <section className="px-5 mt-8">
         <h2 className="text-[17px] font-bold text-slate-800 mb-4">Acesso rápido</h2>
         <div className="grid grid-cols-2 gap-3">
-          <button className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+          <Link to="/portal/buscar" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
             <CalendarDays className="w-5 h-5 text-slate-500 mb-3" />
             <span className="text-sm font-medium text-slate-800">Agendar visita</span>
-          </button>
+          </Link>
           <Link to="/portal/finance" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
             <Receipt className="w-5 h-5 text-slate-500 mb-3" />
             <span className="text-sm font-medium text-slate-800">Meus boletos</span>
           </Link>
-          <button className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+          <Link to="/portal/chamados" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
             <Wrench className="w-5 h-5 text-slate-500 mb-3" />
             <span className="text-sm font-medium text-slate-800">Chamado</span>
-          </button>
-          <button className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+          </Link>
+          <Link to="/portal/mensagens" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
             <MessageSquareText className="w-5 h-5 text-slate-500 mb-3" />
             <span className="text-sm font-medium text-slate-800">Falar com IA</span>
-          </button>
+          </Link>
         </div>
       </section>
 

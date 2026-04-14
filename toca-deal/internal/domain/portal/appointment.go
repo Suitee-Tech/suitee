@@ -1,0 +1,26 @@
+package portal
+
+import "time"
+
+type Appointment struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Date        string    `json:"date"`
+	Time        string    `json:"time"`
+	EndTime     string    `json:"end_time"`
+	Type        string    `json:"type"`
+	Status      string    `json:"status"`
+	Description string    `json:"description,omitempty"`
+	Property     string    `json:"property,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type CreateAppointmentRequest struct {
+	Title       string `json:"title"`
+	Date        string `json:"date"`
+	Time        string `json:"time"`
+	EndTime     string `json:"end_time"`
+	Type        string `json:"type"`
+	Description string `json:"description,omitempty"`
+}
+
