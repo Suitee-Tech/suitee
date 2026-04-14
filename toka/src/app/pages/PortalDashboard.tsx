@@ -14,8 +14,10 @@ import {
   MessageSquareText,
   Heart,
 } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import { toGatewayUrl } from "../services/api";
+import { NotificationCenter } from "../components/portal/NotificationCenter";
+import { Skeleton } from "../components/ui/skeleton";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -76,18 +78,6 @@ export function PortalDashboard() {
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showNotifications, setShowNotifications] = useState(false);
-  const notificationsRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
-        setShowNotifications(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   useEffect(() => {
     (async () => {
@@ -113,20 +103,19 @@ export function PortalDashboard() {
     setRecommendations([]);
     setChecklist([]);
 
-    portalService.getDealProperty(activeDeal.id).then(setActiveProperty).catch(() => {});
-    portalService.getDealRecommendations(activeDeal.id).then((r) => setRecommendations(Array.isArray(r) ? r : [])).catch(() => {});
-    portalService.getDealChecklist(activeDeal.id).then((c) => setChecklist(Array.isArray(c) ? c : [])).catch(() => {});
+    portalService.getDealProperty(activeDeal.id).then(setActiveProperty).catch(() => toast.error("Erro ao carregar imóvel."));
+    portalService.getDealRecommendations(activeDeal.id).then((r) => setRecommendations(Array.isArray(r) ? r : [])).catch(() => toast.error("Erro ao carregar recomendações."));
+    portalService.getDealChecklist(activeDeal.id).then((c) => setChecklist(Array.isArray(c) ? c : [])).catch(() => toast.error("Erro ao carregar checklist."));
   }, [activeDeal?.id]);
 
   const firstName = user?.name?.split(" ")[0] || "Cliente";
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
-          <p className="text-sm text-muted-foreground">Carregando...</p>
-        </div>
+      <div className="flex flex-col gap-3 p-5 min-h-[60vh]">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
       </div>
     );
   }
@@ -134,7 +123,6 @@ export function PortalDashboard() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <Toaster position="top-center" richColors />
         <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">Olá {firstName}</h1>
         <p className="text-[15px] text-slate-500 mt-2">Nenhum negócio encontrado para esta conta.</p>
       </div>
@@ -149,67 +137,20 @@ export function PortalDashboard() {
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <Toaster position="top-center" richColors />
 
       <header className="px-5 pt-8 pb-6 flex items-start justify-between relative">
-        <div>
-          <h1 className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
-            Olá {firstName},
-          </h1>
-          <p className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
-            seu novo lar está quase pronto.
-          </p>
-        </div>
-        <div className="relative" ref={notificationsRef}>
-          <button 
-            onClick={() => setShowNotifications(!showNotifications)}
-            className="relative p-2 rounded-full mt-1 bg-white border border-slate-100 shadow-sm hover:bg-slate-50 transition-colors"
-          >
-            <Bell className="w-5 h-5 text-slate-700" />
-            {activeDeal.history && activeDeal.history.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 border-2 border-white rounded-full"></span>
-            )}
-          </button>
-
-          {showNotifications && (
-            <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-100 z-50 overflow-hidden">
-              <div className="p-3 border-b border-slate-100 bg-slate-50">
-                <h3 className="text-[13px] font-bold text-slate-800">Notificações</h3>
-              </div>
-              <div className="max-h-80 overflow-y-auto">
-                {!activeDeal.history || activeDeal.history.length === 0 ? (
-                  <div className="p-4 text-center">
-                    <p className="text-[13px] text-slate-500">Nenhuma notificação</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col">
-                    {[...activeDeal.history].reverse().map((h) => (
-                      <div key={h.id} className="p-3 border-b border-slate-50 hover:bg-slate-50 transition-colors last:border-0">
-                        <div className="flex items-start gap-2">
-                          <div className="mt-0.5 min-w-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          <div>
-                            <p className="text-[12px] text-slate-700 font-medium">
-                              Etapa: {STAGE_LABELS[h.status] || h.status}
-                            </p>
-                            {h.notes && (
-                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                                {h.notes}
-                              </p>
-                            )}
-                            <p className="text-[10px] text-slate-400 mt-1">
-                              {new Date(h.timestamp).toLocaleString("pt-BR")}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </header>
+          <div>
+            <h1 className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
+              Olá {firstName},
+            </h1>
+            <p className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
+              seu novo lar está quase pronto.
+            </p>
+          </div>
+          <div className="relative mt-1">
+            <NotificationCenter />
+          </div>
+        </header>
 
       <section className="px-5">
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">

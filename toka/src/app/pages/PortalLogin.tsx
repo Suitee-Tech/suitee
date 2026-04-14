@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ShieldCheck, Mail, Smartphone, ArrowRight } from "lucide-react";
 import { clsx } from "clsx";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useLocation, useNavigate } from "react-router";
 import suiteeLogo from "../../assets/logo.png";
@@ -113,7 +113,6 @@ export function PortalLogin() {
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-slate-100 via-white to-primary-50 font-sans">
-      <Toaster position="top-center" richColors />
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">

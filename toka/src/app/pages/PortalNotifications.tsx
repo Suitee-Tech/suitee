@@ -1,0 +1,141 @@
+import { useEffect, useState } from "react";
+import { formatDistanceToNow } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { Check, Bell } from "lucide-react";
+import { portalNotificationService, PortalNotification } from "../services/portal-notification.service";
+import { Skeleton } from "../components/ui/skeleton";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { Button } from "../components/ui/button";
+
+export function PortalNotifications() {
+  const [notifications, setNotifications] = useState<PortalNotification[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchNotifications = async () => {
+    setLoading(true);
+    try {
+      const listRes = await portalNotificationService.getList(50, 0);
+      setNotifications(listRes.items || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+  }, []);
+
+  const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await portalNotificationService.markAsRead(id);
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    try {
+      await portalNotificationService.markAllAsRead();
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
+        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Notificações</h1>
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-24 w-full rounded-2xl" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
+        </div>
+      </div>
+    );
+  }
+
+  const unreadCount = notifications.filter(n => !n.is_read).length;
+
+  return (
+    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Notificações</h1>
+        {unreadCount > 0 && (
+          <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} className="text-xs font-semibold text-emerald-600">
+            Marcar todas lidas
+          </Button>
+        )}
+      </div>
+
+      <Tabs defaultValue="all" className="w-full">
+        <TabsList className="w-full grid w-full grid-cols-2 mb-6">
+          <TabsTrigger value="all">Todas</TabsTrigger>
+          <TabsTrigger value="unread">
+            Não lidas {unreadCount > 0 && <span className="ml-1 bg-red-500 text-white px-1.5 py-0.5 rounded-full text-[10px]">{unreadCount}</span>}
+          </TabsTrigger>
+        </TabsList>
+        
+        <TabsContent value="all" className="mt-0">
+          <NotificationList notifications={notifications} onMarkAsRead={handleMarkAsRead} />
+        </TabsContent>
+        <TabsContent value="unread" className="mt-0">
+          <NotificationList notifications={notifications.filter(n => !n.is_read)} onMarkAsRead={handleMarkAsRead} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function NotificationList({ notifications, onMarkAsRead }: { notifications: PortalNotification[], onMarkAsRead: (id: string, e: React.MouseEvent) => void }) {
+  if (notifications.length === 0) {
+    return (
+      <EmptyState
+        icon={Bell}
+        title="Nenhuma notificação"
+        message="Você não tem notificações nesta categoria."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {notifications.map(n => (
+        <div 
+          key={n.id} 
+          className={`p-4 bg-white border border-slate-100 rounded-2xl shadow-sm transition-colors ${!n.is_read ? 'border-emerald-100 bg-emerald-50/20' : ''}`}
+        >
+          <div className="flex gap-3">
+            <div className="flex-1 min-w-0">
+              <p className={`text-[15px] ${!n.is_read ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
+                {n.title}
+              </p>
+              <p className="text-[13px] text-slate-500 mt-1">
+                {n.message}
+              </p>
+              <div className="flex items-center justify-between mt-3">
+                <span className="text-xs font-medium text-slate-400">
+                  {formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale: ptBR })}
+                </span>
+                {!n.is_read && (
+                  <button 
+                    onClick={(e) => onMarkAsRead(n.id, e)}
+                    className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Marcar como lida
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

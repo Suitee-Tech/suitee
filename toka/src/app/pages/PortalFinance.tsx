@@ -1,10 +1,13 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
-import { ArrowLeft, QrCode, FileText } from "lucide-react";
+import { ArrowLeft, QrCode, FileText, Receipt } from "lucide-react";
 import { clsx } from "clsx";
 import { portalService, PortalCharge } from "../services/portal.service";
 import { DealDTO } from "../services/deal.service";
 import { format, differenceInDays } from "date-fns";
+import { toast } from "sonner";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Skeleton } from "../components/ui/skeleton";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -32,7 +35,8 @@ export function PortalFinance() {
           setCharges(Array.isArray(dealCharges) ? dealCharges : []);
         }
       } catch {
-      } finally {
+          toast.error("Erro ao carregar dados financeiros.");
+        } finally {
         setIsLoading(false);
       }
     })();
@@ -59,8 +63,10 @@ export function PortalFinance() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-[#fafafa]">
-        <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="flex flex-col gap-3 p-5 min-h-screen bg-[#fafafa]">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
       </div>
     );
   }
@@ -195,7 +201,13 @@ export function PortalFinance() {
           </div>
         ))}
         {filteredBills.length === 0 && (
-          <p className="text-center text-sm text-slate-500 mt-8">Nenhuma cobrança encontrada para este filtro.</p>
+          <div className="mt-8">
+            <EmptyState
+                icon={Receipt}
+                title="Nenhuma cobrança"
+                message="Nenhuma cobrança encontrada para este filtro."
+              />
+          </div>
         )}
       </section>
 
