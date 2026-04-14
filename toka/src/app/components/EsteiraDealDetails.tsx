@@ -372,9 +372,8 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
  const approvedCount = checklist.filter(i => i.status === 'approved').length;
 
  const generatePortalLink = (tenantId: string, id: string) => {
- const token = btoa(`${tenantId}:${id}`);
- return `${window.location.origin}/portal/${token}`;
- };
+    return `${window.location.origin}/portal/deals/${id}`;
+  };
 
  const portalLink = dealId && dealDetails?.tenant_id ? generatePortalLink(dealDetails.tenant_id, dealId) : '';
 
