@@ -29,6 +29,7 @@ export function PortalBuscar() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PortalPropertySummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isScheduling, setIsScheduling] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -45,6 +46,25 @@ export function PortalBuscar() {
       }
     })();
   }, []);
+
+  const handleScheduleVisit = async (propertyId: string) => {
+    if (!activeDeal?.id) return;
+    try {
+      setIsScheduling(true);
+      const scheduledAt = new Date();
+      scheduledAt.setDate(scheduledAt.getDate() + 2);
+      await portalService.scheduleAppointment(activeDeal.id, {
+        scheduled_at: scheduledAt.toISOString(),
+        type: "VISIT",
+        property_id: propertyId,
+      });
+      toast.success("Visita agendada com sucesso! O corretor entrará em contato.");
+    } catch {
+      toast.error("Erro ao agendar visita. Tente novamente.");
+    } finally {
+      setIsScheduling(false);
+    }
+  };
 
   useEffect(() => {
     if (!activeDeal?.id) return;
@@ -143,12 +163,13 @@ export function PortalBuscar() {
                 </p>
 
                 <div className="flex gap-3 mt-5">
-                  <Link
-                    to={`/portal/deals/${activeDeal.id}`}
-                    className="flex-1 h-11 rounded-xl border border-slate-200 text-slate-800 font-semibold text-sm flex items-center justify-center"
+                  <button
+                    onClick={() => handleScheduleVisit(prop.id)}
+                    disabled={isScheduling}
+                    className="flex-1 h-11 rounded-xl border border-slate-200 text-slate-800 font-semibold text-sm flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Agendar visita
-                  </Link>
+                    {isScheduling ? "Agendando..." : "Agendar visita"}
+                  </button>
                   <Link
                     to={`/portal/deals/${activeDeal.id}`}
                     className="flex-1 h-11 rounded-xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center"
