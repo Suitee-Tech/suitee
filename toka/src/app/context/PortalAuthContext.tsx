@@ -32,9 +32,9 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     window.location.href = '/portal/login';
   }, []);
 
-  const fetchUserData = async () => {
+  const fetchUserData = async (options?: { silent?: boolean }) => {
     try {
-      const userData = await portalService.getCurrentUser();
+      const userData = await portalService.getCurrentUser(options);
       setUser(userData);
       setIsAuthenticated(true);
     } catch (error) {
@@ -46,8 +46,12 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useEffect(() => {
     const initAuth = async () => {
       try {
-        // Silent refresh: the portal-api interceptor handles 401 → refresh via cookie
-        await fetchUserData();
+        // Silent probe: first load has no in-memory access token, so the
+        // interceptor will refresh via the HTTP-only cookie. When there is
+        // no valid session (first-time arrival via invite link), we just
+        // want to fall through to the login screen — NOT trigger the
+        // interceptor's location.href redirect.
+        await fetchUserData({ silent: true });
       } catch {
         setPortalAccessToken(null);
         setUser(null);
