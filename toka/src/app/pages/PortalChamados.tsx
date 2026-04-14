@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { ArrowLeft, Plus } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { ArrowLeft, Plus, Wrench } from "lucide-react";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Skeleton } from "../components/ui/skeleton";
+import { toast } from "sonner";
 import { DealDTO } from "../services/deal.service";
 import { CreateMaintenanceTicketRequest, portalService, PortalMaintenanceTicket } from "../services/portal.service";
 
@@ -46,14 +48,15 @@ export function PortalChamados() {
   const dealId = activeDeal?.id;
 
   const reload = async () => {
-    if (!dealId) return;
-    try {
-      const t = await portalService.getDealMaintenance(dealId);
-      setTickets(Array.isArray(t) ? t : []);
-    } catch {
-      setTickets([]);
-    }
-  };
+      if (!dealId) return;
+      try {
+        const t = await portalService.getDealMaintenance(dealId);
+        setTickets(Array.isArray(t) ? t : []);
+      } catch {
+        toast.error("Erro ao carregar chamados.");
+        setTickets([]);
+      }
+    };
 
   useEffect(() => {
     if (!dealId) return;
@@ -88,8 +91,10 @@ export function PortalChamados() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-[#fafafa]">
-        <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="flex flex-col gap-3 p-5 min-h-screen bg-[#fafafa]">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
       </div>
     );
   }
@@ -97,16 +102,20 @@ export function PortalChamados() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <Toaster position="top-center" richColors />
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Chamados</h1>
-        <p className="text-sm text-slate-500 mt-2">Nenhum negócio encontrado para esta conta.</p>
+        <div className="mt-8">
+          <EmptyState
+            icon={Wrench}
+            title="Nenhum negócio encontrado"
+            message="Você ainda não tem negócios ativos para abrir chamados."
+          />
+        </div>
       </div>
     );
   }
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <Toaster position="top-center" richColors />
 
       <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4 flex items-center gap-4">
         <button
@@ -185,8 +194,14 @@ export function PortalChamados() {
         ))}
 
         {sorted.length === 0 && (
-          <p className="text-center text-sm text-slate-500 mt-10">Nenhum chamado encontrado.</p>
-        )}
+            <div className="mt-10">
+              <EmptyState
+                icon={Wrench}
+                title="Nenhum chamado"
+                message="Nenhum chamado encontrado."
+              />
+            </div>
+          )}
       </section>
     </div>
   );
