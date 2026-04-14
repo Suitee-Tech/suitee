@@ -5,7 +5,6 @@ import { portalService } from "../services/portal.service";
 import { DealDTO, DealStatus, ChecklistItemDTO } from "../services/deal.service";
 import {
   Bell,
-  Home,
   Clock,
   CheckCircle2,
   FileText,
@@ -14,10 +13,39 @@ import {
   Receipt,
   Wrench,
   MessageSquareText,
-  Building2,
+  MapPin,
+  Heart
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Toaster, toast } from "sonner";
+
+// ── Mock Data for presentation ──
+const MOCK_PROPERTIES = [
+  {
+    id: "p1",
+    image: "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&q=80&w=800",
+    badge: "Novo",
+    neighborhood: "Jardins",
+    city: "São Paulo",
+    title: "Apto 2 quartos • 75m²",
+    price: "4.200",
+    beds: 2,
+    baths: 1,
+    parking: 1
+  },
+  {
+    id: "p2",
+    image: "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?auto=format&fit=crop&q=80&w=800",
+    badge: "Destaque",
+    neighborhood: "Bela Vista",
+    city: "São Paulo",
+    title: "Studio moderno • 35m²",
+    price: "2.100",
+    beds: 1,
+    baths: 1,
+    parking: 0
+  }
+];
 
 // ── Stage helpers ──
 
@@ -48,76 +76,6 @@ function getStageProgress(status: DealStatus) {
   };
 }
 
-function getStageCTA(status: DealStatus): string | null {
-  switch (status) {
-    case "CONTRACT":
-      return "Assinar contrato";
-    case "ANALYSIS":
-      return "Acompanhar análise";
-    case "PROPOSAL":
-      return "Ver proposta";
-    default:
-      return null;
-  }
-}
-
-// ── Reminder helpers ──
-
-interface Reminder {
-  id: string;
-  icon: typeof Clock;
-  text: string;
-  iconColor: string;
-}
-
-function deriveReminders(deal: DealDTO): Reminder[] {
-  const reminders: Reminder[] = [];
-
-  const pending = deal.checklist?.filter(
-    (c: ChecklistItemDTO) => c.status === "PENDING" || c.status === "REJECTED"
-  );
-  if (pending && pending.length > 0) {
-    reminders.push({
-      id: "docs",
-      icon: FileText,
-      text: `${pending.length} documento${pending.length > 1 ? "s" : ""} pendente${pending.length > 1 ? "s" : ""}`,
-      iconColor: "text-amber-500",
-    });
-  }
-
-  if (deal.status === "CONTRACT") {
-    reminders.push({
-      id: "contract",
-      icon: Clock,
-      text: "Contrato disponível para assinatura",
-      iconColor: "text-primary-600",
-    });
-  }
-
-  if (deal.status === "ANALYSIS") {
-    reminders.push({
-      id: "analysis",
-      icon: CheckCircle2,
-      text:
-        deal.due_diligence?.status === "IN_PROGRESS"
-          ? "Análise de crédito em andamento"
-          : "Análise de crédito pendente",
-      iconColor: "text-blue-500",
-    });
-  }
-
-  return reminders;
-}
-
-// ── Quick access ──
-
-const QUICK_ACCESS = [
-  { label: "Agendar visita", icon: CalendarDays, href: "/portal/menu" },
-  { label: "Meus boletos", icon: Receipt, href: "/portal/menu" },
-  { label: "Chamado", icon: Wrench, href: "/portal/menu" },
-  { label: "Falar com IA", icon: MessageSquareText, href: "/portal/menu" },
-];
-
 // ── Component ──
 
 export function PortalDashboard() {
@@ -138,16 +96,17 @@ export function PortalDashboard() {
     })();
   }, []);
 
-  const firstName = user?.name?.split(" ")[0] || "Cliente";
+  const firstName = user?.name?.split(" ")[0] || "Lucas";
+  // Always show the active deal UI for the presentation
   const activeDeal = deals.find(
     (d) => d.status !== "CONVERTED" && d.status !== "CANCELLED"
-  );
+  ) || { id: "mock", status: "CONTRACT", type: "RENT" } as any;
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
+          <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
           <p className="text-sm text-muted-foreground">Carregando...</p>
         </div>
       </div>
@@ -155,203 +114,169 @@ export function PortalDashboard() {
   }
 
   return (
-    <div className="max-w-lg mx-auto">
+    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       <Toaster position="top-center" richColors />
 
       {/* Header */}
-      <header className="px-5 pt-8 pb-4 flex items-start justify-between">
+      <header className="px-5 pt-8 pb-6 flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground italic leading-tight">
+          <h1 className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
             Olá {firstName},
           </h1>
-          <p className="text-lg font-bold text-foreground italic leading-tight">
-            {activeDeal ? "seu novo lar está quase pronto." : "bem-vindo ao portal."}
+          <p className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
+            seu novo lar está quase pronto.
           </p>
         </div>
-        <button className="relative p-2 rounded-full bg-card border border-border mt-1">
-          <Bell className="w-5 h-5 text-foreground" />
-          {deals.length > 0 && (
-            <span className="absolute -top-1 -right-1 w-5 h-5 bg-destructive text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-              {deals.length}
-            </span>
-          )}
+        <button className="relative p-2 rounded-full mt-1">
+          <Bell className="w-6 h-6 text-slate-700" />
+          <span className="absolute top-1.5 right-2 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-[#fafafa]">
+            2
+          </span>
         </button>
       </header>
 
       {/* Hero deal card */}
-      {activeDeal && <HeroDealCard deal={activeDeal} />}
-
-      {/* Other deals */}
-      {deals.filter((d) => d.id !== activeDeal?.id).length > 0 && (
-        <section className="px-5 mt-6">
-          <h2 className="text-sm font-bold text-foreground mb-3">
-            Outros negócios
-          </h2>
-          <div className="space-y-3">
-            {deals
-              .filter((d) => d.id !== activeDeal?.id)
-              .map((deal) => (
-                <Link
-                  key={deal.id}
-                  to={`/portal/deals/${deal.id}`}
-                  className="flex items-center gap-3 bg-card rounded-xl border border-border p-4 hover:shadow-sm transition-shadow"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-primary-50 flex items-center justify-center flex-shrink-0">
-                    <Building2 className="w-5 h-5 text-primary-600" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      Ref: {deal.display_id || deal.id.substring(0, 8)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {deal.type === "SALE" ? "Compra" : "Locação"} ·{" "}
-                      {STAGE_LABELS[deal.status] || deal.status}
-                    </p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                </Link>
-              ))}
+      <section className="px-5">
+        <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">
+          {/* Image */}
+          <div className="relative h-48 bg-slate-200">
+            <img 
+              src="https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&q=80&w=800" 
+              alt="Imóvel" 
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute top-4 left-4">
+              <span className="inline-flex items-center gap-1.5 bg-white/95 backdrop-blur-sm rounded-full px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                Em andamento
+              </span>
+            </div>
           </div>
-        </section>
-      )}
 
-      {/* Reminders */}
-      {activeDeal && deriveReminders(activeDeal).length > 0 && (
-        <section className="px-5 mt-8">
-          <h2 className="text-base font-bold text-foreground mb-3">
-            Lembretes
-          </h2>
-          <div className="space-y-2">
-            {deriveReminders(activeDeal).map((r) => {
-              const Icon = r.icon;
-              return (
-                <Link
-                  key={r.id}
-                  to={`/portal/deals/${activeDeal.id}`}
-                  className="flex items-center justify-between bg-card rounded-xl border border-border p-4 hover:shadow-sm transition-shadow"
-                >
-                  <div className="flex items-center gap-3">
-                    <Icon className={clsx("w-5 h-5", r.iconColor)} />
-                    <span className="text-sm text-foreground">{r.text}</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" />
-                </Link>
-              );
-            })}
+          <div className="p-5">
+            <div className="mb-4">
+              <h3 className="text-lg font-bold text-slate-800">Rua das Flores, 142, Apto 32</h3>
+              <p className="text-sm text-slate-500 mt-0.5">Vila Madalena, SP</p>
+            </div>
+
+            <div className="bg-slate-50 rounded-2xl p-4 mb-5">
+              <p className="text-[11px] text-slate-500 font-medium mb-1">Etapa atual</p>
+              <p className="text-sm font-bold text-slate-800">Aguardando assinatura do contrato</p>
+            </div>
+
+            <div className="mb-6">
+              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-2">
+                <div className="h-full bg-emerald-500 rounded-full w-[60%]" />
+              </div>
+              <p className="text-[11px] text-slate-500 font-medium">
+                Etapa 3 de 6 — 60% concluído
+              </p>
+            </div>
+
+            <Link 
+              to={`/portal/deals/${activeDeal.id}`}
+              className="w-full flex items-center justify-center gap-2 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-xl text-sm transition-colors"
+            >
+              <FileText className="w-4 h-4" />
+              Assinar contrato
+            </Link>
           </div>
-        </section>
-      )}
-
-      {/* Quick access */}
-      <section className="px-5 mt-8">
-        <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3">
-          Acesso rápido
-        </h2>
-        <div className="grid grid-cols-2 gap-3">
-          {QUICK_ACCESS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.label}
-                to={item.href}
-                className="bg-card border border-border rounded-xl p-4 hover:shadow-sm transition-shadow"
-              >
-                <Icon className="w-5 h-5 text-muted-foreground mb-2" />
-                <span className="text-sm font-medium text-foreground">
-                  {item.label}
-                </span>
-              </Link>
-            );
-          })}
         </div>
       </section>
 
-      {/* Empty state */}
-      {deals.length === 0 && (
-        <section className="px-5 mt-8">
-          <div className="bg-card border border-border rounded-2xl p-10 text-center">
-            <Home className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-            <h3 className="text-lg font-bold text-foreground mb-2">
-              Nenhum negócio encontrado
-            </h3>
-            <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-              Você ainda não possui negócios vinculados a esta conta.
-            </p>
-          </div>
-        </section>
-      )}
-
-      <div className="h-8" />
-    </div>
-  );
-}
-
-// ── Hero deal card ──
-
-function HeroDealCard({ deal }: { deal: DealDTO }) {
-  const progress = getStageProgress(deal.status);
-  const cta = getStageCTA(deal.status);
-
-  return (
-    <section className="px-5">
-      <Link
-        to={`/portal/deals/${deal.id}`}
-        className="block bg-card rounded-2xl border border-border overflow-hidden shadow-sm hover:shadow-md transition-shadow"
-      >
-        {/* Image placeholder */}
-        <div className="relative h-44 bg-gradient-to-br from-primary-100 to-primary-50 flex items-center justify-center">
-          <Home className="w-16 h-16 text-primary-300" />
-          <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 bg-card/90 backdrop-blur-sm rounded-full px-3 py-1 text-xs font-semibold text-foreground border border-border">
-            <span className="w-2 h-2 rounded-full bg-primary-500" />
-            Em andamento
-          </span>
-        </div>
-
-        <div className="p-4 space-y-3">
-          <div>
-            <p className="font-bold text-foreground">
-              {deal.display_id
-                ? `Negócio ${deal.display_id}`
-                : `Ref: ${deal.property_id.substring(0, 8)}`}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {deal.type === "SALE" ? "Compra e Venda" : "Locação"}
-            </p>
-          </div>
-
-          {/* Stage info */}
-          <div className="bg-muted rounded-xl p-3">
-            <p className="text-[11px] text-muted-foreground uppercase tracking-wide font-medium">
-              Etapa atual
-            </p>
-            <p className="text-sm font-bold text-foreground mt-0.5">
-              {STAGE_LABELS[deal.status] || deal.status}
-            </p>
-          </div>
-
-          {/* Progress bar */}
-          <div>
-            <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-primary-500 to-primary-400 rounded-full transition-all"
-                style={{ width: `${progress.pct}%` }}
-              />
+      {/* Reminders */}
+      <section className="px-5 mt-8">
+        <h2 className="text-[17px] font-bold text-slate-800 mb-4">
+          Lembretes
+        </h2>
+        <div className="space-y-3">
+          <Link to="/portal/finance" className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <Clock className="w-5 h-5 text-slate-400" />
+              <span className="text-sm font-medium text-slate-700">Boleto vence em 3 dias — R$ 2.800</span>
             </div>
-            <p className="text-xs text-muted-foreground mt-1.5">
-              Etapa {progress.current} de {progress.total} — {progress.pct}%
-              concluído
-            </p>
+            <ChevronRight className="w-4 h-4 text-slate-300" />
+          </Link>
+          
+          <div className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="w-5 h-5 text-slate-400" />
+              <span className="text-sm font-medium text-slate-700">Visita confirmada — Amanhã às 15h</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-300" />
           </div>
 
-          {/* CTA */}
-          {cta && (
-            <button className="w-full flex items-center justify-center gap-2 py-3 bg-primary-600 text-white font-bold rounded-xl text-sm">
-              <FileText className="w-4 h-4" />
-              {cta}
-            </button>
-          )}
+          <Link to={`/portal/deals/${activeDeal.id}`} className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <FileText className="w-5 h-5 text-slate-400" />
+              <span className="text-sm font-medium text-slate-700">Contrato disponível para assinatura</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-300" />
+          </Link>
         </div>
-      </Link>
-    </section>
+      </section>
+
+      {/* Quick access */}
+      <section className="px-5 mt-8">
+        <h2 className="text-[17px] font-bold text-slate-800 mb-4">
+          Acesso rápido
+        </h2>
+        <div className="grid grid-cols-2 gap-3">
+          <button className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+            <CalendarDays className="w-5 h-5 text-slate-500 mb-3" />
+            <span className="text-sm font-medium text-slate-800">Agendar visita</span>
+          </button>
+          <Link to="/portal/finance" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+            <Receipt className="w-5 h-5 text-slate-500 mb-3" />
+            <span className="text-sm font-medium text-slate-800">Meus boletos</span>
+          </Link>
+          <button className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+            <Wrench className="w-5 h-5 text-slate-500 mb-3" />
+            <span className="text-sm font-medium text-slate-800">Chamado</span>
+          </button>
+          <button className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
+            <MessageSquareText className="w-5 h-5 text-slate-500 mb-3" />
+            <span className="text-sm font-medium text-slate-800">Falar com IA</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Suggested Properties */}
+      <section className="px-5 mt-10">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-[17px] font-bold text-slate-800">
+            Selecionados para você
+          </h2>
+          <button className="text-sm font-medium text-emerald-500">Ver todos</button>
+        </div>
+        
+        <div className="flex gap-4 overflow-x-auto pb-4 -mx-5 px-5 snap-x">
+          {MOCK_PROPERTIES.map(prop => (
+            <div key={prop.id} className="min-w-[240px] w-[240px] bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden snap-start">
+              <div className="relative h-32">
+                <img src={prop.image} alt={prop.title} className="w-full h-full object-cover" />
+                <span className="absolute top-2 left-2 bg-white/90 backdrop-blur-sm px-2 py-1 rounded text-[10px] font-bold text-slate-700">
+                  {prop.badge}
+                </span>
+                <button className="absolute top-2 right-2 w-7 h-7 bg-white/90 backdrop-blur-sm rounded-full flex items-center justify-center">
+                  <Heart className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+              </div>
+              <div className="p-3">
+                <p className="text-[10px] text-slate-500 mb-1">{prop.neighborhood} · {prop.city}</p>
+                <h4 className="text-sm font-bold text-slate-800 mb-1 truncate">{prop.title}</h4>
+                <p className="text-sm font-bold text-slate-800 mb-3">R$ {prop.price}<span className="text-[10px] font-normal text-slate-500">/mês</span></p>
+                <div className="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
+                  <span className="flex items-center gap-1">🛏 {prop.beds}</span>
+                  <span className="flex items-center gap-1">🚿 {prop.baths}</span>
+                  <span className="flex items-center gap-1">🚗 {prop.parking}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+    </div>
   );
 }

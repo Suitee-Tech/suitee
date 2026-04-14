@@ -34,6 +34,8 @@ import { PortalLogin } from "./pages/PortalLogin";
 import { PortalDashboard } from "./pages/PortalDashboard";
 import { PortalDealDetail } from "./pages/PortalDealDetail";
 import { PortalMenu } from "./pages/PortalMenu";
+import { PortalFinance } from "./pages/PortalFinance";
+import { ClientPortalLegacy } from "./pages/ClientPortalLegacy";
 import { ContractTemplates } from "./pages/ContractTemplates";
 import { FiscalReports } from "./pages/FiscalReports";
 import { ForgotPassword } from "./pages/ForgotPassword";
@@ -68,6 +70,7 @@ export const router = createBrowserRouter([
               { path: "/portal", Component: PortalDashboard },
               { path: "/portal/deals/:id", Component: PortalDealDetail },
               { path: "/portal/menu", Component: PortalMenu },
+              { path: "/portal/finance", Component: PortalFinance },
               { path: "/portal/buscar", Component: () => <div className="max-w-lg mx-auto px-5 pt-8"><h1 className="text-xl font-bold text-foreground">Buscar</h1><p className="text-sm text-muted-foreground mt-2">Em breve</p></div> },
               { path: "/portal/mensagens", Component: () => <div className="max-w-lg mx-auto px-5 pt-8"><h1 className="text-xl font-bold text-foreground">Mensagens</h1><p className="text-sm text-muted-foreground mt-2">Em breve</p></div> },
             ],
