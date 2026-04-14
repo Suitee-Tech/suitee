@@ -62,6 +62,11 @@ export interface ChecklistItemDTO {
  required: boolean;
  description?: string;
  rejection_reason?: string;
+ file_url?: string;
+ file_name?: string;
+ content_type?: string;
+ file_size?: number;
+ uploaded_by?: string;
  uploaded_at?: string;
  reviewed_at?: string;
  solicited: boolean;

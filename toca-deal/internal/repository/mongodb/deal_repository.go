@@ -24,11 +24,14 @@ func NewDealRepository(db *mongo.Database) *DealRepository {
 		collection: db.Collection("deals"),
 	}
 	
-	// Ensure index on signers.email
+	// Ensure index on signers.email and signers.account_id
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.M{"signers.email": 1},
+	})
+	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.M{"signers.account_id": 1},
 	})
 	
 	return repo
@@ -179,6 +182,51 @@ func (r *DealRepository) FindBySignerEmail(ctx context.Context, email string) ([
 	filter := bson.M{"signers.email": email}
 	opts := options.Find().SetSort(bson.M{"created_at": -1})
 	
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, err
+	}
+	return deals, nil
+}
+
+func (r *DealRepository) FindBySignerAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
+	filter := bson.M{"signers.account_id": accountID}
+	opts := options.Find().SetSort(bson.M{"created_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, err
+	}
+	return deals, nil
+}
+
+func (r *DealRepository) FindBySignerIdentity(ctx context.Context, accountID, email string) ([]*deal.Deal, error) {
+	or := []bson.M{}
+	if accountID != "" {
+		or = append(or, bson.M{"signers.account_id": accountID})
+	}
+	if email != "" {
+		or = append(or, bson.M{"signers.email": email})
+	}
+	if len(or) == 0 {
+		return []*deal.Deal{}, nil
+	}
+
+	filter := bson.M{"$or": or}
+	opts := options.Find().SetSort(bson.M{"created_at": -1})
+
 	cursor, err := r.collection.Find(ctx, filter, opts)
 	if err != nil {
 		return nil, err
