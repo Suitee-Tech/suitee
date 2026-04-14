@@ -56,7 +56,12 @@ export function PortalLogin() {
       setCode(["", "", "", "", "", ""]);
       setTimeout(() => codeRefs.current[0]?.focus(), 100);
     } catch (error: any) {
-      toast.error(error.response?.data?.error || "Erro ao solicitar o código.");
+      const message =
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        error.message ||
+        "Erro ao solicitar o código.";
+      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -81,7 +86,12 @@ export function PortalLogin() {
         await verifyOtp(contact, fullCode);
         toast.success("Identidade verificada com sucesso!");
       } catch (error: any) {
-        toast.error(error.response?.data?.error || "Código inválido ou expirado.");
+        const message =
+          error.response?.data?.message ||
+          error.response?.data?.error ||
+          error.message ||
+          "Código inválido ou expirado.";
+        toast.error(message);
         setCode(["", "", "", "", "", ""]);
         setTimeout(() => codeRefs.current[0]?.focus(), 10);
       } finally {
