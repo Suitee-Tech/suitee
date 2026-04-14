@@ -1933,7 +1933,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  toast.success("Convite enviado com sucesso para o portal do cliente!");
  } catch (error: any) {
  console.error("Erro ao enviar convite:", error);
- toast.error(error.response?.data?.error || "Erro ao enviar convite.");
+ const message =
+  error.response?.data?.message ||
+  error.response?.data?.error ||
+  error.message ||
+  "Erro ao enviar convite.";
+ toast.error(message);
  }
  };
 
