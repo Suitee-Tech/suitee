@@ -2,10 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { clsx } from "clsx";
 import { Heart, Search as SearchIcon } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import { DealDTO } from "../services/deal.service";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
 import { toGatewayUrl } from "../services/api";
+import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
+import { Skeleton } from "../components/ui/skeleton";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -30,6 +34,8 @@ export function PortalBuscar() {
   const [results, setResults] = useState<PortalPropertySummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isScheduling, setIsScheduling] = useState(false);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -47,22 +53,32 @@ export function PortalBuscar() {
     })();
   }, []);
 
-  const handleScheduleVisit = async (propertyId: string) => {
-    if (!activeDeal?.id) return;
+  const handleScheduleClick = (propertyId: string) => {
+    setSelectedPropertyId(propertyId);
+    setScheduleModalOpen(true);
+  };
+
+  const handleScheduleSubmit = async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
+    if (!activeDeal?.id || !selectedPropertyId) return;
     try {
       setIsScheduling(true);
-      const scheduledAt = new Date();
-      scheduledAt.setDate(scheduledAt.getDate() + 2);
-      await portalService.scheduleAppointment(activeDeal.id, {
-        scheduled_at: scheduledAt.toISOString(),
+      const dateStr = data.date.toISOString().split("T")[0];
+      
+      await portalService.createDealAppointment(activeDeal.id, {
+        date: dateStr,
+        time: data.startTime,
+        end_time: data.endTime,
         type: "VISIT",
-        property_id: propertyId,
+        title: "Visita ao imóvel",
+        description: data.note || "Agendado via portal (Busca)",
       });
       toast.success("Visita agendada com sucesso! O corretor entrará em contato.");
     } catch {
       toast.error("Erro ao agendar visita. Tente novamente.");
     } finally {
       setIsScheduling(false);
+      setScheduleModalOpen(false);
+      setSelectedPropertyId(null);
     }
   };
 
@@ -77,8 +93,9 @@ export function PortalBuscar() {
         });
         setResults(Array.isArray(props) ? props : []);
       } catch {
-        setResults([]);
-      }
+          toast.error("Erro ao buscar imóveis.");
+          setResults([]);
+        }
     })();
   }, [activeDeal?.id, listingType, query]);
 
@@ -86,8 +103,10 @@ export function PortalBuscar() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-[#fafafa]">
-        <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="flex flex-col gap-3 p-5 min-h-screen bg-[#fafafa]">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
       </div>
     );
   }
@@ -95,16 +114,20 @@ export function PortalBuscar() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <Toaster position="top-center" richColors />
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Buscar</h1>
-        <p className="text-sm text-slate-500 mt-2">Nenhum negócio encontrado para esta conta.</p>
+        <div className="mt-8">
+          <EmptyState
+            icon={SearchIcon}
+            title="Nenhum negócio encontrado"
+            message="Nenhum negócio encontrado para esta conta."
+          />
+        </div>
       </div>
     );
   }
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <Toaster position="top-center" richColors />
 
       <div className="px-5 pt-6">
         <div className="relative">
@@ -163,30 +186,45 @@ export function PortalBuscar() {
                 </p>
 
                 <div className="flex gap-3 mt-5">
-                  <button
-                    onClick={() => handleScheduleVisit(prop.id)}
-                    disabled={isScheduling}
-                    className="flex-1 h-11 rounded-xl border border-slate-200 text-slate-800 font-semibold text-sm flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isScheduling ? "Agendando..." : "Agendar visita"}
-                  </button>
-                  <Link
-                    to={`/portal/deals/${activeDeal.id}`}
-                    className="flex-1 h-11 rounded-xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center"
-                  >
-                    Ver detalhes
-                  </Link>
+                    <Button
+                      variant="outline"
+                      onClick={() => handleScheduleClick(prop.id)}
+                      disabled={isScheduling && selectedPropertyId === prop.id}
+                      className="flex-1 h-11 rounded-xl font-semibold text-sm"
+                    >
+                      {(isScheduling && selectedPropertyId === prop.id) ? "Agendando..." : "Agendar visita"}
+                    </Button>
+                    <Button
+                      asChild
+                      className="flex-1 h-11 rounded-xl bg-slate-900 text-white font-semibold text-sm"
+                    >
+                      <Link to={`/portal/deals/${activeDeal.id}`}>
+                        Ver detalhes
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
 
-        {normalizedResults.length === 0 && (
-          <p className="text-center text-sm text-slate-500 mt-10">Nenhum imóvel encontrado para esta busca.</p>
-        )}
+          {normalizedResults.length === 0 && (
+            <div className="mt-10">
+              <EmptyState
+                icon={SearchIcon}
+                title="Nenhum imóvel"
+                message="Nenhum imóvel encontrado para esta busca."
+              />
+            </div>
+          )}
+        </div>
+
+        <AppointmentPickerDialog
+          open={scheduleModalOpen}
+          onOpenChange={setScheduleModalOpen}
+          onSubmit={handleScheduleSubmit}
+        />
       </div>
-    </div>
-  );
-}
+    );
+  }
 

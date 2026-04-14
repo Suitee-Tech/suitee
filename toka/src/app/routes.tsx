@@ -34,10 +34,13 @@ import { PortalLogin } from "./pages/PortalLogin";
 import { PortalDashboard } from "./pages/PortalDashboard";
 import { PortalDealDetail } from "./pages/PortalDealDetail";
 import { PortalMenu } from "./pages/PortalMenu";
-import { PortalFinance } from "./pages/PortalFinance";
 import { PortalBuscar } from "./pages/PortalBuscar";
+import { PortalFinance } from "./pages/PortalFinance";
 import { PortalMessages } from "./pages/PortalMessages";
 import { PortalChamados } from "./pages/PortalChamados";
+import { PortalProfile } from "./pages/PortalProfile";
+import { PortalNotifications } from "./pages/PortalNotifications";
+import { PortalSupport } from "./pages/PortalSupport";
 import { ContractTemplates } from "./pages/ContractTemplates";
 import { FiscalReports } from "./pages/FiscalReports";
 import { ForgotPassword } from "./pages/ForgotPassword";
@@ -69,14 +72,17 @@ export const router = createBrowserRouter([
           {
             Component: PortalLayout,
             children: [
-              { path: "/portal", Component: PortalDashboard },
-              { path: "/portal/deals/:id", Component: PortalDealDetail },
-              { path: "/portal/menu", Component: PortalMenu },
-              { path: "/portal/finance", Component: PortalFinance },
-              { path: "/portal/buscar", Component: PortalBuscar },
-              { path: "/portal/mensagens", Component: PortalMessages },
-              { path: "/portal/chamados", Component: PortalChamados },
-            ],
+                { path: "/portal", Component: PortalDashboard },
+                { path: "/portal/deals/:id", Component: PortalDealDetail },
+                { path: "/portal/menu", Component: PortalMenu },
+                { path: "/portal/finance", Component: PortalFinance },
+                { path: "/portal/buscar", Component: PortalBuscar },
+                { path: "/portal/mensagens", Component: PortalMessages },
+                { path: "/portal/chamados", Component: PortalChamados },
+                { path: "/portal/perfil", Component: PortalProfile },
+                { path: "/portal/notificacoes", Component: PortalNotifications },
+                { path: "/portal/suporte", Component: PortalSupport },
+              ],
           },
         ],
       },

@@ -4,11 +4,17 @@ import { portalService, PortalAppointment, PortalPropertySummary } from "../serv
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
 import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock } from "lucide-react";
 import { clsx } from "clsx";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { toGatewayUrl } from "../services/api";
 
 import { usePortalAuth } from "../context/PortalAuthContext";
+import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
+import { Skeleton } from "../components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
+import { Textarea } from "../components/ui/textarea";
+import { Button } from "../components/ui/button";
+import { FileDropzone } from "../components/portal/FileDropzone";
 
 const STAGES: Array<{ key: DealStatus; label: string }> = [
   { key: "NEGOTIATION", label: "Em Negociação" },
@@ -111,26 +117,62 @@ export function PortalDealDetail() {
     [id]
   );
 
-  const handleCreateAppointment = useCallback(async () => {
-    if (!id) return;
-    const date = window.prompt("Qual data para a visita? (AAAA-MM-DD)");
-    if (!date) return;
-    const time = window.prompt("Qual horário de início? (HH:MM)");
-    if (!time) return;
-    const endTime = window.prompt("Qual horário de término? (HH:MM)");
-    if (!endTime) return;
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
 
+  const handleAcceptProposal = async (proposalId: string) => {
+    if (!id) return;
     try {
+      await portalService.acceptProposal(id, proposalId);
+      toast.success("Proposta aceita! A imobiliária será notificada.");
+      const d = await portalService.getDealById(id);
+      setDeal(d as DealDTO);
+    } catch {
+      toast.error("Erro ao aceitar proposta.");
+    }
+  };
+
+  const handleRejectClick = (proposalId: string) => {
+    setSelectedProposalId(proposalId);
+    setRejectReason("");
+    setRejectModalOpen(true);
+  };
+
+  const handleRejectConfirm = async () => {
+    if (!id || !selectedProposalId) return;
+    if (!rejectReason.trim()) {
+      toast.error("O motivo é obrigatório.");
+      return;
+    }
+    try {
+      await portalService.rejectProposal(id, selectedProposalId, rejectReason);
+      toast.success("Contraproposta enviada com sucesso.");
+      const d = await portalService.getDealById(id);
+      setDeal(d as DealDTO);
+      setRejectModalOpen(false);
+    } catch {
+      toast.error("Erro ao recusar proposta.");
+    }
+  };
+
+  const handleScheduleSubmit = useCallback(async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
+    if (!id) return;
+    try {
+      const dateStr = data.date.toISOString().split("T")[0];
       await portalService.createDealAppointment(id, {
         title: "Visita",
-        type: "Visita",
-        date,
-        time,
-        end_time: endTime,
+        type: "VISIT",
+        date: dateStr,
+        time: data.startTime,
+        end_time: data.endTime,
+        description: data.note || "Agendado via portal",
       });
       toast.success("Visita solicitada!");
       const a = await portalService.getDealAppointments(id);
       setAppointments(Array.isArray(a) ? a : []);
+      setScheduleModalOpen(false);
     } catch {
       toast.error("Não foi possível agendar a visita.");
     }
@@ -143,8 +185,10 @@ export function PortalDealDetail() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="flex flex-col gap-3 p-5 min-h-[60vh]">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
+        <Skeleton className="h-16 w-full rounded-xl" />
       </div>
     );
   }
@@ -161,7 +205,6 @@ export function PortalDealDetail() {
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <Toaster position="top-center" richColors />
 
       <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4">
         <div className="flex items-center gap-3 mb-3">
@@ -263,13 +306,15 @@ export function PortalDealDetail() {
                   </button>
 
                   {isExpanded && (
-                    <ExpandedStageContent
+                    <StageDetails
                       stageKey={stage.key}
                       deal={deal}
                       checklist={checklist}
                       appointments={appointments}
                       onUpload={handleUpload}
-                      onCreateAppointment={handleCreateAppointment}
+                      onCreateAppointment={() => setScheduleModalOpen(true)}
+                      onAcceptProposal={handleAcceptProposal}
+                      onRejectProposal={handleRejectClick}
                       userEmail={user?.email}
                     />
                   )}
@@ -285,12 +330,39 @@ export function PortalDealDetail() {
           <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm">
             <p className="text-[15px] font-bold text-slate-800 mb-1.5">O que fazer agora</p>
             <p className="text-[13px] text-slate-500 mb-5 leading-relaxed">{cta.description}</p>
-            <button className="w-full py-3.5 text-white font-bold rounded-xl text-[15px] transition-colors bg-emerald-500 hover:bg-emerald-600">
+            <Button className="w-full h-11 rounded-xl text-[15px] font-bold bg-emerald-500 hover:bg-emerald-600">
               {cta.label}
-            </button>
+            </Button>
           </div>
         </section>
       )}
+
+      <AppointmentPickerDialog
+        open={scheduleModalOpen}
+        onOpenChange={setScheduleModalOpen}
+        onSubmit={handleScheduleSubmit}
+        propertyLabel={property?.title}
+      />
+
+      <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Contraproposta / Motivo da recusa</DialogTitle>
+          </DialogHeader>
+          <div className="py-4">
+            <Textarea
+              placeholder="Digite o motivo ou sua contraproposta..."
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              className="min-h-[100px]"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectModalOpen(false)}>Cancelar</Button>
+            <Button onClick={handleRejectConfirm}>Enviar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div className="h-4" />
     </div>
@@ -299,13 +371,15 @@ export function PortalDealDetail() {
 
 // ── Expanded stage content ──
 
-function ExpandedStageContent({
+function StageDetails({
   stageKey,
   deal,
   checklist,
   appointments,
   onUpload,
   onCreateAppointment,
+  onAcceptProposal,
+  onRejectProposal,
   userEmail,
 }: {
   stageKey: DealStatus;
@@ -314,6 +388,8 @@ function ExpandedStageContent({
   appointments: PortalAppointment[];
   onUpload: (id: string, file: File) => void;
   onCreateAppointment: () => void;
+  onAcceptProposal: (id: string) => void;
+  onRejectProposal: (id: string) => void;
   userEmail?: string;
 }) {
   if (stageKey === "NEGOTIATION") {
@@ -322,12 +398,12 @@ function ExpandedStageContent({
         <p className="text-[13px] text-slate-600 mb-3">
           Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.
         </p>
-        <button
+        <Button
           onClick={onCreateAppointment}
-          className="w-full mb-3 h-10 rounded-xl bg-emerald-500 text-white font-semibold text-sm"
+          className="w-full mb-3 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm"
         >
           Agendar visita
-        </button>
+        </Button>
         {appointments && appointments.length > 0 ? (
           <div className="space-y-2">
             {appointments.map((appt) => (
@@ -386,38 +462,19 @@ function ExpandedStageContent({
             
             {latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER" ? (
               <div className="flex gap-2">
-                <button 
-                  onClick={async () => {
-                    try {
-                      await portalService.acceptProposal(deal.id, latestProposal.id);
-                      toast.success("Proposta aceita! A imobiliária será notificada.");
-                      // Atualizar estado ou recarregar deal aqui
-                      window.location.reload();
-                    } catch (e) {
-                      toast.error("Erro ao aceitar proposta.");
-                    }
-                  }}
-                  className="flex-1 py-2 text-[13px] font-bold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors"
+                <Button 
+                  onClick={() => onAcceptProposal(latestProposal.id)}
+                  className="flex-1 h-10 text-[13px] font-bold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors"
                 >
                   Aceitar
-                </button>
-                <button 
-                  onClick={async () => {
-                    const reason = window.prompt("Motivo ou contraproposta:");
-                    if (reason !== null) {
-                      try {
-                        await portalService.rejectProposal(deal.id, latestProposal.id, reason);
-                        toast.success("Contraproposta enviada com sucesso.");
-                        window.location.reload();
-                      } catch (e) {
-                        toast.error("Erro ao enviar contraproposta.");
-                      }
-                    }
-                  }}
-                  className="flex-1 py-2 text-[13px] font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                </Button>
+                <Button 
+                  variant="outline"
+                  onClick={() => onRejectProposal(latestProposal.id)}
+                  className="flex-1 h-10 text-[13px] font-bold text-slate-700 rounded-lg border-slate-200 hover:bg-slate-50 transition-colors"
                 >
                   Contraproposta
-                </button>
+                </Button>
               </div>
             ) : null}
           </div>
@@ -551,85 +608,38 @@ function ChecklistRow({
   item: ChecklistItemDTO;
   onUpload: (id: string, file: File) => void;
 }) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setIsUploading(true);
-    try {
-      await onUpload(item.id, f);
-    } finally {
-      setIsUploading(false);
-      e.target.value = "";
-    }
-  };
-
   return (
-    <div className="flex items-center justify-between bg-card border border-border rounded-xl p-3">
+    <div className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3">
       <div className="flex items-center gap-2.5 min-w-0">
-        {item.status === "APPROVED" && <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />}
-        {item.status === "UPLOADED" && <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />}
-        {item.status === "PENDING" && <FileText className="w-4 h-4 text-slate-400 flex-shrink-0" />}
-        {item.status === "REJECTED" && <XCircle className="w-4 h-4 text-red-500 flex-shrink-0" />}
+        {item.status === "APPROVED" && <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />}
+        {item.status === "UPLOADED" && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+        {item.status === "PENDING" && <FileText className="w-5 h-5 text-slate-400 flex-shrink-0" />}
+        {item.status === "REJECTED" && <XCircle className="w-5 h-5 text-red-500 flex-shrink-0" />}
         <div className="min-w-0">
-          <p className="text-xs font-medium text-foreground truncate">{item.name}</p>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-sm font-medium text-foreground truncate">{item.name}</p>
+          <p className="text-xs text-muted-foreground">
             {CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category}
           </p>
           {item.status === "REJECTED" && item.rejection_reason && (
-            <p className="text-[10px] text-red-500 mt-0.5 font-medium line-clamp-2">
+            <p className="text-xs text-red-500 mt-1 font-medium">
               Recusado: {item.rejection_reason}
             </p>
           )}
         </div>
       </div>
-      <div className="flex items-center gap-3">
-        {item.status === "UPLOADED" && item.file_url && (
-          <a
-            href={toGatewayUrl(item.file_url)}
-            target="_blank"
-            rel="noreferrer"
-            className="text-[11px] font-bold text-slate-600 hover:text-slate-800"
-          >
-            Ver arquivo
-          </a>
-        )}
-        {(item.status === "PENDING" || item.status === "REJECTED") && (
-          <>
-            <input
-              ref={inputRef}
-              type="file"
-              className="hidden"
-              onChange={handleFileChange}
-              disabled={isUploading}
-            />
-            <button
-              onClick={() => inputRef.current?.click()}
-              disabled={isUploading}
-              className={clsx(
-                "flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors",
-                isUploading 
-                  ? "bg-slate-100 text-slate-400 cursor-not-allowed" 
-                  : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-              )}
-            >
-              {isUploading ? (
-                <>
-                  <div className="w-3 h-3 border-2 border-slate-300 border-t-slate-500 rounded-full animate-spin" />
-                  Enviando...
-                </>
-              ) : (
-                <>
-                  <Upload className="w-3 h-3" />
-                  Enviar
-                </>
-              )}
-            </button>
-          </>
-        )}
-      </div>
+
+      {(item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
+        <FileDropzone
+          className="mt-2"
+          currentFile={
+            (item.status === "UPLOADED") && item.file_url
+              ? { name: item.name, url: toGatewayUrl(item.file_url) }
+              : null
+          }
+          disabled={false}
+          onUpload={async (file) => onUpload(item.id, file)}
+        />
+      )}
     </div>
   );
 }
