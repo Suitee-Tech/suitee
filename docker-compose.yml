@@ -204,11 +204,14 @@ services:
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - STORAGE_DIR=/uploads
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    volumes:
+      - uploads_data:/uploads
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8085/health"]
       interval: 10s
