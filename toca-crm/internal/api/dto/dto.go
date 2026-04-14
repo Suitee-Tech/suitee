@@ -26,6 +26,7 @@ type LeadResponse struct {
 	History          []LeadHistory       `json:"history,omitempty"`
 	IsClient         bool                `json:"is_client,omitempty"`
 	Role             string              `json:"role,omitempty"`
+	AccountID        string              `json:"account_id,omitempty"`
 	CaptacaoPropertyID string            `json:"captacao_property_id,omitempty"`
 	OwnerLeadID      string              `json:"owner_lead_id,omitempty"`
 	ContractID       string              `json:"contract_id,omitempty"`
@@ -134,6 +135,7 @@ func MapLeadToDTO(l *lead.Lead) *LeadResponse {
 		History:            history,
 		IsClient:           l.IsClient,
 		Role:               string(l.Role),
+		AccountID:          l.AccountID,
 		CaptacaoPropertyID: l.CaptacaoPropertyID,
 		OwnerLeadID:        l.OwnerLeadID,
 		ContractID:         l.ContractID,

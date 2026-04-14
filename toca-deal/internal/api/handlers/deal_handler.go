@@ -29,13 +29,17 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 }
 
 type CreateDealRequest struct {
-	Type       deal.Type `json:"type" binding:"required"`
-	PropertyID string    `json:"property_id" binding:"required"`
-	OwnerID    string    `json:"owner_id" binding:"required"`
-	CustomerID string    `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
-	LeadID     string    `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
-	BrokerID   string    `json:"broker_id" binding:"required"`
-	Value      float64   `json:"value" binding:"required,gt=0"`
+	Type              deal.Type `json:"type" binding:"required"`
+	PropertyID        string    `json:"property_id" binding:"required"`
+	OwnerID           string    `json:"owner_id" binding:"required"`
+	CustomerID        string    `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
+	LeadID            string    `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
+	BrokerID          string    `json:"broker_id" binding:"required"`
+	Value             float64   `json:"value" binding:"required,gt=0"`
+	CustomerName      string    `json:"customer_name,omitempty"`
+	CustomerEmail     string    `json:"customer_email,omitempty"`
+	CustomerAccountID string    `json:"customer_account_id,omitempty"`
+	CustomerRole      string    `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
 }
 
 type UpdateStatusRequest struct {
@@ -74,7 +78,21 @@ func (h *DealHandler) Create(c *gin.Context) {
 		leadID = req.CustomerID // default: lead ID = customer ID
 	}
 
-	d, err := h.service.Create(c.Request.Context(), req.Type, req.PropertyID, req.OwnerID, req.CustomerID, req.BrokerID, leadID, req.Value, tenantID)
+	d, err := h.service.Create(
+		c.Request.Context(),
+		req.Type,
+		req.PropertyID,
+		req.OwnerID,
+		req.CustomerID,
+		req.BrokerID,
+		leadID,
+		req.Value,
+		tenantID,
+		req.CustomerName,
+		req.CustomerEmail,
+		req.CustomerAccountID,
+		req.CustomerRole,
+	)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

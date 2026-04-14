@@ -67,9 +67,10 @@ export interface ApiLead {
 
  // Client segmentation — same ID throughout the lifecycle (lead → client)
  is_client?: boolean;
- /** Role after conversion: owner, buyer, tenant, guarantor */
- role?: ClientRole;
- /** Contract that converted the lead to a client */
+  /** Role after conversion: owner, buyer, tenant, guarantor */
+  role?: ClientRole;
+  account_id?: string;
+  /** Contract that converted the lead to a client */
  contract_id?: string;
 
  // Captação lead fields
