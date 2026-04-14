@@ -373,6 +373,7 @@ type ChecklistItem struct {
 	Description     string                `json:"description,omitempty" bson:"description,omitempty"`
 	RejectionReason string                `json:"rejection_reason,omitempty" bson:"rejection_reason,omitempty"`
 	FileURL         string                `json:"file_url,omitempty" bson:"file_url,omitempty"`
+	StorageKey      string                `json:"storage_key,omitempty" bson:"storage_key,omitempty"`
 	FileName        string                `json:"file_name,omitempty" bson:"file_name,omitempty"`
 	ContentType     string                `json:"content_type,omitempty" bson:"content_type,omitempty"`
 	FileSize        int64                 `json:"file_size,omitempty" bson:"file_size,omitempty"`

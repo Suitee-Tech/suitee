@@ -52,7 +52,7 @@ import { contractService } from "../services/contract.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
-import { unwrapApiData } from "../services/api";
+import { unwrapApiData, toGatewayUrl } from "../services/api";
 import { toast } from "sonner";
 import { fillDocxTemplate, base64ToFile } from "../utils/docx";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
@@ -583,7 +583,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                   {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
                   {item.fileUrl && (
                     <a
-                      href={`http://localhost:8080/api/v1${item.fileUrl}`}
+                      href={toGatewayUrl(item.fileUrl)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"
