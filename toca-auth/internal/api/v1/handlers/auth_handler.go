@@ -82,7 +82,7 @@ func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 		return
 	}
 
-	h.respondWithTokens(c, "OTP verified successfully", tokens, http.StatusOK)
+	h.respondWithTokens(c, "OTP verified successfully", tokens, http.StatusOK, true)
 }
 
 func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
@@ -109,27 +109,45 @@ func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
 }
 
 const refreshTokenCookieName = "refresh_token"
+const portalRefreshTokenCookieName = "portal_refresh_token"
 const refreshTokenCookiePath = "/api/v1/auth"
 
 // setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
-func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string) {
+func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string, isPortal bool) {
 	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
 	secure := h.config.AppEnv != "development"
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(refreshTokenCookieName, refreshToken, maxAge, refreshTokenCookiePath, "", secure, true)
+	
+	cookieName := refreshTokenCookieName
+	if isPortal {
+		cookieName = portalRefreshTokenCookieName
+	}
+	
+	c.SetCookie(cookieName, refreshToken, maxAge, refreshTokenCookiePath, "", secure, true)
 }
 
 // clearRefreshTokenCookie removes the refresh token cookie.
-func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context) {
+func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
 	secure := h.config.AppEnv != "development"
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(refreshTokenCookieName, "", -1, refreshTokenCookiePath, "", secure, true)
+	
+	cookieName := refreshTokenCookieName
+	if isPortal {
+		cookieName = portalRefreshTokenCookieName
+	}
+	
+	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, "", secure, true)
 }
 
 // getRefreshToken reads the refresh token from cookie (priority) or request body (legacy fallback).
-func getRefreshToken(c *gin.Context) string {
+func getRefreshToken(c *gin.Context, isPortal bool) string {
+	cookieName := refreshTokenCookieName
+	if isPortal {
+		cookieName = portalRefreshTokenCookieName
+	}
+	
 	// Try cookie first
-	if token, err := c.Cookie(refreshTokenCookieName); err == nil && token != "" {
+	if token, err := c.Cookie(cookieName); err == nil && token != "" {
 		return token
 	}
 	// Fallback: JSON body (legacy clients)
@@ -142,8 +160,13 @@ func getRefreshToken(c *gin.Context) string {
 
 // respondWithTokens sends the access token in the JSON body and refresh token as HTTP-only cookie.
 // For legacy clients (X-Auth-Version: legacy), also includes refresh_token in the body.
-func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth.TokenPair, statusCode int) {
-	h.setRefreshTokenCookie(c, tokens.RefreshToken)
+func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth.TokenPair, statusCode int, isPortal ...bool) {
+	portal := false
+	if len(isPortal) > 0 {
+		portal = isPortal[0]
+	}
+	
+	h.setRefreshTokenCookie(c, tokens.RefreshToken, portal)
 
 	body := gin.H{"access_token": tokens.AccessToken}
 	if c.GetHeader("X-Auth-Version") == "legacy" {
@@ -247,7 +270,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
-	refreshToken := getRefreshToken(c)
+	refreshToken := getRefreshToken(c, false)
 	if refreshToken == "" {
 		response.ValidationError(c, "refresh token is required")
 		return
@@ -255,12 +278,30 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken)
 	if err != nil {
-		h.clearRefreshTokenCookie(c)
+		h.clearRefreshTokenCookie(c, false)
 		response.Unauthorized(c, err.Error())
 		return
 	}
 
-	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK)
+	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK, false)
+}
+
+// PortalRefreshToken refreshes the token for portal users using portal_refresh_token
+func (h *AuthHandler) PortalRefreshToken(c *gin.Context) {
+	refreshToken := getRefreshToken(c, true)
+	if refreshToken == "" {
+		response.ValidationError(c, "refresh token is required")
+		return
+	}
+
+	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken)
+	if err != nil {
+		h.clearRefreshTokenCookie(c, true)
+		response.Unauthorized(c, err.Error())
+		return
+	}
+
+	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK, true)
 }
 
 // Me godoc
@@ -965,9 +1006,11 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 func (h *AuthHandler) Logout(c *gin.Context) {
 	sessionID, _ := c.Get("session_id")
 	accessJTI, _ := c.Get("jti")
+	functionalRole, _ := c.Get("functional_role")
 
 	sid, _ := sessionID.(string)
 	jti, _ := accessJTI.(string)
+	roleStr, _ := functionalRole.(string)
 
 	// Best-effort logout even if claims are from legacy tokens (no session_id)
 	if sid != "" {
@@ -975,7 +1018,12 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 		_ = h.authService.Logout(c.Request.Context(), sid, jti, accessExp)
 	}
 
-	h.clearRefreshTokenCookie(c)
+	if roleStr == "cliente" {
+		h.clearRefreshTokenCookie(c, true)
+	} else {
+		h.clearRefreshTokenCookie(c, false)
+	}
+
 	response.Success(c, "Logged out successfully", nil)
 }
 
@@ -994,8 +1042,16 @@ func (h *AuthHandler) LogoutAll(c *gin.Context) {
 		return
 	}
 
+	functionalRole, _ := c.Get("functional_role")
+	roleStr, _ := functionalRole.(string)
+
 	_ = h.authService.LogoutAll(c.Request.Context(), userID.(string))
 
-	h.clearRefreshTokenCookie(c)
+	if roleStr == "cliente" {
+		h.clearRefreshTokenCookie(c, true)
+	} else {
+		h.clearRefreshTokenCookie(c, false)
+	}
+
 	response.Success(c, "All sessions logged out successfully", nil)
 }
