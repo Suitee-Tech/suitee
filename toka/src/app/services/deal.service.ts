@@ -89,6 +89,15 @@ export interface UpdateChecklistItemStatusDTO {
  rejection_reason?: string;
 }
 
+export interface DealHistory {
+ id: string;
+ deal_id: string;
+ status: DealStatus;
+ timestamp: string;
+ user_id: string;
+ notes?: string;
+}
+
 export interface DealDTO {
  id: string;
  display_id?: string;
@@ -112,6 +121,7 @@ export interface DealDTO {
  due_diligence?: DueDiligence;
  signers?: Signer[];
  checklist?: ChecklistItemDTO[];
+ history?: DealHistory[];
 }
 
 export interface CreateDealDTO {
