@@ -940,6 +940,42 @@ func (h *DealHandler) GetMyDeals(c *gin.Context) {
 	response.Success(c, "Deals retrieved successfully", deals)
 }
 
+func (h *DealHandler) ListMyChannels(c *gin.Context) {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+
+	if accountID == "" {
+		response.Unauthorized(c, "account authentication required")
+		return
+	}
+
+	channels, err := h.service.ListMyChannels(c.Request.Context(), accountID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channels retrieved successfully", channels)
+}
+
+func (h *DealHandler) GetMyDealChannel(c *gin.Context) {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	dealID := c.Param("id")
+
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "authentication required")
+		return
+	}
+
+	channel, err := h.service.GetMyDealChannel(c.Request.Context(), accountID, email, dealID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channel retrieved successfully", channel)
+}
+
 // GetMyDeal godoc
 // @Summary      Get my deal
 // @Description  Get a deal by ID where the current user is a signer

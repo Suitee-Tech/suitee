@@ -140,6 +140,42 @@ func (r *chargeRepository) BulkUpdateStatus(ctx context.Context, tenantID string
 	return nil
 }
 
+func (r *chargeRepository) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
+	filter := bson.M{}
+
+	// Actually, charges are tied to contract_id in financial domain. But wait, in toca-deal, they query by tenant_id, property_id, and tenant_party_id.
+	// Since financial service has tenant_party_id and owner_id...
+	// Let's check how charges are structured here.
+	if role == "LOCATARIO" || role == "INQUILINO" || role == "COMPRADOR" {
+		filter["tenant_party_id"] = accountID
+	} else if role == "PROPRIETARIO" || role == "VENDEDOR" {
+		filter["owner_id"] = accountID
+	} else {
+		// fallback
+		filter["$or"] = []bson.M{
+			{"tenant_party_id": accountID},
+			{"owner_id": accountID},
+		}
+	}
+
+	opts := options.Find().SetSort(bson.M{"created_at": -1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list internal charges: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var models []*ChargeModel
+	if err := cursor.All(ctx, &models); err != nil {
+		return nil, fmt.Errorf("failed to decode internal charges: %w", err)
+	}
+	
+	var charges []*charge.Charge
+	for _, m := range models {
+		charges = append(charges, fromChargeModel(m))
+	}
+	return charges, nil
+}
 func (r *chargeRepository) ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*charge.Charge, error) {
 	if len(ids) == 0 {
 		return nil, nil

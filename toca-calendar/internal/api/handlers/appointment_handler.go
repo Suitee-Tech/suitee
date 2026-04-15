@@ -33,6 +33,7 @@ type CreateAppointmentRequest struct {
 	PropertyID  string              `json:"property_id,omitempty"`
 	Agent       string              `json:"agent" binding:"required"`
 	AgentID     string              `json:"agent_id,omitempty"`
+	DealID      string              `json:"deal_id,omitempty"`
 	Description string              `json:"description,omitempty"`
 }
 
@@ -76,6 +77,7 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 	appt.Property = req.Property
 	appt.PropertyID = req.PropertyID
 	appt.AgentID = req.AgentID
+	appt.DealID = req.DealID
 	appt.Description = req.Description
 
 	if err := h.service.Create(c.Request.Context(), appt); err != nil {
@@ -268,4 +270,28 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Appointments retrieved successfully", appointments, page, int(limit), total)
+}
+
+func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
+	dealID := c.Param("id")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	filters := appointment.ListFilters{
+		Limit:  100,
+		Offset: 0,
+		DealID: dealID,
+	}
+
+	appointments, _, err := h.service.List(c.Request.Context(), tenantID, filters)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Appointments retrieved successfully", appointments)
 }

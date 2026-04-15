@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
 
@@ -15,6 +16,45 @@ type InAppNotificationHandler struct {
 
 func NewInAppNotificationHandler(service *service.InAppNotificationService) *InAppNotificationHandler {
 	return &InAppNotificationHandler{service: service}
+}
+
+type PushNotificationRequest struct {
+	Title   string      `json:"title"`
+	Message string      `json:"message"`
+	Type    string      `json:"type"`
+	Link    string      `json:"link,omitempty"`
+	Data    interface{} `json:"data,omitempty"`
+}
+
+func (h *InAppNotificationHandler) PushNotification(c *gin.Context) {
+	accountID := c.Param("accountId")
+	var req PushNotificationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	// Usually we need tenant ID for notification, we might need to extract it from data
+	// or assume the comm service can handle it.
+	// For now, we'll try to find a tenant ID or let the service handle it.
+	tenantID := ""
+	dataMap := make(map[string]interface{})
+	if req.Data != nil {
+		if dMap, ok := req.Data.(map[string]interface{}); ok {
+			dataMap = dMap
+			if tID, ok := dMap["tenant_id"].(string); ok {
+				tenantID = tID
+			}
+		}
+	}
+
+	err := h.service.Create(c.Request.Context(), tenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, req.Title, req.Message, req.Link, dataMap)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Notification pushed successfully", nil)
 }
 
 // @Summary      List user notifications

@@ -99,3 +99,25 @@ func (r *maintenanceRepository) List(ctx context.Context, tenantID string, statu
 	}
 	return tickets, total, nil
 }
+
+func (r *maintenanceRepository) ListByProperty(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	filter := bson.M{"tenant_id": tenantID, "property_id": propertyID}
+
+	total, err := r.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count maintenance tickets: %w", err)
+	}
+
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list maintenance tickets: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var tickets []*maintenance.MaintenanceTicket
+	if err := cursor.All(ctx, &tickets); err != nil {
+		return nil, 0, fmt.Errorf("failed to decode maintenance tickets: %w", err)
+	}
+	return tickets, total, nil
+}

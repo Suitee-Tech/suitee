@@ -356,3 +356,22 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 
 	response.Success(c, "Overdue charges retrieved successfully", charges)
 }
+
+func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
+	dealID := c.Param("id")
+	accountID := c.Query("account_id")
+	role := c.Query("role")
+
+	if dealID == "" {
+		response.ValidationError(c, "deal ID is required")
+		return
+	}
+
+	charges, err := h.service.ListInternalCharges(c.Request.Context(), dealID, accountID, role)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Charges retrieved successfully", charges)
+}

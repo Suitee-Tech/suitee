@@ -373,6 +373,54 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	response.Success(c, "User info retrieved successfully", body)
 }
 
+type UpdateMeRequest struct {
+	FirstName string `json:"firstname"`
+	LastName  string `json:"lastname"`
+	Phone     string `json:"phone"`
+}
+
+func (h *AuthHandler) UpdateMe(c *gin.Context) {
+	userIDVal, _ := c.Get("user_id")
+	userID, ok := userIDVal.(string)
+	if !ok || userID == "" {
+		response.Unauthorized(c, "user_id missing from token")
+		return
+	}
+
+	var req UpdateMeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	// We only allow updating certain fields to prevent privilege escalation
+	updates := map[string]interface{}{}
+	if req.FirstName != "" {
+		updates["individual.firstname"] = req.FirstName
+	}
+	if req.LastName != "" {
+		updates["individual.lastname"] = req.LastName
+	}
+	if req.Phone != "" {
+		updates["individual.phone"] = req.Phone
+	}
+
+	if len(updates) == 0 {
+		response.Success(c, "No changes made", nil)
+		return
+	}
+
+	// Wait, we need an Update method in authService.
+	// Let's check if authService has a method to update user info.
+	err := h.authService.UpdateUserInfo(c.Request.Context(), userID, updates)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "User info updated successfully", nil)
+}
+
 // CreateCompany godoc
 // @Summary      Create a new company
 // @Description  Create a new company for the user

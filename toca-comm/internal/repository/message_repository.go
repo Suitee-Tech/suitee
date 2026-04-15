@@ -15,6 +15,7 @@ type MessageRepository interface {
 	CreateChannel(ctx context.Context, ch *message.Channel) error
 	GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error)
 	ListChannels(ctx context.Context, tenantID, userID, entityID string) ([]*message.Channel, error)
+	ListChannelsByParticipant(ctx context.Context, userID string) ([]*message.Channel, error)
 	UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error
 	UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error
 	UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error
@@ -84,6 +85,27 @@ func (r *MongoMessageRepository) ListChannels(ctx context.Context, tenantID, use
 	}
 
 	opts := options.Find().SetSort(bson.M{"updatedat": -1}) // Sort by most recently updated
+	cursor, err := r.channels.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var channels []*message.Channel
+	if err := cursor.All(ctx, &channels); err != nil {
+		return nil, err
+	}
+
+	if channels == nil {
+		channels = make([]*message.Channel, 0)
+	}
+	return channels, nil
+}
+
+func (r *MongoMessageRepository) ListChannelsByParticipant(ctx context.Context, userID string) ([]*message.Channel, error) {
+	filter := bson.M{"participants": userID}
+
+	opts := options.Find().SetSort(bson.M{"updatedat": -1})
 	cursor, err := r.channels.Find(ctx, filter, opts)
 	if err != nil {
 		return nil, err

@@ -106,3 +106,7 @@ func (s *ChargeService) List(ctx context.Context, tenantID, contractID, status, 
 func (s *ChargeService) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return s.repo.ListOverdue(ctx, tenantID)
 }
+
+func (s *ChargeService) ListInternalCharges(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
+	return s.repo.ListByDealAndCustomer(ctx, dealID, accountID, role)
+}

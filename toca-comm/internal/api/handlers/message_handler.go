@@ -73,6 +73,44 @@ func (h *MessageHandler) CreateChannel(c *gin.Context) {
 	response.Created(c, "Channel created successfully", ch)
 }
 
+type EnsureChannelRequest struct {
+	TenantID     string   `json:"tenant_id"`
+	DealID       string   `json:"deal_id"`
+	Participants []string `json:"participants"`
+}
+
+func (h *MessageHandler) EnsureChannelForDeal(c *gin.Context) {
+	var req EnsureChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	ch, err := h.service.EnsureChannelForDeal(c.Request.Context(), req.TenantID, req.DealID, req.Participants)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channel ensured successfully", ch)
+}
+
+func (h *MessageHandler) ListChannelsByParticipant(c *gin.Context) {
+	accountID := c.Query("participant")
+	if accountID == "" {
+		response.ValidationError(c, "participant query parameter is required")
+		return
+	}
+
+	channels, err := h.service.ListChannelsByParticipant(c.Request.Context(), accountID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Channels retrieved successfully", channels)
+}
+
 // ListChannels godoc
 // @Summary      List channels
 // @Description  Returns all channels for the current tenant
