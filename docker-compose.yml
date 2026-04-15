@@ -206,6 +206,10 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
       - STORAGE_DIR=/uploads
+      - CALENDAR_SERVICE_URL=http://toca-calendar:8088
+      - OPS_SERVICE_URL=http://toca-ops:8087
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
+      - COMM_SERVICE_URL=http://toca-comm:8086
     depends_on:
       mongo:
         condition: service_healthy
