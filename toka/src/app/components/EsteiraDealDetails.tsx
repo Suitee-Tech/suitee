@@ -36,6 +36,7 @@ import {
   Maximize2,
   Minimize2,
   UserPlus,
+  Mail,
   ChevronsUpDown,
   Check,
   User
@@ -73,6 +74,28 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
   const [loading, setLoading] = useState(false);
   const [isClientDrawerOpen, setIsClientDrawerOpen] = useState(false);
+  const [isInviting, setIsInviting] = useState(false);
+  const [lastInviteAt, setLastInviteAt] = useState<number | null>(null);
+  const { inviteClient } = useCRM();
+
+  const handleSendPortalInvite = async () => {
+    if (!dealDetails?.customer_id) {
+      toast.error("Associe um cliente/lead ao negócio antes de enviar o convite.");
+      return;
+    }
+    if (lastInviteAt) {
+      toast.error("Aguarde 1 minuto antes de reenviar o convite.");
+      return;
+    }
+    setIsInviting(true);
+    setLastInviteAt(Date.now());
+    window.setTimeout(() => setLastInviteAt(null), 60000);
+    try {
+      await inviteClient(dealDetails.customer_id);
+    } finally {
+      setIsInviting(false);
+    }
+  };
 
   useEffect(() => {
     const fetchDetails = async () => {
@@ -149,6 +172,15 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             </div>
             <div className="flex items-center gap-2">
               {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+              {dealDetails?.customer_id && (
+                <button
+                  onClick={handleSendPortalInvite}
+                  disabled={isInviting || !!lastInviteAt}
+                  className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <Mail className="w-3.5 h-3.5" /> {isInviting ? "Enviando..." : "Enviar Convite por E-mail"}
+                </button>
+              )}
               {dealDetails?.customer_id && (
                 <button onClick={() => setIsClientDrawerOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm">
                   <User className="w-3.5 h-3.5" /> Perfil 360°

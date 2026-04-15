@@ -174,6 +174,11 @@ export function PortalLogin() {
                     onKeyDown={(e) => e.key === "Enter" && handleSendCode()}
                     disabled={isSubmitting}
                   />
+                  {method === "email" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Apenas clientes convidados pela imobiliária recebem acesso. Se você não recebeu o código, entre em contato.
+                    </p>
+                  )}
                 </div>
 
                 <button
