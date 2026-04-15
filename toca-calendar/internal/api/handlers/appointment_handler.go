@@ -275,11 +275,8 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	dealID := c.Param("id")
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
-		return
-	}
+	// Em chamadas cross-tenant (via internal client), o tenant_id pode vir vazio se for do portal de clientes
+	tenantID, _ := context.GetTenantID(c.Request.Context())
 
 	filters := appointment.ListFilters{
 		Limit:  100,
