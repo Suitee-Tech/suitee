@@ -578,9 +578,9 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 				d.Checklist[i].UploadedBy = uploadedBy
 				
 				// Set FileURL dynamically (it might be empty on private S3)
-				// We'll expose it directly via gateway
-				d.Checklist[i].FileURL = fmt.Sprintf("/deals/%s/checklist/%s/download", d.ID, itemID)
-			} else if fileURL != "" {
+			// We'll expose it directly via gateway
+			d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
+		} else if fileURL != "" {
 				d.Checklist[i].FileURL = fileURL
 			}
 			
