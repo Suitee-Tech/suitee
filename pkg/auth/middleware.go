@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"os"
 	"strings"
 	"time"
 
@@ -47,6 +48,14 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		// Whitelist check
 		path := c.Request.URL.Path
 		if isPublicEndpoint(path) {
+			c.Next()
+			return
+		}
+
+		// Internal Key check
+		internalKeyHeader := c.GetHeader("X-Internal-Key")
+		if internalKeyHeader != "" && internalKeyHeader == os.Getenv("INTERNAL_API_KEY") {
+			// Valid internal request, allow it
 			c.Next()
 			return
 		}

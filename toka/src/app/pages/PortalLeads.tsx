@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import api from "../services/api";
+import portalApi from "../services/portal-api";
 
 export function PortalLeads() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -7,7 +7,7 @@ export function PortalLeads() {
   useEffect(() => {
     const fetchLeads = async () => {
       try {
-        const res = await api.get('/api/v1/client-portal/leads');
+        const res = await portalApi.get('/client-portal/leads');
         setLeads(res.data?.data || []);
       } catch (err) {
         console.error(err);
