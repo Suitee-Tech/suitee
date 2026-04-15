@@ -109,6 +109,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	authHandler := handlers.NewAuthHandler(authService, regService, companyService, invitationService, prefsService, passwordService, cfg)
 	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
 	groupHandler := handlers.NewGroupHandler(groupService)
+	customerHandler := handlers.NewCustomerHandler()
 
 	// API Versioning
 	v1 := r.Group("/api/v1")
@@ -188,6 +189,12 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			settings.POST("/change-password", settingsHandler.ChangePassword)
 			settings.GET("/preferences", settingsHandler.GetPreferences)
 			settings.PUT("/preferences", settingsHandler.UpdatePreferences)
+		}
+
+		customers := v1.Group("/customers")
+		customers.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
+		{
+			customers.GET("/:accountId/summary", customerHandler.GetSummary)
 		}
 	}
 

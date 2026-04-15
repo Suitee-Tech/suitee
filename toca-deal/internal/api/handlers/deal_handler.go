@@ -912,6 +912,33 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 
 // ── Client Portal Handlers ──
 
+// GetMyLeads godoc
+// @Summary      Get client's leads
+// @Description  Get all leads/interests where the user is the client
+// @Tags         client-portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/leads [get]
+func (h *DealHandler) GetMyLeads(c *gin.Context) {
+	accountID, err := context.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "user context required")
+		return
+	}
+
+	leads, err := h.service.GetMyLeads(c.Request.Context(), accountID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Client leads retrieved successfully", leads)
+}
+
 // GetMyDeals godoc
 // @Summary      Get my deals
 // @Description  List deals where the current user is a signer

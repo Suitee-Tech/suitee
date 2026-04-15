@@ -99,6 +99,12 @@ func (s *AuthService) UpdateUserInfo(ctx context.Context, userID string, updates
 		if val, ok := updates["individual.phone"].(string); ok {
 			acc.Individual.Phone = val
 		}
+		if val, ok := updates["individual.address"].(*user.Address); ok {
+			acc.Individual.Address = *val
+		}
+		if val, ok := updates["individual.notifications"].(*user.Notifications); ok {
+			acc.Individual.Notifications = *val
+		}
 		// FullName logic
 		acc.Individual.FullName = strings.TrimSpace(acc.Individual.FirstName + " " + acc.Individual.LastName)
 	}

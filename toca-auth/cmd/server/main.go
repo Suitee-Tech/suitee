@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/oginoino/toca/pkg/tracing"
 	"context"
 	"net/http"
 	"os"
@@ -41,6 +42,14 @@ import (
 func main() {
 	// Load configuration
 	cfg := app.LoadAppConfig()
+
+// Initialize OpenTelemetry
+shutdown, err := tracing.InitProvider("toca-auth")
+if err == nil {
+defer shutdown(context.Background())
+} else {
+logger.Error("Failed to initialize OpenTelemetry", "error", err)
+}
 
 	// Setup logger
 	logger.Setup(cfg.Logger)
@@ -100,6 +109,7 @@ func main() {
 	}
 
 	r := routes.SetupRouter(cfg, db, storageService, bus)
+	r.Use(tracing.Middleware("toca-auth"))
 
 	// Create server
 	srv := &http.Server{

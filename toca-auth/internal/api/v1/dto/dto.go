@@ -63,16 +63,18 @@ func (r *UpdateCompanyRequest) Validate() error {
 
 // UserResponse represents the DTO for user.User
 type UserResponse struct {
-	ID        string `json:"id"`
-	FirstName string `json:"firstname"`
-	LastName  string `json:"lastname"`
-	FullName  string `json:"fullname"`
-	Email     string `json:"email"`
-	Role      string `json:"role"`
-	IsActive  bool   `json:"is_active"`
-	Phone     string `json:"phone"`
-	Bio       string `json:"bio"`
-	AvatarURL string `json:"avatar_url"`
+	ID            string               `json:"id"`
+	FirstName     string               `json:"firstname"`
+	LastName      string               `json:"lastname"`
+	FullName      string               `json:"fullname"`
+	Email         string               `json:"email"`
+	Role          string               `json:"role"`
+	IsActive      bool                 `json:"is_active"`
+	Phone         string               `json:"phone"`
+	Bio           string               `json:"bio"`
+	AvatarURL     string               `json:"avatar_url"`
+	Address       *user.Address        `json:"address,omitempty"`
+	Notifications *user.Notifications  `json:"notifications,omitempty"`
 }
 
 // CompanyResponse represents the DTO for company.Company
@@ -111,16 +113,18 @@ func MapUserToDTO(u *user.User) *UserResponse {
 		return nil
 	}
 	return &UserResponse{
-		ID:        u.ID,
-		FirstName: u.FirstName,
-		LastName:  u.LastName,
-		FullName:  u.FullName,
-		Email:     u.Email,
-		Role:      u.Role,
-		IsActive:  u.IsActive,
-		Phone:     u.Phone,
-		Bio:       u.Bio,
-		AvatarURL: u.AvatarURL,
+		ID:            u.ID,
+		FirstName:     u.FirstName,
+		LastName:      u.LastName,
+		FullName:      u.FullName,
+		Email:         u.Email,
+		Role:          u.Role,
+		IsActive:      u.IsActive,
+		Phone:         u.Phone,
+		Bio:           u.Bio,
+		AvatarURL:     u.AvatarURL,
+		Address:       &u.Address,
+		Notifications: &u.Notifications,
 	}
 }
 
