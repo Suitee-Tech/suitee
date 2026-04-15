@@ -26,6 +26,7 @@ type BaseConfig struct {
 type EmailConfig struct {
 	ResendAPIKey string
 	FromAddress  string
+	FrontendURL  string
 	PortalURL    string
 }
 
@@ -101,7 +102,8 @@ func LoadBaseConfig() BaseConfig {
 		Email: EmailConfig{
 			ResendAPIKey: GetEnv("RESEND_API_KEY", ""),
 			FromAddress:  GetEnv("EMAIL_FROM", "update@suitee.com.br"),
-			PortalURL:    GetEnv("PORTAL_URL", "https://portal.suitee.com"),
+			FrontendURL:  GetEnv("FRONTEND_URL", ""),
+			PortalURL:    GetEnv("PORTAL_URL", ""),
 		},
 	}
 }

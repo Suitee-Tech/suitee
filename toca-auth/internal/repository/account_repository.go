@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -77,6 +78,26 @@ func (r *accountRepository) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID,
 	return &acc, nil
 }
 
+func (r *accountRepository) GetByIndividualPhone(ctx context.Context, phone string) (*account.Account, error) {
+	if phone == "" {
+		return nil, nil
+	}
+	normalized := normalizePhone(phone)
+	filter := bson.M{
+		"type":             account.AccountTypeIndividual,
+		"individual.phone": normalized,
+	}
+	var acc account.Account
+	err := r.collection.FindOne(ctx, filter).Decode(&acc)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get account by individual phone: %w", err)
+	}
+	return &acc, nil
+}
+
 func (r *accountRepository) GetByID(ctx context.Context, id string) (*account.Account, error) {
 	var acc account.Account
 	err := r.collection.FindOne(ctx, bson.M{"_id": id}).Decode(&acc)
@@ -87,6 +108,28 @@ func (r *accountRepository) GetByID(ctx context.Context, id string) (*account.Ac
 		return nil, fmt.Errorf("failed to get account by id: %w", err)
 	}
 	return &acc, nil
+}
+
+func normalizePhone(phone string) string {
+	p := strings.TrimSpace(phone)
+	if p == "" {
+		return ""
+	}
+	hasPlus := strings.HasPrefix(p, "+")
+
+	digits := make([]rune, 0, len(p))
+	for _, r := range p {
+		if r >= '0' && r <= '9' {
+			digits = append(digits, r)
+		}
+	}
+	if len(digits) == 0 {
+		return ""
+	}
+	if hasPlus {
+		return "+" + string(digits)
+	}
+	return string(digits)
 }
 
 func (r *accountRepository) Update(ctx context.Context, acc *account.Account) error {

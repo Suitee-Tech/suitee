@@ -359,7 +359,6 @@ services:
       - RESEND_API_KEY=${EMAIL_API_KEY}
       - EMAIL_FROM=${EMAIL_FROM:-update@suitee.com.br}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
-      - PORTAL_URL=${PORTAL_URL}
       # URL pública usada para gerar links (ex.: anexos em /uploads)
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:

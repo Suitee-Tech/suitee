@@ -142,6 +142,7 @@ interface CRMContextType {
  addLead: (lead: Lead) => void;
  updateLead: (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => void;
  updateLeadStatus: (id: string, status: LeadStatus) => void;
+ inviteClient: (id: string) => Promise<void>;
 
  // Esteira Digital
  deals: EsteiraDeal[];
@@ -248,6 +249,7 @@ const defaultContextValue: CRMContextType = {
  addLead: noop,
  updateLead: noop,
  updateLeadStatus: noop,
+ inviteClient: async () => { },
  deals: [],
  addDeal: noop,
  updateDeal: noop,
@@ -1404,6 +1406,21 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
+ const inviteClient = async (id: string) => {
+ try {
+ await leadService.inviteClient(id);
+ toast.success("Convite enviado com sucesso para o portal do cliente!");
+ } catch (error: any) {
+ console.error("Erro ao enviar convite:", error);
+ const message =
+  error.response?.data?.message ||
+  error.response?.data?.error ||
+  error.message ||
+  "Erro ao enviar convite.";
+ toast.error(message);
+ }
+ };
+
  const addTransaction = async (t: Transaction) => {
  try {
  const dto: CreateTransactionDTO = {
@@ -2479,7 +2496,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  updatePropertyStatus, createContract, createContractFromDeal, addProperty, updateProperty,
  isRouletteEnabled, setIsRouletteEnabled,
  activeRouletteAgents, setActiveRouletteAgents,
- addLead, updateLead, updateLeadStatus,
+ addLead, updateLead, updateLeadStatus, inviteClient,
  deals, addDeal, updateDeal, deleteDeal, moveDeal,
  addProposal, updateDueDiligence, addSigner, updateSignerStatus, inviteSigner,
  tickets, addTicket, updateTicket,
