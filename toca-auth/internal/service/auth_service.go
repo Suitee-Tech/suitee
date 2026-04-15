@@ -20,7 +20,6 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
-	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca-auth/internal/repository/mongodb"
 	"github.com/oginoino/toca/pkg/events"
@@ -40,7 +39,14 @@ type AuthService struct {
 	config             *app.Config
 	sessionStore       *session.Store
 	blacklist          *session.Blacklist
-	redis              *redisclient.Client
+	redis              otpStore
+}
+
+type otpStore interface {
+	Set(ctx context.Context, key string, value interface{}, ttl time.Duration) error
+	Get(ctx context.Context, key string) (string, error)
+	Delete(ctx context.Context, keys ...string) error
+	Exists(ctx context.Context, key string) (bool, error)
 }
 
 func NewAuthService(
@@ -55,7 +61,7 @@ func NewAuthService(
 	cfg *app.Config,
 	sessionStore *session.Store,
 	blacklist *session.Blacklist,
-	redis *redisclient.Client,
+	redis otpStore,
 ) *AuthService {
 	return &AuthService{
 		accountRepo:        accRepo,
@@ -540,6 +546,39 @@ func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *
 	return s.accountRepo.Update(ctx, acc)
 }
 
+func normalizePhone(phone string) string {
+	p := strings.TrimSpace(phone)
+	if p == "" {
+		return ""
+	}
+	hasPlus := strings.HasPrefix(p, "+")
+
+	digits := make([]rune, 0, len(p))
+	for _, r := range p {
+		if r >= '0' && r <= '9' {
+			digits = append(digits, r)
+		}
+	}
+	if len(digits) == 0 {
+		return ""
+	}
+	if hasPlus {
+		return "+" + string(digits)
+	}
+	return string(digits)
+}
+
+func (s *AuthService) lookupClientByContact(ctx context.Context, contact string) (*account.Account, error) {
+	if strings.Contains(contact, "@") {
+		cred, err := s.credentialRepo.GetByEmail(ctx, contact)
+		if err != nil || cred == nil {
+			return nil, err
+		}
+		return s.accountRepo.GetByID(ctx, cred.AccountID)
+	}
+	return s.accountRepo.GetByIndividualPhone(ctx, contact)
+}
+
 // RequestOTP generates a 6-digit OTP, stores it in Redis, and emits an event.
 func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) error {
 	if s.redis == nil {
@@ -552,6 +591,17 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 	if err == nil && exists {
 		return errors.New("please wait before requesting another code")
 	}
+	_ = s.redis.Set(ctx, rlKey, "1", 1*time.Minute)
+
+	acc, err := s.lookupClientByContact(ctx, contact)
+	if err != nil {
+		logger.Error("failed to look up contact for OTP", "error", err)
+		return errors.New("failed to process request")
+	}
+	if acc == nil {
+		logger.Info("OTP requested for unregistered contact, silently dropped", "method", method)
+		return nil
+	}
 
 	// Generate 6-digit code
 	codeBytes := make([]byte, 3)
@@ -563,9 +613,6 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 	if err := s.redis.Set(ctx, otpKey, code, 10*time.Minute); err != nil {
 		return fmt.Errorf("failed to store OTP: %w", err)
 	}
-
-	// Set rate limit for 1 minute
-	_ = s.redis.Set(ctx, rlKey, "1", 1*time.Minute)
 
 	event := domainEvents.OTPRequestedEvent{
 		Contact: contact,
@@ -580,7 +627,7 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 	return s.eventBus.Publish(ctx, event)
 }
 
-// VerifyOTP validates the code, creates an account if needed, and returns a token.
+// VerifyOTP validates the code and returns a token.
 func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*auth.TokenPair, error) {
 	if s.redis == nil {
 		return nil, errors.New("redis is not available")
@@ -588,26 +635,17 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 
 	otpKey := fmt.Sprintf("otp:client:%s", contact)
 	storedCode, err := s.redis.Get(ctx, otpKey)
-	if err != nil {
+	if err != nil || storedCode == "" || storedCode != code {
 		return nil, errors.New("invalid or expired code")
-	}
-
-	if storedCode != code {
-		return nil, errors.New("incorrect code")
 	}
 
 	// Delete the OTP once verified
 	_ = s.redis.Delete(ctx, otpKey)
 
-	// Get or Create Account
-	accID, err := s.EnsureClientAccount(ctx, contact, "Cliente", "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to ensure client account: %w", err)
-	}
-
-	acc, err := s.accountRepo.GetByID(ctx, accID)
-	if err != nil || acc == nil {
-		return nil, errors.New("failed to retrieve client account")
+	acc, err := s.lookupClientByContact(ctx, contact)
+	if err != nil || acc == nil || acc.Individual == nil {
+		logger.Warn("OTP verified but account not found")
+		return nil, errors.New("invalid or expired code")
 	}
 
 	// For clients, we don't have a specific TenantID in this context.
@@ -641,7 +679,7 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 			LastName:  "",
 			FullName:  name,
 			Email:     email,
-			Phone:     phone,
+			Phone:     normalizePhone(phone),
 			Role:      "user",
 			IsActive:  true,
 		},
