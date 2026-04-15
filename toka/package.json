@@ -92,21 +92,15 @@
     "@vitejs/plugin-react": "4.7.0",
     "jsdom": "^28.1.0",
     "tailwindcss": "4.1.12",
+    "terser": "^5.46.1",
     "typescript": "^5.9.3",
     "vite": "6.3.5",
     "vitest": "^4.1.0"
   },
-  "overrides": {
-    "react": "$react",
-    "react-dom": "$react-dom"
-  },
+  "overrides": {},
   "pnpm": {
     "overrides": {
-      "vite": "6.3.5",
-      "@types/react": "18.3.28",
-      "@types/react-dom": "18.3.7",
-      "react": "18.3.1",
-      "react-dom": "18.3.1"
+      "vite": "6.3.5"
     },
     "ignoredBuiltDependencies": [
       "@tailwindcss/oxide",
