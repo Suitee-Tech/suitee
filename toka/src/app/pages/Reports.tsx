@@ -366,15 +366,16 @@ export function Reports() {
  const prevAnalytics = useMemo(() => {
  // Determine the current filter date boundaries
  const now = new Date();
- let fromDate: Date;
- let toDate: Date = filters.dateTo ? new Date(filters.dateTo) : now;
+ const toDate: Date = filters.dateTo ? new Date(filters.dateTo) : now;
+  let fromDate: Date;
 
  if (filters.dateFrom) {
  fromDate = new Date(filters.dateFrom);
  } else {
  // Fallback: use the selected period to infer a range
  const periodDays: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365, "ytd": Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000) };
- fromDate = new Date(toDate.getTime() - (periodDays[period] || 365) * 86400000);
+      const daysToSubtract = periodDays[period] || 365;
+      fromDate = new Date(toDate.getTime() - (daysToSubtract * 86400000));
  }
 
  const durationMs = toDate.getTime() - fromDate.getTime();

@@ -40,6 +40,13 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		notifications.POST("/send", notifHandler.Send)
 	}
 
+	internalComm := v1.Group("/comm/internal")
+	{
+		internalComm.POST("/channels/ensure", msgHandler.EnsureChannelForDeal)
+		internalComm.GET("/channels", msgHandler.ListChannelsByParticipant)
+		internalComm.POST("/notifications/:accountId", inappNotifHandler.PushNotification)
+	}
+
 	// In-app notifications
 	inappNotifs := v1.Group("/notifications/inapp", authMiddleware)
 	{

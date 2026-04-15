@@ -6,6 +6,8 @@ type ListFilters struct {
 	AgentID    string
 	PropertyID string
 	LeadID     string
+	DealID     string
+	Date       string
 	StartDate  string
 	EndDate    string
 	Status     string

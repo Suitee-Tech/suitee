@@ -154,7 +154,9 @@ export interface PropertyFilter {
  offset?: number;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface CreatePropertyDTO extends Omit<PropertyDTO, 'id' | 'created_at' | 'updated_at'> {}
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface UpdatePropertyDTO extends Partial<CreatePropertyDTO> {}
 
 export interface AddInterestedLeadDTO {

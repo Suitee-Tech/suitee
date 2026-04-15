@@ -30,6 +30,12 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	v1 := r.Group("/api/v1")
 	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
+	internalGroup := v1.Group("/ops/internal")
+	{
+		internalGroup.POST("/maintenance-tickets", maintenanceHandler.Create)
+		internalGroup.GET("/properties/:id/maintenance-tickets", maintenanceHandler.ListByProperty)
+	}
+
 	// Maintenance Routes
 	maintenanceGroup := v1.Group("/maintenance")
 	{

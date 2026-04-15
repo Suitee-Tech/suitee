@@ -105,6 +105,12 @@ func (r *appointmentRepository) List(ctx context.Context, tenantID string, filte
 	if filters.LeadID != "" {
 		filter["lead_id"] = filters.LeadID
 	}
+	if filters.DealID != "" {
+		filter["deal_id"] = filters.DealID
+	}
+	if filters.Date != "" {
+		filter["date"] = filters.Date
+	}
 	if filters.Status != "" {
 		filter["status"] = filters.Status
 	}

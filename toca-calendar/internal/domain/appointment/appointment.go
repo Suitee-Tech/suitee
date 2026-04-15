@@ -49,8 +49,9 @@ type Appointment struct {
 	Property    string   `json:"property" bson:"property"`
 	PropertyID  string   `json:"property_id,omitempty" bson:"property_id,omitempty"`
 	Agent       string   `json:"agent" bson:"agent"`
-	AgentID     string   `json:"agent_id,omitempty" bson:"agent_id,omitempty"`
-	Status      Status   `json:"status" bson:"status"`
+	AgentID     string    `json:"agent_id,omitempty" bson:"agent_id,omitempty"`
+	DealID      string    `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
+	Status      Status    `json:"status" bson:"status"`
 	Description string   `json:"description,omitempty" bson:"description,omitempty"`
 	CreatedAt   time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at" bson:"updated_at"`
