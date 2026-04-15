@@ -1,64 +1,38 @@
-import { useEffect, useState } from "react";
-import portalApi from "../services/portal-api";
-
-type Channel = {
-  id: string;
-  participants: string[];
-};
-
-type Message = {
-  id: string;
-  sender_id: string;
-  content: string;
-  created_at: string;
-};
+import { useState, useRef, useEffect } from "react";
+import { usePortalChannels } from "../hooks/usePortalChannels";
 
 export function PortalMessages() {
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const {
+    channels,
+    activeChannel,
+    setActiveChannel,
+    messages,
+    isLoading,
+    sendMessage,
+    myAccountId
+  } = usePortalChannels();
+
   const [input, setInput] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
 
   useEffect(() => {
-    const fetchChannels = async () => {
-      try {
-        const res = await portalApi.get('/client-portal/channels');
-        const list = res.data?.data || [];
-        setChannels(list);
-        if (list.length > 0) setActiveChannel(list[0]);
-      } catch (err) {
-        console.error(err);
-      }
-    };
-    fetchChannels();
-  }, []);
+    scrollToBottom();
+  }, [messages]);
 
-  useEffect(() => {
-    if (activeChannel) {
-      const fetchMessages = async () => {
-        try {
-          const res = await portalApi.get(`/channels/${activeChannel.id}/messages`);
-          setMessages(res.data?.data || []);
-        } catch (err) {
-          console.error(err);
-        }
-      };
-      fetchMessages();
-      // WebSocket subscription would go here
-    }
-  }, [activeChannel]);
-
-  const sendMessage = async (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || !activeChannel) return;
+    const currentInput = input;
+    setInput("");
     try {
-      await portalApi.post(`/channels/${activeChannel.id}/messages`, { content: input });
-      setInput("");
-      // Refresh messages
-      const res = await portalApi.get(`/channels/${activeChannel.id}/messages`);
-      setMessages(res.data?.data || []);
+      await sendMessage(activeChannel.id, currentInput);
     } catch (err) {
       console.error(err);
+      setInput(currentInput); // restore input on failure
     }
   };
 
@@ -67,43 +41,68 @@ export function PortalMessages() {
       <header className="px-5 pt-8 pb-4 border-b bg-white">
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Mensagens</h1>
         <div className="flex gap-2 mt-2 overflow-x-auto">
-          {channels.map(c => (
-            <button 
-              key={c.id} 
-              onClick={() => setActiveChannel(c)}
-              className={`px-3 py-1 rounded-full text-xs font-bold border ${activeChannel?.id === c.id ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}`}
-            >
-              Canal {c.id.slice(0, 4)}
-            </button>
-          ))}
+          {isLoading && channels.length === 0 ? (
+            <span className="text-xs text-slate-500">Carregando...</span>
+          ) : channels.length === 0 ? (
+            <span className="text-xs text-slate-500">Nenhum canal encontrado</span>
+          ) : (
+            channels.map((c) => (
+              <button 
+                key={c.id} 
+                onClick={() => setActiveChannel(c)}
+                className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${activeChannel?.id === c.id ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}`}
+              >
+                {c.name || `Canal ${c.id.slice(0, 4)}`}
+              </button>
+            ))
+          )}
         </div>
       </header>
 
       <div className="flex-1 px-5 py-4 overflow-y-auto space-y-4">
-        {messages.map((m) => (
-          <div key={m.id} className="flex flex-col">
-            <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed ${m.sender_id === 'me' ? 'self-end bg-emerald-500 text-white rounded-tr-sm' : 'self-start bg-white border border-slate-100 text-slate-800 rounded-tl-sm'}`}>
-              {m.content}
+        {messages.map((m) => {
+          // Identify if message is from the user (cliente) or from someone else
+          // A simple heuristic for now: check if sender_id matches 'system' or we can check the logged-in user id
+          // For now, if we assume the portal user is not a system user, or if sender_name is not "Sistema"
+          // We can also just rely on checking if sender_id is the current user ID, but we need it from context.
+          // Let's assume the backend will return our messages or we can guess by some role.
+          // Actually, we can decode JWT to get our own ID or get it from auth state.
+          // For simplicity, let's assume we have it or we can check sender_name !== "Sistema".
+          // If we look at the original code it had m.sender_id === 'me'.
+          // Let's get our account ID from localStorage token or similar if possible.
+          
+          // Let's assume any message without sender_name == "Corretor" etc is ours, or better, we parse JWT.
+          // For now, we'll just check if sender_id is not 'system' and we'll render differently.
+          const isMe = m.sender_id === myAccountId || m.sender_id === "me";
+          
+          return (
+            <div key={m.id} className="flex flex-col">
+              <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed ${isMe ? 'self-end bg-emerald-500 text-white rounded-tr-sm' : 'self-start bg-white border border-slate-100 text-slate-800 rounded-tl-sm'}`}>
+                {!isMe && <div className="font-semibold text-[10px] opacity-70 mb-1">{m.sender_name || m.sender_id}</div>}
+                {m.content}
+              </div>
+              <span className={`text-[10px] mt-1 text-slate-400 ${isMe ? 'self-end' : 'self-start'}`}>
+                {new Date(m.sent_at || m.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
             </div>
-            <span className={`text-[10px] mt-1 text-slate-400 ${m.sender_id === 'me' ? 'self-end' : 'self-start'}`}>
-              {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          </div>
-        ))}
+          );
+        })}
+        <div ref={messagesEndRef} />
       </div>
 
       <div className="px-5 pb-6">
-        <form onSubmit={sendMessage} className="flex items-center gap-3">
+        <form onSubmit={handleSend} className="flex items-center gap-3">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Digite sua mensagem..."
             className="flex-1 h-12 rounded-full border border-slate-200 px-4 text-sm outline-none bg-white"
+            disabled={!activeChannel}
           />
           <button
             type="submit"
-            disabled={!input.trim()}
-            className="w-12 h-12 rounded-full bg-emerald-500 text-white font-semibold disabled:opacity-50"
+            disabled={!input.trim() || !activeChannel}
+            className="w-12 h-12 rounded-full bg-emerald-500 text-white font-semibold flex items-center justify-center disabled:opacity-50"
           >
             →
           </button>

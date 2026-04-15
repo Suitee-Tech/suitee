@@ -21,6 +21,8 @@ func NewLeadRepository(db *mongo.Database) *LeadRepository {
 type leadDoc struct {
 	ID       string `bson:"_id"`
 	TenantID string `bson:"tenant_id"`
+	Status   string `bson:"status"`
+	AccountID string `bson:"account_id"`
 	Interest *struct {
 		PreferredLocation string `bson:"preferred_location"`
 		PriceRange        *struct {
@@ -35,6 +37,48 @@ type leadDoc struct {
 			AreaMax   *float64 `bson:"area_max"`
 		} `bson:"features"`
 	} `bson:"property_interest"`
+}
+
+type ClientLeadResponse struct {
+	ID               string `json:"id"`
+	Status           string `json:"status"`
+	PropertyTitle    string `json:"property_title,omitempty"`
+	PreferredLocation string `json:"preferred_location,omitempty"`
+}
+
+func (r *LeadRepository) ListByAccountID(ctx context.Context, accountID string) ([]ClientLeadResponse, error) {
+	filter := bson.M{"account_id": accountID}
+	
+	cursor, err := r.collection.Find(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var docs []leadDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+
+	var results []ClientLeadResponse
+	for _, d := range docs {
+		loc := ""
+		if d.Interest != nil {
+			loc = d.Interest.PreferredLocation
+		}
+		results = append(results, ClientLeadResponse{
+			ID:                d.ID,
+			Status:            d.Status,
+			PropertyTitle:     loc, // using location as title fallback
+			PreferredLocation: loc,
+		})
+	}
+
+	if results == nil {
+		results = []ClientLeadResponse{}
+	}
+
+	return results, nil
 }
 
 func (r *LeadRepository) GetInterest(ctx context.Context, tenantID, id string) (*PropertyRepositoryLeadInterest, error) {

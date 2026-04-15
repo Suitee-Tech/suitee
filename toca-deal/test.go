@@ -14,7 +14,7 @@ Order int    `bson:"order"`
 } `bson:"media,omitempty"`
 }
 
-func main() {
+func mainPropertyDoc() {
 doc := bson.M{
 "media": bson.M{
 "images": []bson.M{

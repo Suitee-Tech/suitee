@@ -104,6 +104,7 @@ export function LeadDetails() {
  const [isLoading, setIsLoading] = useState(true);
  const [isSaving, setIsSaving] = useState(false);
  const [brokerComboOpen, setBrokerComboOpen] = useState(false);
+ const [isClientDrawerOpen, setIsClientDrawerOpen] = useState(false);
 
  // Editable structured interest (from ApiLead)
  const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
@@ -357,6 +358,12 @@ export function LeadDetails() {
  </button>
  {isClient ? (
   <div className="flex gap-2">
+   <button
+    onClick={() => setIsClientDrawerOpen(true)}
+    className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 border border-purple-200 text-sm font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm"
+   >
+    <User className="w-4 h-4" /> Perfil 360°
+   </button>
    <button
     onClick={handleInviteClient}
     className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 text-sm font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
@@ -1376,10 +1383,18 @@ export function LeadDetails() {
  }}
  initialLeadId={lead.id}
  initialPropertyTitle={lead.property}
- />
- )}
- </div>
- );
+      />
+    )}
+
+    {isClientDrawerOpen && id && (
+      <ClientContextDrawer
+        open={isClientDrawerOpen}
+        onClose={() => setIsClientDrawerOpen(false)}
+        clientId={id}
+      />
+    )}
+  </div>
+);
 }
 
 // ── Sub-components ─────────────────────────────────────────────────

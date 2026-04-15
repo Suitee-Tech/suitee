@@ -106,6 +106,9 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { id: 'tickets:read', label: 'Ver Chamados', module: 'Chamados', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: false, marketing: false, auditor: true, parceiro: false, cliente: true } },
   { id: 'tickets:write', label: 'Editar Chamados', module: 'Chamados', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
 
+  // Customers
+  { id: 'customers:read', label: 'Ver Clientes', module: 'Clientes', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: true, marketing: false, auditor: true, parceiro: false, cliente: false } },
+
   // Reports
   { id: 'reports:read', label: 'Ver Relatórios', module: 'Relatórios', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: true, marketing: true, auditor: true, parceiro: false, cliente: false } },
   { id: 'reports:export', label: 'Exportar Relatórios', module: 'Relatórios', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: true, marketing: true, auditor: true, parceiro: false, cliente: false } },

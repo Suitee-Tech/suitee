@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { brokerService } from "../services/broker.service";
 import { leadService } from "../services/lead.service";
 import { 
@@ -33,8 +33,8 @@ import { QualificationFormBuilder } from "../components/QualificationFormBuilder
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
-import { useWebSocket } from "../hooks/useWebSocket";
-import { getWsUrl, getAccessToken } from "../services/api";
+import { useWsSubscription } from "../hooks/useWsSubscription";
+import { useWsConnectionState } from "../hooks/useWsConnectionState";
 import settingsService from "../services/settings.service";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
@@ -144,9 +144,7 @@ export function LeadRoulette() {
  const [liveFeed, setLiveFeed] = useState<any[]>([]);
  const leadCounterRef = useRef(0);
 
- // Tempo real: recebe eventos do WebSocket (toca-comm) e atualiza feed sem refresh
- const wsUrl = getWsUrl();
- const { isConnected: isWsConnected, setMessageHandler } = useWebSocket(wsUrl, getAccessToken());
+ const isWsConnected = useWsConnectionState();
 
  // Carrega últimos eventos reais ao abrir o Monitor Ao Vivo (serve como "estado inicial")
  useEffect(() => {
@@ -176,31 +174,29 @@ export function LeadRoulette() {
  });
  }, [activeTab, leads, agents]);
 
- useEffect(() => {
- setMessageHandler((event) => {
- if (event.type === 'lead_assigned') {
- const leadId = event.payload?.lead_id as string | undefined;
- const brokerId = event.payload?.broker_id as string | undefined;
- const status = event.payload?.status as string | undefined;
- if (!leadId || !brokerId) return;
+ const handleLeadAssigned = useCallback((event: any) => {
+   const leadId = event.payload?.lead_id as string | undefined;
+   const brokerId = event.payload?.broker_id as string | undefined;
+   const status = event.payload?.status as string | undefined;
+   if (!leadId || !brokerId) return;
 
- const leadObj = leads.find(l => l.id === leadId);
- const brokerObj = agents.find(a => a.id === brokerId);
+   const leadObj = leads.find((l) => l.id === leadId);
+   const brokerObj = agents.find((a) => a.id === brokerId);
 
- leadCounterRef.current += 1;
- const uniqueKey = `lead-assigned-${Date.now()}-${leadCounterRef.current}`;
- setLiveFeed(curr => [{
- id: leadObj?.displayId || leadId.slice(0, 8),
- uniqueKey,
- name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
- intent: leadObj?.property || '—',
- broker: brokerObj?.name || brokerId.slice(0, 6),
- status: status || '',
- time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
- }, ...curr].slice(0, 100));
- }
- });
- }, [setMessageHandler, leads, agents]);
+   leadCounterRef.current += 1;
+   const uniqueKey = `lead-assigned-${Date.now()}-${leadCounterRef.current}`;
+   setLiveFeed((curr) => [{
+     id: leadObj?.displayId || leadId.slice(0, 8),
+     uniqueKey,
+     name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
+     intent: leadObj?.property || '—',
+     broker: brokerObj?.name || brokerId.slice(0, 6),
+     status: status || '',
+     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+   }, ...curr].slice(0, 100));
+ }, [agents, leads]);
+
+ useWsSubscription("lead_assigned", handleLeadAssigned);
 
  // Histórico real (backend)
  useEffect(() => {

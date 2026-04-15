@@ -9,7 +9,23 @@ export interface PortalUser {
   email?: string;
   phone?: string;
   name: string;
+  firstname?: string;
+  lastname?: string;
   role: string;
+  address?: {
+    street: string;
+    number: string;
+    complement?: string;
+    district: string;
+    city: string;
+    state: string;
+    zip_code: string;
+  };
+  notifications?: {
+    email: boolean;
+    sms: boolean;
+    push: boolean;
+  };
 }
 
 export interface PortalPropertySummary {

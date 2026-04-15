@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 // BaseClient handles common HTTP operations for internal service-to-service calls
@@ -58,12 +60,8 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	// Propagate traceparent
-	// (we'll implement this properly when OTEL is added)
-	traceparent := ctx.Value("traceparent")
-	if tp, ok := traceparent.(string); ok && tp != "" {
-		req.Header.Set("traceparent", tp)
-	}
+	// Propagate trace context using OpenTelemetry
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 
 	// Simple retry mechanism
 	var resp *http.Response

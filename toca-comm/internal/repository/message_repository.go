@@ -62,7 +62,10 @@ func (r *MongoMessageRepository) CreateChannel(ctx context.Context, ch *message.
 
 func (r *MongoMessageRepository) GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error) {
 	var ch message.Channel
-	filter := bson.M{"id": id, "tenantid": tenantID}
+	filter := bson.M{"id": id}
+	if tenantID != "" {
+		filter["tenantid"] = tenantID
+	}
 	err := r.channels.FindOne(ctx, filter).Decode(&ch)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
@@ -200,7 +203,10 @@ func (r *MongoMessageRepository) GetMessage(ctx context.Context, messageID, chan
 }
 
 func (r *MongoMessageRepository) GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error) {
-	filter := bson.M{"channelid": channelID, "tenantid": tenantID}
+	filter := bson.M{"channelid": channelID}
+	if tenantID != "" {
+		filter["tenantid"] = tenantID
+	}
 
 	// Get total count
 	total, err := r.messages.CountDocuments(ctx, filter)
@@ -234,8 +240,10 @@ func (r *MongoMessageRepository) GetMessages(ctx context.Context, channelID, ten
 func (r *MongoMessageRepository) MarkMessagesAsRead(ctx context.Context, channelID, tenantID, userID string) error {
 	filter := bson.M{
 		"channelid": channelID,
-		"tenantid":  tenantID,
 		"readby":    bson.M{"$ne": userID},
+	}
+	if tenantID != "" {
+		filter["tenantid"] = tenantID
 	}
 	update := bson.M{
 		"$addToSet": bson.M{"readby": userID},

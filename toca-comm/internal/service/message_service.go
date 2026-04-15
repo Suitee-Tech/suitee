@@ -134,8 +134,9 @@ func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Chann
 // GetChannel retrieves a channel by ID, scoped to the tenant
 func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*message.Channel, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
+	// Remove the strict tenant check here, let checkParticipant decide if they can view it.
 	if err != nil {
-		return nil, errors.New("tenant ID is required")
+		tenantID = ""
 	}
 
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
@@ -312,7 +313,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 func (s *MessageService) SendMessage(ctx context.Context, channelID, content string) (*message.Message, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
-		return nil, errors.New("tenant ID is required")
+		tenantID = ""
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
@@ -325,6 +326,11 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 	if ch.Status == message.ChannelStatusClosed {
 		return nil, errors.New("channel is closed")
+	}
+	
+	// If tenantID was empty, use the channel's tenant ID for the message
+	if tenantID == "" {
+		tenantID = ch.TenantID
 	}
 
 	// Get sender name if provided in context, else fallback to ID
@@ -421,7 +427,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 func (s *MessageService) GetMessages(ctx context.Context, channelID string, limit, offset int) ([]*message.Message, int, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
-		return nil, 0, errors.New("tenant ID is required")
+		tenantID = ""
 	}
 
 	if limit <= 0 {
@@ -438,6 +444,10 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 	}
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, 0, err
+	}
+
+	if tenantID == "" {
+		tenantID = ch.TenantID
 	}
 
 	// The repository now returns newest first. Let's reverse them to chronological for the UI.
@@ -458,7 +468,7 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
-		return errors.New("tenant ID is required")
+		tenantID = ""
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
@@ -469,6 +479,10 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	}
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
+	}
+
+	if tenantID == "" {
+		tenantID = ch.TenantID
 	}
 
 	return s.repo.MarkMessagesAsRead(ctx, channelID, tenantID, userID)

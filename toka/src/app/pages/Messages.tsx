@@ -67,8 +67,8 @@ import { settingsService, type CompanyMember } from "../services/settings.servic
 import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { toast } from "sonner";
-import { useWebSocket } from "../hooks/useWebSocket";
-import { getWsUrl, toGatewayUrl, getAccessToken } from "../services/api";
+import { useWsSubscription } from "../hooks/useWsSubscription";
+import { toGatewayUrl } from "../services/api";
 
 import { getMediaUrl } from "../components/Layout";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
@@ -342,12 +342,7 @@ export function Messages() {
 
   const [typingUsers, setTypingUsers] = useState<Record<string, { userId: string; senderName: string; timeoutId: NodeJS.Timeout }>>({});
 
-  // WebSocket Integration
-  const wsUrl = getWsUrl();
-  const { setMessageHandler } = useWebSocket(wsUrl, getAccessToken());
-
-  useEffect(() => {
-    setMessageHandler((event) => {
+  const handleWsEvent = useCallback((event: any) => {
       if (event.type === 'new_message') {
         const msg = event.payload as Message;
 
@@ -496,8 +491,9 @@ export function Messages() {
           return c;
         }));
       }
-    });
-  }, [activeChannelId, userId, setMessageHandler]);
+  }, [activeChannelId, resolveParticipantName, userId]);
+
+  useWsSubscription("*", handleWsEvent);
 
   // ── Filtered channels ──
 
