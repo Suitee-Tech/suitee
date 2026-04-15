@@ -27,14 +27,17 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentS
 	// API V1
 	v1 := r.Group("/api/v1")
 
-	// Apply Auth Middleware
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
-
+	// Internal routes without Auth Middleware (they rely on X-Internal-Key from gateway or client)
 	internalGroup := v1.Group("/calendar/internal")
+	// Usamos o middleware customizado ou o padrão que já valida X-Internal-Key
+	internalGroup.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 	{
 		internalGroup.POST("/appointments", appointmentHandler.Create)
 		internalGroup.GET("/deals/:id/appointments", appointmentHandler.ListByDeal)
 	}
+
+	// Apply Auth Middleware for external routes
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
 	appointments := v1.Group("/appointments")
 	{

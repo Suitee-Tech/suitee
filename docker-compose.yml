@@ -144,6 +144,7 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_financial
       - JWT_SECRET=${JWT_SECRET}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
@@ -172,7 +173,7 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_crm
       - JWT_SECRET=${JWT_SECRET}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
+      - AUTH_SERVICE_URL=http://toca-auth:8081
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
     depends_on:
@@ -201,7 +202,7 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_deal
       - JWT_SECRET=${JWT_SECRET}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
+      - AUTH_SERVICE_URL=http://toca-auth:8081
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
       - STORAGE_DIR=/uploads
@@ -234,6 +235,7 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_comm
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - STORAGE_DIR=/uploads
       # Email / Resend settings
       - RESEND_API_KEY=${EMAIL_API_KEY}
@@ -271,6 +273,7 @@ services:
       - DATABASE_NAME=toca_ops
       - JWT_SECRET=${JWT_SECRET}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
     depends_on:
       mongo:
         condition: service_healthy
@@ -298,6 +301,7 @@ services:
       - DATABASE_NAME=toca_calendar
       - JWT_SECRET=${JWT_SECRET}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
     depends_on:
       mongo:
         condition: service_healthy
@@ -358,15 +362,15 @@ services:
       - PORT=8080
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
-      - AUTH_SERVICE_URL=${AUTH_SERVICE_URL}
-      - CORE_SERVICE_URL=${CORE_SERVICE_URL}
-      - FINANCIAL_SERVICE_URL=${FINANCIAL_SERVICE_URL}
-      - CRM_SERVICE_URL=${CRM_SERVICE_URL}
-      - DEAL_SERVICE_URL=${DEAL_SERVICE_URL}
-      - COMM_SERVICE_URL=${COMM_SERVICE_URL}
-      - OPS_SERVICE_URL=${OPS_SERVICE_URL}
-      - CALENDAR_SERVICE_URL=${CALENDAR_SERVICE_URL}
-      - PORTAL_SERVICE_URL=${PORTAL_SERVICE_URL:-http://toca-portal:8089}
+      - AUTH_SERVICE_URL=http://toca-auth:8081
+      - CORE_SERVICE_URL=http://toca-core:8082
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
+      - CRM_SERVICE_URL=http://toca-crm:8084
+      - DEAL_SERVICE_URL=http://toca-deal:8085
+      - COMM_SERVICE_URL=http://toca-comm:8086
+      - OPS_SERVICE_URL=http://toca-ops:8087
+      - CALENDAR_SERVICE_URL=http://toca-calendar:8088
+      - PORTAL_SERVICE_URL=http://toca-portal:8089
     depends_on:
       toca-auth:
         condition: service_healthy

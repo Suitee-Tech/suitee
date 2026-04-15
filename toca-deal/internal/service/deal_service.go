@@ -233,6 +233,7 @@ func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, emai
 		return nil, err
 	}
 
+	// Use internal client without forcing tenant logic if calendar supports it
 	return s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID)
 }
 
