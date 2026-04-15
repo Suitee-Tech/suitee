@@ -584,6 +584,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  reviewedAt: dto.reviewed_at,
  solicited: dto.solicited,
  solicitedAt: dto.solicited_at,
+ fileUrl: dto.file_url,
  });
 
  const updateChecklistFromDeal = (dealId: string, dealData: any) => {

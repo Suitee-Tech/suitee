@@ -583,7 +583,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                   {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
                   {item.fileUrl && (
                     <a
-                      href={`${toGatewayUrl(item.fileUrl)}?token=${getAccessToken()}`}
+                      href={`${toGatewayUrl(item.fileUrl)}${item.fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`}
                       target="_blank"
                       rel="noreferrer"
                       className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"

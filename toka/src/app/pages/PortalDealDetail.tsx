@@ -630,7 +630,7 @@ function ChecklistRow({
           )}
           {item.status === "APPROVED" && item.file_url && (
               <a
-                href={`${toGatewayUrl(item.file_url)}?token=${getPortalAccessToken()}`}
+                href={`${toGatewayUrl(item.file_url)}${item.file_url.includes('?') ? '&' : '?'}token=${getPortalAccessToken()}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-block mt-2 text-[12px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
