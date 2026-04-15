@@ -61,6 +61,7 @@ import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { useRef } from "react";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
+import { DocumentViewerDialog } from "./DocumentViewerDialog";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -412,6 +413,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   const [newItemRequired, setNewItemRequired] = useState(true);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
 
   const dealId = dealDetails?.id || '';
   const checklist = dealChecklists[dealId] || [];
@@ -628,14 +630,19 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                         {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
                         {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
                         {item.fileUrl && (
-                          <a
-                            href={`${toGatewayUrl(item.fileUrl)}${item.fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`}
-                            target="_blank"
-                            rel="noreferrer"
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setViewer({
+                                url: `${toGatewayUrl(item.fileUrl)}${item.fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`,
+                                title: item.name,
+                              });
+                            }}
                             className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"
                           >
                             Ver Arquivo
-                          </a>
+                          </button>
                         )}
                       </div>
                     </div>
@@ -703,9 +710,19 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             )}
           </>
         )}
+
+        {viewer && (
+          <DocumentViewerDialog
+            open={!!viewer}
+            onOpenChange={(o) => !o && setViewer(null)}
+            url={viewer.url}
+            title={viewer.title}
+          />
+        )}
       </div>
     </div>
   );
+
 }
 
 function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
