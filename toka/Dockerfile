@@ -20,6 +20,8 @@ COPY public ./public
 COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.json tsconfig.app.json ./
 
 # Build
+# Run pnpm install again to ensure clean lockfile state if needed
+RUN pnpm install --frozen-lockfile
 RUN pnpm run build
 
 # Run stage
