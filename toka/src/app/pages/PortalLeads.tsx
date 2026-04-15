@@ -26,7 +26,13 @@ export function PortalLeads() {
           <ul>
             {leads.map((l: any) => (
               <li key={l.id} className="border-b p-4">
-                <div className="font-bold">{l.property_title || "Imóvel"}</div>
+                <div className="font-bold">
+                  {l.property_title 
+                    ? `Interesse em ${l.property_title}` 
+                    : l.preferred_location 
+                      ? `Interesse em ${l.preferred_location}`
+                      : "Imóvel / Interesse"}
+                </div>
                 <div className="text-sm text-gray-500">Status: {l.status}</div>
               </li>
             ))}

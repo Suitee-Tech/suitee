@@ -111,6 +111,7 @@ services:
     ports:
       - "${CORE_PORT}:8082"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8082
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_core
@@ -198,6 +199,7 @@ services:
     ports:
       - "${DEAL_PORT}:8085"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8085
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_deal
@@ -234,6 +236,7 @@ services:
     ports:
       - "${COMM_PORT}:8086"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8086
       - JWT_SECRET=${JWT_SECRET}
       - DATABASE_URI=${DATABASE_URI}
@@ -328,6 +331,7 @@ services:
     ports:
       - "${PORTAL_PORT}:8089"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8089
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_portal
@@ -375,6 +379,7 @@ services:
       - OPS_SERVICE_URL=http://toca-ops:8087
       - CALENDAR_SERVICE_URL=http://toca-calendar:8088
       - PORTAL_SERVICE_URL=http://toca-portal:8089
+
     depends_on:
       toca-auth:
         condition: service_healthy
@@ -412,6 +417,7 @@ services:
     ports:
       - "8090:8090"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8090
       - GATEWAY_URL=http://toca-gateway:8080
     depends_on:

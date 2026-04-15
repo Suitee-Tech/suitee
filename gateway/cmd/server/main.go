@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -155,7 +156,16 @@ func main() {
 		portalServiceURL = "http://localhost:8089"
 	}
 
+	// Initialize OpenTelemetry
+	shutdown, err := tracing.InitProvider("gateway")
+	if err == nil {
+		defer shutdown(context.Background())
+	} else {
+		log.Printf("Failed to initialize OpenTelemetry: %v", err)
+	}
+
 	r := gin.Default()
+	r.Use(tracing.Middleware("gateway"))
 	r.RedirectTrailingSlash = false
 
 	// CORS Configuration — restrict to configured origins

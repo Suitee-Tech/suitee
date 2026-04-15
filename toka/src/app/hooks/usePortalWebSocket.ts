@@ -34,8 +34,12 @@ export function usePortalWebSocket() {
 
     socket.onmessage = (event) => {
       try {
-        const msg: WSMessage = JSON.parse(event.data);
-        messageHandlers.current.forEach((handler) => handler(msg));
+        const dataStr = typeof event.data === "string" ? event.data : "";
+        const chunks = dataStr.split("\n").map((s) => s.trim()).filter(Boolean);
+        for (const chunk of chunks) {
+          const msg: WSMessage = JSON.parse(chunk);
+          messageHandlers.current.forEach((handler) => handler(msg));
+        }
       } catch (err) {
         console.error("Failed to parse WS message:", err);
       }
@@ -67,7 +71,7 @@ export function usePortalWebSocket() {
 
   const onNotification = useCallback((callback: (notification: any) => void) => {
     const handler = (msg: WSMessage) => {
-      if (msg.type === "notification") {
+      if (msg.type === "notification" || msg.type === "inapp_notification") {
         callback(msg.payload);
       }
     };
@@ -77,5 +81,15 @@ export function usePortalWebSocket() {
     };
   }, []);
 
-  return { isConnected, onNotification };
+  const onMessage = useCallback((callback: (type: string, payload: any) => void) => {
+    const handler = (msg: WSMessage) => {
+      callback(msg.type, msg.payload);
+    };
+    messageHandlers.current.add(handler);
+    return () => {
+      messageHandlers.current.delete(handler);
+    };
+  }, []);
+
+  return { isConnected, onNotification, onMessage };
 }

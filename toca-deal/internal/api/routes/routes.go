@@ -79,6 +79,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)
 		clientPortal.GET("/deals", dealHandler.GetMyDeals)
+		clientPortal.GET("/leads", dealHandler.GetMyLeads)
 		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
 		clientPortal.GET("/deals/:id/property", dealHandler.GetMyDealProperty)
 		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)

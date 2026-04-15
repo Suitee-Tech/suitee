@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
+	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/response"
 )
@@ -358,6 +359,8 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		body["phone"] = res.Phone
 		body["bio"] = res.Bio
 		body["avatar_url"] = res.AvatarURL
+		body["address"] = res.Address
+		body["notifications"] = res.Notifications
 	} else {
 		body["firstname"] = ""
 		body["lastname"] = ""
@@ -368,15 +371,19 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		body["phone"] = ""
 		body["bio"] = ""
 		body["avatar_url"] = ""
+		body["address"] = nil
+		body["notifications"] = nil
 	}
 
 	response.Success(c, "User info retrieved successfully", body)
 }
 
 type UpdateMeRequest struct {
-	FirstName string `json:"firstname"`
-	LastName  string `json:"lastname"`
-	Phone     string `json:"phone"`
+	FirstName     string               `json:"firstname"`
+	LastName      string               `json:"lastname"`
+	Phone         string               `json:"phone"`
+	Address       *user.Address        `json:"address,omitempty"`
+	Notifications *user.Notifications  `json:"notifications,omitempty"`
 }
 
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
@@ -403,6 +410,12 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 	}
 	if req.Phone != "" {
 		updates["individual.phone"] = req.Phone
+	}
+	if req.Address != nil {
+		updates["individual.address"] = req.Address
+	}
+	if req.Notifications != nil {
+		updates["individual.notifications"] = req.Notifications
 	}
 
 	if len(updates) == 0 {
