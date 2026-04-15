@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { portalService } from "../services/portal.service";
-import api from "../services/api";
+import portalApi from "../services/portal-api";
 
 type Channel = {
   id: string;
@@ -23,7 +22,7 @@ export function PortalMessages() {
   useEffect(() => {
     const fetchChannels = async () => {
       try {
-        const res = await api.get('/api/v1/client-portal/channels');
+        const res = await portalApi.get('/client-portal/channels');
         const list = res.data?.data || [];
         setChannels(list);
         if (list.length > 0) setActiveChannel(list[0]);
@@ -38,7 +37,7 @@ export function PortalMessages() {
     if (activeChannel) {
       const fetchMessages = async () => {
         try {
-          const res = await api.get(`/api/v1/channels/${activeChannel.id}/messages`);
+          const res = await portalApi.get(`/channels/${activeChannel.id}/messages`);
           setMessages(res.data?.data || []);
         } catch (err) {
           console.error(err);
@@ -53,10 +52,10 @@ export function PortalMessages() {
     e.preventDefault();
     if (!input.trim() || !activeChannel) return;
     try {
-      await api.post(`/api/v1/channels/${activeChannel.id}/messages`, { content: input });
+      await portalApi.post(`/channels/${activeChannel.id}/messages`, { content: input });
       setInput("");
       // Refresh messages
-      const res = await api.get(`/api/v1/channels/${activeChannel.id}/messages`);
+      const res = await portalApi.get(`/channels/${activeChannel.id}/messages`);
       setMessages(res.data?.data || []);
     } catch (err) {
       console.error(err);
