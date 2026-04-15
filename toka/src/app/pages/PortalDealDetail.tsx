@@ -628,7 +628,7 @@ function ChecklistRow({
               Recusado: {item.rejection_reason}
             </p>
           )}
-          {item.status === "APPROVED" && item.file_url && (
+          {(item.status === "APPROVED" || item.status === "UPLOADED") && item.file_url && (
               <a
                 href={`${toGatewayUrl(item.file_url)}${item.file_url.includes('?') ? '&' : '?'}token=${getPortalAccessToken()}`}
                 target="_blank"
