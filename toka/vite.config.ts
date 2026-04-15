@@ -10,6 +10,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      // Alias @ to the src directory
       '@': path.resolve(__dirname, './src'),
     },
     // dedupe: ['yjs', 'konva'],
@@ -20,7 +21,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom'],
-          vendor: ['yjs', 'konva', 'recharts']
+          vendor: ['yjs', 'recharts']
         },
       },
     },
