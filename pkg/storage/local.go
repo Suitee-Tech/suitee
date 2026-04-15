@@ -60,6 +60,10 @@ func (s *LocalStorage) GetPresignedURL(ctx context.Context, bucket, filename str
 	return s.GetURL(bucket, filename), nil
 }
 
+func (s *LocalStorage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	return "", fmt.Errorf("presigned PUT not supported for local storage")
+}
+
 func (s *LocalStorage) IsPrivate(bucket string) bool {
 	// Local storage currently exposes everything under /uploads
 	return false

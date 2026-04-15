@@ -1383,6 +1383,104 @@ func (h *DealHandler) UploadMyChecklistItem(c *gin.Context) {
 	response.Success(c, "Checklist item uploaded", d)
 }
 
+type GetMyChecklistItemUploadURLRequest struct {
+	FileName    string `json:"file_name" binding:"required"`
+	ContentType string `json:"content_type"`
+	FileSize    int64  `json:"file_size"`
+}
+
+// GetMyChecklistItemUploadURL godoc
+// @Summary      Get presigned upload URL for my checklist item
+// @Description  Generates a presigned PUT URL so the client can upload directly to S3/MinIO
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Param        request body handlers.GetMyChecklistItemUploadURLRequest true "Upload URL Request"
+// @Success      200  {object}  response.Response{data=service.ChecklistItemUploadURL}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals/{id}/checklist/{itemId}/upload-url [post]
+func (h *DealHandler) GetMyChecklistItemUploadURL(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req GetMyChecklistItemUploadURLRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	out, err := h.service.GetMyChecklistItemUploadURL(c.Request.Context(), accountID, email, id, itemID, req.FileName, req.ContentType, req.FileSize)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Presigned upload URL generated", out)
+}
+
+type CompleteMyChecklistItemUploadRequest struct {
+	StorageKey  string `json:"storage_key" binding:"required"`
+	FileName    string `json:"file_name" binding:"required"`
+	ContentType string `json:"content_type"`
+	FileSize    int64  `json:"file_size"`
+}
+
+// CompleteMyChecklistItemUpload godoc
+// @Summary      Complete checklist item upload
+// @Description  Marks a checklist item as uploaded after the client successfully PUT the file to the presigned URL
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        itemId path string true "Checklist Item ID"
+// @Param        request body handlers.CompleteMyChecklistItemUploadRequest true "Upload Complete Request"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/deals/{id}/checklist/{itemId}/upload-complete [post]
+func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	name, _ := context.GetUserName(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req CompleteMyChecklistItemUploadRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	d, err := h.service.CompleteMyChecklistItemUpload(c.Request.Context(), accountID, email, name, id, itemID, req.StorageKey, req.FileName, req.ContentType, req.FileSize)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Checklist item upload completed", d)
+}
+
 func (h *DealHandler) SearchMyDealProperties(c *gin.Context) {
 	id := c.Param("id")
 	accountID, _ := context.GetAccountID(c.Request.Context())

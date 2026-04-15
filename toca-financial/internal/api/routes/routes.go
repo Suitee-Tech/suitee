@@ -6,9 +6,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/metrics"
 	_ "github.com/oginoino/toca/toca-financial/docs"
 	"github.com/oginoino/toca/toca-financial/internal/api/handlers"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
@@ -27,6 +29,9 @@ func SetupRouter(
 	r.Use(gin.Recovery())
 	// Use standard Gin logger for now since we don't have a shared middleware package yet
 	r.Use(gin.Logger())
+	r.Use(metrics.GinMiddleware("toca-financial"))
+
+	r.GET("/metrics", metrics.Handler())
 
 	// Health check (no auth)
 	r.Any("/health", func(c *gin.Context) {
@@ -69,7 +74,7 @@ func SetupRouter(
 
 	delinquencyHandler := handlers.NewDelinquencyHandler(delinquencyService)
 
-	permissionRepo := mongodb.NewPermissionRepository(db.Client)
+	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -87,82 +92,82 @@ func SetupRouter(
 
 	commissions := v1.Group("/commissions")
 	{
-		commissions.POST("", auth.RequirePermission(permissionRepo, "finance:write"), commHandler.Create)
-		commissions.GET("", auth.RequirePermission(permissionRepo, "finance:read"), commHandler.List)
-		commissions.GET("/:id", auth.RequirePermission(permissionRepo, "finance:read"), commHandler.GetByID)
+		commissions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.Create)
+		commissions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.List)
+		commissions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.GetByID)
 	}
 
 	invoices := v1.Group("/invoices")
 	{
-		invoices.POST("", auth.RequirePermission(permissionRepo, "finance:write"), invHandler.Create)
-		invoices.GET("", auth.RequirePermission(permissionRepo, "finance:read"), invHandler.List)
-		invoices.GET("/:id", auth.RequirePermission(permissionRepo, "finance:read"), invHandler.GetByID)
-		invoices.POST("/:id/pay", auth.RequirePermission(permissionRepo, "finance:write"), invHandler.Pay)
+		invoices.POST("", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Create)
+		invoices.GET("", auth.RequirePermission(permissionProvider, "finance:read"), invHandler.List)
+		invoices.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), invHandler.GetByID)
+		invoices.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Pay)
 	}
 
 	transactions := v1.Group("/transactions")
 	{
-		transactions.POST("", auth.RequirePermission(permissionRepo, "finance:write"), txHandler.Create)
-		transactions.GET("", auth.RequirePermission(permissionRepo, "finance:read"), txHandler.List)
-		transactions.GET("/:id", auth.RequirePermission(permissionRepo, "finance:read"), txHandler.GetByID)
-		transactions.PUT("/:id", auth.RequirePermission(permissionRepo, "finance:write"), txHandler.Update)
-		transactions.DELETE("/:id", auth.RequirePermission(permissionRepo, "finance:delete"), txHandler.Delete)
+		transactions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Create)
+		transactions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.List)
+		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
+		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
+		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}
 
 	charges := v1.Group("/charges")
 	{
-		charges.POST("", auth.RequirePermission(permissionRepo, "charges:write"), chargeHandler.Create)
-		charges.GET("", auth.RequirePermission(permissionRepo, "charges:read"), chargeHandler.List)
-		charges.GET("/overdue", auth.RequirePermission(permissionRepo, "charges:read"), chargeHandler.ListOverdue)
-		charges.GET("/:id", auth.RequirePermission(permissionRepo, "charges:read"), chargeHandler.GetByID)
-		charges.PUT("/:id", auth.RequirePermission(permissionRepo, "charges:write"), chargeHandler.Update)
-		charges.POST("/:id/pay", auth.RequirePermission(permissionRepo, "charges:write"), chargeHandler.Pay)
+		charges.POST("", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Create)
+		charges.GET("", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.List)
+		charges.GET("/overdue", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.ListOverdue)
+		charges.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetByID)
+		charges.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Update)
+		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 	}
 
 	transfers := v1.Group("/transfers")
 	{
-		transfers.POST("", auth.RequirePermission(permissionRepo, "finance:write"), transferHandler.Create)
-		transfers.GET("", auth.RequirePermission(permissionRepo, "finance:read"), transferHandler.List)
-		transfers.GET("/:id", auth.RequirePermission(permissionRepo, "finance:read"), transferHandler.GetByID)
-		transfers.POST("/:id/approve", auth.RequirePermission(permissionRepo, "finance:approve_transfer"), transferHandler.Approve)
-		transfers.POST("/:id/process", auth.RequirePermission(permissionRepo, "finance:approve_transfer"), transferHandler.Process)
+		transfers.POST("", auth.RequirePermission(permissionProvider, "finance:write"), transferHandler.Create)
+		transfers.GET("", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.List)
+		transfers.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.GetByID)
+		transfers.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Approve)
+		transfers.POST("/:id/process", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Process)
 	}
 
 	collections := v1.Group("/collections")
 	{
-		collections.POST("", auth.RequirePermission(permissionRepo, "charges:write"), collectionHandler.Create)
-		collections.GET("", auth.RequirePermission(permissionRepo, "charges:read"), collectionHandler.List)
-		collections.GET("/:id", auth.RequirePermission(permissionRepo, "charges:read"), collectionHandler.GetByID)
-		collections.PUT("/:id", auth.RequirePermission(permissionRepo, "charges:write"), collectionHandler.Update)
-		collections.POST("/:id/actions", auth.RequirePermission(permissionRepo, "charges:write"), collectionHandler.AddAction)
+		collections.POST("", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Create)
+		collections.GET("", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.List)
+		collections.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetByID)
+		collections.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Update)
+		collections.POST("/:id/actions", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.AddAction)
 	}
 
 	delinquency := v1.Group("/delinquency")
 	{
-		delinquency.GET("/dashboard", auth.RequirePermission(permissionRepo, "charges:read"), delinquencyHandler.GetDashboard)
-		delinquency.GET("/aging", auth.RequirePermission(permissionRepo, "charges:read"), delinquencyHandler.GetAgingReport)
-		delinquency.GET("/stats", auth.RequirePermission(permissionRepo, "charges:read"), delinquencyHandler.GetStats)
-		delinquency.POST("/process", auth.RequirePermission(permissionRepo, "charges:write"), delinquencyHandler.ProcessManual)
+		delinquency.GET("/dashboard", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetDashboard)
+		delinquency.GET("/aging", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetAgingReport)
+		delinquency.GET("/stats", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetStats)
+		delinquency.POST("/process", auth.RequirePermission(permissionProvider, "charges:write"), delinquencyHandler.ProcessManual)
 	}
 
 	payments := v1.Group("/payments")
 	{
-		payments.POST("", auth.RequirePermission(permissionRepo, "finance:write"), paymentHandler.CreatePayment)
-		payments.GET("/:id", auth.RequirePermission(permissionRepo, "finance:read"), paymentHandler.GetPaymentStatus)
-		payments.POST("/:id/cancel", auth.RequirePermission(permissionRepo, "finance:write"), paymentHandler.CancelPayment)
+		payments.POST("", auth.RequirePermission(permissionProvider, "finance:write"), paymentHandler.CreatePayment)
+		payments.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), paymentHandler.GetPaymentStatus)
+		payments.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), paymentHandler.CancelPayment)
 	}
 
 	fiscal := v1.Group("/fiscal")
 	{
-		fiscal.GET("/calendar", auth.RequirePermission(permissionRepo, "fiscal:read"), fiscalHandler.GetCalendar)
-		fiscal.GET("/dimob/:year", auth.RequirePermission(permissionRepo, "fiscal:read"), fiscalHandler.GetDimobStatus)
-		fiscal.POST("/dimob/generate", auth.RequirePermission(permissionRepo, "fiscal:generate"), fiscalHandler.GenerateDimob)
-		fiscal.GET("/nfse", auth.RequirePermission(permissionRepo, "fiscal:read"), fiscalHandler.ListNfse)
-		fiscal.POST("/nfse", auth.RequirePermission(permissionRepo, "fiscal:generate"), fiscalHandler.IssueNfse)
-		fiscal.GET("/informes", auth.RequirePermission(permissionRepo, "fiscal:read"), fiscalHandler.ListInformes)
-		fiscal.POST("/informes/generate", auth.RequirePermission(permissionRepo, "fiscal:generate"), fiscalHandler.GenerateInformes)
-		fiscal.GET("/reports", auth.RequirePermission(permissionRepo, "fiscal:read"), fiscalHandler.ListReports)
-		fiscal.GET("/reports/:id/download", auth.RequirePermission(permissionRepo, "fiscal:read"), fiscalHandler.DownloadReport)
+		fiscal.GET("/calendar", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetCalendar)
+		fiscal.GET("/dimob/:year", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetDimobStatus)
+		fiscal.POST("/dimob/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateDimob)
+		fiscal.GET("/nfse", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListNfse)
+		fiscal.POST("/nfse", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.IssueNfse)
+		fiscal.GET("/informes", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListInformes)
+		fiscal.POST("/informes/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateInformes)
+		fiscal.GET("/reports", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListReports)
+		fiscal.GET("/reports/:id/download", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadReport)
 	}
 
 	// Webhooks (No auth middleware)

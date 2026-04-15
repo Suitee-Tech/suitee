@@ -90,6 +90,66 @@ services:
     networks:
       - toca-network
 
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    container_name: toca-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docs/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - toca-network
+
+  loki:
+    image: grafana/loki:3.1.1
+    container_name: toca-loki
+    command:
+      - "-config.file=/etc/loki/loki.yml"
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./docs/observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    networks:
+      - toca-network
+
+  promtail:
+    image: grafana/promtail:3.1.1
+    container_name: toca-promtail
+    command:
+      - "-config.file=/etc/promtail/promtail.yml"
+    volumes:
+      - ./docs/observability/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - loki
+    networks:
+      - toca-network
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: toca-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docs/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docs/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - toca-network
+
   # Services
   toca-auth:
     build:
@@ -150,7 +210,7 @@ services:
       rabbitmq:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     volumes:
       - uploads_data:/uploads
     healthcheck:
@@ -177,6 +237,8 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - CORE_SERVICE_URL=http://toca-core:8082
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       mongo:
         condition: service_healthy
@@ -206,6 +268,8 @@ services:
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - CORE_SERVICE_URL=http://toca-core:8082
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       mongo:
         condition: service_healthy
@@ -248,13 +312,15 @@ services:
       - OPS_SERVICE_URL=http://toca-ops:8087
       - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - COMM_SERVICE_URL=http://toca-comm:8086
+      - CORE_SERVICE_URL=http://toca-core:8082
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     volumes:
       - uploads_data:/uploads
     healthcheck:
@@ -302,7 +368,7 @@ services:
       rabbitmq:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     volumes:
       - uploads_data:/uploads
     healthcheck:
@@ -504,6 +570,9 @@ volumes:
   rabbitmq_data:
   uploads_data:
   minio_data:
+  prometheus_data:
+  grafana_data:
+  loki_data:
 
 networks:
   toca-network:

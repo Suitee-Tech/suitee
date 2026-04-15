@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/metrics"
 	_ "github.com/oginoino/toca/toca-comm/docs"
 	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
 	swaggerFiles "github.com/swaggo/files"
@@ -17,6 +18,9 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+	r.Use(metrics.GinMiddleware("toca-comm"))
+
+	r.GET("/metrics", metrics.Handler())
 
 	// Health check (no auth)
 	r.Any("/health", func(c *gin.Context) {
