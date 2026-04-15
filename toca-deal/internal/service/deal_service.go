@@ -52,6 +52,13 @@ func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.Property
 	}
 }
 
+func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]mongodb.ClientLeadResponse, error) {
+	if s.leadRepo == nil {
+		return nil, errors.New("lead repository not configured")
+	}
+	return s.leadRepo.ListByAccountID(ctx, accountID)
+}
+
 func (s *DealService) Create(
 	ctx context.Context,
 	dealType deal.Type,

@@ -7,14 +7,13 @@ import { ScrollArea } from "./ui/scroll-area";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { notificationService, InAppNotification } from "../services/notification.service";
-import { useWebSocket } from "../hooks/useWebSocket";
 import { useAuth } from "../context/AuthContext";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
 import { toast } from "sonner";
 
-import { getWsUrl, getAccessToken } from "../services/api";
+import { useWsSubscription } from "../hooks/useWsSubscription";
 
 export function NotificationBell() {
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
@@ -22,8 +21,6 @@ export function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const { user } = useAuth();
   const navigate = useNavigate();
-
-  const { setMessageHandler } = useWebSocket(getWsUrl(), getAccessToken());
 
   const fetchInitialData = useCallback(async () => {
     try {
@@ -44,34 +41,29 @@ export function NotificationBell() {
     }
   }, [user, fetchInitialData]);
 
-  useEffect(() => {
-    setMessageHandler((event) => {
-      if (event.type === "inapp_notification") {
-        const newNotif = event.payload as InAppNotification;
-        setNotifications((prev) => [newNotif, ...prev]);
-        setUnreadCount((prev) => prev + 1);
+  useWsSubscription("inapp_notification", (event) => {
+    const newNotif = event.payload as InAppNotification;
+    setNotifications((prev) => [newNotif, ...prev]);
+    setUnreadCount((prev) => prev + 1);
 
-        // Play sound conditionally (e.g., if urgent or important)
-        if (newNotif.priority === "urgent" || newNotif.priority === "important" || newNotif.type === "chat_message" || newNotif.type === "lead_assigned") {
-          try {
-            const audio = new Audio("/notification.mp3"); // Ensure this file exists in public/ or just don't fail
-            audio.play().catch(() => {});
-          } catch (e) {}
-        }
-
-        // Show a visual toast for new lead assignments
-        if (newNotif.type === "lead_assigned") {
-          toast.success(newNotif.title, {
-            description: newNotif.content,
-            action: {
-              label: "Ver Lead",
-              onClick: () => navigate(newNotif.link || "/leads"),
-            },
-          });
-        }
+    if (newNotif.priority === "urgent" || newNotif.priority === "important" || newNotif.type === "chat_message" || newNotif.type === "lead_assigned") {
+      try {
+        const audio = new Audio("/notification.mp3");
+        audio.play().catch(() => {});
+      } catch {
       }
-    });
-  }, [setMessageHandler]);
+    }
+
+    if (newNotif.type === "lead_assigned") {
+      toast.success(newNotif.title, {
+        description: newNotif.content,
+        action: {
+          label: "Ver Lead",
+          onClick: () => navigate(newNotif.link || "/leads"),
+        },
+      });
+    }
+  });
 
   const handleMarkAsRead = async (id: string) => {
     try {
