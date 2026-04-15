@@ -33,6 +33,10 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 		return nil, fmt.Errorf("INTERNAL_API_KEY is not set")
 	}
 
+	if c.BaseURL == "" {
+		return nil, fmt.Errorf("BaseURL is not configured for internal call to %s", path)
+	}
+
 	url := c.BaseURL + path
 
 	var reqBody io.Reader
