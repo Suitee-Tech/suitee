@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Textarea } from "../components/ui/textarea";
 import { Button } from "../components/ui/button";
 import { FileDropzone } from "../components/portal/FileDropzone";
+import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 
 const STAGES: Array<{ key: DealStatus; label: string }> = [
   { key: "NEGOTIATION", label: "Em Negociação" },
@@ -609,6 +610,12 @@ function ChecklistRow({
   item: ChecklistItemDTO;
   onUpload: (id: string, file: File) => void;
 }) {
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const viewerUrl = useMemo(() => {
+    if (!item.file_url) return "";
+    return `${toGatewayUrl(item.file_url)}${item.file_url.includes("?") ? "&" : "?"}token=${getPortalAccessToken()}`;
+  }, [item.file_url]);
+
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3">
       <div className="flex items-start gap-3 min-w-0">
@@ -629,14 +636,24 @@ function ChecklistRow({
             </p>
           )}
           {(item.status === "APPROVED" || item.status === "UPLOADED") && item.file_url && (
-              <a
-                href={`${toGatewayUrl(item.file_url)}${item.file_url.includes('?') ? '&' : '?'}token=${getPortalAccessToken()}`}
-                target="_blank"
-                rel="noopener noreferrer"
+            <>
+              <button
+                type="button"
+                onClick={() => setViewerOpen(true)}
                 className="inline-block mt-2 text-[12px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
               >
                 Visualizar documento enviado
-              </a>
+              </button>
+              {viewerUrl && (
+                <DocumentViewerDialog
+                  open={viewerOpen}
+                  onOpenChange={setViewerOpen}
+                  url={viewerUrl}
+                  title={item.name}
+                  contentType={item.content_type || null}
+                />
+              )}
+            </>
             )}
         </div>
       </div>
