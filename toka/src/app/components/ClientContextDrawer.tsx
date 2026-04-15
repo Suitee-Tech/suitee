@@ -45,7 +45,7 @@ export const ClientContextDrawer: React.FC<{
     <div className="fixed inset-0 z-[100] flex justify-end">
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={onClose} />
       <div className="w-full max-w-2xl bg-white h-full shadow-2xl relative flex flex-col animate-in slide-in-from-right duration-300">
-        
+
         {/* Header */}
         <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
           <div>
