@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { getPortalAccessToken } from "../services/portal-api";
-import { toast } from "sonner";
+import { getWsUrl } from "../services/api";
 
 interface WSMessage {
   type: string;
@@ -19,9 +19,8 @@ export function usePortalWebSocket() {
     const token = getPortalAccessToken();
     if (!token) return;
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = import.meta.env.VITE_API_URL?.replace(/^http(s)?:\/\//, "") || window.location.host;
-    const wsUrl = `${protocol}//${host}/api/v1/ws?token=${token}`;
+    const baseWsUrl = getWsUrl();
+    const wsUrl = `${baseWsUrl}?token=${token}`;
 
     const socket = new WebSocket(wsUrl);
 
