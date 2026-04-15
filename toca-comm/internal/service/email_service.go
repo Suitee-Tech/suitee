@@ -110,15 +110,12 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 
 // SendClientInvitationEmail sends an email to the client with a magic link
 func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name string) error {
-	portalBase := os.Getenv("PORTAL_URL")
-	if portalBase == "" {
-		portalBase = s.cfg.PortalURL
+	base := strings.TrimRight(s.resolvePortalBase(), "/")
+	if base == "" {
+		logger.Error("FRONTEND_URL not configured; cannot build portal invite link")
+		return fmt.Errorf("FRONTEND_URL not configured")
 	}
-	if portalBase == "" {
-		portalBase = "https://app.suitee.com.br"
-	}
-	portalBase = strings.TrimRight(portalBase, "/")
-	portalURL := portalBase + "/portal/login?email=" + url.QueryEscape(to)
+	portalURL := base + "/portal/login?email=" + url.QueryEscape(to)
 
 	htmlContent := s.buildEmailHTML(
 		"Você foi convidado para o Portal do Cliente",
@@ -142,6 +139,25 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 	}
 
 	return nil
+}
+
+func (s *EmailService) resolvePortalBase() string {
+	if v := os.Getenv("FRONTEND_URL"); v != "" {
+		return v
+	}
+	if s.cfg.FrontendURL != "" {
+		return s.cfg.FrontendURL
+	}
+
+	if v := os.Getenv("PORTAL_URL"); v != "" {
+		logger.Warn("PORTAL_URL is deprecated; use FRONTEND_URL")
+		return v
+	}
+	if s.cfg.PortalURL != "" {
+		logger.Warn("EmailConfig.PortalURL is deprecated; use FrontendURL")
+		return s.cfg.PortalURL
+	}
+	return ""
 }
 
 func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string) error {
