@@ -5,9 +5,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	_ "github.com/oginoino/toca/toca-deal/docs"
 	"github.com/oginoino/toca/toca-deal/internal/api/handlers"
@@ -22,6 +24,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+	r.Use(metrics.GinMiddleware("toca-deal"))
+
+	r.GET("/metrics", metrics.Handler())
 
 	// Health check (no auth)
 	r.Any("/health", func(c *gin.Context) {
@@ -50,7 +55,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	templateService := service.NewTemplateService(templateRepo)
 	templateHandler := handlers.NewTemplateHandler(templateService)
 
-	permissionRepo := mongodb.NewPermissionRepository(db.Client)
+	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -85,6 +90,8 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)
 		clientPortal.GET("/deals/:id/properties", dealHandler.SearchMyDealProperties)
 		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
+		clientPortal.POST("/deals/:id/checklist/:itemId/upload-url", dealHandler.GetMyChecklistItemUploadURL)
+		clientPortal.POST("/deals/:id/checklist/:itemId/upload-complete", dealHandler.CompleteMyChecklistItemUpload)
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
 		clientPortal.GET("/deals/:id/checklist/:itemId/download", dealHandler.DownloadMyChecklistItem)
 		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
@@ -98,76 +105,76 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	deals := v1.Group("/deals")
 	{
-		deals.POST("", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.Create)
-		deals.GET("", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.List)
-		deals.GET("/stats", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.GetStats)
-		deals.GET("/:id", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.GetByID)
-		deals.PATCH("/:id/status", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateStatus)
-		deals.DELETE("/:id", auth.RequirePermission(permissionRepo, "deals:delete"), dealHandler.Delete)
+		deals.POST("", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.Create)
+		deals.GET("", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.List)
+		deals.GET("/stats", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetStats)
+		deals.GET("/:id", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetByID)
+		deals.PATCH("/:id/status", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateStatus)
+		deals.DELETE("/:id", auth.RequirePermission(permissionProvider, "deals:delete"), dealHandler.Delete)
 
 		// New routes for granular Esteira Digital
-		deals.POST("/:id/proposals", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddProposal)
-		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateDueDiligence)
-		deals.POST("/:id/signers", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddSigner)
-		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateSignerStatus)
-		deals.DELETE("/:id/signers/:signerId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.RemoveSigner)
-		deals.POST("/:id/signers/:signerId/invite", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.InviteSigner)
+		deals.POST("/:id/proposals", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddProposal)
+		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
+		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
+		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)
+		deals.DELETE("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveSigner)
+		deals.POST("/:id/signers/:signerId/invite", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InviteSigner)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
-		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddBrokerParticipation)
+		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddBrokerParticipation)
 
 		// Document checklist
-		deals.PUT("/:id/checklist", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.InitChecklist)
-		deals.POST("/:id/checklist", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.AddChecklistItem)
-		deals.DELETE("/:id/checklist/:itemId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.RemoveChecklistItem)
-		deals.PATCH("/:id/checklist/:itemId", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.UpdateChecklistItemStatus)
-		deals.POST("/:id/checklist/:itemId/solicit", auth.RequirePermission(permissionRepo, "deals:write"), dealHandler.SolicitChecklistItem)
-		deals.GET("/:id/checklist/:itemId/download", auth.RequirePermission(permissionRepo, "deals:read"), dealHandler.DownloadChecklistItem)
+		deals.PUT("/:id/checklist", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InitChecklist)
+		deals.POST("/:id/checklist", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddChecklistItem)
+		deals.DELETE("/:id/checklist/:itemId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveChecklistItem)
+		deals.PATCH("/:id/checklist/:itemId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateChecklistItemStatus)
+		deals.POST("/:id/checklist/:itemId/solicit", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SolicitChecklistItem)
+		deals.GET("/:id/checklist/:itemId/download", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.DownloadChecklistItem)
 
 		// Contracts within Deals context
-		deals.GET("/:id/contracts", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.ListByDeal)
+		deals.GET("/:id/contracts", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.ListByDeal)
 	}
 
 	contracts := v1.Group("/contracts")
 	{
-		contracts.POST("", auth.RequirePermission(permissionRepo, "contracts:write"), contractHandler.Create)
-		contracts.GET("", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.List)
-		contracts.GET("/:id", auth.RequirePermission(permissionRepo, "contracts:read"), contractHandler.GetByID)
-		contracts.PUT("/:id", auth.RequirePermission(permissionRepo, "contracts:write"), contractHandler.Update)
-		contracts.DELETE("/:id", auth.RequirePermission(permissionRepo, "contracts:delete"), contractHandler.Delete)
-		contracts.POST("/:id/sign", auth.RequirePermission(permissionRepo, "contracts:write"), contractHandler.Sign)
+		contracts.POST("", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Create)
+		contracts.GET("", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.List)
+		contracts.GET("/:id", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetByID)
+		contracts.PUT("/:id", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Update)
+		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
+		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
 	}
 
 	templates := v1.Group("/contract-templates")
 	{
-		templates.POST("", auth.RequirePermission(permissionRepo, "templates:write"), templateHandler.Create)
-		templates.GET("", auth.RequirePermission(permissionRepo, "templates:read"), templateHandler.List)
-		templates.GET("/:id", auth.RequirePermission(permissionRepo, "templates:read"), templateHandler.GetByID)
-		templates.PUT("/:id", auth.RequirePermission(permissionRepo, "templates:write"), templateHandler.Update)
-		templates.DELETE("/:id", auth.RequirePermission(permissionRepo, "templates:delete"), templateHandler.Delete)
+		templates.POST("", auth.RequirePermission(permissionProvider, "templates:write"), templateHandler.Create)
+		templates.GET("", auth.RequirePermission(permissionProvider, "templates:read"), templateHandler.List)
+		templates.GET("/:id", auth.RequirePermission(permissionProvider, "templates:read"), templateHandler.GetByID)
+		templates.PUT("/:id", auth.RequirePermission(permissionProvider, "templates:write"), templateHandler.Update)
+		templates.DELETE("/:id", auth.RequirePermission(permissionProvider, "templates:delete"), templateHandler.Delete)
 	}
 
 	// ── Documents: centralized single source of truth ──
 	documents := v1.Group("/documents")
 	{
 		// CRUD
-		documents.POST("", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.Create)
-		documents.GET("", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.List)
-		documents.GET("/search", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.Search)
-		documents.GET("/:id", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.GetByID)
-		documents.PUT("/:id", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.Update)
-		documents.DELETE("/:id", auth.RequirePermission(permissionRepo, "documents:delete"), docHandler.Delete)
+		documents.POST("", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Create)
+		documents.GET("", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.List)
+		documents.GET("/search", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.Search)
+		documents.GET("/:id", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetByID)
+		documents.PUT("/:id", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Update)
+		documents.DELETE("/:id", auth.RequirePermission(permissionProvider, "documents:delete"), docHandler.Delete)
 
 		// File operations
-		documents.POST("/upload", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.Upload)
-		documents.POST("/:id/upload", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.UploadToExisting)
-		documents.GET("/:id/download", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.Download)
-		documents.GET("/:id/download-url", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.GetDownloadURL)
+		documents.POST("/upload", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Upload)
+		documents.POST("/:id/upload", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.UploadToExisting)
+		documents.GET("/:id/download", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.Download)
+		documents.GET("/:id/download-url", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetDownloadURL)
 
 		// Versioning
-		documents.POST("/:id/versions", auth.RequirePermission(permissionRepo, "documents:write"), docHandler.CreateVersion)
+		documents.POST("/:id/versions", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.CreateVersion)
 
 		// Entity-scoped listing
-		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionRepo, "documents:read"), docHandler.ListByEntity)
+		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
 	}
 
 	return r

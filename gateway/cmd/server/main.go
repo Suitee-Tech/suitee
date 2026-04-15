@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/redis/go-redis/v9"
 )
@@ -166,7 +167,10 @@ func main() {
 
 	r := gin.Default()
 	r.Use(tracing.Middleware("gateway"))
+	r.Use(metrics.GinMiddleware("gateway"))
 	r.RedirectTrailingSlash = false
+
+	r.GET("/metrics", metrics.Handler())
 
 	// CORS Configuration — restrict to configured origins
 	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")

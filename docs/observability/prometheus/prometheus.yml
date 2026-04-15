@@ -1,0 +1,44 @@
+global:
+  scrape_interval: 10s
+
+scrape_configs:
+  - job_name: gateway
+    static_configs:
+      - targets: ["gateway:8080"]
+
+  - job_name: toca-auth
+    static_configs:
+      - targets: ["toca-auth:8081"]
+
+  - job_name: toca-core
+    static_configs:
+      - targets: ["toca-core:8082"]
+
+  - job_name: toca-financial
+    static_configs:
+      - targets: ["toca-financial:8083"]
+
+  - job_name: toca-crm
+    static_configs:
+      - targets: ["toca-crm:8084"]
+
+  - job_name: toca-deal
+    static_configs:
+      - targets: ["toca-deal:8085"]
+
+  - job_name: toca-comm
+    static_configs:
+      - targets: ["toca-comm:8086"]
+
+  - job_name: toca-ops
+    static_configs:
+      - targets: ["toca-ops:8087"]
+
+  - job_name: toca-calendar
+    static_configs:
+      - targets: ["toca-calendar:8088"]
+
+  - job_name: toca-portal
+    static_configs:
+      - targets: ["toca-portal:8089"]
+

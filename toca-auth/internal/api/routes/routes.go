@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -36,6 +37,9 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	r.Use(middleware.Logger())
 	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
 	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+	r.Use(metrics.GinMiddleware("toca-auth"))
+
+	r.GET("/metrics", metrics.Handler())
 
 	// Health check (no auth)
 	r.Any("/health", func(c *gin.Context) {

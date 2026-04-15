@@ -186,12 +186,46 @@ export const portalService = {
   },
 
   uploadChecklistItem: async (dealId: string, itemId: string, file?: File | null) => {
-    const form = new FormData();
-    if (file) form.append("file", file);
-    const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`, form, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
-    return unwrapPortalData(response);
+    if (!file) {
+      const form = new FormData();
+      const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`, form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return unwrapPortalData(response);
+    }
+
+    try {
+      const urlResp = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload-url`, {
+        file_name: file.name,
+        content_type: file.type || "application/octet-stream",
+        file_size: file.size,
+      });
+      const urlData = unwrapPortalData<{ upload_url: string; storage_key: string }>(urlResp);
+
+      const putResp = await fetch(urlData.upload_url, {
+        method: "PUT",
+        body: file,
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+      });
+      if (!putResp.ok) {
+        throw new Error(`PUT failed: ${putResp.status}`);
+      }
+
+      const completeResp = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload-complete`, {
+        storage_key: urlData.storage_key,
+        file_name: file.name,
+        content_type: file.type || "application/octet-stream",
+        file_size: file.size,
+      });
+      return unwrapPortalData(completeResp);
+    } catch (e) {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`, form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return unwrapPortalData(response);
+    }
   },
 
   acceptProposal: async (dealId: string, proposalId: string) => {
