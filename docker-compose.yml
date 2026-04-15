@@ -70,6 +70,26 @@ services:
     networks:
       - toca-network
 
+  minio:
+    image: minio/minio:latest
+    container_name: toca-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - toca-network
+
   # Services
   toca-auth:
     build:
@@ -117,10 +137,19 @@ services:
       - DATABASE_NAME=toca_core
       - JWT_SECRET=${JWT_SECRET}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - STORAGE_PROVIDER=s3
+      - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
+      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
+      - S3_REGION=${S3_REGION:-us-east-1}
+      - S3_USE_SSL=${S3_USE_SSL:-false}
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     volumes:
       - uploads_data:/uploads
@@ -207,6 +236,13 @@ services:
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - STORAGE_PROVIDER=s3
+      - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
+      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
+      - S3_REGION=${S3_REGION:-us-east-1}
+      - S3_USE_SSL=${S3_USE_SSL:-false}
       - STORAGE_DIR=/uploads
       - CALENDAR_SERVICE_URL=http://toca-calendar:8088
       - OPS_SERVICE_URL=http://toca-ops:8087
@@ -216,6 +252,8 @@ services:
       mongo:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     volumes:
       - uploads_data:/uploads
@@ -243,6 +281,13 @@ services:
       - DATABASE_NAME=toca_comm
       - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - STORAGE_PROVIDER=s3
+      - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
+      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
+      - S3_REGION=${S3_REGION:-us-east-1}
+      - S3_USE_SSL=${S3_USE_SSL:-false}
       - STORAGE_DIR=/uploads
       # Email / Resend settings
       - RESEND_API_KEY=${EMAIL_API_KEY}
@@ -255,6 +300,8 @@ services:
       mongo:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     volumes:
       - uploads_data:/uploads
@@ -456,6 +503,7 @@ volumes:
   redis_data:
   rabbitmq_data:
   uploads_data:
+  minio_data:
 
 networks:
   toca-network:
