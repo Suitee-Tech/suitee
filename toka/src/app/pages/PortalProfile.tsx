@@ -2,7 +2,7 @@ import { usePortalAuth } from "../context/PortalAuthContext";
 import { User, Mail, Phone, Shield } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useState } from "react";
-import api from "../services/api";
+import portalApi from "../services/portal-api";
 
 export function PortalProfile() {
   const { user } = usePortalAuth();
@@ -16,7 +16,7 @@ export function PortalProfile() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.patch('/api/v1/auth/me', formData);
+      await portalApi.patch('/auth/me', formData);
       alert('Perfil atualizado!');
       setIsEditing(false);
       window.location.reload();
