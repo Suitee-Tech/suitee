@@ -116,6 +116,12 @@ jobs:
             MINIO_ROOT_PASSWORD=${{ secrets.MINIO_ROOT_PASSWORD }}
             MINIO_ACCESS_KEY=${{ secrets.MINIO_ACCESS_KEY }}
             MINIO_SECRET_KEY=${{ secrets.MINIO_SECRET_KEY }}
+            GRAFANA_ADMIN_USER=${{ secrets.GRAFANA_ADMIN_USER }}
+            GRAFANA_ADMIN_PASSWORD=${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+            GRAFANA_BASIC_AUTH_USERS=${{ secrets.GRAFANA_BASIC_AUTH_USERS }}
+            GRAFANA_ALLOWED_IPS=${{ secrets.GRAFANA_ALLOWED_IPS }}
+            GATEWAY_METRICS_BASIC_AUTH_USERS=${{ secrets.GATEWAY_METRICS_BASIC_AUTH_USERS }}
+            GATEWAY_METRICS_ALLOWED_IPS=${{ secrets.GATEWAY_METRICS_ALLOWED_IPS }}
             EOF
 
             # Pull latest images and restart containers
