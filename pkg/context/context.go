@@ -28,6 +28,8 @@ const (
 	UserPermissionKey contextKey = "user_permission"
 	// FunctionalRoleKey is the key for functional role in context
 	FunctionalRoleKey contextKey = "functional_role"
+	// AuthTokenKey is the raw bearer token extracted from Authorization header
+	AuthTokenKey contextKey = "auth_token"
 )
 
 // GetAccountID retrieves the account ID from the context
@@ -195,4 +197,20 @@ func GetPartnerTenantIDs(ctx context.Context) ([]string, error) {
 // WithPartnerTenantIDs adds the partner tenant IDs to the context
 func WithPartnerTenantIDs(ctx context.Context, partnerTenantIDs []string) context.Context {
 	return context.WithValue(ctx, PartnerTenantIDsKey, partnerTenantIDs)
+}
+
+func GetAuthToken(ctx context.Context) (string, error) {
+	val := ctx.Value(AuthTokenKey)
+	if val == nil {
+		return "", errors.New("auth token not found in context")
+	}
+	token, ok := val.(string)
+	if !ok {
+		return "", errors.New("auth token is not a string")
+	}
+	return token, nil
+}
+
+func WithAuthToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, AuthTokenKey, token)
 }

@@ -3,6 +3,7 @@ package routes
 import (
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca-core/internal/api/middleware"
 	"github.com/oginoino/toca-core/internal/api/v1/handlers"
 	"github.com/oginoino/toca-core/internal/app"
@@ -31,6 +32,7 @@ func SetupRouter(
 	r.Use(middleware.Recovery())
 	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
 	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+	r.Use(metrics.GinMiddleware("toca-core"))
 	
 	// Authentication Middleware
 	// Applied globally but skips public endpoints via whitelist check inside the middleware
@@ -49,6 +51,7 @@ func SetupRouter(
 	// API Versioning
         // Health check (no auth)
         r.Any("/health", healthHandler.HealthCheck)
+		r.GET("/metrics", metrics.Handler())
 
 	v1 := r.Group("/api/v1")
 	{

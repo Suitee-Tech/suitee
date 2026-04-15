@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-calendar/internal/api/handlers"
 	"github.com/oginoino/toca/toca-calendar/internal/service"
 )
@@ -12,6 +13,9 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentS
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+	r.Use(metrics.GinMiddleware("toca-calendar"))
+
+	r.GET("/metrics", metrics.Handler())
 
 	// Health check (public)
 	r.Any("/health", func(c *gin.Context) {

@@ -84,6 +84,8 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			return
 		}
 
+		c.Set("auth_token", tokenString)
+
 		token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
 			return []byte(cfg.JWTSecret), nil
 		})
@@ -151,6 +153,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
 			reqCtx = appCtx.WithTenantID(reqCtx, claims.TenantID)
 			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, claims.PartnerTenantIDs)
+			reqCtx = appCtx.WithAuthToken(reqCtx, tokenString)
 			c.Request = c.Request.WithContext(reqCtx)
 
 			c.Next()
@@ -170,6 +173,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 func isPublicEndpoint(path string) bool {
 	publicEndpoints := []string{
 		"/health",
+		"/metrics",
 		"/api/v1/health",
 		// Add other public endpoints here
 	}

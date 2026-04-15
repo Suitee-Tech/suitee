@@ -20,6 +20,9 @@ type Service interface {
 	// GetPresignedURL returns a short-lived signed URL for private files
 	GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error)
 
+	// GetPresignedPutURL returns a short-lived signed URL for uploading a file via PUT
+	GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error)
+
 	// IsPrivate returns whether a given bucket is private
 	IsPrivate(bucket string) bool
 }

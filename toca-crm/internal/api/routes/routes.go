@@ -5,9 +5,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/metrics"
 	_ "github.com/oginoino/toca/toca-crm/docs"
 	"github.com/oginoino/toca/toca-crm/internal/api/handlers"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
@@ -20,6 +22,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+	r.Use(metrics.GinMiddleware("toca-crm"))
+
+	r.GET("/metrics", metrics.Handler())
 
 	// Health check (no auth)
 	r.Any("/health", func(c *gin.Context) {
@@ -47,7 +52,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	go slaService.RunSLAWorker()
 
 	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
-	permissionRepo := mongodb.NewPermissionRepository(db.Client)
+	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -60,32 +65,32 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	leads := v1.Group("/leads")
 	{
-		leads.GET("/roulette", auth.RequirePermission(permissionRepo, "leads:configure_roulette"), leadHandler.GetRouletteConfig)
-		leads.PUT("/roulette", auth.RequirePermission(permissionRepo, "leads:configure_roulette"), leadHandler.UpdateRouletteConfig)
-		leads.POST("/roulette/simulate", auth.RequirePermission(permissionRepo, "leads:configure_roulette"), leadHandler.SimulateRoulette)
-		leads.GET("/roulette/history", auth.RequirePermission(permissionRepo, "leads:configure_roulette"), historyHandler.ListRouletteHistory)
-		leads.POST("", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.Create)
+		leads.GET("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteConfig)
+		leads.PUT("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.UpdateRouletteConfig)
+		leads.POST("/roulette/simulate", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.SimulateRoulette)
+		leads.GET("/roulette/history", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), historyHandler.ListRouletteHistory)
+		leads.POST("", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Create)
 		// Everyone who is logged in should be able to read leads for communication/mentions
-		leads.GET("", auth.RequirePermission(permissionRepo, ""), leadHandler.List)
-		leads.PUT("/:id", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.Update)
-		leads.GET("/stats", auth.RequirePermission(permissionRepo, "leads:read"), leadHandler.GetStats)
-		leads.GET("/:id", auth.RequirePermission(permissionRepo, ""), leadHandler.GetByID)
-		leads.POST("/:id/notes", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.AddNote)
+		leads.GET("", auth.RequirePermission(permissionProvider, ""), leadHandler.List)
+		leads.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Update)
+		leads.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
+		leads.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
+		leads.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
 		// Lead → Client conversion (single source of truth: same ID, new role)
-		leads.POST("/:id/convert", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.ConvertToClient)
-		leads.POST("/:id/invite", auth.RequirePermission(permissionRepo, "leads:write"), leadHandler.InviteClient)
+		leads.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
+		leads.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
 	}
 
 	// Brokers: single registration, reused across properties, leads, and deals
 	brokers := v1.Group("/brokers")
 	{
-		brokers.POST("", auth.RequirePermission(permissionRepo, "brokers:write"), brokerHandler.Create)
+		brokers.POST("", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Create)
 		// Everyone who is logged in should be able to read brokers for communication/mentions
-		brokers.GET("", auth.RequirePermission(permissionRepo, ""), brokerHandler.List)
-		brokers.GET("/:id", auth.RequirePermission(permissionRepo, ""), brokerHandler.GetByID)
-		brokers.GET("/:id/performance", auth.RequirePermission(permissionRepo, "brokers:read"), brokerHandler.GetPerformance)
-		brokers.PUT("/:id", auth.RequirePermission(permissionRepo, "brokers:write"), brokerHandler.Update)
-		brokers.DELETE("/:id", auth.RequirePermission(permissionRepo, "brokers:delete"), brokerHandler.Delete)
+		brokers.GET("", auth.RequirePermission(permissionProvider, ""), brokerHandler.List)
+		brokers.GET("/:id", auth.RequirePermission(permissionProvider, ""), brokerHandler.GetByID)
+		brokers.GET("/:id/performance", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetPerformance)
+		brokers.PUT("/:id", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Update)
+		brokers.DELETE("/:id", auth.RequirePermission(permissionProvider, "brokers:delete"), brokerHandler.Delete)
 	}
 
 	return r
