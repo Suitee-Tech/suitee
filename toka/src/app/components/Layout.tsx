@@ -95,6 +95,7 @@ const navGroups: { title: string; permission?: string; items: { icon: any; label
  items: [
  { icon: Key, label: "Locação", to: "/locacao", permission: "rentals:read" },
  { icon: Wrench, label: "Manutenção & Vistorias", to: "/manutencao", permission: "rentals:inspect" },
+ { icon: MessageSquare, label: "Chamados", to: "/chamados", permission: "tickets:read" },
  ]
  },
  {

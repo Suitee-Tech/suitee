@@ -70,6 +70,53 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 	return ch, nil
 }
 
+func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dealID string, participants []string) (*message.Channel, error) {
+	// First check if channel exists
+	channels, err := s.repo.ListChannels(ctx, tenantID, "", dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, ch := range channels {
+		if ch.Type == message.ChannelTypeDeal {
+			// Ensure participants
+			needsUpdate := false
+			currentParticipants := make(map[string]bool)
+			for _, p := range ch.Participants {
+				currentParticipants[p] = true
+			}
+
+			for _, p := range participants {
+				if !currentParticipants[p] {
+					ch.Participants = append(ch.Participants, p)
+					needsUpdate = true
+				}
+			}
+
+			if needsUpdate {
+				_ = s.repo.UpdateChannelParticipants(ctx, ch.ID, ch.Participants)
+			}
+			return ch, nil
+		}
+	}
+
+	// Create new channel
+	name := "Negociação " + dealID
+	ch := message.NewChannel(tenantID, name, message.ChannelTypeDeal, "system", participants)
+	ch.EntityID = dealID
+	ch.EntityType = "deal"
+
+	if err := s.repo.CreateChannel(ctx, ch); err != nil {
+		return nil, err
+	}
+
+	return ch, nil
+}
+
+func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*message.Channel, error) {
+	return s.repo.ListChannelsByParticipant(ctx, accountID)
+}
+
 func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Channel) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 	if userID == "" {

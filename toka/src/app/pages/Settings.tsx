@@ -554,17 +554,20 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
   // Atualiza o estado local quando os dados do user mudarem (ex: ao carregar)
   useEffect(() => {
-    if (user) {
-      setProfile(prev => ({
-        ...prev,
-        name: user.fullname || (user as any).name || prev.name,
-        email: user.email || prev.email,
-        phone: (user as any).phone || prev.phone,
-        bio: (user as any).bio || prev.bio,
-        avatarPreview: (user as any).avatar_url || prev.avatarPreview,
-      }));
+    let active = true;
+    if (user && active) {
+      const newName = user.fullname || (user as any).name || profile.name;
+      const newEmail = user.email || profile.email;
+      if (profile.name !== newName || profile.email !== newEmail) {
+        setTimeout(() => {
+          if (active) {
+            setProfile(prev => ({ ...prev, name: newName, email: newEmail }));
+          }
+        }, 0);
+      }
     }
-  }, [user]);
+    return () => { active = false; };
+  }, [user, profile.name, profile.email]);
 
   const update = <K extends keyof typeof profile>(key: K, value: (typeof profile)[K]) => {
     setProfile(prev => ({ ...prev, [key]: value }));
@@ -957,27 +960,47 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
   };
 
   useEffect(() => {
-    if (user && companies.length > 0) {
+    let active = true;
+    if (user && companies.length > 0 && active) {
       const currentCompany = companies.find(c => c.id === user.current_company_id) || companies[0];
       if (currentCompany) {
-        setCompany(prev => ({
-          ...prev,
-          razaoSocial: currentCompany.legal_name || currentCompany.name,
-          nomeFantasia: currentCompany.name,
-          cnpj: currentCompany.tax_id,
-          email: currentCompany.email || "",
-          phone: currentCompany.phone || "",
-          endereco: currentCompany.address?.street || "",
-          numero: currentCompany.address?.number || "",
-          complemento: currentCompany.address?.complement || "",
-          bairro: currentCompany.address?.district || "",
-          cidade: currentCompany.address?.city || "",
-          estado: currentCompany.address?.state || "",
-          cep: currentCompany.address?.zip_code || "",
-        }));
+        setCompany(prev => {
+          const razaoSocial = currentCompany.legal_name || currentCompany.name;
+          const nomeFantasia = currentCompany.name;
+          const email = currentCompany.email || "";
+          const cnpj = currentCompany.tax_id || "";
+          const phone = currentCompany.phone || "";
+          const endereco = currentCompany.address?.street || "";
+          const numero = currentCompany.address?.number || "";
+          const complemento = currentCompany.address?.complement || "";
+          const bairro = currentCompany.address?.district || "";
+          const cidade = currentCompany.address?.city || "";
+          const estado = currentCompany.address?.state || "";
+          const cep = currentCompany.address?.zip_code || "";
+          
+          if (prev.razaoSocial !== razaoSocial || prev.nomeFantasia !== nomeFantasia || prev.email !== email || prev.cnpj !== cnpj) {
+            return {
+              ...prev,
+              razaoSocial,
+              nomeFantasia,
+              cnpj,
+              email,
+              phone,
+              endereco,
+              numero,
+              complemento,
+              bairro,
+              cidade,
+              estado,
+              cep,
+            };
+          }
+          return prev;
+        });
 
         // Load extra settings
         settingsService.getCompanySettings().then(settings => {
+          if (!active) return;
           setCompany(prev => ({
             ...prev,
             creci: settings.creci || prev.creci,
@@ -993,7 +1016,51 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         loadGroups();
       }
     }
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, companies]);
+
+  // Required fields definition
+  const REQUIRED_FIELDS: { key: keyof CompanyFormState; label: string }[] = useMemo(() => [
+    { key: "razaoSocial", label: "Razao Social" },
+    { key: "nomeFantasia", label: "Nome Fantasia" },
+    { key: "cnpj", label: "CNPJ" },
+    { key: "creci", label: "CRECI" },
+    { key: "email", label: "E-mail de Contato" },
+    { key: "phone", label: "Telefone" },
+    { key: "endereco", label: "Logradouro" },
+    { key: "numero", label: "Número" },
+    { key: "bairro", label: "Bairro" },
+    { key: "cidade", label: "Cidade" },
+    { key: "estado", label: "Estado" },
+    { key: "cep", label: "CEP" },
+  ], []);
+
+  // Validation
+  const getFieldError = useCallback((key: keyof CompanyFormState): string | undefined => {
+    const val = company[key];
+    if (typeof val === "string" && val.trim() === "") {
+      return "Campo obrigatorio";
+    }
+    if (key === "email" && typeof val === "string" && val.trim() !== "") {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(val)) return "E-mail invalido";
+    }
+    if (key === "cnpj" && typeof val === "string" && val.trim() !== "") {
+      const cnpjClean = val.replace(/\D/g, "");
+      if (cnpjClean.length !== 14) return "CNPJ deve ter 14 digitos";
+    }
+    if (key === "cep" && typeof val === "string" && val.trim() !== "") {
+      const cepClean = val.replace(/\D/g, "");
+      if (cepClean.length !== 8) return "CEP deve ter 8 digitos";
+    }
+    return undefined;
+  }, [company]);
+
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [showAllErrors, setShowAllErrors] = useState(false);
+
+  const hasAnyError = useMemo(() => REQUIRED_FIELDS.some((f) => getFieldError(f.key)), [getFieldError, REQUIRED_FIELDS]);
 
   useImperativeHandle(ref, () => ({
     save: async () => {
@@ -1040,54 +1107,12 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     }
   }));
 
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [showAllErrors, setShowAllErrors] = useState(false);
-
-  // Required fields definition
-  const REQUIRED_FIELDS: { key: keyof CompanyFormState; label: string }[] = [
-    { key: "razaoSocial", label: "Razao Social" },
-    { key: "nomeFantasia", label: "Nome Fantasia" },
-    { key: "cnpj", label: "CNPJ" },
-    { key: "creci", label: "CRECI" },
-    { key: "email", label: "E-mail de Contato" },
-    { key: "phone", label: "Telefone" },
-    { key: "endereco", label: "Logradouro" },
-    { key: "numero", label: "Número" },
-    { key: "bairro", label: "Bairro" },
-    { key: "cidade", label: "Cidade" },
-    { key: "estado", label: "Estado" },
-    { key: "cep", label: "CEP" },
-  ];
-
-  // Validation
-  const getFieldError = (key: keyof CompanyFormState): string | undefined => {
-    const val = company[key];
-    if (typeof val === "string" && val.trim() === "") {
-      return "Campo obrigatorio";
-    }
-    if (key === "email" && typeof val === "string" && val.trim() !== "") {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(val)) return "E-mail invalido";
-    }
-    if (key === "cnpj" && typeof val === "string" && val.trim() !== "") {
-      const cnpjClean = val.replace(/\D/g, "");
-      if (cnpjClean.length !== 14) return "CNPJ deve ter 14 digitos";
-    }
-    if (key === "cep" && typeof val === "string" && val.trim() !== "") {
-      const cepClean = val.replace(/\D/g, "");
-      if (cepClean.length !== 8) return "CEP deve ter 8 digitos";
-    }
-    return undefined;
-  };
-
   const shouldShowError = (key: keyof CompanyFormState): string | undefined => {
     const isRequired = REQUIRED_FIELDS.some((f) => f.key === key);
     if (!isRequired && !touched[key as keyof typeof touched]) return undefined;
     if (!touched[key as keyof typeof touched] && !showAllErrors) return undefined;
     return getFieldError(key);
   };
-
-  const hasAnyError = REQUIRED_FIELDS.some((f) => getFieldError(f.key));
 
   const update = <K extends keyof CompanyFormState>(key: K, value: CompanyFormState[K]) => {
     setCompany((prev) => ({ ...prev, [key]: value }));

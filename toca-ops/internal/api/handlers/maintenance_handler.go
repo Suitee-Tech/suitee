@@ -20,6 +20,7 @@ func NewMaintenanceHandler(svc *service.MaintenanceService) *MaintenanceHandler 
 
 type CreateMaintenanceRequest struct {
 	Type          string  `json:"type" binding:"required"`
+	TicketType    string  `json:"ticket_type"`
 	Category      string  `json:"category" binding:"required"`
 	PropertyID    string  `json:"property_id" binding:"required"`
 	ContractID    string  `json:"contract_id"`
@@ -65,6 +66,11 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 		req.PropertyTitle, req.Requester, req.Profile, req.Priority,
 		req.Description, tenantID,
 	)
+	if req.TicketType != "" {
+		ticket.TicketType = req.TicketType
+	} else {
+		ticket.TicketType = "customer_request"
+	}
 	ticket.AssignedTo = req.AssignedTo
 	ticket.EstimatedCost = req.EstimatedCost
 
@@ -190,6 +196,23 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Maintenance tickets retrieved successfully", tickets, page, int(limit), total)
+}
+
+func (h *MaintenanceHandler) ListByProperty(c *gin.Context) {
+	propertyID := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	tickets, _, err := h.service.ListByProperty(c.Request.Context(), tenantID, propertyID, 100, 0)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Maintenance tickets retrieved successfully", tickets)
 }
 
 func (h *MaintenanceHandler) ChangeStatus(c *gin.Context) {

@@ -113,6 +113,14 @@ func main() {
 	eventBus.SubscribeWithQueue("toca-comm.auth.otp.requested", "auth.otp.requested", authEventHandler.HandleOTPRequested)
 	eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
 
+	// Start event consumer
+	if eventBus != nil {
+		eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService)
+		if err := eventConsumer.Start(context.Background()); err != nil {
+			log.Printf("Failed to start event consumer: %v", err)
+		}
+	}
+
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
 	

@@ -14,35 +14,41 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
 	
-	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type DealService struct {
-	repo         *mongodb.DealRepository
-	propertyRepo *mongodb.PropertyRepository
-	leadRepo     *mongodb.LeadRepository
-	eventBus     events.EventBus
-	mongoClient  *mongo.Client
-	storage      storage.Service
+	repo           *mongodb.DealRepository
+	propertyRepo   *mongodb.PropertyRepository
+	leadRepo       *mongodb.LeadRepository
+	eventBus       events.EventBus
+	mongoClient    *mongo.Client
+	storage        storage.Service
+	financialClient *clients.FinancialClient
+	opsClient      *clients.OpsClient
+	calendarClient *clients.CalendarClient
+	commClient     *clients.CommClient
 }
 
 func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus, mongoClient *mongo.Client, storageService storage.Service) *DealService {
 	return &DealService{
-		repo:         repo,
-		propertyRepo: propertyRepo,
-		leadRepo:     leadRepo,
-		eventBus:     eventBus,
-		mongoClient:  mongoClient,
-		storage:      storageService,
+		repo:            repo,
+		propertyRepo:    propertyRepo,
+		leadRepo:        leadRepo,
+		eventBus:        eventBus,
+		mongoClient:     mongoClient,
+		storage:         storageService,
+		financialClient: clients.NewFinancialClient(),
+		opsClient:       clients.NewOpsClient(),
+		calendarClient:  clients.NewCalendarClient(),
+		commClient:      clients.NewCommClient(),
 	}
 }
 
@@ -199,128 +205,53 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, e
 	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
 }
 
-type appointmentDoc struct {
-	ID          string    `bson:"_id"`
-	TenantID    string    `bson:"tenant_id"`
-	Title       string    `bson:"title"`
-	Date        string    `bson:"date"`
-	Time        string    `bson:"time"`
-	EndTime     string    `bson:"end_time"`
-	Type        string    `bson:"type"`
-	Status      string    `bson:"status"`
-	Description string    `bson:"description,omitempty"`
-	Property    string    `bson:"property"`
-	PropertyID  string    `bson:"property_id,omitempty"`
-	CreatedAt   time.Time `bson:"created_at"`
+func (s *DealService) ListMyChannels(ctx context.Context, accountID string) ([]*clients.ChannelResponse, error) {
+	return s.commClient.ListChannelsByParticipant(ctx, accountID)
 }
 
-func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, email, dealID string) ([]*portal.Appointment, error) {
+func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, dealID string) (*clients.ChannelResponse, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Query calendar database
-	coll := s.mongoClient.Database("toca_calendar").Collection("appointments")
-	
-	filter := bson.M{
-		"tenant_id": foundDeal.TenantID,
-		"property_id": foundDeal.PropertyID,
-		"$or": []bson.M{
-			{"lead_id": foundDeal.CustomerID},
-			{"client_id": foundDeal.CustomerID},
-			{"client_id": foundDeal.OwnerID},
-		},
-	}
-	
-	cursor, err := coll.Find(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	defer cursor.Close(ctx)
+	var participants []string
+	participants = append(participants, accountID)
 
-	var docs []*appointmentDoc
-	if err := cursor.All(ctx, &docs); err != nil {
-		return nil, err
-	}
-	
-	results := make([]*portal.Appointment, 0, len(docs))
-	for _, d := range docs {
-		results = append(results, &portal.Appointment{
-			ID:          d.ID,
-			Title:       d.Title,
-			Date:        d.Date,
-			Time:        d.Time,
-			EndTime:     d.EndTime,
-			Type:        d.Type,
-			Status:      d.Status,
-			Description: d.Description,
-			Property:    d.Property,
-			CreatedAt:   d.CreatedAt,
-		})
+	req := clients.EnsureChannelRequest{
+		TenantID:     foundDeal.TenantID,
+		DealID:       foundDeal.ID,
+		Participants: participants,
 	}
 
-	return results, nil
+	return s.commClient.EnsureChannelForDeal(ctx, req)
 }
 
-type chargeDoc struct {
-	ID             string     `bson:"_id"`
-	Description    string     `bson:"description"`
-	ReferenceMonth string     `bson:"reference_month"`
-	Amount         int64      `bson:"amount"`
-	TotalAmount    int64      `bson:"total_amount"`
-	DueDate        time.Time  `bson:"due_date"`
-	Status         string     `bson:"status"`
-	PaymentURL     string     `bson:"payment_url,omitempty"`
-	PaidAt         *time.Time `bson:"paid_at,omitempty"`
-}
-
-func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*portal.Charge, error) {
+func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, email, dealID string) ([]*clients.Appointment, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Query financial database
-	coll := s.mongoClient.Database("toca_financial").Collection("charges")
-	
-	filter := bson.M{
-		"tenant_id": foundDeal.TenantID,
-		"property_id": foundDeal.PropertyID,
-		"$or": []bson.M{
-			{"tenant_party_id": foundDeal.CustomerID},
-			{"owner_id": foundDeal.OwnerID},
-			{"tenant_party_id": foundDeal.OwnerID},
-		},
-	}
-	
-	cursor, err := coll.Find(ctx, filter)
+	return s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID)
+}
+
+func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*clients.Charge, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
 
-	var docs []*chargeDoc
-	if err := cursor.All(ctx, &docs); err != nil {
-		return nil, err
-	}
-	
-	results := make([]*portal.Charge, 0, len(docs))
-	for _, d := range docs {
-		results = append(results, &portal.Charge{
-			ID:             d.ID,
-			Description:    d.Description,
-			ReferenceMonth: d.ReferenceMonth,
-			DueDate:        d.DueDate,
-			Amount:         float64(d.Amount) / 100.0,
-			TotalAmount:    float64(d.TotalAmount) / 100.0,
-			Status:         d.Status,
-			PaymentURL:     d.PaymentURL,
-			PaidAt:         d.PaidAt,
-		})
+	role := string(deal.SignatoryRoleLocatario)
+	// Find customer role
+	for _, signer := range foundDeal.Signers {
+		if signer.AccountID == accountID || signer.Email == email {
+			role = string(signer.Role)
+			break
+		}
 	}
 
-	return results, nil
+	return s.financialClient.ListChargesByCustomer(ctx, foundDeal.ID, accountID, role)
 }
 
 func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, email, dealID string, params mongodb.SearchParams) ([]*portal.PropertySummary, error) {
@@ -339,63 +270,16 @@ func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, ema
 	return s.propertyRepo.Search(ctx, foundDeal.TenantID, foundDeal.Type, params)
 }
 
-type maintenanceTicketDoc struct {
-	ID            string     `bson:"_id"`
-	TenantID      string     `bson:"tenant_id"`
-	Type          string     `bson:"type"`
-	Category      string     `bson:"category"`
-	PropertyID    string     `bson:"property_id"`
-	PropertyTitle string     `bson:"property_title"`
-	Requester     string     `bson:"requester"`
-	Status        string     `bson:"status"`
-	Priority      string     `bson:"priority"`
-	Description   string     `bson:"description"`
-	CompletedAt   *time.Time `bson:"completed_at,omitempty"`
-	CreatedAt     time.Time  `bson:"created_at"`
-}
-
-func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID, email, dealID string) ([]*portal.MaintenanceTicket, error) {
+func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID, email, dealID string) ([]*clients.MaintenanceTicket, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
 	}
 
-	coll := s.mongoClient.Database("toca_ops").Collection("maintenance_tickets")
-	filter := bson.M{
-		"tenant_id":   foundDeal.TenantID,
-		"property_id": foundDeal.PropertyID,
-	}
-	opts := options.Find().SetSort(bson.M{"created_at": -1})
-
-	cursor, err := coll.Find(ctx, filter, opts)
-	if err != nil {
-		return nil, err
-	}
-	defer cursor.Close(ctx)
-
-	var docs []*maintenanceTicketDoc
-	if err := cursor.All(ctx, &docs); err != nil {
-		return nil, err
-	}
-
-	results := make([]*portal.MaintenanceTicket, 0, len(docs))
-	for _, d := range docs {
-		results = append(results, &portal.MaintenanceTicket{
-			ID:            d.ID,
-			Type:          d.Type,
-			Category:      d.Category,
-			Status:        d.Status,
-			Priority:      d.Priority,
-			Description:   d.Description,
-			PropertyTitle: d.PropertyTitle,
-			CreatedAt:     d.CreatedAt,
-			CompletedAt:   d.CompletedAt,
-		})
-	}
-	return results, nil
+	return s.opsClient.ListMaintenanceTicketsByProperty(ctx, foundDeal.PropertyID)
 }
 
-func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateMaintenanceTicketRequest) (*portal.MaintenanceTicket, error) {
+func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateMaintenanceTicketRequest) (*clients.MaintenanceTicket, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -405,52 +289,54 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 		return nil, errors.New("description is required")
 	}
 
-	now := time.Now()
-	doc := &maintenanceTicketDoc{
-		ID:            uuid.New().String(),
+	clientReq := clients.CreateMaintenanceTicketRequest{
 		TenantID:      foundDeal.TenantID,
 		Type:          strings.TrimSpace(req.Type),
 		Category:      strings.TrimSpace(req.Category),
 		PropertyID:    foundDeal.PropertyID,
 		PropertyTitle: "",
-		Requester:     email,
+		Requester:     name,
 		Status:        "Em Análise",
 		Priority:      strings.TrimSpace(req.Priority),
 		Description:   strings.TrimSpace(req.Description),
-		CreatedAt:     now,
 	}
 
-	if doc.Type == "" {
-		doc.Type = "Manutenção"
+	if clientReq.Type == "" {
+		clientReq.Type = "Manutenção"
 	}
-	if doc.Category == "" {
-		doc.Category = "Geral"
+	if clientReq.Category == "" {
+		clientReq.Category = "Geral"
 	}
-	if doc.Priority == "" {
-		doc.Priority = "Media"
+	if clientReq.Priority == "" {
+		clientReq.Priority = "Media"
 	}
-	if strings.TrimSpace(name) != "" {
-		doc.Requester = strings.TrimSpace(name)
+	if strings.TrimSpace(name) == "" {
+		clientReq.Requester = email
 	}
 
-	coll := s.mongoClient.Database("toca_ops").Collection("maintenance_tickets")
-	if _, err := coll.InsertOne(ctx, doc); err != nil {
+	ticket, err := s.opsClient.CreateMaintenanceTicket(ctx, clientReq)
+	if err != nil {
 		return nil, err
 	}
 
-	return &portal.MaintenanceTicket{
-		ID:            doc.ID,
-		Type:          doc.Type,
-		Category:      doc.Category,
-		Status:        doc.Status,
-		Priority:      doc.Priority,
-		Description:   doc.Description,
-		PropertyTitle: doc.PropertyTitle,
-		CreatedAt:     doc.CreatedAt,
-	}, nil
+	if s.eventBus != nil {
+		evt := ClientTicketCreatedEvent{
+			TicketID:          ticket.ID,
+			DealID:            foundDeal.ID,
+			TenantID:          foundDeal.TenantID,
+			PropertyID:        foundDeal.PropertyID,
+			CustomerAccountID: accountID,
+			Priority:          ticket.Priority,
+			Category:          ticket.Category,
+			Timestamp:         time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return ticket, nil
 }
 
-func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, email, name, dealID string, req portal.CreateAppointmentRequest) (*portal.Appointment, error) {
+func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, email, name, dealID string, req portal.CreateAppointmentRequest) (*clients.Appointment, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -460,68 +346,51 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		return nil, errors.New("date, time and end_time are required")
 	}
 
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		title = "Visita"
-	}
-	apptType := strings.TrimSpace(req.Type)
-	if apptType == "" {
-		apptType = "Visita"
-	}
-
-	displayID := ""
-	seqName := "appointment"
-	if foundDeal.TenantID != "" {
-		seqName = foundDeal.TenantID + "_appointment"
-	}
-	if s.mongoClient != nil {
-		if seq, err := database.NextSequence(ctx, s.mongoClient.Database("toca_calendar"), seqName); err == nil {
-			displayID = fmt.Sprintf("APT-%04d", seq)
-		}
+	clientReq := clients.CreateAppointmentRequest{
+		TenantID:    foundDeal.TenantID,
+		Title:       strings.TrimSpace(req.Title),
+		Date:        strings.TrimSpace(req.Date),
+		Time:        strings.TrimSpace(req.Time),
+		EndTime:     strings.TrimSpace(req.EndTime),
+		Type:        strings.TrimSpace(req.Type),
+		Priority:    "Media",
+		Client:      strings.TrimSpace(name),
+		DealID:      foundDeal.ID,
+		PropertyID:  foundDeal.PropertyID,
+		Agent:       "Portal",
+		Status:      "Agendado",
+		Description: strings.TrimSpace(req.Description),
 	}
 
-	now := time.Now()
-	clientName := strings.TrimSpace(name)
-	if clientName == "" {
-		clientName = email
+	if clientReq.Title == "" {
+		clientReq.Title = "Visita"
+	}
+	if clientReq.Type == "" {
+		clientReq.Type = "Visita"
+	}
+	if clientReq.Client == "" {
+		clientReq.Client = email
 	}
 
-	doc := bson.M{
-		"_id":         uuid.New().String(),
-		"display_id":  displayID,
-		"tenant_id":   foundDeal.TenantID,
-		"title":       title,
-		"date":        strings.TrimSpace(req.Date),
-		"time":        strings.TrimSpace(req.Time),
-		"end_time":    strings.TrimSpace(req.EndTime),
-		"type":        apptType,
-		"priority":    "Media",
-		"client":      clientName,
-		"property":    "",
-		"property_id": foundDeal.PropertyID,
-		"agent":       "Portal",
-		"status":      "Agendado",
-		"description": strings.TrimSpace(req.Description),
-		"created_at":  now,
-		"updated_at":  now,
-	}
-
-	coll := s.mongoClient.Database("toca_calendar").Collection("appointments")
-	if _, err := coll.InsertOne(ctx, doc); err != nil {
+	appt, err := s.calendarClient.CreateAppointment(ctx, clientReq)
+	if err != nil {
 		return nil, err
 	}
 
-	return &portal.Appointment{
-		ID:          doc["_id"].(string),
-		Title:       title,
-		Date:        doc["date"].(string),
-		Time:        doc["time"].(string),
-		EndTime:     doc["end_time"].(string),
-		Type:        apptType,
-		Status:      "Agendado",
-		Description: strings.TrimSpace(req.Description),
-		CreatedAt:   now,
-	}, nil
+	if s.eventBus != nil {
+		evt := ClientAppointmentRequestedEvent{
+			AppointmentID:     appt.ID,
+			DealID:            foundDeal.ID,
+			TenantID:          foundDeal.TenantID,
+			Date:              clientReq.Date,
+			PropertyID:        foundDeal.PropertyID,
+			CustomerAccountID: accountID,
+			Timestamp:         time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return appt, nil
 }
 
 func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, email, name, dealID, itemID, filename, contentType string, size int64, content io.Reader) (*deal.Deal, error) {
@@ -595,6 +464,18 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
+	}
+
+	if s.eventBus != nil {
+		evt := ClientDocumentUploadedEvent{
+			DealID:            d.ID,
+			ItemID:            itemID,
+			FileName:          filename,
+			TenantID:          d.TenantID,
+			CustomerAccountID: accountID,
+			Timestamp:         time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
 	}
 
 	return d, nil
@@ -1056,6 +937,50 @@ func (e DealConvertedEvent) EventID() string {
 func (e DealCreatedEvent) EventID() string {
 	return ""
 }
+
+// Portal client events
+
+type ClientTicketCreatedEvent struct {
+	TicketID          string    `json:"ticket_id"`
+	DealID            string    `json:"deal_id"`
+	TenantID          string    `json:"tenant_id"`
+	PropertyID        string    `json:"property_id"`
+	CustomerAccountID string    `json:"customer_account_id"`
+	Priority          string    `json:"priority"`
+	Category          string    `json:"category"`
+	Timestamp         time.Time `json:"timestamp"`
+}
+
+func (e ClientTicketCreatedEvent) Name() string { return "client.ticket.created" }
+func (e ClientTicketCreatedEvent) Payload() interface{} { return e }
+func (e ClientTicketCreatedEvent) EventID() string { return "" }
+
+type ClientAppointmentRequestedEvent struct {
+	AppointmentID     string    `json:"appointment_id"`
+	DealID            string    `json:"deal_id"`
+	TenantID          string    `json:"tenant_id"`
+	Date              string    `json:"date"`
+	PropertyID        string    `json:"property_id"`
+	CustomerAccountID string    `json:"customer_account_id"`
+	Timestamp         time.Time `json:"timestamp"`
+}
+
+func (e ClientAppointmentRequestedEvent) Name() string { return "client.appointment.requested" }
+func (e ClientAppointmentRequestedEvent) Payload() interface{} { return e }
+func (e ClientAppointmentRequestedEvent) EventID() string { return "" }
+
+type ClientDocumentUploadedEvent struct {
+	DealID            string    `json:"deal_id"`
+	ItemID            string    `json:"item_id"`
+	FileName          string    `json:"file_name"`
+	TenantID          string    `json:"tenant_id"`
+	CustomerAccountID string    `json:"customer_account_id"`
+	Timestamp         time.Time `json:"timestamp"`
+}
+
+func (e ClientDocumentUploadedEvent) Name() string { return "client.document.uploaded" }
+func (e ClientDocumentUploadedEvent) Payload() interface{} { return e }
+func (e ClientDocumentUploadedEvent) EventID() string { return "" }
 
 // DeleteProposal removes a proposal from a deal
 func (s *DealService) DeleteProposal(ctx context.Context, tenantID, dealID, proposalID string) error {

@@ -17,6 +17,7 @@ type MaintenanceTicket struct {
 	ID            string     `json:"id" bson:"_id"`
 	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
 	Type          string     `json:"type" bson:"type"`
+	TicketType    string     `json:"ticket_type" bson:"ticket_type"` // e.g., "inspection" | "customer_request"
 	Category      string     `json:"category" bson:"category"`
 	PropertyID    string     `json:"property_id" bson:"property_id"`
 	ContractID    string     `json:"contract_id" bson:"contract_id"`

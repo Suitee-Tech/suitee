@@ -30,6 +30,12 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentS
 	// Apply Auth Middleware
 	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
+	internalGroup := v1.Group("/calendar/internal")
+	{
+		internalGroup.POST("/appointments", appointmentHandler.Create)
+		internalGroup.GET("/deals/:id/appointments", appointmentHandler.ListByDeal)
+	}
+
 	appointments := v1.Group("/appointments")
 	{
 		appointments.POST("", appointmentHandler.Create)

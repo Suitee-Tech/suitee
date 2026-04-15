@@ -14,6 +14,7 @@ type RepositoryInterface interface {
 	ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*Charge, error)
 	ListPendingPastDue(ctx context.Context, tenantID string) ([]*Charge, error)
 	ListDistinctTenantIDs(ctx context.Context) ([]string, error)
+	ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*Charge, error)
 	AgingReport(ctx context.Context, tenantID string) ([]AgingBucket, error)
 	GetDelinquencyStats(ctx context.Context, tenantID string) (*DelinquencyStats, error)
 }
