@@ -11,7 +11,7 @@ interface PermissionsContextValue {
   refresh: () => Promise<void>;
 }
 
-const PermissionsContext = createContext<PermissionsContextValue>({
+export const PermissionsContext = createContext<PermissionsContextValue>({
   functionalRole: null,
   profile: null,
   permissions: new Set(),
@@ -52,7 +52,7 @@ export const PermissionsProvider: React.FC<{ children: ReactNode }> = ({ childre
     } finally {
       setIsLoading(false);
     }
-  }, [user?.current_company_id]);
+  }, [user]);
 
   useEffect(() => {
     refresh();
@@ -66,7 +66,7 @@ export const PermissionsProvider: React.FC<{ children: ReactNode }> = ({ childre
       }
       return permissions.has(permissionId);
     },
-    [permissions, profile, user?.permission, functionalRole, (user as any)?.functional_role]
+    [permissions, profile, functionalRole, user]
   );
 
   return (

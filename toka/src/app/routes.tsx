@@ -15,6 +15,7 @@ import { Rentals } from "./pages/Rentals";
 import { Partners } from "./pages/Partners";
 import { Inadimplencia } from "./pages/Inadimplencia";
 import { Maintenance } from "./pages/Maintenance";
+import Chamados from "./pages/Chamados";
 import { LeadRoulette } from "./pages/LeadRoulette";
 import { Login } from "./pages/Login";
 import { CompanySelection } from "./pages/CompanySelection";
@@ -39,6 +40,7 @@ import { PortalFinance } from "./pages/PortalFinance";
 import { PortalMessages } from "./pages/PortalMessages";
 import { PortalChamados } from "./pages/PortalChamados";
 import { PortalProfile } from "./pages/PortalProfile";
+import { PortalLeads } from "./pages/PortalLeads";
 import { PortalNotifications } from "./pages/PortalNotifications";
 import { PortalSupport } from "./pages/PortalSupport";
 import { ContractTemplates } from "./pages/ContractTemplates";
@@ -80,6 +82,7 @@ export const router = createBrowserRouter([
                 { path: "/portal/mensagens", Component: PortalMessages },
                 { path: "/portal/chamados", Component: PortalChamados },
                 { path: "/portal/perfil", Component: PortalProfile },
+                { path: "/portal/leads", Component: PortalLeads },
                 { path: "/portal/notificacoes", Component: PortalNotifications },
                 { path: "/portal/suporte", Component: PortalSupport },
               ],
@@ -112,6 +115,7 @@ export const router = createBrowserRouter([
  { path: "relatorios", element: <RequirePermission permission="reports:read"><Reports /></RequirePermission>, errorElement: routeError },
  { path: "locacao", element: <RequirePermission permission="rentals:read"><Rentals /></RequirePermission>, errorElement: routeError },
  { path: "manutencao", element: <RequirePermission permission="rentals:inspect"><Maintenance /></RequirePermission>, errorElement: routeError },
+ { path: "chamados", element: <RequirePermission permission="tickets:read"><Chamados /></RequirePermission>, errorElement: routeError },
  { path: "parceiros", Component: Partners, errorElement: routeError },
  { path: "mensagens", Component: Messages, errorElement: routeError },
  { path: "agenda", Component: Calendar, errorElement: routeError },

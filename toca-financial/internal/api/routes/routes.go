@@ -80,6 +80,11 @@ func SetupRouter(
 	// Apply Auth Middleware
 	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
+	internalFinancial := v1.Group("/financial/internal")
+	{
+		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
+	}
+
 	commissions := v1.Group("/commissions")
 	{
 		commissions.POST("", auth.RequirePermission(permissionRepo, "finance:write"), commHandler.Create)

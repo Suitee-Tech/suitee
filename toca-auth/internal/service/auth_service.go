@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -74,6 +75,35 @@ func NewAuthService(
 
 func (s *AuthService) GetUserInfo(ctx context.Context, userID string) (*account.Account, error) {
 	return s.accountRepo.GetByID(ctx, userID)
+}
+
+func (s *AuthService) UpdateUserInfo(ctx context.Context, userID string, updates map[string]interface{}) error {
+	// First, fetch the account to ensure it exists
+	acc, err := s.accountRepo.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if acc == nil {
+		return errors.New("account not found")
+	}
+
+	// Currently, the account repository only has an Update method that takes a full account object
+	// We'll update the fields on the object and save it
+	if acc.Individual != nil {
+		if val, ok := updates["individual.firstname"].(string); ok {
+			acc.Individual.FirstName = val
+		}
+		if val, ok := updates["individual.lastname"].(string); ok {
+			acc.Individual.LastName = val
+		}
+		if val, ok := updates["individual.phone"].(string); ok {
+			acc.Individual.Phone = val
+		}
+		// FullName logic
+		acc.Individual.FullName = strings.TrimSpace(acc.Individual.FirstName + " " + acc.Individual.LastName)
+	}
+
+	return s.accountRepo.Update(ctx, acc)
 }
 
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {

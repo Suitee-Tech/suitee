@@ -146,6 +146,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
 			{
 				auth.GET("/me", authHandler.Me)
+				auth.PATCH("/me", authHandler.UpdateMe)
 				auth.GET("/companies", authHandler.ListCompanies)
 				auth.POST("/switch-context", authHandler.SwitchContext)
 				auth.POST("/accept-invite", authHandler.AcceptInvitation)
