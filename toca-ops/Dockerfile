@@ -3,6 +3,9 @@ FROM golang:1.25-alpine AS builder
 
 WORKDIR /app
 
+# Install git (required for go mod operations)
+RUN apk add --no-cache git
+
 # Copy dependencies first (better layer caching)
 COPY pkg/go.mod pkg/go.sum ./pkg/
 COPY toca-ops/go.mod ./toca-ops/
