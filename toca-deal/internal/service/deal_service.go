@@ -489,6 +489,126 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	return d, nil
 }
 
+type ChecklistItemUploadURL struct {
+	UploadURL   string    `json:"upload_url"`
+	Bucket      string    `json:"bucket"`
+	StorageKey  string    `json:"storage_key"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	ContentType string    `json:"content_type"`
+	FileName    string    `json:"file_name"`
+	FileSize    int64     `json:"file_size"`
+}
+
+func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID, email, dealID, itemID, filename, contentType string, size int64) (*ChecklistItemUploadURL, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("checklist item not found")
+	}
+
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+	base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
+	if base == "" {
+		base = "document"
+	}
+
+	bucket := "toca-documents"
+	storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
+
+	expiry := 15 * time.Minute
+	uploadURL, err := s.storage.GetPresignedPutURL(ctx, bucket, storageKey, expiry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ChecklistItemUploadURL{
+		UploadURL:   uploadURL,
+		Bucket:      bucket,
+		StorageKey:  storageKey,
+		ExpiresAt:   time.Now().Add(expiry),
+		ContentType: contentType,
+		FileName:    filename,
+		FileSize:    size,
+	}, nil
+}
+
+func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, accountID, email, name, dealID, itemID, storageKey, filename, contentType string, size int64) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	uploadedBy := strings.TrimSpace(name)
+	if uploadedBy == "" {
+		uploadedBy = email
+	}
+
+	now := time.Now()
+	found := false
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			d.Checklist[i].Status = deal.ChecklistUploaded
+			d.Checklist[i].RejectionReason = ""
+			d.Checklist[i].UploadedAt = &now
+			d.Checklist[i].StorageKey = storageKey
+			d.Checklist[i].FileName = filename
+			d.Checklist[i].ContentType = contentType
+			d.Checklist[i].FileSize = size
+			d.Checklist[i].UploadedBy = uploadedBy
+			d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("checklist item not found")
+	}
+
+	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal (presigned)")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		evt := ClientDocumentUploadedEvent{
+			DealID:            d.ID,
+			ItemID:            itemID,
+			FileName:          filename,
+			TenantID:          d.TenantID,
+			CustomerAccountID: accountID,
+			Timestamp:         time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return d, nil
+}
+
 func (s *DealService) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
 	return s.repo.GetStats(ctx, tenantID)
 }

@@ -129,6 +129,14 @@ func (s *S3Storage) GetPresignedURL(ctx context.Context, bucket, filename string
 	return url.String(), nil
 }
 
+func (s *S3Storage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	url, err := s.client.PresignedPutObject(ctx, bucket, filename, expiry)
+	if err != nil {
+		return "", fmt.Errorf("failed to generate presigned PUT URL: %w", err)
+	}
+	return url.String(), nil
+}
+
 func (s *S3Storage) IsPrivate(bucket string) bool {
 	return s.privateBuckets[bucket]
 }

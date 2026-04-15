@@ -8,11 +8,27 @@ import (
 func NewFromEnv() (Service, error) {
 	provider := os.Getenv("STORAGE_PROVIDER")
 	if provider == "s3" {
+		accessKey := os.Getenv("S3_ACCESS_KEY")
+		if accessKey == "" {
+			accessKey = os.Getenv("MINIO_ACCESS_KEY")
+		}
+		if accessKey == "" {
+			accessKey = os.Getenv("MINIO_ROOT_USER")
+		}
+
+		secretKey := os.Getenv("S3_SECRET_KEY")
+		if secretKey == "" {
+			secretKey = os.Getenv("MINIO_SECRET_KEY")
+		}
+		if secretKey == "" {
+			secretKey = os.Getenv("MINIO_ROOT_PASSWORD")
+		}
+
 		cfg := S3Config{
 			Endpoint:       os.Getenv("S3_ENDPOINT"),
 			PublicEndpoint: os.Getenv("S3_PUBLIC_ENDPOINT"),
-			AccessKey:      os.Getenv("S3_ACCESS_KEY"),
-			SecretKey:      os.Getenv("S3_SECRET_KEY"),
+			AccessKey:      accessKey,
+			SecretKey:      secretKey,
 			Region:         os.Getenv("S3_REGION"),
 			UseSSL:         os.Getenv("S3_USE_SSL") == "true",
 		}
