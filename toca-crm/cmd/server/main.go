@@ -38,13 +38,13 @@ import (
 
 func main() {
 
-// Initialize OpenTelemetry
-shutdown, err := tracing.InitProvider("toca-crm")
-if err == nil {
-defer shutdown(context.Background())
-} else {
-logger.Error("Failed to initialize OpenTelemetry", "error", err)
-}
+	// Initialize OpenTelemetry
+	shutdown, err := tracing.InitProvider("toca-crm")
+	if err == nil {
+		defer shutdown(context.Background())
+	} else {
+		log.Printf("Failed to initialize OpenTelemetry: %v", err)
+	}
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
