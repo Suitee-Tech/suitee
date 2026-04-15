@@ -127,7 +127,9 @@ func (r *appointmentRepository) List(ctx context.Context, tenantID string, filte
 		if filters.EndDate != "" {
 			dateFilter["$lte"] = filters.EndDate
 		}
-		filter["date"] = dateFilter
+		if _, ok := filter["date"]; !ok {
+			filter["date"] = dateFilter
+		}
 	}
 
 	total, err := r.collection.CountDocuments(ctx, filter)
