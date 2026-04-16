@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Check, Bell } from "lucide-react";
@@ -11,16 +11,43 @@ import { Button } from "../components/ui/button";
 export function PortalNotifications() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
+  const limit = 20;
 
   const fetchNotifications = async () => {
     setLoading(true);
+    setOffset(0);
     try {
-      const listRes = await portalNotificationService.getList(50, 0);
+      const listRes = await portalNotificationService.getList(limit, 0);
       setNotifications(listRes.items || []);
+      setTotal(listRes.total || 0);
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMore = async () => {
+    if (isLoadingMore) return;
+    const nextOffset = offset + limit;
+    if (total > 0 && nextOffset >= total) return;
+    setIsLoadingMore(true);
+    try {
+      const listRes = await portalNotificationService.getList(limit, nextOffset);
+      setNotifications((prev) => {
+        const ids = new Set(prev.map((n) => n.id));
+        const next = (listRes.items || []).filter((n) => !ids.has(n.id));
+        return [...prev, ...next];
+      });
+      setOffset(nextOffset);
+      setTotal(listRes.total || total);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoadingMore(false);
     }
   };
 
@@ -60,7 +87,8 @@ export function PortalNotifications() {
     );
   }
 
-  const unreadCount = notifications.filter(n => !n.is_read).length;
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.is_read).length, [notifications]);
+  const hasMore = total === 0 ? notifications.length > 0 && notifications.length % limit === 0 : notifications.length < total;
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
@@ -83,9 +111,23 @@ export function PortalNotifications() {
         
         <TabsContent value="all" className="mt-0">
           <NotificationList notifications={notifications} onMarkAsRead={handleMarkAsRead} />
+          {hasMore && (
+            <div className="mt-6">
+              <Button onClick={loadMore} disabled={isLoadingMore} className="w-full h-11 rounded-xl text-[14px] font-bold">
+                {isLoadingMore ? "Carregando..." : "Carregar mais"}
+              </Button>
+            </div>
+          )}
         </TabsContent>
         <TabsContent value="unread" className="mt-0">
           <NotificationList notifications={notifications.filter(n => !n.is_read)} onMarkAsRead={handleMarkAsRead} />
+          {hasMore && (
+            <div className="mt-6">
+              <Button onClick={loadMore} disabled={isLoadingMore} className="w-full h-11 rounded-xl text-[14px] font-bold">
+                {isLoadingMore ? "Carregando..." : "Carregar mais"}
+              </Button>
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </div>
