@@ -28,6 +28,7 @@ function pickDefaultDeal(deals: DealDTO[]): DealDTO | null {
 export function PortalDealsProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = usePortalAuth();
   const [deals, setDeals] = useState<DealDTO[]>([]);
+  const dealCacheRef = useRef<Record<string, DealDTO>>({});
   const [dealCache, setDealCache] = useState<Record<string, DealDTO>>({});
   const inFlightFetch = useRef<Record<string, Promise<DealDTO>>>({});
   const [activeDealId, setActiveDealIdState] = useState<string | null>(() => {
@@ -37,7 +38,11 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   const [isLoading, setIsLoading] = useState(true);
 
   const upsertDeal = useCallback((deal: DealDTO) => {
-    setDealCache((prev) => ({ ...prev, [deal.id]: deal }));
+    setDealCache((prev) => {
+      const next = { ...prev, [deal.id]: deal };
+      dealCacheRef.current = next;
+      return next;
+    });
     setDeals((prev) => {
       const idx = prev.findIndex((d) => d.id === deal.id);
       if (idx < 0) return [...prev, deal];
@@ -58,6 +63,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
         for (const d of list) {
           next[d.id] = d;
         }
+        dealCacheRef.current = next;
         return next;
       });
 
@@ -86,6 +92,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
     if (isAuthenticated) return;
     setDeals([]);
     setDealCache({});
+    dealCacheRef.current = {};
     inFlightFetch.current = {};
     setActiveDealIdState(null);
     if (typeof window !== "undefined") {
@@ -112,7 +119,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   const fetchDeal = useCallback(
     async (id: string, options?: { force?: boolean }) => {
       if (!id) throw new Error("missing deal id");
-      const cached = dealCache[id];
+      const cached = dealCacheRef.current[id];
       if (cached && !options?.force) return cached;
 
       if (inFlightFetch.current[id]) return inFlightFetch.current[id];
@@ -130,7 +137,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
       inFlightFetch.current[id] = p;
       return p;
     },
-    [dealCache, upsertDeal]
+    [upsertDeal]
   );
 
   const invalidateDeal = useCallback(
