@@ -1425,7 +1425,19 @@ func (h *DealHandler) GetMyChecklistItemUploadURL(c *gin.Context) {
 
 	out, err := h.service.GetMyChecklistItemUploadURL(c.Request.Context(), accountID, email, id, itemID, req.FileName, req.ContentType, req.FileSize)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "checklist item not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		if err.Error() == "storage service not configured" || strings.Contains(err.Error(), "presigned PUT not supported") {
+			response.Conflict(c, "direct upload unavailable, use multipart upload")
+			return
+		}
+		response.InternalServerError(c, "failed to generate upload URL")
 		return
 	}
 
@@ -1684,7 +1696,21 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 
 	appt, err := h.service.CreateMyDealAppointment(c.Request.Context(), accountID, email, name, id, req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "date, time and end_time are required" {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if strings.Contains(err.Error(), "INTERNAL_API_KEY") ||
+			strings.Contains(err.Error(), "CALENDAR_SERVICE_URL") ||
+			strings.Contains(err.Error(), "calendar service returned status") {
+			response.Error(c, http.StatusBadGateway, "calendar integration unavailable")
+			return
+		}
+		response.InternalServerError(c, "failed to create appointment")
 		return
 	}
 	response.Success(c, "Appointment created successfully", appt)
