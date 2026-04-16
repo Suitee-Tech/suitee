@@ -286,7 +286,7 @@ func (d *Deal) AddProposal(value float64, paymentMethod string, installments int
 		PaymentMethod: paymentMethod,
 		Installments:  installments,
 		DownPayment:   downPayment,
-		Status:        ProposalStatusDraft,
+		Status:        ProposalStatusSent,
 		CreatedAt:     time.Now(),
 		CreatedBy:     createdBy,
 		Notes:         notes,
