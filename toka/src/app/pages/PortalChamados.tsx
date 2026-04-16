@@ -54,7 +54,7 @@ export function PortalChamados() {
   const [maintenanceFiles, setMaintenanceFiles] = useState<File[]>([]);
   const [maintenancePreviews, setMaintenancePreviews] = useState<string[]>([]);
   const { onMessage } = usePortalWebSocket();
-  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId, invalidateDeal } = usePortalDeals();
 
   const dealId = activeDeal?.id;
 
@@ -218,6 +218,7 @@ export function PortalChamados() {
         setMaintenanceFiles([]);
         setMaintenancePreviews([]);
         await reloadMaintenance();
+        await invalidateDeal(dealId);
         setCreateOpen(false);
         return;
       }
@@ -230,6 +231,7 @@ export function PortalChamados() {
       toast.success("Chamado aberto com sucesso!");
       setForm((prev) => ({ ...prev, subject: "", description: "" }));
       await reload();
+      await invalidateDeal(dealId);
       setSelectedTicketId(created.id);
       setCreateOpen(false);
     } catch {

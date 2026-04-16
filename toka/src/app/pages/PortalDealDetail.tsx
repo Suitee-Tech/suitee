@@ -88,7 +88,9 @@ export function PortalDealDetail() {
           portalService.getDealAppointments(id),
         ]);
         setProperty(p);
-        setChecklist(Array.isArray(c) ? c : []);
+        const checklistList = Array.isArray(c) ? c : [];
+        setChecklist(checklistList);
+        updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
         setAppointments(Array.isArray(a) ? a : []);
       } catch {
         toast.error("Não foi possível carregar o negócio.");
@@ -110,15 +112,48 @@ export function PortalDealDetail() {
     async (itemId: string, file: File) => {
       if (!id) return;
       try {
+        const optimisticUploadedAt = new Date().toISOString();
+        setChecklist((prev) =>
+          prev.map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  status: "UPLOADED",
+                  file_name: file.name,
+                  file_size: file.size,
+                  content_type: file.type || it.content_type,
+                  uploaded_at: optimisticUploadedAt,
+                }
+              : it
+          )
+        );
+        updateDeal(id, (prev) => ({
+          ...prev,
+          checklist: (prev.checklist || []).map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  status: "UPLOADED",
+                  file_name: file.name,
+                  file_size: file.size,
+                  content_type: file.type || it.content_type,
+                  uploaded_at: optimisticUploadedAt,
+                }
+              : it
+          ),
+        }));
         await portalService.uploadChecklistItem(id, itemId, file);
         toast.success("Documento enviado com sucesso!");
         const c = await portalService.getDealChecklist(id);
-        setChecklist(Array.isArray(c) ? c : []);
+        const checklistList = Array.isArray(c) ? c : [];
+        setChecklist(checklistList);
+        updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
+        await invalidateDeal(id);
       } catch {
         toast.error("Erro ao enviar documento.");
       }
     },
-    [id]
+    [id, invalidateDeal, updateDeal]
   );
 
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
@@ -209,10 +244,11 @@ export function PortalDealDetail() {
       const a = await portalService.getDealAppointments(id);
       setAppointments(Array.isArray(a) ? a : []);
       setScheduleModalOpen(false);
+      await invalidateDeal(id);
     } catch {
       toast.error("Não foi possível agendar a visita.");
     }
-  }, [id]);
+  }, [id, invalidateDeal]);
 
   const currentIdx = useMemo(() => {
     if (!deal) return -1;
