@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
@@ -14,12 +14,14 @@ import {
   Wrench,
   MessageSquareText,
   Heart,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { toGatewayUrl } from "../services/api";
 import { NotificationCenter } from "../components/portal/NotificationCenter";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { Skeleton } from "../components/ui/skeleton";
+import { Button } from "../components/ui/button";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -75,10 +77,34 @@ function buildPropertyTitle(p: PortalPropertySummary) {
 
 export function PortalDashboard() {
   const { user } = usePortalAuth();
-  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId, updateDeal } = usePortalDeals();
   const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
+  const [isChecklistLoading, setIsChecklistLoading] = useState(false);
+
+  const refreshChecklist = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!activeDeal?.id) return;
+      if (!options?.force && Array.isArray(activeDeal.checklist) && activeDeal.checklist.length > 0) {
+        setChecklist(activeDeal.checklist);
+        return;
+      }
+      setIsChecklistLoading(true);
+      try {
+        const c = await portalService.getDealChecklist(activeDeal.id);
+        const list = Array.isArray(c) ? c : [];
+        setChecklist(list);
+        updateDeal(activeDeal.id, (prev) => ({ ...prev, checklist: list }));
+      } catch {
+        toast.error("Erro ao carregar checklist.");
+        setChecklist([]);
+      } finally {
+        setIsChecklistLoading(false);
+      }
+    },
+    [activeDeal?.checklist, activeDeal?.id, updateDeal]
+  );
 
   useEffect(() => {
     if (!activeDeal?.id) return;
@@ -88,8 +114,8 @@ export function PortalDashboard() {
 
     portalService.getDealProperty(activeDeal.id).then(setActiveProperty).catch(() => toast.error("Erro ao carregar imóvel."));
     portalService.getDealRecommendations(activeDeal.id).then((r) => setRecommendations(Array.isArray(r) ? r : [])).catch(() => toast.error("Erro ao carregar recomendações."));
-    portalService.getDealChecklist(activeDeal.id).then((c) => setChecklist(Array.isArray(c) ? c : [])).catch(() => toast.error("Erro ao carregar checklist."));
-  }, [activeDeal?.id]);
+    refreshChecklist().catch(() => {});
+  }, [activeDeal?.id, refreshChecklist]);
 
   const firstName = user?.name?.split(" ")[0] || "Cliente";
 
@@ -201,7 +227,19 @@ export function PortalDashboard() {
 
       {(pendingDocs > 0 || activeDeal.status === "CONTRACT") && (
         <section className="px-5 mt-8">
-          <h2 className="text-[17px] font-bold text-slate-800 mb-4">Lembretes</h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-[17px] font-bold text-slate-800">Lembretes</h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => refreshChecklist({ force: true })}
+              disabled={isChecklistLoading}
+              className="text-xs font-semibold text-slate-600"
+            >
+              <RefreshCw className="w-3.5 h-3.5 mr-1" />
+              {isChecklistLoading ? "Atualizando..." : "Atualizar"}
+            </Button>
+          </div>
           <div className="space-y-3">
             {pendingDocs > 0 && (
               <Link
