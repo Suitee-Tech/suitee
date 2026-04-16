@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { usePortalChannels } from "../hooks/usePortalChannels";
+import { AlertCircle } from "lucide-react";
+import { toast } from "sonner";
 
 export function PortalMessages() {
   const {
@@ -9,6 +11,7 @@ export function PortalMessages() {
     messages,
     isLoading,
     sendMessage,
+    retryMessage,
     myAccountId
   } = usePortalChannels();
 
@@ -32,7 +35,7 @@ export function PortalMessages() {
       await sendMessage(activeChannel.id, currentInput);
     } catch (err) {
       console.error(err);
-      setInput(currentInput); // restore input on failure
+      toast.error("Não foi possível enviar. Toque em reenviar.");
     }
   };
 
@@ -74,6 +77,7 @@ export function PortalMessages() {
           // Let's assume any message without sender_name == "Corretor" etc is ours, or better, we parse JWT.
           // For now, we'll just check if sender_id is not 'system' and we'll render differently.
           const isMe = m.sender_id === myAccountId || m.sender_id === "me";
+          const status = (m as any)._status as string | undefined;
           
           return (
             <div key={m.id} className="flex flex-col">
@@ -82,8 +86,21 @@ export function PortalMessages() {
                 {m.content}
               </div>
               <span className={`text-[10px] mt-1 text-slate-400 ${isMe ? 'self-end' : 'self-start'}`}>
-                {new Date(m.sent_at || m.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {status === "sending"
+                  ? "Enviando..."
+                  : status === "failed"
+                  ? "Falhou"
+                  : new Date((m as any).sent_at || (m as any).created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
+              {isMe && status === "failed" && activeChannel && (
+                <button
+                  onClick={() => retryMessage(m as any).catch(() => toast.error("Falha ao reenviar."))}
+                  className="self-end mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600"
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Reenviar
+                </button>
+              )}
             </div>
           );
         })}
@@ -111,4 +128,3 @@ export function PortalMessages() {
     </div>
   );
 }
-
