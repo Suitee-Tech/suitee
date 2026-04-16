@@ -24,6 +24,7 @@ export interface BrokerParticipation {
 export interface Proposal {
  id: string;
  value: number;
+ counter_value?: number;
  payment_method: string;
  installments?: number;
  down_payment?: number;

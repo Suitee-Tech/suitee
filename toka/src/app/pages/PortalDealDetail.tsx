@@ -9,6 +9,7 @@ import { format as formatDateFns } from "date-fns";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { toGatewayUrl } from "../services/api";
 import { getPortalAccessToken } from "../services/portal-api";
+import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
@@ -75,6 +76,17 @@ export function PortalDealDetail() {
   const { user } = usePortalAuth();
   const { getDeal, fetchDeal, invalidateDeal, updateDeal } = usePortalDeals();
   const deal = useMemo(() => (id ? getDeal(id) : null), [getDeal, id]);
+  const { onMessage } = usePortalWebSocket();
+
+  useEffect(() => {
+    if (!id) return;
+    const unsubscribe = onMessage((type, payload) => {
+      if (type === "proposal_update" && payload?.deal_id === id) {
+        invalidateDeal(id);
+      }
+    });
+    return unsubscribe;
+  }, [onMessage, id, invalidateDeal]);
 
   useEffect(() => {
     if (!id) return;
@@ -213,10 +225,11 @@ export function PortalDealDetail() {
       setIsSubmittingProposal(true);
       await portalService.rejectProposal(id, selectedProposalId, rejectReason, counterValue);
       toast.success("Contraproposta enviada com sucesso.");
+      const nextStatus = counterValue != null ? "COUNTER_OFFER" : "REJECTED";
       updateDeal(id, (prev) => ({
         ...prev,
         proposals: (prev.proposals || []).map((p) =>
-          p.id === selectedProposalId ? { ...p, status: "COUNTER_OFFER", notes: rejectReason, value: counterValue ?? p.value } : p
+          p.id === selectedProposalId ? { ...p, status: nextStatus, notes: rejectReason, counter_value: counterValue } : p
         ),
       }));
       await invalidateDeal(id);
@@ -515,6 +528,14 @@ function StageDetails({
     const latestProposal = deal.proposals && deal.proposals.length > 0 
       ? deal.proposals[deal.proposals.length - 1] 
       : null;
+    const proposals = deal.proposals || [];
+    const proposalStatusConfig = {
+      DRAFT: { label: "Rascunho", className: "bg-slate-100 text-slate-700" },
+      SENT: { label: "Enviada", className: "bg-blue-50 text-blue-700" },
+      ACCEPTED: { label: "Aceita", className: "bg-emerald-50 text-emerald-700" },
+      REJECTED: { label: "Rejeitada", className: "bg-red-50 text-red-700" },
+      COUNTER_OFFER: { label: "Contraproposta", className: "bg-amber-50 text-amber-700" },
+    } as const;
 
     return (
       <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl">
@@ -529,14 +550,28 @@ function StageDetails({
                 </span>
               </p>
               <p className="text-[13px] text-slate-600 flex justify-between">
+                <span>Pagamento:</span>
+                <span className="font-semibold text-slate-800">{latestProposal.payment_method}</span>
+              </p>
+              <p className="text-[13px] text-slate-600 flex justify-between">
                 <span>Status:</span>
-                <span className="font-semibold text-slate-800">
-                  {latestProposal.status === "SENT" ? "Enviada" : 
-                   latestProposal.status === "ACCEPTED" ? "Aceita" : 
-                   latestProposal.status === "REJECTED" ? "Rejeitada" : 
-                   latestProposal.status === "COUNTER_OFFER" ? "Contraproposta" : latestProposal.status}
+                <span
+                  className={clsx(
+                    "text-[11px] font-bold px-2 py-0.5 rounded",
+                    proposalStatusConfig[latestProposal.status]?.className ?? "bg-slate-100 text-slate-700"
+                  )}
+                >
+                  {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
                 </span>
               </p>
+              {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value != null && (
+                <p className="text-[13px] text-slate-600 flex justify-between">
+                  <span>Contraproposta:</span>
+                  <span className="font-semibold text-amber-700">
+                    {latestProposal.counter_value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                  </span>
+                </p>
+              )}
               {latestProposal.notes && (
                 <p className="text-[12px] text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg italic">
                   "{latestProposal.notes}"
@@ -544,7 +579,15 @@ function StageDetails({
               )}
             </div>
             
-            {latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER" ? (
+            {latestProposal.status === "ACCEPTED" ? (
+              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700 text-[13px] font-semibold">
+                Proposta aceita. A equipe foi notificada.
+              </div>
+            ) : latestProposal.status === "REJECTED" ? (
+              <div className="p-3 rounded-xl bg-red-50 text-red-700 text-[13px] font-semibold">
+                Proposta rejeitada. A equipe foi notificada.
+              </div>
+            ) : latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER" ? (
               <div className="flex gap-2">
                 <Button 
                   onClick={() => onAcceptProposal(latestProposal.id)}
@@ -568,6 +611,43 @@ function StageDetails({
           <p className="text-[13px] text-slate-500">
             Aguardando o envio da primeira proposta.
           </p>
+        )}
+
+        {proposals.length > 0 && (
+          <div className="mt-3 space-y-2">
+            <p className="text-[12px] font-bold text-slate-700">Histórico</p>
+            <div className="space-y-2">
+              {proposals
+                .slice()
+                .reverse()
+                .map((p, idx) => (
+                  <div key={p.id ?? idx} className="bg-white border border-slate-100 rounded-xl p-3 shadow-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[13px] font-bold text-slate-800">
+                        {p.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      </p>
+                      <span
+                        className={clsx(
+                          "text-[11px] font-bold px-2 py-0.5 rounded",
+                          proposalStatusConfig[p.status]?.className ?? "bg-slate-100 text-slate-700"
+                        )}
+                      >
+                        {proposalStatusConfig[p.status]?.label ?? p.status}
+                      </span>
+                    </div>
+                    <p className="text-[12px] text-slate-500 mt-0.5">
+                      {p.payment_method} · {formatDate(p.created_at)}
+                    </p>
+                    {p.status === "COUNTER_OFFER" && p.counter_value != null && (
+                      <p className="text-[12px] font-semibold text-amber-700 mt-1">
+                        Contraproposta: {p.counter_value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      </p>
+                    )}
+                    {p.notes && <p className="text-[12px] text-slate-500 mt-1 italic">"{p.notes}"</p>}
+                  </div>
+                ))}
+            </div>
+          </div>
         )}
       </div>
     );
