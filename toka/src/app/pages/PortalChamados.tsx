@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { useLocation } from "react-router";
 import { ArrowLeft, Plus, Wrench } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
@@ -20,11 +21,17 @@ function formatDateBR(dateStr: string) {
 
 export function PortalChamados() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [tickets, setTickets] = useState<PortalTicket[]>([]);
   const [maintenanceTickets, setMaintenanceTickets] = useState<PortalMaintenanceTicket[]>([]);
+  const [isTicketsLoading, setIsTicketsLoading] = useState(false);
+  const [isMaintenanceLoading, setIsMaintenanceLoading] = useState(false);
+  const [ticketsError, setTicketsError] = useState<string | null>(null);
+  const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [tab, setTab] = useState<"all" | "support" | "maintenance" | "billing">("all");
+  const [query, setQuery] = useState("");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<PortalTicket | null>(null);
   const [newComment, setNewComment] = useState("");
@@ -47,24 +54,32 @@ export function PortalChamados() {
   const dealId = activeDeal?.id;
 
   const reload = async () => {
-      if (!dealId) return;
-      try {
-        const t = await portalService.getDealTickets(dealId);
-        setTickets(Array.isArray(t) ? t : []);
-      } catch {
-        toast.error("Erro ao carregar chamados.");
-        setTickets([]);
-      }
-    };
+    if (!dealId) return;
+    setIsTicketsLoading(true);
+    setTicketsError(null);
+    try {
+      const t = await portalService.getDealTickets(dealId);
+      setTickets(Array.isArray(t) ? t : []);
+    } catch {
+      setTicketsError("Não foi possível carregar seus chamados. Tente novamente.");
+      setTickets([]);
+    } finally {
+      setIsTicketsLoading(false);
+    }
+  };
 
   const reloadMaintenance = async () => {
     if (!dealId) return;
+    setIsMaintenanceLoading(true);
+    setMaintenanceError(null);
     try {
       const t = await portalService.getDealMaintenance(dealId);
       setMaintenanceTickets(Array.isArray(t) ? t : []);
     } catch {
-      toast.error("Erro ao carregar manutenção.");
+      setMaintenanceError("Não foi possível carregar suas solicitações. Tente novamente.");
       setMaintenanceTickets([]);
+    } finally {
+      setIsMaintenanceLoading(false);
     }
   };
 
@@ -73,6 +88,14 @@ export function PortalChamados() {
     reload();
     reloadMaintenance();
   }, [dealId]);
+
+  useEffect(() => {
+    const raw = new URLSearchParams(location.search).get("tab");
+    if (raw === "all" || raw === "support" || raw === "maintenance" || raw === "billing") {
+        setTab(raw);
+        if (raw === "support" || raw === "billing") setForm((p) => ({ ...p, type: raw }));
+    }
+  }, [location.search]);
 
   useEffect(() => {
     return onMessage((type, payload) => {
@@ -91,6 +114,9 @@ export function PortalChamados() {
       setSelectedTicketId(null);
       setSelectedTicket(null);
       setCreateOpen(false);
+    }
+    if (tab === "support" || tab === "billing") {
+      setForm((p) => ({ ...p, type: tab }));
     }
   }, [tab]);
 
@@ -147,14 +173,50 @@ export function PortalChamados() {
       if (tab === "billing") return t.type === "billing";
       return t.type === tab;
     };
-    return tickets.filter(byType);
-  }, [tickets, tab]);
+    const q = query.trim().toLowerCase();
+    const byQuery = (t: PortalTicket) => {
+      if (!q) return true;
+      return (
+        (t.subject || "").toLowerCase().includes(q) ||
+        (t.category || "").toLowerCase().includes(q) ||
+        (t.description || "").toLowerCase().includes(q)
+      );
+    };
+    return tickets.filter((t) => byType(t) && byQuery(t));
+  }, [tickets, tab, query]);
+
+  const filteredMaintenance = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return maintenanceTickets;
+    return maintenanceTickets.filter((t) => {
+      return (
+        (t.category || "").toLowerCase().includes(q) ||
+        (t.type || "").toLowerCase().includes(q) ||
+        (t.description || "").toLowerCase().includes(q) ||
+        (t.status || "").toLowerCase().includes(q)
+      );
+    });
+  }, [maintenanceTickets, query]);
 
   const sorted = useMemo(() => [...filtered].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)), [filtered]);
   const sortedMaintenance = useMemo(
-    () => [...maintenanceTickets].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
-    [maintenanceTickets]
+    () => [...filteredMaintenance].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
+    [filteredMaintenance]
   );
+
+  const counts = useMemo(() => {
+    const openTicketStatuses = new Set(["open", "assigned", "in_progress", "awaiting_client"]);
+    const openTickets = tickets.filter((t) => openTicketStatuses.has((t.status || "").toLowerCase())).length;
+    const openSupport = tickets.filter((t) => t.type === "support" && openTicketStatuses.has((t.status || "").toLowerCase())).length;
+    const openBilling = tickets.filter((t) => t.type === "billing" && openTicketStatuses.has((t.status || "").toLowerCase())).length;
+    const openMaintenance = maintenanceTickets.filter((t) => (t.status || "").toLowerCase() !== "concluído" && (t.status || "").toLowerCase() !== "concluido").length;
+    return {
+      all: openTickets + openMaintenance,
+      support: openSupport,
+      billing: openBilling,
+      maintenance: openMaintenance,
+    };
+  }, [tickets, maintenanceTickets]);
 
   const onSendComment = async () => {
     if (!selectedTicketId) return;
@@ -205,7 +267,7 @@ export function PortalChamados() {
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Chamados</h1>
+        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">{tab === "maintenance" ? "Manutenção" : "Chamados"}</h1>
       </header>
 
       <div className="px-5 mt-2">
@@ -216,15 +278,31 @@ export function PortalChamados() {
         )}
 
         <div className="flex gap-2 overflow-auto pb-2">
-          <button onClick={() => setTab("all")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "all" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Todos</button>
-          <button onClick={() => setTab("support")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "support" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Suporte</button>
-          <button onClick={() => setTab("maintenance")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "maintenance" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Manutenção</button>
-          <button onClick={() => setTab("billing")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "billing" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Financeiro</button>
+          <button onClick={() => setTab("all")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "all" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
+            Todos <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.all}</span>
+          </button>
+          <button onClick={() => setTab("support")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "support" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
+            Suporte <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.support}</span>
+          </button>
+          <button onClick={() => setTab("maintenance")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "maintenance" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
+            Manutenção <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.maintenance}</span>
+          </button>
+          <button onClick={() => setTab("billing")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "billing" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
+            Financeiro <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.billing}</span>
+          </button>
         </div>
+
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={tab === "maintenance" ? "Buscar solicitações..." : "Buscar chamados..."}
+          className="mt-3 w-full h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none bg-white"
+        />
 
         <button
           onClick={() => setCreateOpen((v) => !v)}
-          className="w-full h-12 rounded-2xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center gap-2"
+          disabled={isSubmitting || (tab === "maintenance" ? isMaintenanceLoading : isTicketsLoading)}
+          className="mt-3 w-full h-12 rounded-2xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
         >
           <Plus className="w-4 h-4" />
           {tab === "maintenance" ? "Nova solicitação" : "Novo chamado"}
@@ -267,17 +345,22 @@ export function PortalChamados() {
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-3">
-                  <select
-                    value={form.type}
-                    onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
-                  >
-                    <option value="support">Suporte</option>
-                    <option value="maintenance">Manutenção</option>
-                    <option value="billing">Financeiro</option>
-                    <option value="documentation">Documentação</option>
-                    <option value="general">Geral</option>
-                  </select>
+                  {tab === "all" ? (
+                    <select
+                      value={form.type}
+                      onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
+                      className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                    >
+                      <option value="support">Suporte</option>
+                      <option value="billing">Financeiro</option>
+                      <option value="documentation">Documentação</option>
+                      <option value="general">Geral</option>
+                    </select>
+                  ) : (
+                    <div className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-slate-50 flex items-center">
+                      {tab === "billing" ? "Financeiro" : "Suporte"}
+                    </div>
+                  )}
                   <select
                     value={form.category}
                     onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
@@ -371,47 +454,100 @@ export function PortalChamados() {
       )}
 
       <section className="px-5 mt-6 space-y-3">
-        {tab === "maintenance"
-          ? sortedMaintenance.map((t) => (
-              <div key={t.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[14px] font-bold text-slate-800">{t.category || "Manutenção"}</p>
-                  <p className="text-[12px] text-slate-500 mt-1">
-                    {t.type} · {t.priority} · Aberto em {formatDateBR(t.created_at)}
-                  </p>
-                  <p className="text-[13px] text-slate-700 mt-2 whitespace-pre-wrap">{t.description}</p>
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                  {t.status}
-                </span>
-              </div>
-            ))
-          : sorted.map((t) => (
-              <div key={t.id} onClick={() => setSelectedTicketId(t.id)} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between cursor-pointer">
-                <div>
-                  <p className="text-[14px] font-bold text-slate-800">{t.subject}</p>
-                  <p className="text-[12px] text-slate-500 mt-1">
-                    {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                  {t.status}
-                </span>
-              </div>
-            ))}
-
         {tab === "maintenance" ? (
-          sortedMaintenance.length === 0 && (
-            <div className="mt-10">
-              <EmptyState icon={Wrench} title="Nenhuma solicitação" message="Nenhuma solicitação de manutenção encontrada." />
-            </div>
-          )
+          <>
+            {maintenanceError && (
+              <EmptyState
+                icon={Wrench}
+                title="Não foi possível carregar"
+                message={maintenanceError}
+                action={
+                  <button onClick={reloadMaintenance} className="h-10 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold">
+                    Tentar novamente
+                  </button>
+                }
+              />
+            )}
+
+            {!maintenanceError && isMaintenanceLoading && (
+              <div className="space-y-3">
+                <Skeleton className="h-24 w-full rounded-2xl" />
+                <Skeleton className="h-24 w-full rounded-2xl" />
+              </div>
+            )}
+
+            {!maintenanceError &&
+              !isMaintenanceLoading &&
+              sortedMaintenance.map((t) => (
+                <div key={t.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[14px] font-bold text-slate-800">{t.category || "Manutenção"}</p>
+                    <p className="text-[12px] text-slate-500 mt-1">
+                      {t.type} · {t.priority} · Aberto em {formatDateBR(t.created_at)}
+                    </p>
+                    <p className="text-[13px] text-slate-700 mt-2 whitespace-pre-wrap">{t.description}</p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                    {t.status}
+                  </span>
+                </div>
+              ))}
+
+            {!maintenanceError && !isMaintenanceLoading && sortedMaintenance.length === 0 && (
+              <div className="mt-10">
+                <EmptyState
+                  icon={Wrench}
+                  title="Nenhuma solicitação"
+                  message={query.trim() ? "Nenhuma solicitação encontrada para esta busca." : "Nenhuma solicitação de manutenção encontrada."
+                  }
+                />
+              </div>
+            )}
+          </>
         ) : (
-          sorted.length === 0 && (
-            <div className="mt-10">
-              <EmptyState icon={Wrench} title="Nenhum chamado" message="Nenhum chamado encontrado." />
-            </div>
-          )
+          <>
+            {ticketsError && (
+              <EmptyState
+                icon={Wrench}
+                title="Não foi possível carregar"
+                message={ticketsError}
+                action={
+                  <button onClick={reload} className="h-10 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold">
+                    Tentar novamente
+                  </button>
+                }
+              />
+            )}
+
+            {!ticketsError && isTicketsLoading && (
+              <div className="space-y-3">
+                <Skeleton className="h-20 w-full rounded-2xl" />
+                <Skeleton className="h-20 w-full rounded-2xl" />
+              </div>
+            )}
+
+            {!ticketsError &&
+              !isTicketsLoading &&
+              sorted.map((t) => (
+                <div key={t.id} onClick={() => setSelectedTicketId(t.id)} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between cursor-pointer">
+                  <div>
+                    <p className="text-[14px] font-bold text-slate-800">{t.subject}</p>
+                    <p className="text-[12px] text-slate-500 mt-1">
+                      {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                    {t.status}
+                  </span>
+                </div>
+              ))}
+
+            {!ticketsError && !isTicketsLoading && sorted.length === 0 && (
+              <div className="mt-10">
+                <EmptyState icon={Wrench} title="Nenhum chamado" message={query.trim() ? "Nenhum chamado encontrado para esta busca." : "Nenhum chamado encontrado."} />
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>
