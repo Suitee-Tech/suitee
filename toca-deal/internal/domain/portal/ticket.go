@@ -9,5 +9,6 @@ type CreateTicketRequest struct {
 }
 
 type AddTicketCommentRequest struct {
-	Content string `json:"content"`
+	Content     string   `json:"content"`
+	Attachments []string `json:"attachments,omitempty"`
 }
