@@ -47,6 +47,9 @@ func main() {
 		{Collection: "keys", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
 		{Collection: "maintenance_tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
 		{Collection: "maintenance_tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
+		{Collection: "tickets", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "requester_account_id", Value: 1}}},
 	}); err != nil {
 		log.Printf("Warning: Failed to ensure indexes: %v", err)
 	}
@@ -55,6 +58,7 @@ func main() {
 	maintenanceRepo := mongodb.NewMaintenanceRepository(db.DB)
 	keyRepo := mongodb.NewKeyRepository(db.DB)
 	inspectionRepo := mongodb.NewInspectionRepository(db.DB)
+	ticketRepo := mongodb.NewTicketRepository(db.DB)
 
 	// Optional EventBus
 	var eventBus events.EventBus
@@ -73,9 +77,10 @@ func main() {
 	maintenanceService := service.NewMaintenanceService(maintenanceRepo, eventBus)
 	keyService := service.NewKeyService(keyRepo)
 	inspectionService := service.NewInspectionService(inspectionRepo)
+	ticketService := service.NewTicketService(ticketRepo, eventBus)
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService)
+	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)
 	r.Use(tracing.Middleware("toca-ops"))
 
 	// Start Server

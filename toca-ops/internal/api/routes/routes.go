@@ -9,7 +9,7 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
-func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceService, keyService *service.KeyService, inspectionService *service.InspectionService) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceService, keyService *service.KeyService, inspectionService *service.InspectionService, ticketService *service.TicketService) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
@@ -21,6 +21,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	maintenanceHandler := handlers.NewMaintenanceHandler(maintenanceService)
 	keyHandler := handlers.NewKeyHandler(keyService)
 	inspectionHandler := handlers.NewInspectionHandler(inspectionService)
+	ticketHandler := handlers.NewTicketHandler(ticketService)
 
 	// Health check
 	r.Any("/health", func(c *gin.Context) {
@@ -38,6 +39,10 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	{
 		internalGroup.POST("/maintenance-tickets", maintenanceHandler.Create)
 		internalGroup.GET("/properties/:id/maintenance-tickets", maintenanceHandler.ListByProperty)
+		internalGroup.POST("/tickets", ticketHandler.Create)
+		internalGroup.GET("/tickets/by-requester/:accountID", ticketHandler.ListByRequester)
+		internalGroup.POST("/tickets/:id/comments", ticketHandler.AddComment)
+		internalGroup.GET("/tickets/:id", ticketHandler.GetByIDInternal)
 	}
 
 	// Maintenance Routes
@@ -70,6 +75,17 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 		inspectionsGroup.GET("/:id", inspectionHandler.GetByID)
 		inspectionsGroup.PUT("/:id", inspectionHandler.Update)
 		inspectionsGroup.DELETE("/:id", inspectionHandler.Delete)
+	}
+
+	// Tickets Routes
+	ticketsGroup := v1.Group("/tickets")
+	{
+		ticketsGroup.POST("", ticketHandler.Create)
+		ticketsGroup.GET("", ticketHandler.List)
+		ticketsGroup.GET("/:id", ticketHandler.GetByID)
+		ticketsGroup.PATCH("/:id/status", ticketHandler.UpdateStatus)
+		ticketsGroup.PATCH("/:id/assign", ticketHandler.Assign)
+		ticketsGroup.POST("/:id/comments", ticketHandler.AddComment)
 	}
 
 	return r

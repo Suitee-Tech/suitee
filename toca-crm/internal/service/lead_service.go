@@ -35,11 +35,12 @@ func (e LeadCreatedEvent) Payload() interface{} { return e }
 
 // LeadStatusChangedEvent is published when a lead's status changes
 type LeadStatusChangedEvent struct {
-	LeadID    string    `json:"lead_id"`
-	TenantID  string    `json:"tenant_id"`
-	OldStatus string    `json:"old_status"`
-	NewStatus string    `json:"new_status"`
-	Timestamp time.Time `json:"timestamp"`
+	LeadID            string    `json:"lead_id"`
+	TenantID          string    `json:"tenant_id"`
+	CustomerAccountID string    `json:"customer_account_id"`
+	OldStatus         string    `json:"old_status"`
+	NewStatus         string    `json:"new_status"`
+	Timestamp         time.Time `json:"timestamp"`
 }
 
 func (e LeadStatusChangedEvent) EventID() string      { return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano()) }
@@ -160,11 +161,12 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 	// Publish lead.status_changed event if status changed
 	if s.eventBus != nil && existing.Status != l.Status {
 		evt := LeadStatusChangedEvent{
-			LeadID:    l.ID,
-			TenantID:  l.TenantID,
-			OldStatus: string(existing.Status),
-			NewStatus: string(l.Status),
-			Timestamp: time.Now(),
+			LeadID:            l.ID,
+			TenantID:          l.TenantID,
+			CustomerAccountID: l.AccountID,
+			OldStatus:         string(existing.Status),
+			NewStatus:         string(l.Status),
+			Timestamp:         time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
 	}

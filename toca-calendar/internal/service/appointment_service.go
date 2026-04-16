@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
 )
 
@@ -95,7 +96,18 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 		return fmt.Errorf("failed to update appointment: %w", err)
 	}
 
-	s.publishEvent(ctx, "appointment.updated", appt)
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, contracts.AppointmentUpdatedEvent{
+			Data: contracts.AppointmentUpdatedEventPayload{
+				AppointmentID:     appt.ID,
+				DealID:            appt.DealID,
+				TenantID:          appt.TenantID,
+				Status:            string(appt.Status),
+				Date:              appt.Date,
+				CustomerAccountID: appt.CustomerAccountID,
+			},
+		})
+	}
 	if statusChanged {
 		s.publishEvent(ctx, "appointment.status_changed", map[string]interface{}{
 			"id":         appt.ID,
@@ -124,7 +136,17 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 		return fmt.Errorf("failed to delete appointment: %w", err)
 	}
 
-	s.publishEvent(ctx, "appointment.cancelled", existing)
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, contracts.AppointmentCancelledEvent{
+			Data: contracts.AppointmentCancelledEventPayload{
+				AppointmentID:     existing.ID,
+				DealID:            existing.DealID,
+				TenantID:          existing.TenantID,
+				Reason:            "",
+				CustomerAccountID: existing.CustomerAccountID,
+			},
+		})
+	}
 	return nil
 }
 
