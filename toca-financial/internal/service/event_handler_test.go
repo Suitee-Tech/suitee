@@ -108,17 +108,17 @@ func TestContractSignedEventHandler(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	txRepo := &mockTxRepo{}
 
-	cService := service.NewChargeService(cRepo, nil)
+	cService := service.NewChargeService(cRepo, nil, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-1",
 		"deal_id":        "deal-1",
 		"tenant_id":      "tenant-1",
-		"type":           "RENT",
+		"type":           "SALE",
 		"value":          2000.0,
 		"commission_pct": 10.0,
 		"customer_id":    "cust-1",
@@ -150,7 +150,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	assert.NotNil(t, cRepo.created)
 	assert.Equal(t, "cont-1", cRepo.created.ContractID)
 	assert.Equal(t, 2000.0, cRepo.created.Amount.Float())
-	assert.Equal(t, charge.TypeRent, cRepo.created.Type)
+	assert.Equal(t, charge.TypeSale, cRepo.created.Type)
 
 	// Verify Transfer
 	assert.NotNil(t, tRepo.created)
@@ -167,11 +167,11 @@ func TestContractSignedEventHandler(t *testing.T) {
 }
 
 func TestContractSignedEventHandler_Validation(t *testing.T) {
-	cService := service.NewChargeService(&mockChargeRepo{}, nil)
+	cService := service.NewChargeService(&mockChargeRepo{}, nil, nil)
 	tService := service.NewTransferService(&mockTransferRepo{})
 	txService := service.NewTransactionService(&mockTxRepo{})
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil)
 
 	t.Run("Zero Value", func(t *testing.T) {
 		event := mockEvent{

@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
@@ -24,7 +27,7 @@ func getString(m map[string]interface{}, key string) string {
 	return ""
 }
 
-func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService) events.EventHandler {
+func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -40,6 +43,15 @@ func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeSe
 		if c, ok := payloadMap["commission_pct"].(float64); ok {
 			commissionPct = c
 		}
+
+		startDate, err := parseEventTime(payloadMap, "start_date")
+		if err != nil {
+			startDate = time.Now()
+		}
+		endDate, err := parseEventTime(payloadMap, "end_date")
+		if err != nil {
+			endDate = startDate.AddDate(1, 0, 0)
+		}
 		
 		payload := contracts.ContractSignedEventPayload{
 			DealID:        getString(payloadMap, "deal_id"),
@@ -51,6 +63,8 @@ func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeSe
 			CustomerID:    getString(payloadMap, "customer_id"),
 			OwnerID:       getString(payloadMap, "owner_id"),
 			PropertyID:    getString(payloadMap, "property_id"),
+			StartDate:     startDate.Format(time.RFC3339),
+			EndDate:       endDate.Format(time.RFC3339),
 		}
 
 // Parse broker participations
@@ -95,29 +109,43 @@ log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f
 // Execute as an atomic transaction
 		if db != nil {
 			return db.WithTransaction(ctx, func(txCtx context.Context) error {
-				return executeContractLogic(txCtx, chargeService, transferService, txService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID)
+				return executeContractLogic(txCtx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 			})
 		}
 		
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, payload *contracts.ContractSignedEventPayload, contractID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string) error {
-	// 1. Generate Charge
-	dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
-	chargeType := charge.TypeRent
-	desc := "Aluguel + Encargos"
-	if dealType == "SALE" || dealType == "venda" {
-		chargeType = charge.TypeSale
-		desc = "Parcela Inicial / Sinal"
-	}
-	
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, payload *contracts.ContractSignedEventPayload, contractID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
-	_, err := chargeService.Create(txCtx, contractID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
-	if err != nil {
-		return fmt.Errorf("failed to create charge: %v", err)
+	var err error
+
+	if isRentalDealType(dealType) {
+		if rentalConfigService != nil {
+			defaultDueDay := 7
+			firstChargeType := rental_charge_config.SameMonthProRata
+			firstChargeDate := defaultFirstChargeDate(startDate, defaultDueDay)
+			monthlyCents := int64(math.Round(value * 100))
+			if _, _, err := rentalConfigService.CreateAndGenerateCharges(txCtx, contractID, tenantID, customerID, ownerID, propertyID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyCents); err != nil {
+				return fmt.Errorf("failed to generate rental charges: %v", err)
+			}
+		}
+	} else {
+		// 1. Generate Charge
+		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
+		chargeType := charge.TypeRent
+		desc := "Aluguel + Encargos"
+		if dealType == "SALE" || dealType == "venda" {
+			chargeType = charge.TypeSale
+			desc = "Parcela Inicial / Sinal"
+		}
+
+		_, err = chargeService.Create(txCtx, contractID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
+		if err != nil {
+			return fmt.Errorf("failed to create charge: %v", err)
+		}
 	}
 
 	// 2. Generate Owner Transfer
@@ -150,6 +178,53 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 	}
 
 	return nil
+}
+
+func isRentalDealType(t string) bool {
+	v := strings.TrimSpace(strings.ToLower(t))
+	return v == "rent" || v == "rental" || v == "locacao" || v == "locação"
+}
+
+func parseEventTime(m map[string]interface{}, key string) (time.Time, error) {
+	if v, ok := m[key]; ok {
+		switch t := v.(type) {
+		case string:
+			if t == "" {
+				return time.Time{}, fmt.Errorf("empty date")
+			}
+			if parsed, err := time.Parse(time.RFC3339, t); err == nil {
+				return parsed, nil
+			}
+			if parsed, err := time.Parse("2006-01-02", t); err == nil {
+				return parsed, nil
+			}
+			return time.Time{}, fmt.Errorf("invalid date format")
+		case time.Time:
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("missing date")
+}
+
+func defaultFirstChargeDate(startDate time.Time, defaultDueDay int) time.Time {
+	loc := startDate.Location()
+	dueThisMonth := time.Date(startDate.Year(), startDate.Month(), min(defaultDueDay, daysInMonth(startDate.Year(), startDate.Month(), loc)), 0, 0, 0, 0, loc)
+	if startDate.Day() <= dueThisMonth.Day() {
+		return dueThisMonth
+	}
+	next := startDate.AddDate(0, 1, 0)
+	return time.Date(next.Year(), next.Month(), min(defaultDueDay, daysInMonth(next.Year(), next.Month(), loc)), 0, 0, 0, 0, loc)
+}
+
+func daysInMonth(year int, month time.Month, loc *time.Location) int {
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day()
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func NewDealEventHandler(commService *CommissionService) events.EventHandler {
