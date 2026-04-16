@@ -35,6 +35,8 @@ export function PortalBuscar() {
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  const [isTogglingFavorite, setIsTogglingFavorite] = useState<string | null>(null);
 
   const handleScheduleClick = (propertyId: string) => {
     setSelectedPropertyId(propertyId);
@@ -81,6 +83,46 @@ export function PortalBuscar() {
         }
     })();
   }, [activeDeal?.id, listingType, query]);
+
+  useEffect(() => {
+    if (!activeDeal?.id) return;
+    (async () => {
+      try {
+        const ids = await portalService.getDealFavorites(activeDeal.id);
+        const next = new Set<string>(Array.isArray(ids) ? ids : []);
+        setFavoriteIds(next);
+      } catch {
+        setFavoriteIds(new Set());
+      }
+    })();
+  }, [activeDeal?.id]);
+
+  const toggleFavorite = async (propertyId: string) => {
+    if (!activeDeal?.id) return;
+    if (isTogglingFavorite) return;
+    const isFav = favoriteIds.has(propertyId);
+    setIsTogglingFavorite(propertyId);
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (isFav) next.delete(propertyId);
+      else next.add(propertyId);
+      return next;
+    });
+    try {
+      if (isFav) await portalService.removeDealFavorite(activeDeal.id, propertyId);
+      else await portalService.addDealFavorite(activeDeal.id, propertyId);
+    } catch {
+      setFavoriteIds((prev) => {
+        const next = new Set(prev);
+        if (isFav) next.add(propertyId);
+        else next.delete(propertyId);
+        return next;
+      });
+      toast.error("Não foi possível atualizar favoritos.");
+    } finally {
+      setIsTogglingFavorite(null);
+    }
+  };
 
   const normalizedResults = useMemo(() => (Array.isArray(results) ? results : []), [results]);
 
@@ -161,8 +203,12 @@ export function PortalBuscar() {
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
                 )}
-                <button className="absolute top-3 right-3 w-9 h-9 bg-white/90 rounded-full flex items-center justify-center">
-                  <Heart className="w-4 h-4 text-slate-400" />
+                <button
+                  onClick={() => toggleFavorite(prop.id)}
+                  disabled={isTogglingFavorite === prop.id}
+                  className="absolute top-3 right-3 w-9 h-9 bg-white/90 rounded-full flex items-center justify-center disabled:opacity-60"
+                >
+                  <Heart className={clsx("w-4 h-4", favoriteIds.has(prop.id) ? "text-emerald-600 fill-emerald-600" : "text-slate-400")} />
                 </button>
               </div>
               <div className="p-5">
