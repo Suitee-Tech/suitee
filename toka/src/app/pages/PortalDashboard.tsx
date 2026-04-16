@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
+import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
 import { DealDTO, DealStatus, ChecklistItemDTO } from "../services/deal.service";
 import {
@@ -17,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { toGatewayUrl } from "../services/api";
 import { NotificationCenter } from "../components/portal/NotificationCenter";
+import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { Skeleton } from "../components/ui/skeleton";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
@@ -73,29 +75,10 @@ function buildPropertyTitle(p: PortalPropertySummary) {
 
 export function PortalDashboard() {
   const { user } = usePortalAuth();
-  const [deals, setDeals] = useState<DealDTO[]>([]);
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
   const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const data = await portalService.getDeals();
-        setDeals(Array.isArray(data) ? data : []);
-      } catch {
-        toast.error("Não foi possível carregar seus negócios.");
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  }, []);
-
-  const activeDeal = useMemo(() => {
-    const open = deals.find((d) => d.status !== "CONVERTED" && d.status !== "CANCELLED");
-    return open || deals[0] || null;
-  }, [deals]);
 
   useEffect(() => {
     if (!activeDeal?.id) return;
@@ -151,6 +134,12 @@ export function PortalDashboard() {
             <NotificationCenter />
           </div>
         </header>
+
+      {deals.length > 1 && (
+        <div className="px-5 -mt-2 mb-4">
+          <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} />
+        </div>
+      )}
 
       <section className="px-5">
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">

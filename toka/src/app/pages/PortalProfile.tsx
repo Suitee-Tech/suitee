@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import portalApi from "../services/portal-api";
+import { toast } from "sonner";
 
 const profileSchema = z.object({
   firstname: z.string().min(2, "Nome é obrigatório"),
@@ -59,11 +60,11 @@ export function PortalProfile() {
   const onSubmit = async (data: ProfileFormValues) => {
     try {
       await portalApi.patch('/auth/me', data);
-      alert('Perfil atualizado!');
+      toast.success("Perfil atualizado!");
       await refreshUserData();
       setIsEditing(false);
     } catch (err) {
-      alert('Erro ao atualizar perfil');
+      toast.error("Não foi possível atualizar o perfil.");
     }
   };
 
