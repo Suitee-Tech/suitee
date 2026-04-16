@@ -246,14 +246,14 @@ export interface RouletteHistoryResponse {
 class LeadService {
  private readonly baseUrl = '/leads';
 
- async getAll(params?: { page?: number; limit?: number; status?: string; search?: string; role?: string; is_client?: boolean }) {
+ async getAll(params?: { page?: number; limit?: number; offset?: number; status?: string; search?: string; role?: string; is_client?: boolean }) {
  const response = await api.get<{ data: ApiLead[], total: number, page: number, limit: number }>(this.baseUrl, { params });
  return response.data;
  }
 
  async getById(id: string) {
- const response = await api.get<ApiLead>(`${this.baseUrl}/${id}`);
- return response.data;
+ const response = await api.get(`${this.baseUrl}/${id}`);
+ return unwrapApiData<ApiLead>(response);
  }
 
  async create(data: CreateLeadDTO) {

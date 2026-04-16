@@ -925,20 +925,61 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const response = await dealService.getAll();
  const dealsData = unwrapApiData<any[]>(response);
  if (Array.isArray(dealsData)) {
- // Need to ensure properties and leads are loaded or we might have missing names
- // But for now, we map with what we have. If leads/props are async, this might be racy.
- // Ideally we should wait for all or use a memoized selector.
- // For simplicity, we just set the raw data and let the UI or a helper map it,
- // BUT the context exposes EsteiraDeal which is already mapped.
- // So we need to map here.
- // Re-mapping when dependencies change (leads, properties) would be better.
- // For now, let's map here and maybe re-fetch or use a useEffect on [leads, properties] to re-map?
- // Let's store raw deals internally? No, let's keep it simple.
+     const dealPropertyIds = Array.from(new Set(dealsData.map(d => d?.property_id).filter(Boolean)));
+     const dealLeadIds = Array.from(new Set(dealsData.map(d => d?.customer_id).filter(Boolean)));
 
- // We can't map here effectively if leads/properties aren't loaded.
- // Let's just store them and map them.
+     const missingPropertyIds = dealPropertyIds.filter(id => !properties.some(p => p.id === id));
+     const missingLeadIds = dealLeadIds.filter(id => !leads.some(l => l.id === id));
 
- const mappedDeals = dealsData.map((d) => mapDealToEsteiraDeal(d, properties, leads));
+     let propertiesForMap = properties;
+     let leadsForMap = leads;
+
+     if (missingPropertyIds.length > 0) {
+       const fetchedProperties: Property[] = [];
+       for (const id of missingPropertyIds) {
+         try {
+           const res = await propertyService.getById(id);
+           const dto = unwrapApiData<PropertyDTO>(res);
+           if (dto?.id) fetchedProperties.push(mapPropertyDtoToProperty(dto));
+         } catch {}
+       }
+       if (fetchedProperties.length > 0) {
+         const existing = new Set(properties.map(p => p.id));
+         const toAdd = fetchedProperties.filter(p => !existing.has(p.id));
+         if (toAdd.length > 0) {
+           setProperties(prev => {
+             const prevIds = new Set(prev.map(p => p.id));
+             const uniqueToAdd = toAdd.filter(p => !prevIds.has(p.id));
+             return uniqueToAdd.length > 0 ? [...prev, ...uniqueToAdd] : prev;
+           });
+           propertiesForMap = [...properties, ...toAdd];
+         }
+       }
+     }
+
+     if (missingLeadIds.length > 0) {
+       const fetchedLeads: Lead[] = [];
+       for (const id of missingLeadIds) {
+         try {
+           const apiLead = await leadService.getById(id);
+           if (apiLead?.id) fetchedLeads.push(mapApiLeadToLead(apiLead));
+         } catch {}
+       }
+       if (fetchedLeads.length > 0) {
+         const existing = new Set(leads.map(l => l.id));
+         const toAdd = fetchedLeads.filter(l => !existing.has(l.id));
+         if (toAdd.length > 0) {
+           setLeads(prev => {
+             const prevIds = new Set(prev.map(l => l.id));
+             const uniqueToAdd = toAdd.filter(l => !prevIds.has(l.id));
+             return uniqueToAdd.length > 0 ? [...prev, ...uniqueToAdd] : prev;
+           });
+           leadsForMap = [...leads, ...toAdd];
+         }
+       }
+     }
+
+ const mappedDeals = dealsData.map((d) => mapDealToEsteiraDeal(d, propertiesForMap, leadsForMap));
  setDeals(mappedDeals);
 
  // Populate checklist cache from deal API responses
@@ -966,7 +1007,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const fetchLeads = async () => {
  try {
- const response = await leadService.getAll();
+ const response = await leadService.getAll({ limit: 1000, offset: 0 });
  const leadsData = unwrapApiData<ApiLead[]>(response);
  const mappedLeads = Array.isArray(leadsData) ? leadsData.map(l => mapApiLeadToLead(l)) : [];
  setLeads(mappedLeads);
@@ -977,7 +1018,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const fetchProperties = async () => {
  try {
- const response = await propertyService.getAll();
+ const response = await propertyService.getAll({ limit: 1000, offset: 0 });
  const propertiesData = unwrapApiData<PropertyDTO[]>(response);
  if (Array.isArray(propertiesData)) {
  const mappedProperties = propertiesData.map(mapPropertyDtoToProperty);
