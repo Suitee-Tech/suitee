@@ -5,8 +5,9 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
 import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
-import { DealDTO } from "../services/deal.service";
-import { portalService, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
+import { DealSwitcher } from "../components/portal/DealSwitcher";
+import { usePortalDeals } from "../context/PortalDealsContext";
+import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalMaintenanceTicket, type PortalTicket } from "../services/portal.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 
 function formatDateBR(dateStr: string) {
@@ -19,11 +20,10 @@ function formatDateBR(dateStr: string) {
 
 export function PortalChamados() {
   const navigate = useNavigate();
-  const [deals, setDeals] = useState<DealDTO[]>([]);
   const [tickets, setTickets] = useState<PortalTicket[]>([]);
-  const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isCreating, setIsCreating] = useState(false);
+  const [maintenanceTickets, setMaintenanceTickets] = useState<PortalMaintenanceTicket[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [tab, setTab] = useState<"all" | "support" | "maintenance" | "billing">("all");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<PortalTicket | null>(null);
@@ -35,23 +35,14 @@ export function PortalChamados() {
     subject: "",
     description: "",
   });
+  const [maintenanceForm, setMaintenanceForm] = useState<CreateMaintenanceTicketRequest>({
+    type: "Manutenção",
+    category: "Geral",
+    priority: "Media",
+    description: "",
+  });
   const { onMessage } = usePortalWebSocket();
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const d = await portalService.getDeals();
-        const list = Array.isArray(d) ? d : [];
-        setDeals(list);
-        const open = list.find((x) => x.status !== "CONVERTED" && x.status !== "CANCELLED") || list[0] || null;
-        setActiveDeal(open);
-      } catch {
-        toast.error("Não foi possível carregar seus negócios.");
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  }, []);
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
   const dealId = activeDeal?.id;
 
@@ -66,9 +57,21 @@ export function PortalChamados() {
       }
     };
 
+  const reloadMaintenance = async () => {
+    if (!dealId) return;
+    try {
+      const t = await portalService.getDealMaintenance(dealId);
+      setMaintenanceTickets(Array.isArray(t) ? t : []);
+    } catch {
+      toast.error("Erro ao carregar manutenção.");
+      setMaintenanceTickets([]);
+    }
+  };
+
   useEffect(() => {
     if (!dealId) return;
     reload();
+    reloadMaintenance();
   }, [dealId]);
 
   useEffect(() => {
@@ -84,6 +87,14 @@ export function PortalChamados() {
   }, [onMessage, dealId, selectedTicketId]);
 
   useEffect(() => {
+    if (tab === "maintenance") {
+      setSelectedTicketId(null);
+      setSelectedTicket(null);
+      setCreateOpen(false);
+    }
+  }, [tab]);
+
+  useEffect(() => {
     if (!selectedTicketId) {
       setSelectedTicket(null);
       return;
@@ -93,21 +104,40 @@ export function PortalChamados() {
 
   const onCreate = async () => {
     if (!dealId) return;
-    if (!form.subject.trim() || !form.description.trim()) {
-      toast.error("Preencha assunto e descrição para abrir o chamado.");
-      return;
-    }
-    setIsCreating(true);
+    setIsSubmitting(true);
     try {
+      if (tab === "maintenance") {
+        if (!maintenanceForm.description.trim()) {
+          toast.error("Descreva o problema para solicitar manutenção.");
+          return;
+        }
+        await portalService.createDealMaintenance(dealId, {
+          type: maintenanceForm.type,
+          category: maintenanceForm.category,
+          priority: maintenanceForm.priority,
+          description: maintenanceForm.description.trim(),
+        });
+        toast.success("Solicitação de manutenção enviada!");
+        setMaintenanceForm((prev) => ({ ...prev, description: "" }));
+        await reloadMaintenance();
+        setCreateOpen(false);
+        return;
+      }
+
+      if (!form.subject.trim() || !form.description.trim()) {
+        toast.error("Preencha assunto e descrição para abrir o chamado.");
+        return;
+      }
       const created = await portalService.createDealTicket(dealId, form);
       toast.success("Chamado aberto com sucesso!");
       setForm((prev) => ({ ...prev, subject: "", description: "" }));
       await reload();
       setSelectedTicketId(created.id);
+      setCreateOpen(false);
     } catch {
       toast.error("Não foi possível abrir o chamado.");
     } finally {
-      setIsCreating(false);
+      setIsSubmitting(false);
     }
   };
 
@@ -121,6 +151,10 @@ export function PortalChamados() {
   }, [tickets, tab]);
 
   const sorted = useMemo(() => [...filtered].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)), [filtered]);
+  const sortedMaintenance = useMemo(
+    () => [...maintenanceTickets].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
+    [maintenanceTickets]
+  );
 
   const onSendComment = async () => {
     if (!selectedTicketId) return;
@@ -175,6 +209,12 @@ export function PortalChamados() {
       </header>
 
       <div className="px-5 mt-2">
+        {deals.length > 1 && (
+          <div className="mb-4">
+            <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} title="Selecionar transação (chamados)" />
+          </div>
+        )}
+
         <div className="flex gap-2 overflow-auto pb-2">
           <button onClick={() => setTab("all")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "all" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Todos</button>
           <button onClick={() => setTab("support")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "support" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Suporte</button>
@@ -183,71 +223,111 @@ export function PortalChamados() {
         </div>
 
         <button
-          onClick={() => setIsCreating((v) => !v)}
+          onClick={() => setCreateOpen((v) => !v)}
           className="w-full h-12 rounded-2xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center gap-2"
         >
           <Plus className="w-4 h-4" />
-          Novo chamado
+          {tab === "maintenance" ? "Nova solicitação" : "Novo chamado"}
         </button>
 
-        {isCreating && (
+        {createOpen && (
           <div className="mt-4 bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={form.type}
-                onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
-              >
-                <option value="support">Suporte</option>
-                <option value="maintenance">Manutenção</option>
-                <option value="billing">Financeiro</option>
-                <option value="documentation">Documentação</option>
-                <option value="general">Geral</option>
-              </select>
-              <select
-                value={form.category}
-                onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
-              >
-                <option value="general">Geral</option>
-                <option value="documentation">Documentação</option>
-                <option value="billing">Cobrança</option>
-                <option value="technical">Técnico</option>
-              </select>
-              <select value={form.priority} onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))} className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white">
-                <option value="low">Baixa</option>
-                <option value="medium">Média</option>
-                <option value="high">Alta</option>
-                <option value="urgent">Urgente</option>
-              </select>
-            </div>
+            {tab === "maintenance" ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    value={maintenanceForm.type || ""}
+                    onChange={(e) => setMaintenanceForm((p) => ({ ...p, type: e.target.value }))}
+                    placeholder="Tipo (ex.: Hidráulica)"
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                  />
+                  <input
+                    value={maintenanceForm.category || ""}
+                    onChange={(e) => setMaintenanceForm((p) => ({ ...p, category: e.target.value }))}
+                    placeholder="Categoria (ex.: Banheiro)"
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                  />
+                  <select
+                    value={maintenanceForm.priority || "Media"}
+                    onChange={(e) => setMaintenanceForm((p) => ({ ...p, priority: e.target.value }))}
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                  >
+                    <option value="Baixa">Baixa</option>
+                    <option value="Media">Média</option>
+                    <option value="Alta">Alta</option>
+                  </select>
+                </div>
+                <textarea
+                  value={maintenanceForm.description}
+                  onChange={(e) => setMaintenanceForm((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="Descreva o problema e, se possível, quando percebeu..."
+                  className="mt-3 w-full min-h-[96px] rounded-2xl border border-slate-200 p-3 text-sm outline-none resize-none"
+                />
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={form.type}
+                    onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                  >
+                    <option value="support">Suporte</option>
+                    <option value="maintenance">Manutenção</option>
+                    <option value="billing">Financeiro</option>
+                    <option value="documentation">Documentação</option>
+                    <option value="general">Geral</option>
+                  </select>
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                  >
+                    <option value="general">Geral</option>
+                    <option value="documentation">Documentação</option>
+                    <option value="billing">Cobrança</option>
+                    <option value="technical">Técnico</option>
+                  </select>
+                  <select
+                    value={form.priority}
+                    onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                  >
+                    <option value="low">Baixa</option>
+                    <option value="medium">Média</option>
+                    <option value="high">Alta</option>
+                    <option value="urgent">Urgente</option>
+                  </select>
+                </div>
 
-            <input
-              value={form.subject}
-              onChange={(e) => setForm((p) => ({ ...p, subject: e.target.value }))}
-              placeholder="Assunto"
-              className="mt-3 w-full h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none"
-            />
+                <input
+                  value={form.subject}
+                  onChange={(e) => setForm((p) => ({ ...p, subject: e.target.value }))}
+                  placeholder="Assunto"
+                  className="mt-3 w-full h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none"
+                />
 
-            <textarea
-              value={form.description}
-              onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-              placeholder="Descreva o problema..."
-              className="mt-3 w-full min-h-[96px] rounded-2xl border border-slate-200 p-3 text-sm outline-none resize-none"
-            />
+                <textarea
+                  value={form.description}
+                  onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="Descreva o problema..."
+                  className="mt-3 w-full min-h-[96px] rounded-2xl border border-slate-200 p-3 text-sm outline-none resize-none"
+                />
+              </>
+            )}
 
             <button
               onClick={onCreate}
-              disabled={isCreating}
+              disabled={isSubmitting}
               className="mt-4 w-full h-11 rounded-xl bg-emerald-500 text-white font-semibold text-sm disabled:opacity-50"
             >
-              Abrir chamado
+              {isSubmitting ? "Enviando..." : tab === "maintenance" ? "Solicitar manutenção" : "Abrir chamado"}
             </button>
           </div>
         )}
       </div>
 
-      {selectedTicket && (
+      {tab !== "maintenance" && selectedTicket && (
         <section className="px-5 mt-6">
           <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -291,29 +371,48 @@ export function PortalChamados() {
       )}
 
       <section className="px-5 mt-6 space-y-3">
-        {sorted.map((t) => (
-          <div key={t.id} onClick={() => setSelectedTicketId(t.id)} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between cursor-pointer">
-            <div>
-              <p className="text-[14px] font-bold text-slate-800">{t.subject}</p>
-              <p className="text-[12px] text-slate-500 mt-1">
-                {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
-              </p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-              {t.status}
-            </span>
-          </div>
-        ))}
+        {tab === "maintenance"
+          ? sortedMaintenance.map((t) => (
+              <div key={t.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[14px] font-bold text-slate-800">{t.category || "Manutenção"}</p>
+                  <p className="text-[12px] text-slate-500 mt-1">
+                    {t.type} · {t.priority} · Aberto em {formatDateBR(t.created_at)}
+                  </p>
+                  <p className="text-[13px] text-slate-700 mt-2 whitespace-pre-wrap">{t.description}</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                  {t.status}
+                </span>
+              </div>
+            ))
+          : sorted.map((t) => (
+              <div key={t.id} onClick={() => setSelectedTicketId(t.id)} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between cursor-pointer">
+                <div>
+                  <p className="text-[14px] font-bold text-slate-800">{t.subject}</p>
+                  <p className="text-[12px] text-slate-500 mt-1">
+                    {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                  {t.status}
+                </span>
+              </div>
+            ))}
 
-        {sorted.length === 0 && (
+        {tab === "maintenance" ? (
+          sortedMaintenance.length === 0 && (
             <div className="mt-10">
-              <EmptyState
-                icon={Wrench}
-                title="Nenhum chamado"
-                message="Nenhum chamado encontrado."
-              />
+              <EmptyState icon={Wrench} title="Nenhuma solicitação" message="Nenhuma solicitação de manutenção encontrada." />
             </div>
-          )}
+          )
+        ) : (
+          sorted.length === 0 && (
+            <div className="mt-10">
+              <EmptyState icon={Wrench} title="Nenhum chamado" message="Nenhum chamado encontrado." />
+            </div>
+          )
+        )}
       </section>
     </div>
   );

@@ -3,13 +3,14 @@ import { Link } from "react-router";
 import { clsx } from "clsx";
 import { Heart, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
-import { DealDTO } from "../services/deal.service";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
 import { toGatewayUrl } from "../services/api";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
+import { usePortalDeals } from "../context/PortalDealsContext";
+import { DealSwitcher } from "../components/portal/DealSwitcher";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -27,31 +28,13 @@ function buildPropertyTitle(p: PortalPropertySummary) {
 }
 
 export function PortalBuscar() {
-  const [deals, setDeals] = useState<DealDTO[]>([]);
-  const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
   const [listingType, setListingType] = useState<"rent" | "sale">("rent");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PortalPropertySummary[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const d = await portalService.getDeals();
-        const list = Array.isArray(d) ? d : [];
-        setDeals(list);
-        const open = list.find((x) => x.status !== "CONVERTED" && x.status !== "CANCELLED") || list[0] || null;
-        setActiveDeal(open);
-      } catch {
-        toast.error("Não foi possível carregar seus negócios.");
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  }, []);
 
   const handleScheduleClick = (propertyId: string) => {
     setSelectedPropertyId(propertyId);
@@ -130,6 +113,11 @@ export function PortalBuscar() {
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
 
       <div className="px-5 pt-6">
+        {deals.length > 1 && (
+          <div className="mb-4">
+            <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} title="Selecionar transação (buscar)" />
+          </div>
+        )}
         <div className="relative">
           <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
@@ -227,4 +215,3 @@ export function PortalBuscar() {
       </div>
     );
   }
-

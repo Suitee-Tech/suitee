@@ -5,30 +5,28 @@ import { portalService } from "../services/portal.service";
 import { DealDTO } from "../services/deal.service";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
+import { usePortalDeals } from "../context/PortalDealsContext";
+import { DealSwitcher } from "../components/portal/DealSwitcher";
 
 export function PortalSupport() {
   const [deal, setDeal] = useState<DealDTO | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const d = await portalService.getDeals();
-        const list = Array.isArray(d) ? d : [];
-        const active = list.find((x) => x.status !== "CONVERTED" && x.status !== "CANCELLED") || list[0] || null;
-        if (active) {
-          const detail = await portalService.getDealById(active.id);
-          setDeal(detail as DealDTO);
-        }
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+    if (!activeDeal?.id) {
+      setDeal(null);
+      return;
+    }
+    setLoadingDetail(true);
+    portalService
+      .getDealById(activeDeal.id)
+      .then((d) => setDeal(d as DealDTO))
+      .catch(() => setDeal(null))
+      .finally(() => setLoadingDetail(false));
+  }, [activeDeal?.id]);
 
-  if (loading) {
+  if (isLoading || loadingDetail) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Suporte</h1>
@@ -49,6 +47,12 @@ export function PortalSupport() {
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
       <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Suporte</h1>
+
+      {deals.length > 1 && (
+        <div className="mb-5">
+          <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} title="Selecionar transação (suporte)" />
+        </div>
+      )}
 
       <div className="bg-emerald-50 border border-emerald-100 rounded-3xl p-6 shadow-sm mb-6">
         <h2 className="text-[16px] font-bold text-emerald-900 mb-1">Seu Corretor</h2>

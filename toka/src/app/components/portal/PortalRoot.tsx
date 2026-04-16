@@ -1,5 +1,6 @@
 import { Outlet } from "react-router";
 import { PortalAuthProvider } from "../../context/PortalAuthContext";
+import { PortalDealsProvider } from "../../context/PortalDealsContext";
 
 /**
  * Root wrapper for all portal routes (/portal/*).
@@ -8,7 +9,9 @@ import { PortalAuthProvider } from "../../context/PortalAuthContext";
 export function PortalRoot() {
   return (
     <PortalAuthProvider>
-      <Outlet />
+      <PortalDealsProvider>
+        <Outlet />
+      </PortalDealsProvider>
     </PortalAuthProvider>
   );
 }
