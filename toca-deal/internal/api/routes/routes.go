@@ -104,6 +104,9 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		clientPortal.POST("/deals/:id/tickets", dealHandler.CreateMyDealTicket)
 		clientPortal.GET("/tickets/:id", dealHandler.GetMyTicket)
 		clientPortal.POST("/tickets/:id/comments", dealHandler.AddMyTicketComment)
+		clientPortal.GET("/deals/:id/favorites", dealHandler.GetMyDealFavorites)
+		clientPortal.POST("/deals/:id/favorites", dealHandler.AddMyDealFavorite)
+		clientPortal.DELETE("/deals/:id/favorites/:propertyId", dealHandler.RemoveMyDealFavorite)
 		clientPortal.POST("/deals/:id/proposals/:proposalId/accept", dealHandler.AcceptMyDealProposal)
 		clientPortal.POST("/deals/:id/proposals/:proposalId/reject", dealHandler.RejectMyDealProposal)
 	}

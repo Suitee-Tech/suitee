@@ -1053,6 +1053,91 @@ type RejectProposalRequest struct {
 	CounterValue *float64 `json:"counter_value,omitempty"`
 }
 
+type AddFavoriteRequest struct {
+	PropertyID string `json:"property_id" binding:"required"`
+}
+
+func (h *DealHandler) GetMyDealFavorites(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	ids, err := h.service.ListMyDealFavorites(c.Request.Context(), accountID, email, id)
+	if err != nil {
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Favorites retrieved successfully", ids)
+}
+
+func (h *DealHandler) AddMyDealFavorite(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req AddFavoriteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	d, err := h.service.AddMyDealFavorite(c.Request.Context(), accountID, email, id, req.PropertyID)
+	if err != nil {
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "property_id is required" {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Favorite added successfully", d)
+}
+
+func (h *DealHandler) RemoveMyDealFavorite(c *gin.Context) {
+	id := c.Param("id")
+	propertyID := c.Param("propertyId")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.RemoveMyDealFavorite(c.Request.Context(), accountID, email, id, propertyID)
+	if err != nil {
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "property_id is required" {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Favorite removed successfully", d)
+}
+
 func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
 	id := c.Param("id")
 	proposalID := c.Param("proposalId")
