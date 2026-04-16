@@ -6,10 +6,16 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
 import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Card, CardContent } from "../components/ui/card";
+import { Input } from "../components/ui/input";
+import { Textarea } from "../components/ui/textarea";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalMaintenanceTicket, type PortalTicket } from "../services/portal.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
+import { badgeVariantForTicketPriority, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
 
 function formatDateBR(dateStr: string) {
   try {
@@ -152,17 +158,6 @@ export function PortalChamados() {
     if (!selectedMaintenanceId) return null;
     return maintenanceTickets.find((t) => t.id === selectedMaintenanceId) || null;
   }, [maintenanceTickets, selectedMaintenanceId]);
-
-  const ticketStatusLabel = (status?: string) => {
-    const s = (status || "").toLowerCase();
-    if (s === "open") return "Aberto";
-    if (s === "assigned") return "Atribuído";
-    if (s === "in_progress") return "Em andamento";
-    if (s === "awaiting_client") return "Aguardando você";
-    if (s === "resolved") return "Resolvido";
-    if (s === "closed") return "Fechado";
-    return status || "-";
-  };
 
   const maintenanceStatusLabel = (status?: string) => {
     const s = (status || "").toLowerCase();
@@ -325,7 +320,7 @@ export function PortalChamados() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-3 p-5 min-h-screen bg-[#fafafa]">
+      <div className="flex flex-col gap-3 p-5 min-h-screen bg-background">
         <Skeleton className="h-24 w-full rounded-2xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
@@ -335,8 +330,8 @@ export function PortalChamados() {
 
   if (!activeDeal) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Chamados</h1>
+      <div className="max-w-lg mx-auto bg-background min-h-screen px-5 pt-8">
+        <h1 className="text-[22px] font-bold text-foreground tracking-tight">Chamados</h1>
         <div className="mt-8">
           <EmptyState
             icon={Wrench}
@@ -349,16 +344,19 @@ export function PortalChamados() {
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
+    <div className="max-w-lg mx-auto bg-background min-h-screen pb-20">
 
-      <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4 flex items-center gap-4">
-        <button
+      <header className="sticky top-0 z-10 bg-background px-5 pt-8 pb-4 flex items-center gap-4">
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon"
           onClick={() => navigate("/portal")}
-          className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 transition-colors hover:bg-slate-200"
+          className="rounded-full"
         >
           <ArrowLeft className="w-5 h-5" />
-        </button>
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">{tab === "maintenance" ? "Manutenção" : "Chamados"}</h1>
+        </Button>
+        <h1 className="text-[22px] font-bold text-foreground tracking-tight">{tab === "maintenance" ? "Manutenção" : "Chamados"}</h1>
       </header>
 
       <div className="px-5 mt-2">
@@ -368,69 +366,74 @@ export function PortalChamados() {
           </div>
         )}
 
-        <div className="flex gap-2 overflow-auto pb-2">
-          <button onClick={() => setTab("all")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "all" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
-            Todos <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.all}</span>
-          </button>
-          <button onClick={() => setTab("support")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "support" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
-            Suporte <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.support}</span>
-          </button>
-          <button onClick={() => setTab("maintenance")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "maintenance" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
-            Manutenção <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.maintenance}</span>
-          </button>
-          <button onClick={() => setTab("billing")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "billing" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
-            Financeiro <span className="ml-1 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">{counts.billing}</span>
-          </button>
-        </div>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as any)} className="w-full">
+          <TabsList className="w-full justify-start overflow-x-auto">
+            <TabsTrigger value="all" className="flex-none px-4">
+              Todos <Badge variant="secondary">{counts.all}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="support" className="flex-none px-4">
+              Suporte <Badge variant="secondary">{counts.support}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="maintenance" className="flex-none px-4">
+              Manutenção <Badge variant="secondary">{counts.maintenance}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="billing" className="flex-none px-4">
+              Financeiro <Badge variant="secondary">{counts.billing}</Badge>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-        <input
+        <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={tab === "maintenance" ? "Buscar solicitações..." : "Buscar chamados..."}
-          className="mt-3 w-full h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none bg-white"
+          className="mt-3 h-11"
         />
 
-        <button
+        <Button
+          type="button"
           onClick={() => setCreateOpen((v) => !v)}
           disabled={isSubmitting || (tab === "maintenance" ? isMaintenanceLoading : isTicketsLoading)}
-          className="mt-3 w-full h-12 rounded-2xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+          className="mt-3 w-full"
+          size="lg"
         >
           <Plus className="w-4 h-4" />
           {tab === "maintenance" ? "Nova solicitação" : "Novo chamado"}
-        </button>
+        </Button>
 
         {createOpen && (
-          <div className="mt-4 bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
+          <Card className="mt-4">
+            <CardContent className="p-5">
             {tab === "maintenance" ? (
               <>
                 <div className="grid grid-cols-2 gap-3">
-                  <input
+                  <Input
                     value={maintenanceForm.type || ""}
                     onChange={(e) => setMaintenanceForm((p) => ({ ...p, type: e.target.value }))}
                     placeholder="Tipo (ex.: Hidráulica)"
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                    className="h-11"
                   />
-                  <input
+                  <Input
                     value={maintenanceForm.category || ""}
                     onChange={(e) => setMaintenanceForm((p) => ({ ...p, category: e.target.value }))}
                     placeholder="Categoria (ex.: Banheiro)"
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                    className="h-11"
                   />
                   <select
                     value={maintenanceForm.priority || "Media"}
                     onChange={(e) => setMaintenanceForm((p) => ({ ...p, priority: e.target.value }))}
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                    className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
                   >
                     <option value="Baixa">Baixa</option>
                     <option value="Media">Média</option>
                     <option value="Alta">Alta</option>
                   </select>
                 </div>
-                <textarea
+                <Textarea
                   value={maintenanceForm.description}
                   onChange={(e) => setMaintenanceForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="Descreva o problema e, se possível, quando percebeu..."
-                  className="mt-3 w-full min-h-[96px] rounded-2xl border border-slate-200 p-3 text-sm outline-none resize-none"
+                  className="mt-3 min-h-[96px] resize-none"
                 />
                 <div className="mt-3">
                   <input
@@ -445,12 +448,12 @@ export function PortalChamados() {
                       setMaintenanceFiles(files);
                       setMaintenancePreviews(files.map((f) => URL.createObjectURL(f)));
                     }}
-                    className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+                    className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
                   />
                   {maintenancePreviews.length > 0 && (
                     <div className="mt-3 grid grid-cols-3 gap-2">
                       {maintenancePreviews.map((u) => (
-                        <div key={u} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        <div key={u} className="overflow-hidden rounded-xl border bg-card">
                           <img src={u} alt="" className="w-full h-20 object-cover" />
                         </div>
                       ))}
@@ -465,7 +468,7 @@ export function PortalChamados() {
                     <select
                       value={form.type}
                       onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                      className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
                     >
                       <option value="support">Suporte</option>
                       <option value="billing">Financeiro</option>
@@ -473,14 +476,14 @@ export function PortalChamados() {
                       <option value="general">Geral</option>
                     </select>
                   ) : (
-                    <div className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-slate-50 flex items-center">
+                    <div className="h-11 rounded-md border border-input px-3 text-sm text-foreground bg-muted flex items-center">
                       {tab === "billing" ? "Financeiro" : "Suporte"}
                     </div>
                   )}
                   <select
                     value={form.category}
                     onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                    className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
                   >
                     <option value="general">Geral</option>
                     <option value="documentation">Documentação</option>
@@ -490,7 +493,7 @@ export function PortalChamados() {
                   <select
                     value={form.priority}
                     onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+                    className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
                   >
                     <option value="low">Baixa</option>
                     <option value="medium">Média</option>
@@ -499,64 +502,68 @@ export function PortalChamados() {
                   </select>
                 </div>
 
-                <input
+                <Input
                   value={form.subject}
                   onChange={(e) => setForm((p) => ({ ...p, subject: e.target.value }))}
                   placeholder="Assunto"
-                  className="mt-3 w-full h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none"
+                  className="mt-3 h-11"
                 />
 
-                <textarea
+                <Textarea
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="Descreva o problema..."
-                  className="mt-3 w-full min-h-[96px] rounded-2xl border border-slate-200 p-3 text-sm outline-none resize-none"
+                  className="mt-3 min-h-[96px] resize-none"
                 />
               </>
             )}
 
-            <button
+            <Button
+              type="button"
               onClick={onCreate}
               disabled={isSubmitting}
-              className="mt-4 w-full h-11 rounded-xl bg-emerald-500 text-white font-semibold text-sm disabled:opacity-50"
+              className="mt-4 w-full"
+              size="lg"
             >
               {isSubmitting ? "Enviando..." : tab === "maintenance" ? "Solicitar manutenção" : "Abrir chamado"}
-            </button>
-          </div>
+            </Button>
+            </CardContent>
+          </Card>
         )}
       </div>
 
       {tab !== "maintenance" && selectedTicket && (
         <section className="px-5 mt-6">
-          <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
+          <Card>
+            <CardContent className="p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-[16px] font-bold text-slate-800">{selectedTicket.subject}</div>
-                <div className="text-[12px] text-slate-500 mt-1">{selectedTicket.category} · {selectedTicket.type}</div>
-                <div className="text-[12px] text-slate-500 mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
+                <div className="text-[16px] font-bold text-foreground">{selectedTicket.subject}</div>
+                <div className="text-[12px] text-muted-foreground mt-1">{selectedTicket.category} · {selectedTicket.type}</div>
+                <div className="text-[12px] text-muted-foreground mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Badge variant="outline">{ticketStatusLabel(selectedTicket.status)}</Badge>
-                <Badge variant="secondary">{selectedTicket.priority}</Badge>
+                <Badge variant={badgeVariantForTicketPriority(selectedTicket.priority)}>{ticketPriorityLabel(selectedTicket.priority)}</Badge>
               </div>
             </div>
 
-            <div className="mt-3 text-sm text-slate-700 whitespace-pre-wrap">{selectedTicket.description}</div>
+            <div className="mt-3 text-sm text-foreground whitespace-pre-wrap">{selectedTicket.description}</div>
 
             <div className="mt-4 border-t pt-4">
-              <div className="text-[13px] font-bold text-slate-800">Comentários</div>
+              <div className="text-[13px] font-bold text-foreground">Comentários</div>
               <div className="mt-3 space-y-3">
                 {(selectedTicket.comments || []).map((c) => (
-                  <div key={c.id} className="bg-slate-50 border border-slate-100 rounded-2xl p-3">
+                  <div key={c.id} className="border rounded-xl p-3 bg-muted/30">
                     <div className="flex items-center justify-between">
-                      <div className="text-[12px] font-semibold text-slate-700">{c.author_name || (c.author_type === "client" ? "Você" : "Equipe")}</div>
-                      <div className="text-[11px] text-slate-500">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
+                      <div className="text-[12px] font-semibold text-foreground">{c.author_name || (c.author_type === "client" ? "Você" : "Equipe")}</div>
+                      <div className="text-[11px] text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
                     </div>
-                    <div className="mt-2 text-[13px] text-slate-700 whitespace-pre-wrap">{c.content}</div>
+                    <div className="mt-2 text-[13px] text-foreground whitespace-pre-wrap">{c.content}</div>
                     {c.attachments && c.attachments.length > 0 && (
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         {c.attachments.map((u) => (
-                          <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-slate-200 bg-white">
+                          <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
                             <img src={u} alt="" className="w-full h-20 object-cover" />
                           </a>
                         ))}
@@ -564,14 +571,14 @@ export function PortalChamados() {
                     )}
                   </div>
                 ))}
-                {(selectedTicket.comments || []).length === 0 && <div className="text-[13px] text-slate-500 mt-3">Nenhum comentário ainda.</div>}
+                {(selectedTicket.comments || []).length === 0 && <div className="text-[13px] text-muted-foreground mt-3">Nenhum comentário ainda.</div>}
               </div>
 
               <div className="mt-4 flex gap-2">
-                <input value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Escreva um comentário..." className="flex-1 h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none" />
-                <button onClick={onSendComment} disabled={!newComment.trim()} className="h-11 px-4 rounded-2xl bg-emerald-500 text-white font-semibold text-sm disabled:opacity-50">
+                <Input value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Escreva um comentário..." className="flex-1 h-11" />
+                <Button type="button" onClick={onSendComment} disabled={!newComment.trim()} className="h-11">
                   Enviar
-                </button>
+                </Button>
               </div>
               <div className="mt-3">
                 <input
@@ -584,12 +591,12 @@ export function PortalChamados() {
                     setCommentFiles(files);
                     setCommentPreviews(files.map((f) => URL.createObjectURL(f)));
                   }}
-                  className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+                  className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
                 />
                 {commentPreviews.length > 0 && (
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     {commentPreviews.map((u) => (
-                      <div key={u} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                      <div key={u} className="overflow-hidden rounded-xl border bg-card">
                         <img src={u} alt="" className="w-full h-20 object-cover" />
                       </div>
                     ))}
@@ -597,24 +604,26 @@ export function PortalChamados() {
                 )}
               </div>
             </div>
-          </div>
+            </CardContent>
+          </Card>
         </section>
       )}
 
       {tab === "maintenance" && selectedMaintenance && (
         <section className="px-5 mt-6">
-          <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
+          <Card>
+            <CardContent className="p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-[16px] font-bold text-slate-800">{selectedMaintenance.category || "Manutenção"}</div>
-                <div className="text-[12px] text-slate-500 mt-1">{selectedMaintenance.type} · {selectedMaintenance.priority}</div>
-                <div className="text-[12px] text-slate-500 mt-1">Aberto em {formatDateBR(selectedMaintenance.created_at)}</div>
+                <div className="text-[16px] font-bold text-foreground">{selectedMaintenance.category || "Manutenção"}</div>
+                <div className="text-[12px] text-muted-foreground mt-1">{selectedMaintenance.type} · {selectedMaintenance.priority}</div>
+                <div className="text-[12px] text-muted-foreground mt-1">Aberto em {formatDateBR(selectedMaintenance.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Badge variant="outline">{maintenanceStatusLabel(selectedMaintenance.status)}</Badge>
-                <button onClick={() => setSelectedMaintenanceId(null)} className="text-[12px] font-semibold text-slate-600 hover:text-slate-900">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedMaintenanceId(null)}>
                   Fechar
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -626,29 +635,30 @@ export function PortalChamados() {
                   const active = idx === current && maintenanceStatusLabel(selectedMaintenance.status) !== "Cancelado";
                   return (
                     <div key={label} className="flex-1 flex flex-col items-center">
-                      <div className={`w-3 h-3 rounded-full ${done ? "bg-emerald-500" : "bg-slate-200"}`} />
-                      <div className={`mt-2 text-[11px] font-semibold ${active ? "text-slate-900" : "text-slate-500"}`}>{label}</div>
+                      <div className={`w-3 h-3 rounded-full ${done ? "bg-primary" : "bg-muted"}`} />
+                      <div className={`mt-2 text-[11px] font-semibold ${active ? "text-foreground" : "text-muted-foreground"}`}>{label}</div>
                     </div>
                   );
                 })}
               </div>
             </div>
 
-            <div className="mt-4 text-sm text-slate-700 whitespace-pre-wrap">{selectedMaintenance.description}</div>
+            <div className="mt-4 text-sm text-foreground whitespace-pre-wrap">{selectedMaintenance.description}</div>
 
             {selectedMaintenance.attachments && selectedMaintenance.attachments.length > 0 && (
               <div className="mt-4 border-t pt-4">
-                <div className="text-[13px] font-bold text-slate-800">Fotos</div>
+                <div className="text-[13px] font-bold text-foreground">Fotos</div>
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   {selectedMaintenance.attachments.map((u) => (
-                    <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
                       <img src={u} alt="" className="w-full h-24 object-cover" />
                     </a>
                   ))}
                 </div>
               </div>
             )}
-          </div>
+            </CardContent>
+          </Card>
         </section>
       )}
 
@@ -661,9 +671,9 @@ export function PortalChamados() {
                 title="Não foi possível carregar"
                 message={maintenanceError}
                 action={
-                  <button onClick={reloadMaintenance} className="h-10 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold">
+                  <Button type="button" onClick={reloadMaintenance}>
                     Tentar novamente
-                  </button>
+                  </Button>
                 }
               />
             )}
@@ -678,23 +688,23 @@ export function PortalChamados() {
             {!maintenanceError &&
               !isMaintenanceLoading &&
               sortedMaintenance.map((t) => (
-                <div
+                <Card
                   key={t.id}
                   onClick={() => setSelectedMaintenanceId(t.id)}
-                  className={`bg-white border rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3 cursor-pointer ${selectedMaintenanceId === t.id ? "border-slate-300" : "border-slate-100"}`}
+                  className={`cursor-pointer ${selectedMaintenanceId === t.id ? "ring-2 ring-ring" : ""}`}
                 >
-                  <div>
-                    <p className="text-[14px] font-bold text-slate-800">{t.category || "Manutenção"}</p>
-                    <p className="text-[12px] text-slate-500 mt-1">
+                  <CardContent className="p-4 flex items-start justify-between gap-3">
+                    <div>
+                    <p className="text-[14px] font-bold text-foreground">{t.category || "Manutenção"}</p>
+                    <p className="text-[12px] text-muted-foreground mt-1">
                       {t.type} · {t.priority} · Aberto em {formatDateBR(t.created_at)}
                     </p>
-                    <p className="text-[13px] text-slate-700 mt-2 whitespace-pre-wrap">{t.description}</p>
-                    {t.attachments && t.attachments.length > 0 && <p className="text-[12px] text-slate-500 mt-2">{t.attachments.length} foto(s)</p>}
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                    {maintenanceStatusLabel(t.status)}
-                  </span>
-                </div>
+                    <p className="text-[13px] text-foreground mt-2 whitespace-pre-wrap">{t.description}</p>
+                    {t.attachments && t.attachments.length > 0 && <p className="text-[12px] text-muted-foreground mt-2">{t.attachments.length} foto(s)</p>}
+                    </div>
+                    <Badge variant="outline">{maintenanceStatusLabel(t.status)}</Badge>
+                  </CardContent>
+                </Card>
               ))}
 
             {!maintenanceError && !isMaintenanceLoading && sortedMaintenance.length === 0 && (
@@ -716,9 +726,9 @@ export function PortalChamados() {
                 title="Não foi possível carregar"
                 message={ticketsError}
                 action={
-                  <button onClick={reload} className="h-10 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold">
+                  <Button type="button" onClick={reload}>
                     Tentar novamente
-                  </button>
+                  </Button>
                 }
               />
             )}
@@ -733,17 +743,17 @@ export function PortalChamados() {
             {!ticketsError &&
               !isTicketsLoading &&
               sorted.map((t) => (
-                <div key={t.id} onClick={() => setSelectedTicketId(t.id)} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between cursor-pointer">
-                  <div>
-                    <p className="text-[14px] font-bold text-slate-800">{t.subject}</p>
-                    <p className="text-[12px] text-slate-500 mt-1">
+                <Card key={t.id} onClick={() => setSelectedTicketId(t.id)} className={`cursor-pointer ${selectedTicketId === t.id ? "ring-2 ring-ring" : ""}`}>
+                  <CardContent className="p-4 flex items-center justify-between gap-3">
+                    <div>
+                    <p className="text-[14px] font-bold text-foreground">{t.subject}</p>
+                    <p className="text-[12px] text-muted-foreground mt-1">
                       {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
                     </p>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                    {ticketStatusLabel(t.status)}
-                  </span>
-                </div>
+                    </div>
+                    <Badge variant="outline">{ticketStatusLabel(t.status)}</Badge>
+                  </CardContent>
+                </Card>
               ))}
 
             {!ticketsError && !isTicketsLoading && sorted.length === 0 && (
