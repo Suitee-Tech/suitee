@@ -8,7 +8,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { useWsSubscription } from "../hooks/useWsSubscription";
-import { badgeVariantForTicketPriority, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
+import { BadgeCheck, CircleUser, Info, Play, X } from "lucide-react";
+import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketCommentAuthorLabel, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
 
 export default function Chamados() {
   const { user } = useAuth();
@@ -172,7 +173,7 @@ export default function Chamados() {
                       <Badge variant={badgeVariantForTicketPriority(t.priority)}>{ticketPriorityLabel(t.priority)}</Badge>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline">{ticketStatusLabel(t.status)}</Badge>
+                      <Badge variant={badgeVariantForTicketStatus(t.status)}>{ticketStatusLabel(t.status)}</Badge>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -198,26 +199,35 @@ export default function Chamados() {
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <Badge variant={badgeVariantForTicketPriority(selected.priority)}>{ticketPriorityLabel(selected.priority)}</Badge>
-                  <Badge variant="outline">{ticketStatusLabel(selected.status)}</Badge>
+                  <Badge variant={badgeVariantForTicketStatus(selected.status)}>{ticketStatusLabel(selected.status)}</Badge>
                 </div>
               </div>
 
               <div className="mt-3 text-sm text-foreground whitespace-pre-wrap">{selected.description || "-"}</div>
+              <div className="mt-3 text-xs text-muted-foreground">
+                Solicitante: {selected.requester_name || selected.requester_email || selected.requester_account_id || "-"}
+                {selected.assigned_to_name ? ` · Atribuído: ${selected.assigned_to_name}` : ""}
+              </div>
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={onAssignToMe} disabled={!user?.id}>
+                  <CircleUser />
                   Atribuir a mim
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => onStatusChange("in_progress")}>
+                  <Play />
                   Iniciar
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => onStatusChange("awaiting_client")}>
+                  <Info />
                   Solicitar info
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => onStatusChange("resolved")}>
+                  <BadgeCheck />
                   Resolver
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => onStatusChange("closed")}>
+                  <X />
                   Fechar
                 </Button>
               </div>
@@ -228,7 +238,10 @@ export default function Chamados() {
                   {(selected.comments || []).map((c) => (
                     <div key={c.id} className="rounded-lg border bg-muted/30 p-3">
                       <div className="flex items-center justify-between">
-                        <div className="text-sm font-semibold">{c.author_name || c.author_id}</div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={c.author_type === "client" ? "secondary" : "outline"}>{c.author_type === "client" ? "Cliente" : c.author_id === user?.id ? "Você" : "Operador"}</Badge>
+                          <div className="text-sm font-semibold">{ticketCommentAuthorLabel(c, { currentUserId: user?.id })}</div>
+                        </div>
                         <div className="text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
                       </div>
                       <div className="mt-2 text-sm text-foreground whitespace-pre-wrap">{c.content}</div>

@@ -35,9 +35,18 @@ export const badgeVariantForTicketPriority = (priority?: string): BadgeVariant =
 
 export const badgeVariantForTicketStatus = (status?: string): BadgeVariant => {
   const s = (status || "").toLowerCase();
-  if (s === "open" || s === "assigned" || s === "in_progress") return "default";
+  if (s === "open") return "secondary";
+  if (s === "assigned") return "secondary";
+  if (s === "in_progress") return "default";
   if (s === "awaiting_client") return "secondary";
-  if (s === "resolved" || s === "closed") return "outline";
+  if (s === "resolved") return "default";
+  if (s === "closed") return "outline";
+  if (s === "cancelled") return "destructive";
   return "outline";
 };
 
+export const ticketCommentAuthorLabel = (comment: { author_id: string; author_name?: string; author_type: "client" | "operator" }, options?: { currentUserId?: string }) => {
+  if (comment.author_type === "client") return comment.author_name ? `Cliente · ${comment.author_name}` : "Cliente";
+  if (options?.currentUserId && comment.author_id === options.currentUserId) return "Você";
+  return comment.author_name ? `Operador · ${comment.author_name}` : "Operador";
+};
