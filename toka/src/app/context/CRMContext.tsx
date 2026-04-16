@@ -160,6 +160,9 @@ interface CRMContextType {
 
  // Manutenções & Vistorias
  tickets: MaintenanceTicket[];
+ isTicketsLoading: boolean;
+ ticketsError: string | null;
+ reloadTickets: () => Promise<void>;
  addTicket: (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => void;
  updateTicket: (id: string, updates: Partial<MaintenanceTicket>) => void;
 
@@ -261,6 +264,9 @@ const defaultContextValue: CRMContextType = {
  updateSignerStatus: async () => { },
  inviteSigner: async () => { },
  tickets: [],
+ isTicketsLoading: false,
+ ticketsError: null,
+ reloadTickets: async () => {},
  addTicket: noop,
  updateTicket: noop,
  documents: [],
@@ -560,6 +566,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const [contracts, setContracts] = useState<Contract[]>([]);
  const [deals, setDeals] = useState<EsteiraDeal[]>([]);
  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
+ const [isTicketsLoading, setIsTicketsLoading] = useState(false);
+ const [ticketsError, setTicketsError] = useState<string | null>(null);
  const [leads, setLeads] = useState<Lead[]>([]);
  const [agents, setAgents] = useState<Agent[]>([]);
 
@@ -799,6 +807,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  setProperties([]);
  setDeals([]);
  setTickets([]);
+ setIsTicketsLoading(false);
+ setTicketsError(null);
  setAppointments([]);
  setAgents([]);
  setContracts([]);
@@ -887,12 +897,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  const fetchTickets = async () => {
+ setIsTicketsLoading(true);
+ setTicketsError(null);
  try {
  const response = await maintenanceService.getAll();
  const ticketsData = unwrapApiData<MaintenanceTicket[]>(response);
  if (Array.isArray(ticketsData)) setTickets(ticketsData);
- } catch (error) {
- console.error("Erro ao buscar tickets:", error);
+ } catch {
+ setTicketsError("Não foi possível carregar as solicitações de manutenção.");
+ } finally {
+ setIsTicketsLoading(false);
  }
  };
 
@@ -2499,7 +2513,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  addLead, updateLead, updateLeadStatus, inviteClient,
  deals, addDeal, updateDeal, deleteDeal, moveDeal,
  addProposal, updateDueDiligence, addSigner, updateSignerStatus, inviteSigner,
- tickets, addTicket, updateTicket,
+ tickets, isTicketsLoading, ticketsError, reloadTickets: fetchTickets, addTicket, updateTicket,
  documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
  auditLog, getAuditLog,
  appointments, addAppointment, updateAppointment, deleteAppointment,
