@@ -94,10 +94,12 @@
     "@vitejs/plugin-react": "4.7.0",
     "esbuild": "0.25.12",
     "jsdom": "^28.1.0",
+    "sharp": "^0.34.5",
     "tailwindcss": "4.1.12",
     "terser": "^5.46.1",
     "typescript": "^5.9.3",
     "vite": "6.3.5",
+    "vite-plugin-image-optimizer": "^2.0.3",
     "vitest": "^4.1.0"
   },
   "overrides": {},
@@ -109,6 +111,7 @@
       "@tailwindcss/oxide",
       "core-js",
       "esbuild",
+      "sharp",
       "vue-demi"
     ]
   }

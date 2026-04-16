@@ -69,6 +69,7 @@ import { useCRM } from "../context/CRMContext";
 import { toast } from "sonner";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { toGatewayUrl } from "../services/api";
+import { getImgproxyUrl } from "../services/imgproxy";
 
 import { getMediaUrl } from "../components/Layout";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
@@ -1900,7 +1901,14 @@ export function Messages() {
                             <div className="mb-2">
                               {msg.attachments.map((att, i) =>
                                 att.type?.startsWith("image/") ? (
-                                  <img key={i} src={getAttachmentUrl(att.url)} alt={att.name} className="rounded-lg max-w-[280px] max-h-[200px] object-cover" />
+                                  <img
+                                    key={i}
+                                    src={getImgproxyUrl(getAttachmentUrl(att.url), { width: 280, height: 200 })}
+                                    alt={att.name}
+                                    className="rounded-lg max-w-[280px] max-h-[200px] object-cover"
+                                    loading="lazy"
+                                    decoding="async"
+                                  />
                                 ) : (
                                   <a
                                     key={i}

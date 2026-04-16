@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toGatewayUrl } from "../services/api";
+import { getImgproxyUrl } from "../services/imgproxy";
 import { NotificationCenter } from "../components/portal/NotificationCenter";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { Skeleton } from "../components/ui/skeleton";
@@ -172,9 +173,11 @@ export function PortalDashboard() {
           <div className="relative h-48 bg-slate-200">
             {activeProperty?.image_url ? (
               <img
-                src={toGatewayUrl(activeProperty.image_url)}
+                src={getImgproxyUrl(toGatewayUrl(activeProperty.image_url), { width: 400, height: 300 })}
                 alt={activeProperty.title || "Imóvel"}
                 className="w-full h-full object-cover"
+                loading="lazy"
+                decoding="async"
               />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
@@ -311,7 +314,13 @@ export function PortalDashboard() {
               >
                 <div className="relative h-32 bg-slate-200">
                   {prop.image_url ? (
-                    <img src={toGatewayUrl(prop.image_url)} alt={prop.title} className="w-full h-full object-cover" />
+                    <img
+                      src={getImgproxyUrl(toGatewayUrl(prop.image_url), { width: 400, height: 300 })}
+                      alt={prop.title}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                    />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
                   )}
