@@ -20,6 +20,29 @@ const PortalDealsContext = createContext<PortalDealsContextType | undefined>(und
 
 const STORAGE_KEY = "portal_active_deal_id";
 
+function safeStorageGet(key: string): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string) {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(key, value);
+  } catch {}
+}
+
+function safeStorageRemove(key: string) {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(key);
+  } catch {}
+}
+
 function pickDefaultDeal(deals: DealDTO[]): DealDTO | null {
   const open = deals.find((d) => d.status !== "CONVERTED" && d.status !== "CANCELLED");
   return open || deals[0] || null;
@@ -30,10 +53,9 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   const [deals, setDeals] = useState<DealDTO[]>([]);
   const dealCacheRef = useRef<Record<string, DealDTO>>({});
   const [dealCache, setDealCache] = useState<Record<string, DealDTO>>({});
-  const inFlightFetch = useRef<Record<string, Promise<DealDTO>>>({});
+  const inFlightFetch = useRef<Record<string, Promise<DealDTO> | undefined>>({});
   const [activeDealId, setActiveDealIdState] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    return window.localStorage.getItem(STORAGE_KEY);
+    return safeStorageGet(STORAGE_KEY);
   });
   const [isLoading, setIsLoading] = useState(true);
 
@@ -73,10 +95,10 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
       const fallback = pickDefaultDeal(list);
       if (fallback?.id) {
         setActiveDealIdState(fallback.id);
-        window.localStorage.setItem(STORAGE_KEY, fallback.id);
+        safeStorageSet(STORAGE_KEY, fallback.id);
       } else {
         setActiveDealIdState(null);
-        window.localStorage.removeItem(STORAGE_KEY);
+        safeStorageRemove(STORAGE_KEY);
       }
     } finally {
       setIsLoading(false);
@@ -95,17 +117,13 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
     dealCacheRef.current = {};
     inFlightFetch.current = {};
     setActiveDealIdState(null);
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(STORAGE_KEY);
-    }
+    safeStorageRemove(STORAGE_KEY);
     setIsLoading(false);
   }, [isAuthenticated]);
 
   const setActiveDealId = useCallback((id: string) => {
     setActiveDealIdState(id);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_KEY, id);
-    }
+    safeStorageSet(STORAGE_KEY, id);
   }, []);
 
   const getDeal = useCallback(
@@ -122,7 +140,8 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
       const cached = dealCacheRef.current[id];
       if (cached && !options?.force) return cached;
 
-      if (inFlightFetch.current[id]) return inFlightFetch.current[id];
+      const inflight = inFlightFetch.current[id];
+      if (inflight) return inflight;
 
       const p = (async () => {
         try {
