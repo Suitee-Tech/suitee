@@ -8,6 +8,7 @@ import {
  AlertCircle,
  CheckCircle2,
  Clock,
+ RefreshCw,
  Search,
  X,
  Maximize2,
@@ -24,6 +25,7 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Skeleton } from "../components/ui/skeleton";
 import { useCRM } from "../context/CRMContext";
 import type { MaintenanceTicket } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
@@ -34,7 +36,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
 export function Maintenance() {
- const { tickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
+ const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
  const { focusMode } = useFocusMode();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
  const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
@@ -168,10 +170,17 @@ export function Maintenance() {
  <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
  <div>
- <h1 className="text-3xl font-bold text-foreground tracking-tight">Manutenções & Vistorias</h1>
+ <h1 className="text-3xl font-bold text-foreground tracking-tight">Manutenção</h1>
  <p className="text-sm text-muted-foreground mt-1">Gerencie ordens de serviço, integre com atendimento e lance cobranças no financeiro</p>
  </div>
  <div className="flex items-center gap-3">
+ <button
+ onClick={reloadTickets}
+ className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm disabled:opacity-50"
+ disabled={isTicketsLoading}
+ >
+ <RefreshCw className={clsx("w-4 h-4", isTicketsLoading && "animate-spin")} /> Atualizar
+ </button>
  <button
  onClick={() => { setAuditEntityId('__all_tickets__'); setAuditEntityLabel(''); }}
  className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
@@ -289,6 +298,31 @@ export function Maintenance() {
  </div>
 
  <div className="overflow-x-auto">
+ {ticketsError && (
+ <div className="p-6">
+ <EmptyState
+ icon={AlertCircle}
+ title="Não foi possível carregar"
+ message={ticketsError}
+ action={
+ <button onClick={reloadTickets} className="h-10 px-4 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors">
+ Tentar novamente
+ </button>
+ }
+ />
+ </div>
+ )}
+
+ {!ticketsError && isTicketsLoading && tickets.length === 0 && (
+ <div className="p-6 space-y-3">
+ <Skeleton className="h-14 w-full rounded-2xl" />
+ <Skeleton className="h-14 w-full rounded-2xl" />
+ <Skeleton className="h-14 w-full rounded-2xl" />
+ </div>
+ )}
+
+ {!ticketsError && !(isTicketsLoading && tickets.length === 0) && (
+ <>
  <table className="w-full text-left border-collapse min-w-[1000px]">
  <thead>
  <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
@@ -361,9 +395,11 @@ export function Maintenance() {
  className="border-none bg-transparent my-6"
  />
  )}
+ </>
+ )}
  </div>
  </div>
- </div>
+
 
  {/* Slide-over Modals */}
  <AnimatePresence>
@@ -863,6 +899,7 @@ export function Maintenance() {
  onClose={() => { setAuditEntityId(null); setAuditEntityLabel(''); }}
  />
  )}
+ </div>
  </div>
  );
 }
