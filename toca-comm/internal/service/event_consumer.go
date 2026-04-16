@@ -11,9 +11,66 @@ import (
 )
 
 type EventConsumer struct {
-	eventBus      events.EventBus
-	msgService    *MessageService
-	inAppService  *InAppNotificationService
+	eventBus     events.EventBus
+	msgService   *MessageService
+	inAppService *InAppNotificationService
+}
+
+func dealStatusLabel(status string) string {
+	switch status {
+	case "NEGOTIATION":
+		return "Em Negociação"
+	case "PROPOSAL":
+		return "Proposta"
+	case "ANALYSIS":
+		return "Análise"
+	case "CONTRACT":
+		return "Contrato"
+	case "CONVERTED":
+		return "Concluído"
+	case "CANCELLED":
+		return "Perdido"
+	default:
+		return status
+	}
+}
+
+func ticketStatusLabel(status string) string {
+	switch status {
+	case "open":
+		return "Aberto"
+	case "assigned":
+		return "Atribuído"
+	case "in_progress":
+		return "Em andamento"
+	case "awaiting_client":
+		return "Aguardando cliente"
+	case "resolved":
+		return "Resolvido"
+	case "closed":
+		return "Fechado"
+	case "cancelled":
+		return "Cancelado"
+	default:
+		return status
+	}
+}
+
+func ticketTypeLabel(t string) string {
+	switch t {
+	case "support":
+		return "Suporte"
+	case "maintenance":
+		return "Manutenção"
+	case "billing":
+		return "Financeiro"
+	case "documentation":
+		return "Documentação"
+	case "general":
+		return "Geral"
+	default:
+		return t
+	}
 }
 
 func NewEventConsumer(eventBus events.EventBus, msgService *MessageService, inAppService *InAppNotificationService) *EventConsumer {
@@ -73,7 +130,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status: %s", dealStatusLabel(payload.NewStatus)), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_status_changed", payload)
@@ -174,7 +231,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID}
-						c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("Chamado de manutenção criado: %s", payload.Category), "/chamados", data)
+						c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel("maintenance"), payload.Category), "/chamados", data)
 					}
 				}
 			}
@@ -211,8 +268,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				if p == payload.CustomerAccountID {
 					continue
 				}
-				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID}
-				_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s: %s", payload.Category, payload.Subject), "/chamados", data)
+				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID, "ticket_type": payload.Type, "ticket_category": payload.Category, "ticket_subject": payload.Subject}
+				_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel(payload.Type), payload.Subject), "/chamados", data)
 			}
 		}
 		return nil
@@ -247,8 +304,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			recipients = append(recipients, id)
 		}
 		for _, userID := range recipients {
-			data := map[string]interface{}{"tenant_id": payload.TenantID, "ticket_id": payload.TicketID, "deal_id": payload.DealID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização de Chamado", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/chamados", data)
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "ticket_id": payload.TicketID, "deal_id": payload.DealID, "ticket_status": payload.NewStatus}
+			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização de Chamado", fmt.Sprintf("Status: %s", ticketStatusLabel(payload.NewStatus)), "/chamados", data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "ticket_update", payload)
