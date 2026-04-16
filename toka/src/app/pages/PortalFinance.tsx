@@ -3,11 +3,12 @@ import { useNavigate } from "react-router";
 import { ArrowLeft, QrCode, FileText, Receipt } from "lucide-react";
 import { clsx } from "clsx";
 import { portalService, PortalCharge } from "../services/portal.service";
-import { DealDTO } from "../services/deal.service";
 import { format, differenceInDays } from "date-fns";
 import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
+import { usePortalDeals } from "../context/PortalDealsContext";
+import { DealSwitcher } from "../components/portal/DealSwitcher";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -17,30 +18,21 @@ function formatCurrencyBRL(value: number) {
 export function PortalFinance() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
-  const [deals, setDeals] = useState<DealDTO[]>([]);
   const [charges, setCharges] = useState<PortalCharge[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
   useEffect(() => {
+    if (!activeDeal?.id) return;
     (async () => {
       try {
-        const data = await portalService.getDeals();
-        const openDeals = Array.isArray(data) ? data : [];
-        setDeals(openDeals);
-        
-        const activeDeal = openDeals.find((d) => d.status !== "CONVERTED" && d.status !== "CANCELLED") || openDeals[0];
-        
-        if (activeDeal) {
-          const dealCharges = await portalService.getDealCharges(activeDeal.id);
-          setCharges(Array.isArray(dealCharges) ? dealCharges : []);
-        }
+        const dealCharges = await portalService.getDealCharges(activeDeal.id);
+        setCharges(Array.isArray(dealCharges) ? dealCharges : []);
       } catch {
-          toast.error("Erro ao carregar dados financeiros.");
-        } finally {
-        setIsLoading(false);
+        toast.error("Erro ao carregar dados financeiros.");
+        setCharges([]);
       }
     })();
-  }, []);
+  }, [activeDeal?.id]);
 
   const filteredBills = charges.filter(bill => {
     if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
@@ -81,9 +73,15 @@ export function PortalFinance() {
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Financeiro</h1>
       </header>
 
+      {deals.length > 1 && (
+        <div className="px-5 mt-2">
+          <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} title="Selecionar transação (financeiro)" />
+        </div>
+      )}
+
       {/* Next Due Card */}
       {nextDue ? (
-        <section className="px-5 mt-2">
+        <section className="px-5 mt-4">
           <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
             <p className="text-[13px] text-slate-400 font-medium mb-1">Próximo vencimento</p>
             <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}</h2>
@@ -112,7 +110,7 @@ export function PortalFinance() {
           </div>
         </section>
       ) : (
-        <section className="px-5 mt-2">
+        <section className="px-5 mt-4">
           <div className="bg-slate-100 rounded-3xl p-6 text-center text-slate-500">
             <p>Você não tem cobranças pendentes.</p>
           </div>

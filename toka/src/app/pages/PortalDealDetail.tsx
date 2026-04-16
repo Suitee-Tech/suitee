@@ -122,6 +122,7 @@ export function PortalDealDetail() {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [rejectCounterValue, setRejectCounterValue] = useState("");
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
 
   const handleAcceptProposal = async (proposalId: string) => {
@@ -139,6 +140,7 @@ export function PortalDealDetail() {
   const handleRejectClick = (proposalId: string) => {
     setSelectedProposalId(proposalId);
     setRejectReason("");
+    setRejectCounterValue("");
     setRejectModalOpen(true);
   };
 
@@ -148,8 +150,23 @@ export function PortalDealDetail() {
       toast.error("O motivo é obrigatório.");
       return;
     }
+    let counterValue: number | undefined;
+    if (rejectCounterValue.trim()) {
+      const normalized = rejectCounterValue
+        .trim()
+        .replace(/\s/g, "")
+        .replace(/[Rr]\$/g, "")
+        .replace(/\./g, "")
+        .replace(",", ".");
+      const n = Number(normalized);
+      if (!Number.isFinite(n) || n <= 0) {
+        toast.error("Informe um valor válido para a contraproposta.");
+        return;
+      }
+      counterValue = n;
+    }
     try {
-      await portalService.rejectProposal(id, selectedProposalId, rejectReason);
+      await portalService.rejectProposal(id, selectedProposalId, rejectReason, counterValue);
       toast.success("Contraproposta enviada com sucesso.");
       const d = await portalService.getDealById(id);
       setDeal(d as DealDTO);
@@ -349,9 +366,18 @@ export function PortalDealDetail() {
       <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Contraproposta / Motivo da recusa</DialogTitle>
+            <DialogTitle>Recusar / Contraproposta</DialogTitle>
           </DialogHeader>
           <div className="py-4">
+            <div className="mb-3">
+              <label className="text-[12px] font-bold text-slate-700">Valor da contraproposta (opcional)</label>
+              <input
+                value={rejectCounterValue}
+                onChange={(e) => setRejectCounterValue(e.target.value)}
+                placeholder="R$ 0,00"
+                className="mt-2 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm outline-none bg-white"
+              />
+            </div>
             <Textarea
               placeholder="Digite o motivo ou sua contraproposta..."
               value={rejectReason}
