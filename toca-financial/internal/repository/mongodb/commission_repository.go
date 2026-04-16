@@ -85,3 +85,20 @@ func (r *CommissionRepository) UpdateStatus(ctx context.Context, tenantID, id st
 
 	return nil
 }
+
+func (r *CommissionRepository) UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error {
+	update := bson.M{
+		"$set": bson.M{
+			"status":     status,
+			"updated_at": time.Now(),
+		},
+	}
+
+	if status == commission.StatusPaid {
+		now := time.Now()
+		update["$set"].(bson.M)["paid_at"] = now
+	}
+
+	_, err := r.collection.UpdateMany(ctx, bson.M{"tenant_id": tenantID, "deal_id": dealID}, update)
+	return err
+}
