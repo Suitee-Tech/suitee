@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 )
 
@@ -219,8 +220,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		// TEMPORARY DEBUG: return the actual error string to figure out what's failing
-		response.InternalServerError(c, "Ocorreu um erro interno: " + err.Error())
+		logger.FromContext(c.Request.Context()).Error("register failed", "error", err)
+		response.InternalServerError(c, "Ocorreu um erro interno.")
 		return
 	}
 
@@ -252,7 +253,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	tokens, err := h.authService.Login(c.Request.Context(), &req)
 	if err != nil {
-		response.Unauthorized(c, err.Error())
+		logger.FromContext(c.Request.Context()).Warn("login failed", "error", err)
+		response.Unauthorized(c, "Credenciais inválidas")
 		return
 	}
 

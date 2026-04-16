@@ -110,6 +110,7 @@ Cadastre os seguintes **Repository Secrets** em `Settings > Secrets and variable
 
 **Variáveis da Aplicação (.env):**
 - `JWT_SECRET` — chave para assinatura de tokens
+- `CORS_ALLOWED_ORIGINS` — origens permitidas (CORS) para o Gateway e validação em `APP_MODE=release`
 - `RABBITMQ_PASS` — senha do RabbitMQ
 - `PAYMENT_GATEWAY_API_KEY` — chave de API financeira
 - `EMAIL_API_KEY` — chave do Resend (e-mail)

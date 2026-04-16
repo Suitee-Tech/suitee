@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
@@ -45,10 +46,16 @@ func (s *PartnershipService) ListPartnerships(ctx context.Context, filter map[st
 	return s.repo.List(ctx, filter)
 }
 
-func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id string, config partnership.FinancialConfig, userID string) error {
+func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id string, config partnership.FinancialConfig, userID, actorTenantID string) error {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return err
+	}
+	if p == nil {
+		return errors.New("partnership not found")
+	}
+	if actorTenantID == "" || (p.RequesterID != actorTenantID && p.TargetID != actorTenantID) {
+		return errors.New("access denied")
 	}
 
 	p.FinancialConfig = config
@@ -67,10 +74,16 @@ func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id strin
 	return s.repo.Update(ctx, p)
 }
 
-func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, permissions []partnership.Permission, userID string) error {
+func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, permissions []partnership.Permission, userID, actorTenantID string) error {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return err
+	}
+	if p == nil {
+		return errors.New("partnership not found")
+	}
+	if actorTenantID == "" || (p.RequesterID != actorTenantID && p.TargetID != actorTenantID) {
+		return errors.New("access denied")
 	}
 
 	p.Permissions = permissions

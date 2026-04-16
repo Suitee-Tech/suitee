@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,13 +64,13 @@ func redisCacheMiddleware() gin.HandlerFunc {
 			authHeader = c.Query("token")
 		}
 
-		// Prevent caching for auth validation routes to ensure fresh sessions
-		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/me") {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth") {
 			c.Next()
 			return
 		}
 
-		rawKey := c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "|" + authHeader
+		tenantHeader := c.GetHeader("X-Tenant-Id")
+		rawKey := c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "|" + tenantHeader + "|" + authHeader
 		hash := sha256.Sum256([]byte(rawKey))
 		cacheKey := "gateway:cache:" + hex.EncodeToString(hash[:])
 
@@ -173,19 +174,42 @@ func main() {
 	r.GET("/metrics", metrics.Handler())
 
 	// CORS Configuration — restrict to configured origins
-	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
+	appEnv := os.Getenv("APP_ENV")
+	appMode := os.Getenv("APP_MODE")
+	isRelease := strings.EqualFold(appMode, "release") || strings.EqualFold(appEnv, "production") || strings.EqualFold(appEnv, "prod")
+
+	allowedOrigins := os.Getenv("CORS_ALLOWED_ORIGINS")
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("ALLOWED_ORIGINS")
+	}
 	corsConfig := cors.DefaultConfig()
-	if allowedOrigins != "" {
-		corsConfig.AllowOrigins = strings.Split(allowedOrigins, ",")
-	} else {
-		// Fallback: use FRONTEND_URL or allow all in dev
-		if frontendURL != "" {
-			corsConfig.AllowOrigins = []string{frontendURL}
-		} else {
-			corsConfig.AllowAllOrigins = true
+
+	parsedOrigins := make([]string, 0)
+	for _, o := range strings.Split(allowedOrigins, ",") {
+		o = strings.TrimSpace(o)
+		if o != "" {
+			parsedOrigins = append(parsedOrigins, o)
 		}
 	}
-	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version"}
+
+	if isRelease {
+		if len(parsedOrigins) == 0 {
+			log.Fatalf("CORS origins must be configured via CORS_ALLOWED_ORIGINS/ALLOWED_ORIGINS in release mode")
+		}
+		for _, o := range parsedOrigins {
+			if o == "*" {
+				log.Fatalf("CORS wildcard origin is not allowed in release mode")
+			}
+		}
+		corsConfig.AllowOrigins = parsedOrigins
+	} else if len(parsedOrigins) > 0 {
+		corsConfig.AllowOrigins = parsedOrigins
+	} else if frontendURL != "" {
+		corsConfig.AllowOrigins = []string{frontendURL}
+	} else {
+		corsConfig.AllowAllOrigins = true
+	}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id"}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 	corsConfig.AllowCredentials = true
 	corsConfig.MaxAge = 12 * time.Hour
@@ -418,6 +442,7 @@ func rateLimitMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ip := c.ClientIP()
 		path := c.Request.URL.Path
+		tenantHeader := c.GetHeader("X-Tenant-Id")
 
 		// Bypass rate limiting for frontend/portal assets and uploads
 		if !strings.HasPrefix(path, "/api/") {
@@ -433,13 +458,21 @@ func rateLimitMiddleware() gin.HandlerFunc {
 		}
 
 		key := ip
+		if tenantHeader != "" {
+			key = key + "|" + tenantHeader
+		}
 		if limit == authRateLimit {
 			key = ip + ":auth"
+			if tenantHeader != "" {
+				key = ip + "|" + tenantHeader + ":auth"
+			}
 		}
 
 		limiter.mu.Lock()
 		v, exists := limiter.visitors[key]
 		if !exists {
+			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
+			c.Header("X-RateLimit-Remaining", strconv.Itoa(limit-1))
 			limiter.visitors[key] = &visitorEntry{tokens: limit - 1, lastSeen: time.Now()}
 			limiter.mu.Unlock()
 			c.Next()
@@ -458,6 +491,8 @@ func rateLimitMiddleware() gin.HandlerFunc {
 		}
 
 		if v.tokens <= 0 {
+			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
+			c.Header("X-RateLimit-Remaining", "0")
 			limiter.mu.Unlock()
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"error": "rate limit exceeded, please try again later",
@@ -465,6 +500,8 @@ func rateLimitMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
+		c.Header("X-RateLimit-Remaining", strconv.Itoa(v.tokens-1))
 		v.tokens--
 		limiter.mu.Unlock()
 		c.Next()

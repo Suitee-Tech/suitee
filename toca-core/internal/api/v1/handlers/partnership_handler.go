@@ -173,9 +173,12 @@ func (h *PartnershipHandler) UpdateFinancialConfig(c *gin.Context) {
 	}
 
 	userID := c.GetString("user_id")
-	// TODO: Verify if user has permission to update config (e.g. is Franchisor admin)
-	
-	if err := h.service.UpdateFinancialConfig(c.Request.Context(), id, req.FinancialConfig, userID); err != nil {
+	tenantID := c.GetString("tenant_id")
+	if err := h.service.UpdateFinancialConfig(c.Request.Context(), id, req.FinancialConfig, userID, tenantID); err != nil {
+		if err.Error() == "access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -205,8 +208,12 @@ func (h *PartnershipHandler) UpdatePermissions(c *gin.Context) {
 	}
 
 	userID := c.GetString("user_id")
-	
-	if err := h.service.UpdatePermissions(c.Request.Context(), id, req.Permissions, userID); err != nil {
+	tenantID := c.GetString("tenant_id")
+	if err := h.service.UpdatePermissions(c.Request.Context(), id, req.Permissions, userID, tenantID); err != nil {
+		if err.Error() == "access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
