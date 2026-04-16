@@ -24,6 +24,25 @@ export const ticketPriorityLabel = (priority?: string) => {
   return priority || "-";
 };
 
+export const ticketTypeLabel = (type?: string) => {
+  const t = (type || "").toLowerCase();
+  if (t === "support") return "Suporte";
+  if (t === "maintenance") return "Manutenção";
+  if (t === "billing") return "Financeiro";
+  if (t === "documentation") return "Documentação";
+  if (t === "general") return "Geral";
+  return type || "-";
+};
+
+export const ticketCategoryLabel = (category?: string) => {
+  const c = (category || "").toLowerCase();
+  if (c === "general") return "Geral";
+  if (c === "documentation") return "Documentação";
+  if (c === "billing") return "Cobrança";
+  if (c === "technical") return "Técnico";
+  return category || "-";
+};
+
 export const badgeVariantForTicketPriority = (priority?: string): BadgeVariant => {
   const p = (priority || "").toLowerCase();
   if (p === "urgent") return "destructive";

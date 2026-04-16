@@ -15,7 +15,7 @@ import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalMaintenanceTicket, type PortalTicket } from "../services/portal.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
-import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
+import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketCategoryLabel, ticketPriorityLabel, ticketStatusLabel, ticketTypeLabel } from "../lib/tickets/presentation";
 
 function formatDateBR(dateStr: string) {
   try {
@@ -539,7 +539,7 @@ export function PortalChamados() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[16px] font-bold text-foreground">{selectedTicket.subject}</div>
-                <div className="text-[12px] text-muted-foreground mt-1">{selectedTicket.category} · {selectedTicket.type}</div>
+                <div className="text-[12px] text-muted-foreground mt-1">{ticketCategoryLabel(selectedTicket.category)} · {ticketTypeLabel(selectedTicket.type)}</div>
                 <div className="text-[12px] text-muted-foreground mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
@@ -753,7 +753,7 @@ export function PortalChamados() {
                     <div>
                     <p className="text-[14px] font-bold text-foreground">{t.subject}</p>
                     <p className="text-[12px] text-muted-foreground mt-1">
-                      {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
+                      {ticketCategoryLabel(t.category)} · {ticketTypeLabel(t.type)} · Aberto em {formatDateBR(t.created_at)}
                     </p>
                     </div>
                     <Badge variant={badgeVariantForTicketStatus(t.status)}>{ticketStatusLabel(t.status)}</Badge>
