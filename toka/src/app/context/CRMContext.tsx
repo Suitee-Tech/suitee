@@ -2000,8 +2000,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  setTickets(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
 
  try {
- const dto: UpdateMaintenanceTicketDTO = { ...updates };
+ const { status, ...rest } = updates as Partial<MaintenanceTicket> & { status?: string };
+ if (status) {
+ await maintenanceService.changeStatus(id, status);
+ }
+ if (Object.keys(rest).length > 0) {
+ const dto: UpdateMaintenanceTicketDTO = { ...rest };
  await maintenanceService.update(id, dto);
+ }
  } catch (error) {
  console.error("Erro ao atualizar ticket:", error);
  fetchTickets();

@@ -16,6 +16,7 @@ type MaintenanceTicket struct {
 	Status        string     `json:"status"`
 	Priority      string     `json:"priority"`
 	Description   string     `json:"description"`
+	Attachments   []string   `json:"attachments,omitempty"`
 	PropertyTitle string     `json:"property_title"`
 	CreatedAt     time.Time  `json:"created_at"`
 	CompletedAt   *time.Time `json:"completed_at,omitempty"`
@@ -33,15 +34,16 @@ func NewOpsClient() *OpsClient {
 
 // CreateMaintenanceTicketRequest represents the payload for creating a ticket
 type CreateMaintenanceTicketRequest struct {
-	TenantID      string `json:"tenant_id"`
-	Type          string `json:"type"`
-	Category      string `json:"category"`
-	PropertyID    string `json:"property_id"`
-	PropertyTitle string `json:"property_title"`
-	Requester     string `json:"requester"`
-	Status        string `json:"status"`
-	Priority      string `json:"priority"`
-	Description   string `json:"description"`
+	TenantID      string   `json:"tenant_id"`
+	Type          string   `json:"type"`
+	Category      string   `json:"category"`
+	PropertyID    string   `json:"property_id"`
+	PropertyTitle string   `json:"property_title"`
+	Requester     string   `json:"requester"`
+	Status        string   `json:"status"`
+	Priority      string   `json:"priority"`
+	Description   string   `json:"description"`
+	Attachments   []string `json:"attachments,omitempty"`
 }
 
 // CreateMaintenanceTicket creates a maintenance ticket in ops service
@@ -91,26 +93,26 @@ func (c *OpsClient) ListMaintenanceTicketsByProperty(ctx context.Context, proper
 }
 
 type Ticket struct {
-	ID                 string     `json:"id"`
-	TenantID            string     `json:"tenant_id"`
-	DealID              string     `json:"deal_id,omitempty"`
-	PropertyID           string     `json:"property_id,omitempty"`
-	Type                string     `json:"type"`
-	Category            string     `json:"category"`
-	Subject             string     `json:"subject"`
-	Description         string     `json:"description,omitempty"`
-	Status              string     `json:"status"`
-	Priority            string     `json:"priority"`
-	RequesterAccountID  string     `json:"requester_account_id"`
-	RequesterName       string     `json:"requester_name,omitempty"`
-	RequesterEmail      string     `json:"requester_email,omitempty"`
-	AssignedToID        string     `json:"assigned_to_id,omitempty"`
-	AssignedToName      string     `json:"assigned_to_name,omitempty"`
-	Comments            []TicketComment `json:"comments,omitempty"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	ResolvedAt          *time.Time `json:"resolved_at,omitempty"`
-	ClosedAt            *time.Time `json:"closed_at,omitempty"`
+	ID                 string          `json:"id"`
+	TenantID           string          `json:"tenant_id"`
+	DealID             string          `json:"deal_id,omitempty"`
+	PropertyID         string          `json:"property_id,omitempty"`
+	Type               string          `json:"type"`
+	Category           string          `json:"category"`
+	Subject            string          `json:"subject"`
+	Description        string          `json:"description,omitempty"`
+	Status             string          `json:"status"`
+	Priority           string          `json:"priority"`
+	RequesterAccountID string          `json:"requester_account_id"`
+	RequesterName      string          `json:"requester_name,omitempty"`
+	RequesterEmail     string          `json:"requester_email,omitempty"`
+	AssignedToID       string          `json:"assigned_to_id,omitempty"`
+	AssignedToName     string          `json:"assigned_to_name,omitempty"`
+	Comments           []TicketComment `json:"comments,omitempty"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
+	ResolvedAt         *time.Time      `json:"resolved_at,omitempty"`
+	ClosedAt           *time.Time      `json:"closed_at,omitempty"`
 }
 
 type TicketComment struct {

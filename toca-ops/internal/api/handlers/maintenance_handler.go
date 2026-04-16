@@ -19,19 +19,20 @@ func NewMaintenanceHandler(svc *service.MaintenanceService) *MaintenanceHandler 
 }
 
 type CreateMaintenanceRequest struct {
-	TenantID      string  `json:"tenant_id,omitempty"`
-	Type          string  `json:"type" binding:"required"`
-	TicketType    string  `json:"ticket_type"`
-	Category      string  `json:"category" binding:"required"`
-	PropertyID    string  `json:"property_id" binding:"required"`
-	ContractID    string  `json:"contract_id"`
-	PropertyTitle string  `json:"property_title"`
-	Requester     string  `json:"requester" binding:"required"`
-	Profile       string  `json:"profile" binding:"required"`
-	Priority      string  `json:"priority" binding:"required"`
-	Description   string  `json:"description"`
-	AssignedTo    string  `json:"assigned_to"`
-	EstimatedCost float64 `json:"estimated_cost"`
+	TenantID      string   `json:"tenant_id,omitempty"`
+	Type          string   `json:"type" binding:"required"`
+	TicketType    string   `json:"ticket_type"`
+	Category      string   `json:"category" binding:"required"`
+	PropertyID    string   `json:"property_id" binding:"required"`
+	ContractID    string   `json:"contract_id"`
+	PropertyTitle string   `json:"property_title"`
+	Requester     string   `json:"requester" binding:"required"`
+	Profile       string   `json:"profile" binding:"required"`
+	Priority      string   `json:"priority" binding:"required"`
+	Description   string   `json:"description"`
+	Attachments   []string `json:"attachments"`
+	AssignedTo    string   `json:"assigned_to"`
+	EstimatedCost float64  `json:"estimated_cost"`
 }
 
 type UpdateMaintenanceRequest struct {
@@ -77,6 +78,9 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 	}
 	ticket.AssignedTo = req.AssignedTo
 	ticket.EstimatedCost = req.EstimatedCost
+	if len(req.Attachments) > 0 {
+		ticket.Attachments = req.Attachments
+	}
 
 	if err := h.service.Create(c.Request.Context(), ticket); err != nil {
 		response.InternalServerError(c, err.Error())

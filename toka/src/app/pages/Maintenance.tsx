@@ -91,10 +91,9 @@ export function Maintenance() {
  const getStatusStyle = (status: string) => {
  switch (status) {
  case 'Em Análise': return 'bg-amber-100 text-amber-800 border border-amber-200';
- case 'Agendado': return 'bg-primary-100 text-primary-800 border border-primary-200';
- case 'Aguardando Aprovação': return 'bg-rose-100 text-rose-800 border border-rose-200';
- case 'Orçamento Aprovado': return 'bg-primary-100 text-primary-800 border border-primary-200';
+ case 'Em Andamento': return 'bg-primary-100 text-primary-800 border border-primary-200';
  case 'Concluído': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+ case 'Cancelado': return 'bg-rose-100 text-rose-800 border border-rose-200';
  default: return 'bg-muted text-muted-foreground border border-border';
  }
  };
@@ -159,8 +158,8 @@ export function Maintenance() {
 
  const kpis = {
  total: tickets.length,
- emAndamento: tickets.filter(t => ['Em Análise', 'Agendado', 'Aguardando Aprovação'].includes(t.status)).length,
- aguardandoAprovacao: tickets.filter(t => t.status === 'Aguardando Aprovação').length,
+ emAnalise: tickets.filter(t => t.status === 'Em Análise').length,
+ emAndamento: tickets.filter(t => t.status === 'Em Andamento').length,
  concluidas: tickets.filter(t => t.status === 'Concluído').length
  };
 
@@ -223,19 +222,19 @@ export function Maintenance() {
  <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center">
  <Clock className="w-4 h-4 text-amber-600" />
  </div>
- <span className="text-sm font-medium text-muted-foreground">Em Andamento</span>
+ <span className="text-sm font-medium text-muted-foreground">Em Análise</span>
  </div>
- <h2 className="text-3xl font-bold text-foreground">{kpis.emAndamento}</h2>
+ <h2 className="text-3xl font-bold text-foreground">{kpis.emAnalise}</h2>
  </div>
 
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
  <div className="flex items-center gap-3">
- <div className="w-8 h-8 rounded-full bg-rose-50 flex items-center justify-center">
- <AlertCircle className="w-4 h-4 text-rose-600" />
+ <div className="w-8 h-8 rounded-full bg-primary-50 flex items-center justify-center">
+ <AlertCircle className="w-4 h-4 text-primary-600" />
  </div>
- <span className="text-sm font-medium text-muted-foreground">Aguardando Aprovação</span>
+ <span className="text-sm font-medium text-muted-foreground">Em Andamento</span>
  </div>
- <h2 className="text-3xl font-bold text-foreground">{kpis.aguardandoAprovacao}</h2>
+ <h2 className="text-3xl font-bold text-foreground">{kpis.emAndamento}</h2>
  </div>
 
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
@@ -874,7 +873,7 @@ export function Maintenance() {
  </button>
  <button
  onClick={() => {
- updateTicket(selectedItem.id, { status: 'Agendado' });
+ updateTicket(selectedItem.id, { status: 'Em Andamento' });
  closeModal();
  }}
  className="flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2"
