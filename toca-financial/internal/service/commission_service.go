@@ -38,3 +38,7 @@ func (s *CommissionService) Approve(ctx context.Context, tenantID, id string) er
 func (s *CommissionService) Pay(ctx context.Context, tenantID, id string) error {
 	return s.repo.UpdateStatus(ctx, tenantID, id, commission.StatusPaid)
 }
+
+func (s *CommissionService) PayByDealID(ctx context.Context, tenantID, dealID string) error {
+	return s.repo.UpdateStatusByDealID(ctx, tenantID, dealID, commission.StatusPaid)
+}

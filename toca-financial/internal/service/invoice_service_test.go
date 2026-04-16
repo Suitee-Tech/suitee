@@ -41,7 +41,7 @@ func (m *mockInvoiceRepo) List(ctx context.Context, tenantID string, status *inv
 
 func TestInvoiceService_Create(t *testing.T) {
 	repo := &mockInvoiceRepo{}
-	svc := NewInvoiceService(repo)
+	svc := NewInvoiceService(repo, nil)
 
 	ctx := context.Background()
 
@@ -71,7 +71,7 @@ func TestInvoiceService_Pay(t *testing.T) {
 	repo := &mockInvoiceRepo{
 		inv: inv,
 	}
-	svc := NewInvoiceService(repo)
+	svc := NewInvoiceService(repo, nil)
 
 	ctx := context.Background()
 
@@ -106,7 +106,7 @@ func TestInvoiceService_GetByID(t *testing.T) {
 	repo := &mockInvoiceRepo{
 		inv: inv,
 	}
-	svc := NewInvoiceService(repo)
+	svc := NewInvoiceService(repo, nil)
 
 	ctx := context.Background()
 
