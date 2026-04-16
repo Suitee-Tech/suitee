@@ -65,6 +65,7 @@ export interface PortalMaintenanceTicket {
   status: string;
   priority: string;
   description: string;
+  attachments?: string[];
   property_title?: string;
   created_at: string;
   completed_at?: string | null;
@@ -111,6 +112,20 @@ export interface CreateTicketRequest {
   priority?: string;
 }
 
+export interface PortalAttachmentUploadURL {
+  upload_url: string;
+  bucket: string;
+  storage_key: string;
+  expires_at: string;
+  content_type?: string;
+  file_name: string;
+  file_size: number;
+}
+
+export interface PortalAttachmentUploadComplete {
+  storage_key: string;
+}
+
 export interface PortalLead {
   id: string;
   status: string;
@@ -123,6 +138,7 @@ export interface CreateMaintenanceTicketRequest {
   category?: string;
   priority?: string;
   description: string;
+  attachments?: string[];
 }
 
 export interface PortalAppointment {
@@ -227,6 +243,16 @@ export const portalService = {
     return unwrapPortalData<PortalMaintenanceTicket>(response);
   },
 
+  getDealMaintenanceAttachmentUploadURL: async (id: string, req: { file_name: string; content_type?: string; file_size?: number }): Promise<PortalAttachmentUploadURL> => {
+    const response = await portalApi.post(`/client-portal/deals/${id}/maintenance/attachments/upload-url`, req);
+    return unwrapPortalData<PortalAttachmentUploadURL>(response);
+  },
+
+  completeDealMaintenanceAttachmentUpload: async (id: string, req: { storage_key: string }): Promise<PortalAttachmentUploadComplete> => {
+    const response = await portalApi.post(`/client-portal/deals/${id}/maintenance/attachments/upload-complete`, req);
+    return unwrapPortalData<PortalAttachmentUploadComplete>(response);
+  },
+
   getDealTickets: async (dealId: string): Promise<PortalTicket[]> => {
     const response = await portalApi.get(`/client-portal/deals/${dealId}/tickets`);
     return unwrapPortalData<PortalTicket[]>(response);
@@ -242,9 +268,19 @@ export const portalService = {
     return unwrapPortalData<PortalTicket>(response);
   },
 
-  addTicketComment: async (ticketId: string, content: string): Promise<PortalTicketComment> => {
-    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, { content });
+  addTicketComment: async (ticketId: string, content: string, attachments?: string[]): Promise<PortalTicketComment> => {
+    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, { content, attachments });
     return unwrapPortalData<PortalTicketComment>(response);
+  },
+
+  getTicketAttachmentUploadURL: async (ticketId: string, req: { file_name: string; content_type?: string; file_size?: number }): Promise<PortalAttachmentUploadURL> => {
+    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/attachments/upload-url`, req);
+    return unwrapPortalData<PortalAttachmentUploadURL>(response);
+  },
+
+  completeTicketAttachmentUpload: async (ticketId: string, req: { storage_key: string }): Promise<PortalAttachmentUploadComplete> => {
+    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/attachments/upload-complete`, req);
+    return unwrapPortalData<PortalAttachmentUploadComplete>(response);
   },
 
   getLeads: async (): Promise<PortalLead[]> => {

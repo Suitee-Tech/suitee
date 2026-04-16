@@ -34,7 +34,10 @@ export function PortalChamados() {
   const [query, setQuery] = useState("");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<PortalTicket | null>(null);
+  const [selectedMaintenanceId, setSelectedMaintenanceId] = useState<string | null>(null);
   const [newComment, setNewComment] = useState("");
+  const [commentFiles, setCommentFiles] = useState<File[]>([]);
+  const [commentPreviews, setCommentPreviews] = useState<string[]>([]);
   const [form, setForm] = useState<CreateTicketRequest>({
     type: "support",
     category: "general",
@@ -48,10 +51,24 @@ export function PortalChamados() {
     priority: "Media",
     description: "",
   });
+  const [maintenanceFiles, setMaintenanceFiles] = useState<File[]>([]);
+  const [maintenancePreviews, setMaintenancePreviews] = useState<string[]>([]);
   const { onMessage } = usePortalWebSocket();
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
   const dealId = activeDeal?.id;
+
+  useEffect(() => {
+    return () => {
+      for (const u of commentPreviews) URL.revokeObjectURL(u);
+    };
+  }, [commentPreviews]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of maintenancePreviews) URL.revokeObjectURL(u);
+    };
+  }, [maintenancePreviews]);
 
   const reload = async () => {
     if (!dealId) return;
@@ -118,6 +135,9 @@ export function PortalChamados() {
     if (tab === "support" || tab === "billing") {
       setForm((p) => ({ ...p, type: tab }));
     }
+    if (tab !== "maintenance") {
+      setSelectedMaintenanceId(null);
+    }
   }, [tab]);
 
   useEffect(() => {
@@ -128,6 +148,40 @@ export function PortalChamados() {
     portalService.getTicketById(selectedTicketId).then(setSelectedTicket).catch(() => setSelectedTicket(null));
   }, [selectedTicketId]);
 
+  const selectedMaintenance = useMemo(() => {
+    if (!selectedMaintenanceId) return null;
+    return maintenanceTickets.find((t) => t.id === selectedMaintenanceId) || null;
+  }, [maintenanceTickets, selectedMaintenanceId]);
+
+  const ticketStatusLabel = (status?: string) => {
+    const s = (status || "").toLowerCase();
+    if (s === "open") return "Aberto";
+    if (s === "assigned") return "Atribuído";
+    if (s === "in_progress") return "Em andamento";
+    if (s === "awaiting_client") return "Aguardando você";
+    if (s === "resolved") return "Resolvido";
+    if (s === "closed") return "Fechado";
+    return status || "-";
+  };
+
+  const maintenanceStatusLabel = (status?: string) => {
+    const s = (status || "").toLowerCase();
+    if (s === "em análise" || s === "em analise") return "Em análise";
+    if (s === "em andamento") return "Em andamento";
+    if (s === "concluído" || s === "concluido") return "Concluído";
+    if (s === "cancelado") return "Cancelado";
+    return status || "-";
+  };
+
+  const maintenanceTimelineIndex = (status?: string) => {
+    const s = (status || "").toLowerCase();
+    if (s === "cancelado") return 0;
+    if (s === "concluído" || s === "concluido") return 3;
+    if (s === "em andamento") return 2;
+    if (s === "em análise" || s === "em analise") return 1;
+    return 0;
+  };
+
   const onCreate = async () => {
     if (!dealId) return;
     setIsSubmitting(true);
@@ -137,14 +191,32 @@ export function PortalChamados() {
           toast.error("Descreva o problema para solicitar manutenção.");
           return;
         }
+        const keys: string[] = [];
+        if (maintenanceFiles.length > 0) {
+          for (const f of maintenanceFiles) {
+            const urlData = await portalService.getDealMaintenanceAttachmentUploadURL(dealId, {
+              file_name: f.name,
+              content_type: f.type || "application/octet-stream",
+              file_size: f.size,
+            });
+            const putResp = await fetch(urlData.upload_url, { method: "PUT", body: f, headers: { "Content-Type": f.type || "application/octet-stream" } });
+            if (!putResp.ok) throw new Error(`PUT failed: ${putResp.status}`);
+            await portalService.completeDealMaintenanceAttachmentUpload(dealId, { storage_key: urlData.storage_key });
+            keys.push(urlData.storage_key);
+          }
+        }
         await portalService.createDealMaintenance(dealId, {
           type: maintenanceForm.type,
           category: maintenanceForm.category,
           priority: maintenanceForm.priority,
           description: maintenanceForm.description.trim(),
+          attachments: keys,
         });
         toast.success("Solicitação de manutenção enviada!");
         setMaintenanceForm((prev) => ({ ...prev, description: "" }));
+        for (const u of maintenancePreviews) URL.revokeObjectURL(u);
+        setMaintenanceFiles([]);
+        setMaintenancePreviews([]);
         await reloadMaintenance();
         setCreateOpen(false);
         return;
@@ -222,8 +294,25 @@ export function PortalChamados() {
     if (!selectedTicketId) return;
     if (!newComment.trim()) return;
     try {
-      await portalService.addTicketComment(selectedTicketId, newComment.trim());
+      const keys: string[] = [];
+      if (commentFiles.length > 0) {
+        for (const f of commentFiles) {
+          const urlData = await portalService.getTicketAttachmentUploadURL(selectedTicketId, {
+            file_name: f.name,
+            content_type: f.type || "application/octet-stream",
+            file_size: f.size,
+          });
+          const putResp = await fetch(urlData.upload_url, { method: "PUT", body: f, headers: { "Content-Type": f.type || "application/octet-stream" } });
+          if (!putResp.ok) throw new Error(`PUT failed: ${putResp.status}`);
+          await portalService.completeTicketAttachmentUpload(selectedTicketId, { storage_key: urlData.storage_key });
+          keys.push(urlData.storage_key);
+        }
+      }
+      await portalService.addTicketComment(selectedTicketId, newComment.trim(), keys);
       setNewComment("");
+      for (const u of commentPreviews) URL.revokeObjectURL(u);
+      setCommentFiles([]);
+      setCommentPreviews([]);
       const t = await portalService.getTicketById(selectedTicketId);
       setSelectedTicket(t);
       await reload();
@@ -341,6 +430,31 @@ export function PortalChamados() {
                   placeholder="Descreva o problema e, se possível, quando percebeu..."
                   className="mt-3 w-full min-h-[96px] rounded-2xl border border-slate-200 p-3 text-sm outline-none resize-none"
                 />
+                <div className="mt-3">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(e) => {
+                      const all = Array.from(e.target.files || []);
+                      const files = all.slice(0, 5);
+                      if (all.length > 5) toast.error("Envie no máximo 5 fotos por solicitação.");
+                      for (const u of maintenancePreviews) URL.revokeObjectURL(u);
+                      setMaintenanceFiles(files);
+                      setMaintenancePreviews(files.map((f) => URL.createObjectURL(f)));
+                    }}
+                    className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+                  />
+                  {maintenancePreviews.length > 0 && (
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      {maintenancePreviews.map((u) => (
+                        <div key={u} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                          <img src={u} alt="" className="w-full h-20 object-cover" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
               <>
@@ -420,7 +534,7 @@ export function PortalChamados() {
                 <div className="text-[12px] text-slate-500 mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
-                <Badge variant="outline">{selectedTicket.status}</Badge>
+                <Badge variant="outline">{ticketStatusLabel(selectedTicket.status)}</Badge>
                 <Badge variant="secondary">{selectedTicket.priority}</Badge>
               </div>
             </div>
@@ -437,6 +551,15 @@ export function PortalChamados() {
                       <div className="text-[11px] text-slate-500">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
                     </div>
                     <div className="mt-2 text-[13px] text-slate-700 whitespace-pre-wrap">{c.content}</div>
+                    {c.attachments && c.attachments.length > 0 && (
+                      <div className="mt-3 grid grid-cols-3 gap-2">
+                        {c.attachments.map((u) => (
+                          <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-slate-200 bg-white">
+                            <img src={u} alt="" className="w-full h-20 object-cover" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
                 {(selectedTicket.comments || []).length === 0 && <div className="text-[13px] text-slate-500 mt-3">Nenhum comentário ainda.</div>}
@@ -448,7 +571,81 @@ export function PortalChamados() {
                   Enviar
                 </button>
               </div>
+              <div className="mt-3">
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    for (const u of commentPreviews) URL.revokeObjectURL(u);
+                    setCommentFiles(files);
+                    setCommentPreviews(files.map((f) => URL.createObjectURL(f)));
+                  }}
+                  className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+                />
+                {commentPreviews.length > 0 && (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {commentPreviews.map((u) => (
+                      <div key={u} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        <img src={u} alt="" className="w-full h-20 object-cover" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
+          </div>
+        </section>
+      )}
+
+      {tab === "maintenance" && selectedMaintenance && (
+        <section className="px-5 mt-6">
+          <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[16px] font-bold text-slate-800">{selectedMaintenance.category || "Manutenção"}</div>
+                <div className="text-[12px] text-slate-500 mt-1">{selectedMaintenance.type} · {selectedMaintenance.priority}</div>
+                <div className="text-[12px] text-slate-500 mt-1">Aberto em {formatDateBR(selectedMaintenance.created_at)}</div>
+              </div>
+              <div className="flex flex-col items-end gap-2">
+                <Badge variant="outline">{maintenanceStatusLabel(selectedMaintenance.status)}</Badge>
+                <button onClick={() => setSelectedMaintenanceId(null)} className="text-[12px] font-semibold text-slate-600 hover:text-slate-900">
+                  Fechar
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <div className="flex items-center justify-between">
+                {["Abertura", "Análise", "Agendamento", "Conclusão"].map((label, idx) => {
+                  const current = maintenanceTimelineIndex(selectedMaintenance.status);
+                  const done = idx <= current && maintenanceStatusLabel(selectedMaintenance.status) !== "Cancelado";
+                  const active = idx === current && maintenanceStatusLabel(selectedMaintenance.status) !== "Cancelado";
+                  return (
+                    <div key={label} className="flex-1 flex flex-col items-center">
+                      <div className={`w-3 h-3 rounded-full ${done ? "bg-emerald-500" : "bg-slate-200"}`} />
+                      <div className={`mt-2 text-[11px] font-semibold ${active ? "text-slate-900" : "text-slate-500"}`}>{label}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 text-sm text-slate-700 whitespace-pre-wrap">{selectedMaintenance.description}</div>
+
+            {selectedMaintenance.attachments && selectedMaintenance.attachments.length > 0 && (
+              <div className="mt-4 border-t pt-4">
+                <div className="text-[13px] font-bold text-slate-800">Fotos</div>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {selectedMaintenance.attachments.map((u) => (
+                    <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-slate-200 bg-white">
+                      <img src={u} alt="" className="w-full h-24 object-cover" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -479,16 +676,21 @@ export function PortalChamados() {
             {!maintenanceError &&
               !isMaintenanceLoading &&
               sortedMaintenance.map((t) => (
-                <div key={t.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3">
+                <div
+                  key={t.id}
+                  onClick={() => setSelectedMaintenanceId(t.id)}
+                  className={`bg-white border rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3 cursor-pointer ${selectedMaintenanceId === t.id ? "border-slate-300" : "border-slate-100"}`}
+                >
                   <div>
                     <p className="text-[14px] font-bold text-slate-800">{t.category || "Manutenção"}</p>
                     <p className="text-[12px] text-slate-500 mt-1">
                       {t.type} · {t.priority} · Aberto em {formatDateBR(t.created_at)}
                     </p>
                     <p className="text-[13px] text-slate-700 mt-2 whitespace-pre-wrap">{t.description}</p>
+                    {t.attachments && t.attachments.length > 0 && <p className="text-[12px] text-slate-500 mt-2">{t.attachments.length} foto(s)</p>}
                   </div>
                   <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                    {t.status}
+                    {maintenanceStatusLabel(t.status)}
                   </span>
                 </div>
               ))}
@@ -537,7 +739,7 @@ export function PortalChamados() {
                     </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                    {t.status}
+                    {ticketStatusLabel(t.status)}
                   </span>
                 </div>
               ))}

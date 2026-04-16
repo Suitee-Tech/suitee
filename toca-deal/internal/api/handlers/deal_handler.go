@@ -539,10 +539,10 @@ type InitChecklistRequest struct {
 }
 
 type AddChecklistItemRequest struct {
-	Name        string                    `json:"name" binding:"required"`
+	Name        string                     `json:"name" binding:"required"`
 	Category    deal.ChecklistItemCategory `json:"category" binding:"required"`
-	Required    bool                      `json:"required"`
-	Description string                    `json:"description"`
+	Required    bool                       `json:"required"`
+	Description string                     `json:"description"`
 }
 
 type UpdateChecklistItemStatusRequest struct {
@@ -868,10 +868,10 @@ func decodePortalToken(token string) (tenantID, dealID string, err error) {
 }
 
 type AddBrokerParticipationRequest struct {
-	BrokerID   string                          `json:"broker_id" binding:"required"`
-	Role       deal.BrokerParticipationRole    `json:"role" binding:"required,oneof=captador visitador fechamento"`
-	Commission float64                         `json:"commission,omitempty"`
-	Percentage float64                         `json:"percentage,omitempty"`
+	BrokerID   string                       `json:"broker_id" binding:"required"`
+	Role       deal.BrokerParticipationRole `json:"role" binding:"required,oneof=captador visitador fechamento"`
+	Commission float64                      `json:"commission,omitempty"`
+	Percentage float64                      `json:"percentage,omitempty"`
 }
 
 // AddBrokerParticipation godoc
@@ -1049,7 +1049,7 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 }
 
 type RejectProposalRequest struct {
-	Reason string `json:"reason"`
+	Reason       string   `json:"reason"`
 	CounterValue *float64 `json:"counter_value,omitempty"`
 }
 
@@ -1577,6 +1577,124 @@ func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
 	}
 
 	response.Success(c, "Checklist item upload completed", d)
+}
+
+type GetAttachmentUploadURLRequest struct {
+	FileName    string `json:"file_name" binding:"required"`
+	ContentType string `json:"content_type"`
+	FileSize    int64  `json:"file_size"`
+}
+
+type CompleteAttachmentUploadRequest struct {
+	StorageKey string `json:"storage_key" binding:"required"`
+}
+
+func (h *DealHandler) GetMyDealMaintenanceAttachmentUploadURL(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req GetAttachmentUploadURLRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	out, err := h.service.GetMyDealMaintenanceAttachmentUploadURL(c.Request.Context(), accountID, email, id, req.FileName, req.ContentType, req.FileSize)
+	if err != nil {
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "storage service not configured" || strings.Contains(err.Error(), "presigned PUT not supported") {
+			response.Conflict(c, "direct upload unavailable")
+			return
+		}
+		response.InternalServerError(c, "failed to generate upload URL")
+		return
+	}
+	response.Success(c, "Presigned upload URL generated", out)
+}
+
+func (h *DealHandler) CompleteMyDealMaintenanceAttachmentUpload(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req CompleteAttachmentUploadRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	out, err := h.service.CompleteMyDealMaintenanceAttachmentUpload(c.Request.Context(), accountID, email, id, req.StorageKey)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Attachment upload completed", out)
+}
+
+func (h *DealHandler) GetMyTicketAttachmentUploadURL(c *gin.Context) {
+	ticketID := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req GetAttachmentUploadURLRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	out, err := h.service.GetMyTicketAttachmentUploadURL(c.Request.Context(), accountID, email, ticketID, req.FileName, req.ContentType, req.FileSize)
+	if err != nil {
+		if err.Error() == "ticket not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "storage service not configured" || strings.Contains(err.Error(), "presigned PUT not supported") {
+			response.Conflict(c, "direct upload unavailable")
+			return
+		}
+		response.InternalServerError(c, "failed to generate upload URL")
+		return
+	}
+	response.Success(c, "Presigned upload URL generated", out)
+}
+
+func (h *DealHandler) CompleteMyTicketAttachmentUpload(c *gin.Context) {
+	ticketID := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req CompleteAttachmentUploadRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	out, err := h.service.CompleteMyTicketAttachmentUpload(c.Request.Context(), accountID, email, ticketID, req.StorageKey)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Attachment upload completed", out)
 }
 
 func (h *DealHandler) SearchMyDealProperties(c *gin.Context) {
