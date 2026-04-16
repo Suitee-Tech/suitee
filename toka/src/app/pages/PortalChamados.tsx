@@ -15,7 +15,7 @@ import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalMaintenanceTicket, type PortalTicket } from "../services/portal.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
-import { badgeVariantForTicketPriority, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
+import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
 
 function formatDateBR(dateStr: string) {
   try {
@@ -543,7 +543,7 @@ export function PortalChamados() {
                 <div className="text-[12px] text-muted-foreground mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
-                <Badge variant="outline">{ticketStatusLabel(selectedTicket.status)}</Badge>
+                <Badge variant={badgeVariantForTicketStatus(selectedTicket.status)}>{ticketStatusLabel(selectedTicket.status)}</Badge>
                 <Badge variant={badgeVariantForTicketPriority(selectedTicket.priority)}>{ticketPriorityLabel(selectedTicket.priority)}</Badge>
               </div>
             </div>
@@ -556,7 +556,12 @@ export function PortalChamados() {
                 {(selectedTicket.comments || []).map((c) => (
                   <div key={c.id} className="border rounded-xl p-3 bg-muted/30">
                     <div className="flex items-center justify-between">
-                      <div className="text-[12px] font-semibold text-foreground">{c.author_name || (c.author_type === "client" ? "Você" : "Equipe")}</div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={c.author_type === "client" ? "secondary" : "outline"}>{c.author_type === "client" ? "Cliente" : "Operador"}</Badge>
+                        <div className="text-[12px] font-semibold text-foreground">
+                          {c.author_type === "client" ? "Você" : c.author_name || "Operador"}
+                        </div>
+                      </div>
                       <div className="text-[11px] text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
                     </div>
                     <div className="mt-2 text-[13px] text-foreground whitespace-pre-wrap">{c.content}</div>
@@ -751,7 +756,7 @@ export function PortalChamados() {
                       {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
                     </p>
                     </div>
-                    <Badge variant="outline">{ticketStatusLabel(t.status)}</Badge>
+                    <Badge variant={badgeVariantForTicketStatus(t.status)}>{ticketStatusLabel(t.status)}</Badge>
                   </CardContent>
                 </Card>
               ))}
