@@ -82,6 +82,63 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate required secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USERNAME: ${{ secrets.VPS_USERNAME }}
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          GHCR_PAT: ${{ secrets.GHCR_PAT }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS }}
+          INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
+          RABBITMQ_PASS: ${{ secrets.RABBITMQ_PASS }}
+          PAYMENT_GATEWAY_API_KEY: ${{ secrets.PAYMENT_GATEWAY_API_KEY }}
+          EMAIL_API_KEY: ${{ secrets.EMAIL_API_KEY }}
+          ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
+          MINIO_ROOT_USER: ${{ secrets.MINIO_ROOT_USER }}
+          MINIO_ROOT_PASSWORD: ${{ secrets.MINIO_ROOT_PASSWORD }}
+          MINIO_ACCESS_KEY: ${{ secrets.MINIO_ACCESS_KEY }}
+          MINIO_SECRET_KEY: ${{ secrets.MINIO_SECRET_KEY }}
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+          GRAFANA_BASIC_AUTH_USERS: ${{ secrets.GRAFANA_BASIC_AUTH_USERS }}
+          GRAFANA_ALLOWED_IPS: ${{ secrets.GRAFANA_ALLOWED_IPS }}
+          GATEWAY_METRICS_BASIC_AUTH_USERS: ${{ secrets.GATEWAY_METRICS_BASIC_AUTH_USERS }}
+          GATEWAY_METRICS_ALLOWED_IPS: ${{ secrets.GATEWAY_METRICS_ALLOWED_IPS }}
+        run: |
+          required_secrets=(
+            "VPS_HOST"
+            "VPS_USERNAME"
+            "VPS_SSH_PRIVATE_KEY"
+            "GHCR_PAT"
+            "JWT_SECRET"
+            "CORS_ALLOWED_ORIGINS"
+            "INTERNAL_API_KEY"
+            "RABBITMQ_PASS"
+            "PAYMENT_GATEWAY_API_KEY"
+            "EMAIL_API_KEY"
+            "ACME_EMAIL"
+            "MINIO_ROOT_USER"
+            "MINIO_ROOT_PASSWORD"
+            "MINIO_ACCESS_KEY"
+            "MINIO_SECRET_KEY"
+            "GRAFANA_ADMIN_PASSWORD"
+            "GRAFANA_BASIC_AUTH_USERS"
+            "GRAFANA_ALLOWED_IPS"
+            "GATEWAY_METRICS_BASIC_AUTH_USERS"
+            "GATEWAY_METRICS_ALLOWED_IPS"
+          )
+          missing=0
+          for name in "${required_secrets[@]}"; do
+            value="${!name}"
+            if [ -z "$value" ]; then
+              echo "Missing secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
       - name: Copy docker-compose.prod.yml to VPS
         uses: appleboy/scp-action@master
         with:
@@ -107,6 +164,7 @@ jobs:
             cat <<EOF > .env
             GITHUB_REPOSITORY=$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')
             JWT_SECRET=${{ secrets.JWT_SECRET }}
+            CORS_ALLOWED_ORIGINS=${{ secrets.CORS_ALLOWED_ORIGINS }}
             INTERNAL_API_KEY=${{ secrets.INTERNAL_API_KEY }}
             RABBITMQ_DEFAULT_PASS=${{ secrets.RABBITMQ_PASS }}
             PAYMENT_GATEWAY_API_KEY=${{ secrets.PAYMENT_GATEWAY_API_KEY }}

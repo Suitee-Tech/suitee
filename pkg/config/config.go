@@ -64,9 +64,44 @@ type RateLimitConfig struct {
 
 // LoadBaseConfig loads the base configuration from environment variables
 func LoadBaseConfig() BaseConfig {
+	appEnv := GetEnv("APP_ENV", "development")
+	appMode := GetEnv("APP_MODE", "debug")
+
+	jwtSecret, _ := os.LookupEnv("JWT_SECRET")
+	jwtSecret = strings.TrimSpace(jwtSecret)
+
+	if jwtSecret == "" {
+		logger.Error("missing required env var", "key", "JWT_SECRET")
+		os.Exit(1)
+	}
+
+	if isRelease(appEnv, appMode) {
+		secretLower := strings.ToLower(jwtSecret)
+		if len(jwtSecret) < 32 || secretLower == "secret" || secretLower == "changeme" || secretLower == "change-me" {
+			logger.Error("invalid JWT secret", "reason", "weak_secret")
+			os.Exit(1)
+		}
+	}
+
+	corsAllowedOrigins := splitAndTrim(GetEnv("CORS_ALLOWED_ORIGINS", "*"))
+	corsAllowedMethods := splitAndTrim(GetEnv("CORS_ALLOWED_METHODS", "GET,POST,PUT,PATCH,DELETE,OPTIONS"))
+	corsAllowedHeaders := splitAndTrim(GetEnv("CORS_ALLOWED_HEADERS", "Authorization,Content-Type,Accept,Origin,X-Tenant-Id"))
+	corsAllowCredentials := GetEnvBool("CORS_ALLOW_CREDENTIALS", true)
+
+	if isRelease(appEnv, appMode) {
+		if len(corsAllowedOrigins) == 0 {
+			logger.Error("invalid CORS configuration", "reason", "empty_origins")
+			os.Exit(1)
+		}
+		if contains(corsAllowedOrigins, "*") && corsAllowCredentials {
+			logger.Error("invalid CORS configuration", "reason", "wildcard_with_credentials")
+			os.Exit(1)
+		}
+	}
+
 	return BaseConfig{
-		AppEnv:  GetEnv("APP_ENV", "development"),
-		AppMode: GetEnv("APP_MODE", "debug"),
+		AppEnv:  appEnv,
+		AppMode: appMode,
 		Port:    GetEnv("PORT", "8080"),
 		Database: DatabaseConfig{
 			URI:         GetEnv("DATABASE_URI", "mongodb://localhost:27017"),
@@ -79,13 +114,13 @@ func LoadBaseConfig() BaseConfig {
 			Format: GetEnv("LOG_FORMAT", "json"),
 		},
 		CORS: CORSConfig{
-			AllowedOrigins:   strings.Split(GetEnv("CORS_ALLOWED_ORIGINS", "*"), ","),
-			AllowedMethods:   strings.Split(GetEnv("CORS_ALLOWED_METHODS", "GET,POST,PUT,PATCH,DELETE,OPTIONS"), ","),
-			AllowedHeaders:   strings.Split(GetEnv("CORS_ALLOWED_HEADERS", "Authorization,Content-Type,Accept,Origin"), ","),
-			AllowCredentials: GetEnvBool("CORS_ALLOW_CREDENTIALS", true),
+			AllowedOrigins:   corsAllowedOrigins,
+			AllowedMethods:   corsAllowedMethods,
+			AllowedHeaders:   corsAllowedHeaders,
+			AllowCredentials: corsAllowCredentials,
 		},
 		JWT: JWTConfig{
-			Secret:                 GetEnv("JWT_SECRET", "secret"),
+			Secret:                 jwtSecret,
 			Issuer:                 GetEnv("JWT_ISSUER", "toca-api"),
 			Audience:               GetEnv("JWT_AUDIENCE", "toca-audience"),
 			Expiration:             GetEnvDuration("JWT_EXPIRATION", 24*time.Hour),
@@ -106,6 +141,35 @@ func LoadBaseConfig() BaseConfig {
 			PortalURL:    GetEnv("PORTAL_URL", ""),
 		},
 	}
+}
+
+func isRelease(appEnv, appMode string) bool {
+	if strings.EqualFold(appMode, "release") {
+		return true
+	}
+	return strings.EqualFold(appEnv, "production") || strings.EqualFold(appEnv, "prod")
+}
+
+func splitAndTrim(value string) []string {
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		s := strings.TrimSpace(p)
+		if s == "" {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func contains(values []string, target string) bool {
+	for _, v := range values {
+		if v == target {
+			return true
+		}
+	}
+	return false
 }
 
 func GetEnv(key, fallback string) string {

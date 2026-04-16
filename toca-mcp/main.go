@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -544,8 +545,43 @@ func main() {
 	router := gin.New()
 	router.Use(gin.Recovery())
 
+	appEnv := os.Getenv("APP_ENV")
+	appMode := os.Getenv("APP_MODE")
+	isRelease := appMode == "release" || appEnv == "production" || appEnv == "prod"
+	allowedOrigins := os.Getenv("MCP_ALLOWED_ORIGINS")
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("CORS_ALLOWED_ORIGINS")
+	}
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("ALLOWED_ORIGINS")
+	}
+
+	parsedOrigins := make([]string, 0)
+	for _, o := range strings.Split(allowedOrigins, ",") {
+		o = strings.TrimSpace(o)
+		if o != "" {
+			parsedOrigins = append(parsedOrigins, o)
+		}
+	}
+	if isRelease {
+		if len(parsedOrigins) == 0 {
+			logger.Error("CORS origins must be configured via MCP_ALLOWED_ORIGINS/CORS_ALLOWED_ORIGINS/ALLOWED_ORIGINS in release mode")
+			os.Exit(1)
+		}
+		for _, o := range parsedOrigins {
+			if o == "*" {
+				logger.Error("CORS wildcard origin is not allowed in release mode")
+				os.Exit(1)
+			}
+		}
+	}
+
 	corsConfig := cors.DefaultConfig()
-	corsConfig.AllowAllOrigins = true
+	if len(parsedOrigins) > 0 {
+		corsConfig.AllowOrigins = parsedOrigins
+	} else {
+		corsConfig.AllowAllOrigins = true
+	}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Tenant-Id"}
 	router.Use(cors.New(corsConfig))
