@@ -83,20 +83,46 @@ export function PortalDashboard() {
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [isChecklistLoading, setIsChecklistLoading] = useState(false);
+  const checklistHashRef = useRef<Record<string, string>>({});
+
+  const hashChecklist = (items: ChecklistItemDTO[]) => {
+    return (items || [])
+      .slice()
+      .sort((a, b) => (a.id || "").localeCompare(b.id || ""))
+      .map((i) => [
+        i.id,
+        i.status,
+        i.required ? "1" : "0",
+        i.file_name || "",
+        i.storage_key || "",
+        i.rejection_reason || "",
+        i.uploaded_at || "",
+        i.reviewed_at || "",
+      ].join(":"))
+      .join("|");
+  };
 
   const refreshChecklist = useCallback(
-    async (options?: { force?: boolean }) => {
-      if (!activeDeal?.id) return;
-      if (!options?.force && Array.isArray(activeDeal.checklist) && activeDeal.checklist.length > 0) {
-        setChecklist(activeDeal.checklist);
+    async (dealId: string, cachedChecklist?: ChecklistItemDTO[], options?: { force?: boolean }) => {
+      if (!dealId) return;
+
+      if (!options?.force && Array.isArray(cachedChecklist) && cachedChecklist.length > 0) {
+        setChecklist(cachedChecklist);
+        checklistHashRef.current[dealId] = hashChecklist(cachedChecklist);
         return;
       }
+
       setIsChecklistLoading(true);
       try {
-        const c = await portalService.getDealChecklist(activeDeal.id);
+        const c = await portalService.getDealChecklist(dealId);
         const list = Array.isArray(c) ? c : [];
+        const hash = hashChecklist(list);
         setChecklist(list);
-        updateDeal(activeDeal.id, (prev) => ({ ...prev, checklist: list }));
+
+        if (checklistHashRef.current[dealId] !== hash) {
+          checklistHashRef.current[dealId] = hash;
+          updateDeal(dealId, (prev) => ({ ...prev, checklist: list }));
+        }
       } catch {
         toast.error("Erro ao carregar checklist.");
         setChecklist([]);
@@ -104,19 +130,20 @@ export function PortalDashboard() {
         setIsChecklistLoading(false);
       }
     },
-    [activeDeal?.checklist, activeDeal?.id, updateDeal]
+    [updateDeal]
   );
 
   useEffect(() => {
     if (!activeDeal?.id) return;
+    const dealId = activeDeal.id;
     setActiveProperty(null);
     setRecommendations([]);
     setChecklist([]);
 
-    portalService.getDealProperty(activeDeal.id).then(setActiveProperty).catch(() => toast.error("Erro ao carregar imóvel."));
-    portalService.getDealRecommendations(activeDeal.id).then((r) => setRecommendations(Array.isArray(r) ? r : [])).catch(() => toast.error("Erro ao carregar recomendações."));
-    refreshChecklist().catch(() => {});
-  }, [activeDeal?.id, refreshChecklist]);
+    portalService.getDealProperty(dealId).then(setActiveProperty).catch(() => toast.error("Erro ao carregar imóvel."));
+    portalService.getDealRecommendations(dealId).then((r) => setRecommendations(Array.isArray(r) ? r : [])).catch(() => toast.error("Erro ao carregar recomendações."));
+    refreshChecklist(dealId, activeDeal.checklist).catch(() => {});
+  }, [activeDeal?.id]);
 
   const firstName = user?.name?.split(" ")[0] || "Cliente";
 
@@ -235,7 +262,10 @@ export function PortalDashboard() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => refreshChecklist({ force: true })}
+              onClick={() => {
+                if (!activeDeal?.id) return;
+                refreshChecklist(activeDeal.id, activeDeal.checklist, { force: true }).catch(() => {});
+              }}
               disabled={isChecklistLoading}
               className="text-xs font-semibold text-slate-600"
             >
