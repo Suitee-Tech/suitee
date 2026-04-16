@@ -80,24 +80,25 @@ func SetupRouter(
 	v1 := r.Group("/api/v1")
 
 	// Swagger
-	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-
-	// Apply Auth Middleware
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+	v1.GET("/swagger/*any", auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	internalFinancial := v1.Group("/financial/internal")
+	internalFinancial.Use(auth.RequireInternalKey())
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
 	}
 
-	commissions := v1.Group("/commissions")
+	secured := v1.Group("")
+	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+
+	commissions := secured.Group("/commissions")
 	{
 		commissions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.Create)
 		commissions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.List)
 		commissions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.GetByID)
 	}
 
-	invoices := v1.Group("/invoices")
+	invoices := secured.Group("/invoices")
 	{
 		invoices.POST("", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Create)
 		invoices.GET("", auth.RequirePermission(permissionProvider, "finance:read"), invHandler.List)
@@ -105,7 +106,7 @@ func SetupRouter(
 		invoices.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Pay)
 	}
 
-	transactions := v1.Group("/transactions")
+	transactions := secured.Group("/transactions")
 	{
 		transactions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Create)
 		transactions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.List)
@@ -114,7 +115,7 @@ func SetupRouter(
 		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}
 
-	charges := v1.Group("/charges")
+	charges := secured.Group("/charges")
 	{
 		charges.POST("", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Create)
 		charges.GET("", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.List)
@@ -124,7 +125,7 @@ func SetupRouter(
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 	}
 
-	transfers := v1.Group("/transfers")
+	transfers := secured.Group("/transfers")
 	{
 		transfers.POST("", auth.RequirePermission(permissionProvider, "finance:write"), transferHandler.Create)
 		transfers.GET("", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.List)
@@ -133,7 +134,7 @@ func SetupRouter(
 		transfers.POST("/:id/process", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Process)
 	}
 
-	collections := v1.Group("/collections")
+	collections := secured.Group("/collections")
 	{
 		collections.POST("", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Create)
 		collections.GET("", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.List)
@@ -142,7 +143,7 @@ func SetupRouter(
 		collections.POST("/:id/actions", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.AddAction)
 	}
 
-	delinquency := v1.Group("/delinquency")
+	delinquency := secured.Group("/delinquency")
 	{
 		delinquency.GET("/dashboard", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetDashboard)
 		delinquency.GET("/aging", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetAgingReport)
@@ -150,14 +151,14 @@ func SetupRouter(
 		delinquency.POST("/process", auth.RequirePermission(permissionProvider, "charges:write"), delinquencyHandler.ProcessManual)
 	}
 
-	payments := v1.Group("/payments")
+	payments := secured.Group("/payments")
 	{
 		payments.POST("", auth.RequirePermission(permissionProvider, "finance:write"), paymentHandler.CreatePayment)
 		payments.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), paymentHandler.GetPaymentStatus)
 		payments.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), paymentHandler.CancelPayment)
 	}
 
-	fiscal := v1.Group("/fiscal")
+	fiscal := secured.Group("/fiscal")
 	{
 		fiscal.GET("/calendar", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetCalendar)
 		fiscal.GET("/dimob/:year", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetDimobStatus)
