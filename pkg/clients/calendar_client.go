@@ -42,6 +42,7 @@ type CreateAppointmentRequest struct {
 	Type        string `json:"type"`
 	Priority    string `json:"priority"`
 	Client      string `json:"client"`
+	CustomerAccountID string `json:"customer_account_id,omitempty"`
 	DealID      string `json:"deal_id"`
 	PropertyID  string `json:"property_id"`
 	Agent       string `json:"agent"`

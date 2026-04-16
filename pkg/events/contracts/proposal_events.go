@@ -1,0 +1,51 @@
+package contracts
+
+import "github.com/google/uuid"
+
+type ProposalSentEventPayload struct {
+	DealID             string   `json:"deal_id"`
+	TenantID           string   `json:"tenant_id"`
+	ProposalID         string   `json:"proposal_id"`
+	Value              float64  `json:"value"`
+	CustomerAccountIDs []string `json:"customer_account_ids"`
+}
+
+type ProposalSentEvent struct {
+	EventIDVal string                 `json:"event_id"`
+	Data       ProposalSentEventPayload `json:"payload"`
+}
+
+func (e ProposalSentEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e ProposalSentEvent) Name() string { return "proposal.sent" }
+
+func (e ProposalSentEvent) Payload() interface{} { return e.Data }
+
+type ProposalRespondedEventPayload struct {
+	DealID            string `json:"deal_id"`
+	TenantID          string `json:"tenant_id"`
+	ProposalID        string `json:"proposal_id"`
+	Action            string `json:"action"`
+	CustomerAccountID string `json:"customer_account_id"`
+}
+
+type ProposalRespondedEvent struct {
+	EventIDVal string                      `json:"event_id"`
+	Data       ProposalRespondedEventPayload `json:"payload"`
+}
+
+func (e ProposalRespondedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e ProposalRespondedEvent) Name() string { return "proposal.responded" }
+
+func (e ProposalRespondedEvent) Payload() interface{} { return e.Data }

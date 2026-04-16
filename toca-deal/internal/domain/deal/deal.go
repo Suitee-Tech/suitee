@@ -111,6 +111,7 @@ const (
 type Proposal struct {
 	ID            string         `json:"id" bson:"_id"`
 	Value         float64        `json:"value" bson:"value"`
+	CounterValue  *float64       `json:"counter_value,omitempty" bson:"counter_value,omitempty"`
 	PaymentMethod string         `json:"payment_method" bson:"payment_method"`
 	Installments  int            `json:"installments,omitempty" bson:"installments,omitempty"`
 	DownPayment   float64        `json:"down_payment,omitempty" bson:"down_payment,omitempty"`

@@ -1050,6 +1050,7 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 
 type RejectProposalRequest struct {
 	Reason string `json:"reason"`
+	CounterValue *float64 `json:"counter_value,omitempty"`
 }
 
 func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
@@ -1089,7 +1090,7 @@ func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.RejectMyDealProposal(c.Request.Context(), accountID, email, id, proposalID, req.Reason)
+	d, err := h.service.RejectMyDealProposal(c.Request.Context(), accountID, email, id, proposalID, req.Reason, req.CounterValue)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -1581,6 +1582,88 @@ func (h *DealHandler) CreateMyDealMaintenanceTicket(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Maintenance ticket created successfully", ticket)
+}
+
+func (h *DealHandler) GetMyDealTickets(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	tickets, err := h.service.GetMyDealTickets(c.Request.Context(), accountID, email, id)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Tickets retrieved successfully", tickets)
+}
+
+func (h *DealHandler) CreateMyDealTicket(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	name, _ := context.GetUserName(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req portal.CreateTicketRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, "invalid request body")
+		return
+	}
+
+	t, err := h.service.CreateMyDealTicket(c.Request.Context(), accountID, email, name, id, req)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Ticket created successfully", t)
+}
+
+func (h *DealHandler) GetMyTicket(c *gin.Context) {
+	ticketID := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	t, err := h.service.GetMyTicket(c.Request.Context(), accountID, email, ticketID)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+	response.Success(c, "Ticket retrieved successfully", t)
+}
+
+func (h *DealHandler) AddMyTicketComment(c *gin.Context) {
+	ticketID := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	name, _ := context.GetUserName(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req portal.AddTicketCommentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, "invalid request body")
+		return
+	}
+
+	comment, err := h.service.AddMyTicketComment(c.Request.Context(), accountID, email, name, ticketID, req)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Comment added successfully", comment)
 }
 
 func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
