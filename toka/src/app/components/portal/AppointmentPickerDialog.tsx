@@ -1,92 +1,138 @@
-import { useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "../ui/dialog";
+import { useMemo } from "react";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { format } from "date-fns";
+
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Calendar } from "../ui/calendar";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 
-interface AppointmentPickerDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSubmit: (data: { date: Date; startTime: string; endTime: string; note?: string }) => void;
-  propertyLabel?: string;
-}
+export type AppointmentPickerValues = {
+  date: Date;
+  startTime: string;
+  endTime: string;
+  note?: string;
+};
+
+const timeToMinutes = (value: string) => {
+  const [h, m] = value.split(":").map((v) => Number(v));
+  return h * 60 + m;
+};
+
+const schema = z
+  .object({
+    date: z.date({ message: "Selecione uma data" }),
+    startTime: z.string().min(1, "Informe o horário de início"),
+    endTime: z.string().min(1, "Informe o horário de término"),
+    note: z.string().optional(),
+  })
+  .refine((v) => timeToMinutes(v.endTime) > timeToMinutes(v.startTime), {
+    message: "O término precisa ser após o início",
+    path: ["endTime"],
+  });
 
 export function AppointmentPickerDialog({
   open,
   onOpenChange,
   onSubmit,
   propertyLabel,
-}: AppointmentPickerDialogProps) {
-  const [date, setDate] = useState<Date | undefined>(new Date());
-  const [startTime, setStartTime] = useState("10:00");
-  const [endTime, setEndTime] = useState("11:00");
-  const [note, setNote] = useState("");
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (values: AppointmentPickerValues) => void | Promise<void>;
+  propertyLabel?: string;
+}) {
+  const defaultValues = useMemo(
+    () => ({
+      date: new Date(),
+      startTime: "10:00",
+      endTime: "10:30",
+      note: "",
+    }),
+    []
+  );
 
-  const handleSubmit = () => {
-    if (!date) return;
-    onSubmit({ date, startTime, endTime, note });
+  const {
+    handleSubmit,
+    formState: { errors, isSubmitting },
+    setValue,
+    watch,
+    register,
+  } = useForm<AppointmentPickerValues>({
+    resolver: zodResolver(schema),
+    defaultValues,
+  });
+
+  const date = watch("date");
+
+  const submit = async (values: AppointmentPickerValues) => {
+    await onSubmit(values);
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>Agendar Visita</DialogTitle>
-          {propertyLabel && <DialogDescription>{propertyLabel}</DialogDescription>}
+          <DialogTitle>Agendar visita</DialogTitle>
         </DialogHeader>
-        
+
+        {propertyLabel && (
+          <div className="text-sm text-slate-500">
+            {propertyLabel}
+          </div>
+        )}
+
         <div className="grid gap-4 py-4">
-          <div className="flex justify-center">
-            <Calendar
-              mode="single"
-              selected={date}
-              onSelect={setDate}
-              className="rounded-md border"
-              disabled={(d) => d < new Date(new Date().setHours(0, 0, 0, 0))}
-            />
-          </div>
-          
-          <div className="grid grid-cols-2 gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="startTime">Início</Label>
-              <Input
-                id="startTime"
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="endTime">Fim</Label>
-              <Input
-                id="endTime"
-                type="time"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-              />
-            </div>
-          </div>
-          
           <div className="grid gap-2">
-            <Label htmlFor="note">Observação (opcional)</Label>
-            <Textarea
-              id="note"
-              placeholder="Ex: Levarei meu arquiteto..."
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
+            <div className="text-xs font-bold text-slate-700">Data</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-2">
+              <Calendar
+                mode="single"
+                selected={date}
+                onSelect={(d) => {
+                  if (!d) return;
+                  setValue("date", d, { shouldValidate: true });
+                }}
+                disabled={(d) => d < new Date(new Date().setHours(0, 0, 0, 0))}
+                initialFocus
+              />
+            </div>
+            {errors.date?.message && <div className="text-xs text-red-600">{errors.date.message}</div>}
+            <div className="text-[11px] text-slate-500">
+              Selecionado: {date ? format(date, "dd/MM/yyyy") : "-"}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-2">
+              <div className="text-xs font-bold text-slate-700">Início</div>
+              <Input type="time" {...register("startTime")} />
+              {errors.startTime?.message && <div className="text-xs text-red-600">{errors.startTime.message}</div>}
+            </div>
+
+            <div className="grid gap-2">
+              <div className="text-xs font-bold text-slate-700">Término</div>
+              <Input type="time" {...register("endTime")} />
+              {errors.endTime?.message && <div className="text-xs text-red-600">{errors.endTime.message}</div>}
+            </div>
+          </div>
+
+          <div className="grid gap-2">
+            <div className="text-xs font-bold text-slate-700">Observações (opcional)</div>
+            <Textarea placeholder="Alguma observação para a visita..." {...register("note")} />
           </div>
         </div>
-        
+
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
             Cancelar
           </Button>
-          <Button onClick={handleSubmit} disabled={!date || !startTime || !endTime}>
-            Confirmar
+          <Button type="button" onClick={handleSubmit(submit)} disabled={isSubmitting}>
+            {isSubmitting ? "Salvando..." : "Agendar"}
           </Button>
         </DialogFooter>
       </DialogContent>

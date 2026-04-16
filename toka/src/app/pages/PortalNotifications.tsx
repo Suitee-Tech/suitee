@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Check, Bell } from "lucide-react";
-import { portalNotificationService, PortalNotification } from "../services/portal-notification.service";
+import { Link } from "react-router";
+import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../services/portal-notification.service";
 import { Skeleton } from "../components/ui/skeleton";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
@@ -154,12 +155,25 @@ function NotificationList({ notifications, onMarkAsRead }: { notifications: Port
         >
           <div className="flex gap-3">
             <div className="flex-1 min-w-0">
-              <p className={`text-[15px] ${!n.is_read ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
-                {n.title}
-              </p>
-              <p className="text-[13px] text-slate-500 mt-1">
-                {n.message}
-              </p>
+              {(() => {
+                const to = getPortalNotificationLink(n);
+                const content = (
+                  <>
+                    <p className={`text-[15px] ${!n.is_read ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
+                      {n.title}
+                    </p>
+                    <p className="text-[13px] text-slate-500 mt-1">
+                      {n.message}
+                    </p>
+                  </>
+                );
+                if (!to) return content;
+                return (
+                  <Link to={`${to.pathname}${to.search || ""}`} onClick={(e) => onMarkAsRead(n.id, e as any)} className="block">
+                    {content}
+                  </Link>
+                );
+              })()}
               <div className="flex items-center justify-between mt-3">
                 <span className="text-xs font-medium text-slate-400">
                   {formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale: ptBR })}

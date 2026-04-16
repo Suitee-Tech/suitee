@@ -72,7 +72,10 @@ export function usePortalWebSocket() {
   const onNotification = useCallback((callback: (notification: any) => void) => {
     const handler = (msg: WSMessage) => {
       if (msg.type === "notification" || msg.type === "inapp_notification") {
-        callback(msg.payload);
+        const payload = msg.payload && typeof msg.payload === "object"
+          ? { ...msg.payload, message: (msg.payload as any).message ?? (msg.payload as any).content ?? "" }
+          : msg.payload;
+        callback(payload);
       }
     };
     messageHandlers.current.add(handler);

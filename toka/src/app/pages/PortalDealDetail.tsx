@@ -5,6 +5,7 @@ import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/
 import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { format as formatDateFns } from "date-fns";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { toGatewayUrl } from "../services/api";
 import { getPortalAccessToken } from "../services/portal-api";
@@ -124,16 +125,27 @@ export function PortalDealDetail() {
   const [rejectReason, setRejectReason] = useState("");
   const [rejectCounterValue, setRejectCounterValue] = useState("");
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const [isSubmittingProposal, setIsSubmittingProposal] = useState(false);
 
   const handleAcceptProposal = async (proposalId: string) => {
     if (!id) return;
     try {
+      setIsSubmittingProposal(true);
       await portalService.acceptProposal(id, proposalId);
       toast.success("Proposta aceita! A imobiliária será notificada.");
+      setDeal((prev) => {
+        if (!prev?.proposals) return prev;
+        return {
+          ...prev,
+          proposals: prev.proposals.map((p) => (p.id === proposalId ? { ...p, status: "ACCEPTED" } : p)),
+        } as DealDTO;
+      });
       const d = await portalService.getDealById(id);
       setDeal(d as DealDTO);
     } catch {
       toast.error("Erro ao aceitar proposta.");
+    } finally {
+      setIsSubmittingProposal(false);
     }
   };
 
@@ -166,20 +178,30 @@ export function PortalDealDetail() {
       counterValue = n;
     }
     try {
+      setIsSubmittingProposal(true);
       await portalService.rejectProposal(id, selectedProposalId, rejectReason, counterValue);
       toast.success("Contraproposta enviada com sucesso.");
+      setDeal((prev) => {
+        if (!prev?.proposals) return prev;
+        return {
+          ...prev,
+          proposals: prev.proposals.map((p) => (p.id === selectedProposalId ? { ...p, status: "COUNTER_OFFER", notes: rejectReason, value: counterValue ?? p.value } : p)),
+        } as DealDTO;
+      });
       const d = await portalService.getDealById(id);
       setDeal(d as DealDTO);
       setRejectModalOpen(false);
     } catch {
       toast.error("Erro ao recusar proposta.");
+    } finally {
+      setIsSubmittingProposal(false);
     }
   };
 
   const handleScheduleSubmit = useCallback(async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
     if (!id) return;
     try {
-      const dateStr = data.date.toISOString().split("T")[0];
+      const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
       await portalService.createDealAppointment(id, {
         title: "Visita",
         type: "VISIT",
@@ -335,6 +357,7 @@ export function PortalDealDetail() {
                       onAcceptProposal={handleAcceptProposal}
                       onRejectProposal={handleRejectClick}
                       userEmail={user?.email}
+                      isSubmittingProposal={isSubmittingProposal}
                     />
                   )}
                 </div>
@@ -386,8 +409,8 @@ export function PortalDealDetail() {
             />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRejectModalOpen(false)}>Cancelar</Button>
-            <Button onClick={handleRejectConfirm}>Enviar</Button>
+            <Button variant="outline" onClick={() => setRejectModalOpen(false)} disabled={isSubmittingProposal}>Cancelar</Button>
+            <Button onClick={handleRejectConfirm} disabled={isSubmittingProposal}>{isSubmittingProposal ? "Enviando..." : "Enviar"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -409,6 +432,7 @@ function StageDetails({
   onAcceptProposal,
   onRejectProposal,
   userEmail,
+  isSubmittingProposal,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
@@ -419,6 +443,7 @@ function StageDetails({
   onAcceptProposal: (id: string) => void;
   onRejectProposal: (id: string) => void;
   userEmail?: string;
+  isSubmittingProposal: boolean;
 }) {
   if (stageKey === "NEGOTIATION") {
     return (
@@ -492,13 +517,15 @@ function StageDetails({
               <div className="flex gap-2">
                 <Button 
                   onClick={() => onAcceptProposal(latestProposal.id)}
+                  disabled={isSubmittingProposal}
                   className="flex-1 h-10 text-[13px] font-bold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors"
                 >
-                  Aceitar
+                  {isSubmittingProposal ? "Aguarde..." : "Aceitar"}
                 </Button>
                 <Button 
                   variant="outline"
                   onClick={() => onRejectProposal(latestProposal.id)}
+                  disabled={isSubmittingProposal}
                   className="flex-1 h-10 text-[13px] font-bold text-slate-700 rounded-lg border-slate-200 hover:bg-slate-50 transition-colors"
                 >
                   Contraproposta
