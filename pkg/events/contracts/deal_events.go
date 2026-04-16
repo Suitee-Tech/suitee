@@ -13,6 +13,8 @@ type ContractSignedEventPayload struct {
 	ContractID           string                `json:"contract_id"`
 	TenantID             string                `json:"tenant_id"`
 	SignedAt             string                `json:"signed_at"`
+	StartDate            string                `json:"start_date,omitempty"`
+	EndDate              string                `json:"end_date,omitempty"`
 	Value                float64               `json:"value"`
 	CommissionPct        float64               `json:"commission_pct"`
 	Type                 string                `json:"type"`

@@ -117,6 +117,10 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		event.Data.DealID = c.DealID
 		event.Data.TenantID = c.TenantID
 		event.Data.SignedAt = now.Format(time.RFC3339)
+		event.Data.StartDate = c.StartDate.Format(time.RFC3339)
+		if c.EndDate != nil {
+			event.Data.EndDate = c.EndDate.Format(time.RFC3339)
+		}
 		
 		if d != nil {
 			event.Data.Type = string(d.Type)

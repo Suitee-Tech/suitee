@@ -67,7 +67,7 @@ func TestChargeHandler_Create(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
-	svc := service.NewChargeService(repo, nil)
+	svc := service.NewChargeService(repo, nil, nil)
 	handler := NewChargeHandler(svc)
 
 	r := gin.Default()

@@ -51,9 +51,10 @@ import { ClientContextDrawer } from "./ClientContextDrawer";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { documentService, DocumentDTO } from "../services/document.service";
 import { contractService } from "../services/contract.service";
+import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
 import { templateService, ContractTemplate } from "../services/template.service";
-import { Contract, ContractStatus, CreateContractRequest } from "../types";
+import { Contract, ContractStatus, CreateContractRequest, FirstChargeType } from "../types";
 import { unwrapApiData, toGatewayUrl, getAccessToken } from "../services/api";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { toast } from "sonner";
@@ -80,6 +81,19 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [isInviting, setIsInviting] = useState(false);
   const [lastInviteAt, setLastInviteAt] = useState<number | null>(null);
   const { inviteClient } = useCRM();
+
+  const todayDate = new Date().toISOString().split('T')[0];
+  const defaultEndDate = (() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toISOString().split('T')[0];
+  })();
+
+  const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
+  const [rentalEndDate, setRentalEndDate] = useState<string>(defaultEndDate);
+  const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
+  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
+  const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
 
   const handleSendPortalInvite = async () => {
     if (!dealDetails?.customer_id) {
@@ -1096,11 +1110,22 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
         role: s.role,
       }));
 
+      const isRentalDeal = dealDetails.type !== 'SALE';
+      const startDateIso = isRentalDeal ? new Date(`${rentalStartDate}T00:00:00Z`).toISOString() : new Date().toISOString();
+      const endDateIso = isRentalDeal ? new Date(`${rentalEndDate}T00:00:00Z`).toISOString() : undefined;
+
+      if (isRentalDeal && (!rentalEndDate || isNaN(Date.parse(`${rentalEndDate}T00:00:00Z`)))) {
+        toast.error("Informe a data de término do contrato (locação).");
+        setGenerating(false);
+        return;
+      }
+
       const req: CreateContractRequest = {
         deal_id: dealDetails.id,
         content: finalContent, // Now passing Base64 DOCX
         signatories,
-        start_date: new Date().toISOString(),
+        start_date: startDateIso,
+        end_date: endDateIso,
         type: dealDetails.type === 'SALE' ? 'venda' : 'locacao',
         property_id: dealDetails.property_id,
         client: dealDetails.customer_id,
@@ -1110,6 +1135,24 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
       const created = await createContractFromDeal(dealDetails.id, req);
       if (created) {
+        if (isRentalDeal) {
+          try {
+            await rentalChargeConfigService.create({
+              contract_id: created.id,
+              tenant_party_id: dealDetails.customer_id,
+              owner_id: dealDetails.owner_id,
+              property_id: dealDetails.property_id,
+              start_date: startDateIso,
+              end_date: endDateIso || startDateIso,
+              first_charge_date: new Date(`${firstChargeDate}T00:00:00Z`).toISOString(),
+              first_charge_type: firstChargeType,
+              default_due_day: defaultDueDay,
+              monthly_amount: dealDetails.value || 0,
+            });
+          } catch (e: any) {
+            toast.error(e?.response?.data?.error || "Erro ao configurar cobrança da locação.");
+          }
+        }
         setContract(created);
         setShowPreview(false);
         toast.success("Contrato gerado com sucesso!");
@@ -1368,6 +1411,63 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                       hideToolbar={false}
                     />
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {dealDetails?.type !== 'SALE' && (
+            <div className="bg-card p-5 rounded-2xl border border-border shadow-sm mb-5">
+              <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-4">Configuração de Cobrança (Locação)</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-foreground mb-1.5">Início do contrato</label>
+                  <input
+                    type="date"
+                    value={rentalStartDate}
+                    onChange={(e) => setRentalStartDate(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground mb-1.5">Término do contrato</label>
+                  <input
+                    type="date"
+                    value={rentalEndDate}
+                    onChange={(e) => setRentalEndDate(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground mb-1.5">Tipo do 1º vencimento</label>
+                  <select
+                    value={firstChargeType}
+                    onChange={(e) => setFirstChargeType(e.target.value as FirstChargeType)}
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                  >
+                    <option value="same_month_pro_rata">Pró-rata no mês</option>
+                    <option value="next_month_accumulated">Acumulado no próximo mês</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground mb-1.5">Dia padrão de vencimento</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={defaultDueDay}
+                    onChange={(e) => setDefaultDueDay(parseInt(e.target.value || '0', 10) || 1)}
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-foreground mb-1.5">Data do 1º vencimento</label>
+                  <input
+                    type="date"
+                    value={firstChargeDate}
+                    onChange={(e) => setFirstChargeDate(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                  />
                 </div>
               </div>
             </div>

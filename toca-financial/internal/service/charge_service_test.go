@@ -63,7 +63,7 @@ func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID strin
 
 func TestChargeService_Create(t *testing.T) {
 	repo := &mockChargeRepo{}
-	svc := NewChargeService(repo, nil)
+	svc := NewChargeService(repo, nil, nil)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -90,7 +90,7 @@ func TestChargeService_Create(t *testing.T) {
 func TestChargeService_GetByID(t *testing.T) {
 	ch, _ := charge.New("c-1", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2024-01", 1000.0, time.Now())
 	repo := &mockChargeRepo{ch: ch}
-	svc := NewChargeService(repo, nil)
+	svc := NewChargeService(repo, nil, nil)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestChargeService_GetByID(t *testing.T) {
 func TestChargeService_Update(t *testing.T) {
 	ch, _ := charge.New("c-1", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2024-01", 1000.0, time.Now())
 	repo := &mockChargeRepo{ch: ch}
-	svc := NewChargeService(repo, nil)
+	svc := NewChargeService(repo, nil, nil)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {

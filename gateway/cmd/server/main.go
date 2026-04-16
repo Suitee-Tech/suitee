@@ -247,6 +247,8 @@ func main() {
 	r.Any("/api/v1/transactions/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/charges", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/charges/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/rental-charge-configs", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/rental-charge-configs/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/transfers", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/transfers/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/collections", reverseProxy(financialServiceURL))
