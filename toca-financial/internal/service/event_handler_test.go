@@ -49,6 +49,9 @@ func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context, tenantID string
 func (m *mockChargeRepo) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
+func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
+	return nil, nil
+}
 func (m *mockChargeRepo) UpdateStatus(ctx context.Context, id string, status charge.Status, paidAt *time.Time, paidAmount *float64, paymentMethod string) error {
 	return nil
 }

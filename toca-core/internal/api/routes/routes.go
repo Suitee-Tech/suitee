@@ -37,7 +37,7 @@ func SetupRouter(
 	// Authentication Middleware
 	// Applied globally but skips public endpoints via whitelist check inside the middleware
 	// Alternatively, we can apply it to specific groups. Here we apply globally for simplicity and security by default.
-	r.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
+	r.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}), pkgAuth.RejectFunctionalRole("cliente"))
 
 	// Dependencies
 	propertyHandler := handlers.NewPropertyHandler(propertyService)
