@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import portalApi, { getPortalAccessToken } from '../services/portal-api';
 import { usePortalWebSocket } from './usePortalWebSocket';
+import { unwrapPortalData } from '../services/portal-api';
 
 // simple JWT decode
 function parseJwt(token: string) {
@@ -38,11 +39,19 @@ export interface Message {
   sent_at: string;
 }
 
+export type MessageDeliveryStatus = 'sent' | 'sending' | 'failed';
+
+export type UIMessage = Message & {
+  _local_id?: string;
+  _status?: MessageDeliveryStatus;
+};
+
 export function usePortalChannels() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [messages, setMessages] = useState<UIMessage[]>([]);
+  const [isLoadingChannels, setIsLoadingChannels] = useState(false);
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const { onMessage } = usePortalWebSocket();
 
   const myAccountId = useMemo(() => {
@@ -54,26 +63,33 @@ export function usePortalChannels() {
 
   const loadChannels = useCallback(async () => {
     try {
-      setIsLoading(true);
+      setIsLoadingChannels(true);
       const res = await portalApi.get('/client-portal/channels');
-      const list = res.data?.data || [];
-      setChannels(list);
-      if (list.length > 0 && !activeChannel) {
-        setActiveChannel(list[0]);
+      const list = unwrapPortalData<Channel[]>(res) || [];
+      const normalized = Array.isArray(list) ? list : [];
+      setChannels(normalized);
+      if (normalized.length > 0 && !activeChannel) {
+        setActiveChannel(normalized[0]);
       }
     } catch (error) {
       console.error('Failed to load channels:', error);
     } finally {
-      setIsLoading(false);
+      setIsLoadingChannels(false);
     }
   }, [activeChannel]);
 
   const loadMessages = useCallback(async (channelId: string) => {
     try {
+      setIsLoadingMessages(true);
       const res = await portalApi.get(`/channels/${channelId}/messages`);
-      setMessages(res.data?.data || []);
+      const list = unwrapPortalData<Message[]>(res) || [];
+      const normalized = (Array.isArray(list) ? list : []).map((m) => ({ ...m, _status: 'sent' as const }));
+      setMessages(normalized);
     } catch (error) {
       console.error('Failed to load messages:', error);
+      setMessages([]);
+    } finally {
+      setIsLoadingMessages(false);
     }
   }, []);
 
@@ -94,7 +110,7 @@ export function usePortalChannels() {
         if (activeChannel && msg.channel_id === activeChannel.id) {
           setMessages((prev) => {
             if (prev.find((m) => m.id === msg.id)) return prev;
-            return [...prev, msg];
+            return [...prev, { ...msg, _status: 'sent' as const }];
           });
         }
       }
@@ -103,18 +119,51 @@ export function usePortalChannels() {
   }, [activeChannel, onMessage]);
 
   const sendMessage = async (channelId: string, content: string) => {
+    const localId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const optimistic: UIMessage = {
+      id: localId,
+      _local_id: localId,
+      _status: 'sending',
+      channel_id: channelId,
+      sender_id: myAccountId || 'me',
+      sender_name: 'Você',
+      content,
+      sent_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimistic]);
     try {
       const res = await portalApi.post(`/channels/${channelId}/messages`, { content });
-      const newMsg = res.data?.data;
+      const newMsg = unwrapPortalData<Message>(res);
       if (newMsg) {
-        setMessages((prev) => {
-          if (prev.find((m) => m.id === newMsg.id)) return prev;
-          return [...prev, newMsg];
-        });
+        setMessages((prev) =>
+          prev.map((m) => (m._local_id === localId ? { ...newMsg, _status: 'sent' as const } : m))
+        );
       }
       return newMsg;
     } catch (error) {
       console.error('Failed to send message:', error);
+      setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'failed' as const } : m)));
+      throw error;
+    }
+  };
+
+  const retryMessage = async (msg: UIMessage) => {
+    if (!activeChannel) return;
+    const localId = msg._local_id || msg.id;
+    setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'sending' as const } : m)));
+    try {
+      const res = await portalApi.post(`/channels/${activeChannel.id}/messages`, { content: msg.content });
+      const newMsg = unwrapPortalData<Message>(res);
+      if (newMsg) {
+        setMessages((prev) =>
+          prev.map((m) => (m._local_id === localId ? { ...newMsg, _status: 'sent' as const } : m))
+        );
+      } else {
+        setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'failed' as const } : m)));
+      }
+    } catch (error) {
+      console.error('Failed to retry message:', error);
+      setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'failed' as const } : m)));
       throw error;
     }
   };
@@ -124,8 +173,11 @@ export function usePortalChannels() {
     activeChannel,
     setActiveChannel,
     messages,
-    isLoading,
+    isLoading: isLoadingChannels || isLoadingMessages,
+    isLoadingChannels,
+    isLoadingMessages,
     sendMessage,
+    retryMessage,
     myAccountId,
     refreshChannels: loadChannels,
     refreshMessages: () => activeChannel && loadMessages(activeChannel.id)

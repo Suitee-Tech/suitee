@@ -18,19 +18,35 @@ export interface PortalNotificationListResponse {
 export const portalNotificationService = {
   getList: async (limit: number = 20, offset: number = 0): Promise<PortalNotificationListResponse> => {
     const response = await portalApi.get("/notifications/inapp", { params: { limit, offset } });
-    return response.data;
+    const data = response.data;
+    if (data && typeof data === "object" && "data" in data) {
+      const inner = (data as any).data;
+      return {
+        items: Array.isArray(inner) ? inner : Array.isArray(inner?.items) ? inner.items : [],
+        total: typeof (data as any)?.meta?.total === "number" ? (data as any).meta.total : typeof inner?.total === "number" ? inner.total : 0,
+      };
+    }
+    return {
+      items: Array.isArray((data as any)?.items) ? (data as any).items : [],
+      total: typeof (data as any)?.total === "number" ? (data as any).total : 0,
+    };
   },
 
   getUnreadCount: async (): Promise<number> => {
     const response = await portalApi.get("/notifications/inapp/unread-count");
-    return response.data.count;
+    const data = response.data;
+    if (data && typeof data === "object" && "data" in data) {
+      const inner = (data as any).data;
+      return typeof inner?.count === "number" ? inner.count : 0;
+    }
+    return typeof (data as any)?.count === "number" ? (data as any).count : 0;
   },
 
   markAsRead: async (id: string): Promise<void> => {
-    await portalApi.post(`/notifications/inapp/${id}/read`);
+    await portalApi.put(`/notifications/inapp/${id}/read`);
   },
 
   markAllAsRead: async (): Promise<void> => {
-    await portalApi.post("/notifications/inapp/read-all");
+    await portalApi.put("/notifications/inapp/read-all");
   }
 };
