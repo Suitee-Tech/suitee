@@ -18,7 +18,11 @@ export type AppointmentPickerValues = {
 };
 
 const timeToMinutes = (value: string) => {
-  const [h, m] = value.split(":").map((v) => Number(v));
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
   return h * 60 + m;
 };
 
@@ -29,7 +33,12 @@ const schema = z
     endTime: z.string().min(1, "Informe o horário de término"),
     note: z.string().optional(),
   })
-  .refine((v) => timeToMinutes(v.endTime) > timeToMinutes(v.startTime), {
+  .refine((v) => {
+    const start = timeToMinutes(v.startTime);
+    const end = timeToMinutes(v.endTime);
+    if (start == null || end == null) return true;
+    return end > start;
+  }, {
     message: "O término precisa ser após o início",
     path: ["endTime"],
   });
