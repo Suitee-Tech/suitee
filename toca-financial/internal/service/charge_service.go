@@ -8,15 +8,17 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
 type ChargeService struct {
-	repo       charge.RepositoryInterface
-	paymentSvc *PaymentService
+	repo            charge.RepositoryInterface
+	paymentSvc      *PaymentService
+	rentalConfigRepo rental_charge_config.Repository
 }
 
-func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentService) *ChargeService {
-	return &ChargeService{repo: repo, paymentSvc: paymentSvc}
+func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentService, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
+	return &ChargeService{repo: repo, paymentSvc: paymentSvc, rentalConfigRepo: rentalConfigRepo}
 }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
@@ -49,6 +51,38 @@ func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, o
 		return nil, err
 	}
 	return c, nil
+}
+
+func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charge) error {
+	for _, c := range charges {
+		if c == nil {
+			continue
+		}
+
+		if s.paymentSvc != nil && c.PaymentID == "" {
+			req := domain.CreatePaymentRequest{
+				Amount:      c.TotalAmount.Cents(),
+				Method:      domain.PaymentMethodPix,
+				Description: c.Description,
+				Customer: domain.PaymentCustomer{
+					Name:  c.TenantPartyID,
+					Email: "tenant@example.com",
+					TaxID: "00000000000",
+				},
+			}
+
+			pay, err := s.paymentSvc.CreatePayment(ctx, c.TenantID, req)
+			if err == nil && pay != nil {
+				c.PaymentID = pay.TransactionID
+				c.PaymentURL = pay.PaymentURL
+			}
+		}
+
+		if err := s.repo.Create(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
@@ -96,6 +130,19 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 	if err := s.repo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+
+	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
+		cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
+		if err == nil && cfg != nil && !cfg.FirstChargePaid {
+			ay, am, ad := c.DueDate.Date()
+			by, bm, bd := cfg.FirstChargeDate.Date()
+			if ay == by && am == bm && ad == bd {
+				cfg.FirstChargePaid = true
+				_ = s.rentalConfigRepo.Update(ctx, cfg)
+			}
+		}
+	}
+
 	return c, nil
 }
 

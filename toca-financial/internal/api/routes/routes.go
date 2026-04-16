@@ -61,7 +61,11 @@ func SetupRouter(
 	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
 	chargeRepo := mongodb.NewChargeRepository(db.DB)
-	chargeService := service.NewChargeService(chargeRepo, paymentService)
+	rentalConfigRepo := mongodb.NewRentalChargeConfigRepository(db.DB)
+	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService)
+	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
+
+	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 	chargeHandler := handlers.NewChargeHandler(chargeService)
 
 	transferRepo := mongodb.NewTransferRepository(db.DB)
@@ -123,6 +127,14 @@ func SetupRouter(
 		charges.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetByID)
 		charges.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Update)
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
+	}
+
+	rentalChargeConfigs := secured.Group("/rental-charge-configs")
+	{
+		rentalChargeConfigs.POST("", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Create)
+		rentalChargeConfigs.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), rentalConfigHandler.GetByID)
+		rentalChargeConfigs.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Update)
+		rentalChargeConfigs.POST("/:id/generate-charges", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.GenerateCharges)
 	}
 
 	transfers := secured.Group("/transfers")
