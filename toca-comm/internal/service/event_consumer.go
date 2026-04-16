@@ -53,6 +53,109 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// deal.status_changed -> Notify clients
+	err = c.eventBus.SubscribeWithQueue("comm_deal_status_changed", "deal.status_changed", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID             string   `json:"deal_id"`
+			TenantID           string   `json:"tenant_id"`
+			OldStatus          string   `json:"old_status"`
+			NewStatus          string   `json:"new_status"`
+			CustomerAccountIDs []string `json:"customer_account_ids"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		if len(payload.CustomerAccountIDs) == 0 {
+			return nil
+		}
+
+		for _, accountID := range payload.CustomerAccountIDs {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
+			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_status_changed", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// proposal.sent -> Notify clients
+	err = c.eventBus.SubscribeWithQueue("comm_proposal_sent", "proposal.sent", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID             string   `json:"deal_id"`
+			TenantID           string   `json:"tenant_id"`
+			ProposalID         string   `json:"proposal_id"`
+			Value              float64  `json:"value"`
+			CustomerAccountIDs []string `json:"customer_account_ids"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		for _, accountID := range payload.CustomerAccountIDs {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
+			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Nova Proposta", fmt.Sprintf("Nova proposta enviada no valor de R$ %.2f", payload.Value), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "proposal_update", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// proposal.responded -> Notify operators
+	err = c.eventBus.SubscribeWithQueue("comm_proposal_responded", "proposal.responded", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			ProposalID        string `json:"proposal_id"`
+			Action            string `json:"action"`
+			CustomerAccountID string `json:"customer_account_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		recipients := []string{}
+		seen := map[string]bool{}
+		for _, ch := range channels {
+			if ch.Type != message.ChannelTypeDeal {
+				continue
+			}
+			for _, p := range ch.Participants {
+				if p == payload.CustomerAccountID || p == "" {
+					continue
+				}
+				if seen[p] {
+					continue
+				}
+				seen[p] = true
+				recipients = append(recipients, p)
+			}
+		}
+
+		for _, userID := range recipients {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
+			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", fmt.Sprintf("Cliente respondeu: %s", payload.Action), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "proposal_update", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// client.ticket.created -> Notify
 	err = c.eventBus.SubscribeWithQueue("comm_ticket_created", "client.ticket.created", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
@@ -83,6 +186,120 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// ticket.created -> Notify operators
+	err = c.eventBus.SubscribeWithQueue("comm_ticket_created_v2", "ticket.created", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TicketID          string `json:"ticket_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			CustomerAccountID string `json:"customer_account_id"`
+			Type              string `json:"type"`
+			Category          string `json:"category"`
+			Subject           string `json:"subject"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		for _, ch := range channels {
+			if ch.Type != message.ChannelTypeDeal {
+				continue
+			}
+			for _, p := range ch.Participants {
+				if p == payload.CustomerAccountID {
+					continue
+				}
+				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID}
+				_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s: %s", payload.Category, payload.Subject), "/chamados", data)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// ticket.status_changed -> Notify both sides
+	err = c.eventBus.SubscribeWithQueue("comm_ticket_status_changed", "ticket.status_changed", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TicketID          string `json:"ticket_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			OldStatus         string `json:"old_status"`
+			NewStatus         string `json:"new_status"`
+			CustomerAccountID string `json:"customer_account_id"`
+			AssignedToID      string `json:"assigned_to_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		recipients := []string{}
+		seen := map[string]bool{}
+		for _, id := range []string{payload.CustomerAccountID, payload.AssignedToID} {
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			recipients = append(recipients, id)
+		}
+		for _, userID := range recipients {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "ticket_id": payload.TicketID, "deal_id": payload.DealID}
+			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização de Chamado", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/chamados", data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "ticket_update", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// ticket.comment_added -> Notify other party
+	err = c.eventBus.SubscribeWithQueue("comm_ticket_comment_added", "ticket.comment_added", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TicketID          string `json:"ticket_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			CommentID         string `json:"comment_id"`
+			AuthorID          string `json:"author_id"`
+			AuthorType        string `json:"author_type"`
+			CustomerAccountID string `json:"customer_account_id"`
+			AssignedToID      string `json:"assigned_to_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		recipients := []string{}
+		if payload.AuthorType == "operator" {
+			if payload.CustomerAccountID != "" {
+				recipients = append(recipients, payload.CustomerAccountID)
+			}
+		} else {
+			if payload.AssignedToID != "" {
+				recipients = append(recipients, payload.AssignedToID)
+			}
+		}
+
+		for _, userID := range recipients {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "ticket_id": payload.TicketID, "deal_id": payload.DealID, "comment_id": payload.CommentID}
+			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Novo Comentário", "Novo comentário em um chamado", "/chamados", data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "ticket_comment", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// client.appointment.requested -> Notify
 	err = c.eventBus.SubscribeWithQueue("comm_appointment_requested", "client.appointment.requested", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
@@ -107,6 +324,88 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			}
 		}
 
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// appointment.updated -> Notify client
+	err = c.eventBus.SubscribeWithQueue("comm_appointment_updated", "appointment.updated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			AppointmentID     string `json:"appointment_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			Status            string `json:"status"`
+			Date              string `json:"date"`
+			CustomerAccountID string `json:"customer_account_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.CustomerAccountID == "" {
+			return nil
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
+		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s", payload.Status), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// appointment.cancelled -> Notify client
+	err = c.eventBus.SubscribeWithQueue("comm_appointment_cancelled", "appointment.cancelled", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			AppointmentID     string `json:"appointment_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			Reason            string `json:"reason"`
+			CustomerAccountID string `json:"customer_account_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.CustomerAccountID == "" {
+			return nil
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
+		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// lead.status_changed -> Notify client portal
+	err = c.eventBus.SubscribeWithQueue("comm_lead_status_changed", "lead.status_changed", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID            string `json:"lead_id"`
+			TenantID          string `json:"tenant_id"`
+			CustomerAccountID string `json:"customer_account_id"`
+			OldStatus         string `json:"old_status"`
+			NewStatus         string `json:"new_status"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.CustomerAccountID == "" {
+			return nil
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID}
+		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Interesse", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/portal/leads", data)
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "lead_status_changed", payload)
+		}
 		return nil
 	})
 	if err != nil {

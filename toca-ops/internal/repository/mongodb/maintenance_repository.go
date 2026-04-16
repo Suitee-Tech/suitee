@@ -76,7 +76,10 @@ func (r *maintenanceRepository) Delete(ctx context.Context, id string) error {
 }
 
 func (r *maintenanceRepository) List(ctx context.Context, tenantID string, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
-	filter := bson.M{"tenant_id": tenantID}
+	filter := bson.M{}
+	if tenantID != "" {
+		filter["tenant_id"] = tenantID
+	}
 	if status != "" {
 		filter["status"] = status
 	}
@@ -101,7 +104,10 @@ func (r *maintenanceRepository) List(ctx context.Context, tenantID string, statu
 }
 
 func (r *maintenanceRepository) ListByProperty(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
-	filter := bson.M{"tenant_id": tenantID, "property_id": propertyID}
+	filter := bson.M{"property_id": propertyID}
+	if tenantID != "" {
+		filter["tenant_id"] = tenantID
+	}
 
 	total, err := r.collection.CountDocuments(ctx, filter)
 	if err != nil {

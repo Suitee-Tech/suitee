@@ -34,6 +34,7 @@ type CreateAppointmentRequest struct {
 	Agent       string              `json:"agent" binding:"required"`
 	AgentID     string              `json:"agent_id,omitempty"`
 	DealID      string              `json:"deal_id,omitempty"`
+	CustomerAccountID string         `json:"customer_account_id,omitempty"`
 	Description string              `json:"description,omitempty"`
 }
 
@@ -78,6 +79,7 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 	appt.PropertyID = req.PropertyID
 	appt.AgentID = req.AgentID
 	appt.DealID = req.DealID
+	appt.CustomerAccountID = req.CustomerAccountID
 	appt.Description = req.Description
 
 	if err := h.service.Create(c.Request.Context(), appt); err != nil {
