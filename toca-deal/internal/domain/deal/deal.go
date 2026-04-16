@@ -75,6 +75,13 @@ type Deal struct {
 	DueDiligence *DueDiligence   `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
 	Signers      []Signer        `json:"signers,omitempty" bson:"signers,omitempty"`
 	Checklist    []ChecklistItem `json:"checklist,omitempty" bson:"checklist,omitempty"`
+	Favorites    []Favorite      `json:"favorites,omitempty" bson:"favorites,omitempty"`
+}
+
+type Favorite struct {
+	PropertyID string    `json:"property_id" bson:"property_id"`
+	AccountID  string    `json:"account_id" bson:"account_id"`
+	CreatedAt  time.Time `json:"created_at" bson:"created_at"`
 }
 
 type DocumentType string

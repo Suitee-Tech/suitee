@@ -273,6 +273,85 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 	return s.financialClient.ListChargesByCustomer(ctx, foundDeal.ID, accountID, role)
 }
 
+func (s *DealService) ListMyDealFavorites(ctx context.Context, accountID, email, dealID string) ([]string, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+	for _, f := range d.Favorites {
+		if f.AccountID == accountID {
+			out = append(out, f.PropertyID)
+		}
+	}
+	return out, nil
+}
+
+func (s *DealService) AddMyDealFavorite(ctx context.Context, accountID, email, dealID, propertyID string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(propertyID) == "" {
+		return nil, errors.New("property_id is required")
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, f := range d.Favorites {
+		if f.AccountID == accountID && f.PropertyID == propertyID {
+			return d, nil
+		}
+	}
+
+	d.Favorites = append(d.Favorites, deal.Favorite{
+		PropertyID: propertyID,
+		AccountID:  accountID,
+		CreatedAt:  time.Now(),
+	})
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) RemoveMyDealFavorite(ctx context.Context, accountID, email, dealID, propertyID string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(propertyID) == "" {
+		return nil, errors.New("property_id is required")
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var filtered []deal.Favorite
+	for _, f := range d.Favorites {
+		if f.AccountID == accountID && f.PropertyID == propertyID {
+			continue
+		}
+		filtered = append(filtered, f)
+	}
+	d.Favorites = filtered
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, email, dealID string, params mongodb.SearchParams) ([]*portal.PropertySummary, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
