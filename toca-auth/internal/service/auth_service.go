@@ -286,6 +286,9 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 	}
 
 	token, err := jwt.ParseWithClaims(refreshTokenStr, &auth.Claims{}, func(token *jwt.Token) (interface{}, error) {
+		if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
 		return []byte(s.config.JWT.Secret), nil
 	})
 	if err != nil {

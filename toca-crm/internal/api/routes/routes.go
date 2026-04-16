@@ -61,7 +61,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Apply Auth Middleware
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
 
 	leads := v1.Group("/leads")
 	{

@@ -80,6 +80,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 
 	// Client portal routes (authenticated via JWT)
 	clientPortal := v1.Group("/client-portal")
+	clientPortal.Use(auth.RequireFunctionalRole("cliente"))
 	{
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)
