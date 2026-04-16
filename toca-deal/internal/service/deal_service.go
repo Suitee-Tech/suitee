@@ -21,21 +21,21 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
-	
+
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type DealService struct {
-	repo           *mongodb.DealRepository
-	propertyRepo   *mongodb.PropertyRepository
-	leadRepo       *mongodb.LeadRepository
-	eventBus       events.EventBus
-	mongoClient    *mongo.Client
-	storage        storage.Service
+	repo            *mongodb.DealRepository
+	propertyRepo    *mongodb.PropertyRepository
+	leadRepo        *mongodb.LeadRepository
+	eventBus        events.EventBus
+	mongoClient     *mongo.Client
+	storage         storage.Service
 	financialClient *clients.FinancialClient
-	opsClient      *clients.OpsClient
-	calendarClient *clients.CalendarClient
-	commClient     *clients.CommClient
+	opsClient       *clients.OpsClient
+	calendarClient  *clients.CalendarClient
+	commClient      *clients.CommClient
 }
 
 func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus, mongoClient *mongo.Client, storageService storage.Service) *DealService {
@@ -113,13 +113,13 @@ func (s *DealService) Create(
 			}
 		}
 		evt := DealCreatedEvent{
-			DealID:     d.ID,
-			TenantID:   d.TenantID,
-			PropertyID: d.PropertyID,
-			Status:     d.Status,
+			DealID:            d.ID,
+			TenantID:          d.TenantID,
+			PropertyID:        d.PropertyID,
+			Status:            d.Status,
 			CustomerAccountID: customerAccountID,
 			BrokerID:          d.BrokerID,
-			Timestamp:  time.Now(),
+			Timestamp:         time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
 	}
@@ -368,16 +368,43 @@ func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, ema
 	return s.propertyRepo.Search(ctx, foundDeal.TenantID, foundDeal.Type, params)
 }
 
-func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID, email, dealID string) ([]*clients.MaintenanceTicket, error) {
+func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID, email, dealID string) ([]*portal.MaintenanceTicket, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.opsClient.ListMaintenanceTicketsByProperty(ctx, foundDeal.PropertyID)
+	tickets, err := s.opsClient.ListMaintenanceTicketsByProperty(ctx, foundDeal.PropertyID)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]*portal.MaintenanceTicket, 0, len(tickets))
+	for _, t := range tickets {
+		if t == nil {
+			continue
+		}
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &portal.MaintenanceTicket{
+			ID:            t.ID,
+			Type:          t.Type,
+			Category:      t.Category,
+			Status:        t.Status,
+			Priority:      t.Priority,
+			Description:   t.Description,
+			Attachments:   attachments,
+			PropertyTitle: t.PropertyTitle,
+			CreatedAt:     t.CreatedAt,
+			CompletedAt:   t.CompletedAt,
+		})
+	}
+	return out, nil
 }
 
-func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateMaintenanceTicketRequest) (*clients.MaintenanceTicket, error) {
+func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateMaintenanceTicketRequest) (*portal.MaintenanceTicket, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -397,6 +424,7 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 		Status:        "Em Análise",
 		Priority:      strings.TrimSpace(req.Priority),
 		Description:   strings.TrimSpace(req.Description),
+		Attachments:   req.Attachments,
 	}
 
 	if clientReq.Type == "" {
@@ -431,7 +459,58 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 		_ = s.eventBus.Publish(ctx, evt)
 	}
 
-	return ticket, nil
+	attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", ticket.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	return &portal.MaintenanceTicket{
+		ID:            ticket.ID,
+		Type:          ticket.Type,
+		Category:      ticket.Category,
+		Status:        ticket.Status,
+		Priority:      ticket.Priority,
+		Description:   ticket.Description,
+		Attachments:   attachments,
+		PropertyTitle: ticket.PropertyTitle,
+		CreatedAt:     ticket.CreatedAt,
+		CompletedAt:   ticket.CompletedAt,
+	}, nil
+}
+
+func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	if s.storage == nil {
+		return keys, nil
+	}
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		url, err := s.storage.GetPresignedURL(ctx, bucket, k, 15*time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, url)
+	}
+	return out, nil
+}
+
+func (s *DealService) presignTicketCommentAttachments(ctx context.Context, t *clients.Ticket) error {
+	if t == nil || len(t.Comments) == 0 {
+		return nil
+	}
+	for i := range t.Comments {
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.Comments[i].Attachments)
+		if err != nil {
+			return err
+		}
+		t.Comments[i].Attachments = attachments
+	}
+	return nil
 }
 
 func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, dealID string) ([]*clients.Ticket, error) {
@@ -448,6 +527,9 @@ func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, de
 	filtered := []*clients.Ticket{}
 	for _, t := range tickets {
 		if t != nil && t.DealID == foundDeal.ID {
+			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
+				return nil, err
+			}
 			filtered = append(filtered, t)
 		}
 	}
@@ -518,6 +600,9 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 			continue
 		}
 		if t != nil && t.RequesterAccountID == accountID {
+			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
+				return nil, err
+			}
 			return t, nil
 		}
 	}
@@ -534,13 +619,21 @@ func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, 
 	}
 
 	comment, err := s.opsClient.AddTicketComment(ctx, t.TenantID, t.ID, clients.AddTicketCommentRequest{
-		AuthorID:   accountID,
-		AuthorName: name,
-		AuthorType: "client",
-		Content:    strings.TrimSpace(req.Content),
+		AuthorID:    accountID,
+		AuthorName:  name,
+		AuthorType:  "client",
+		Content:     strings.TrimSpace(req.Content),
+		Attachments: req.Attachments,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if comment != nil {
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", comment.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		comment.Attachments = attachments
 	}
 	return comment, nil
 }
@@ -556,20 +649,20 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	}
 
 	clientReq := clients.CreateAppointmentRequest{
-		TenantID:    foundDeal.TenantID,
-		Title:       strings.TrimSpace(req.Title),
-		Date:        strings.TrimSpace(req.Date),
-		Time:        strings.TrimSpace(req.Time),
-		EndTime:     strings.TrimSpace(req.EndTime),
-		Type:        strings.TrimSpace(req.Type),
-		Priority:    "Media",
-		Client:      strings.TrimSpace(name),
+		TenantID:          foundDeal.TenantID,
+		Title:             strings.TrimSpace(req.Title),
+		Date:              strings.TrimSpace(req.Date),
+		Time:              strings.TrimSpace(req.Time),
+		EndTime:           strings.TrimSpace(req.EndTime),
+		Type:              strings.TrimSpace(req.Type),
+		Priority:          "Media",
+		Client:            strings.TrimSpace(name),
 		CustomerAccountID: accountID,
-		DealID:      foundDeal.ID,
-		PropertyID:  foundDeal.PropertyID,
-		Agent:       "Portal",
-		Status:      "Agendado",
-		Description: strings.TrimSpace(req.Description),
+		DealID:            foundDeal.ID,
+		PropertyID:        foundDeal.PropertyID,
+		Agent:             "Portal",
+		Status:            "Agendado",
+		Description:       strings.TrimSpace(req.Description),
 	}
 
 	if clientReq.Title == "" {
@@ -647,7 +740,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 			d.Checklist[i].Status = deal.ChecklistUploaded
 			d.Checklist[i].RejectionReason = ""
 			d.Checklist[i].UploadedAt = &now
-			
+
 			// Always set StorageKey when uploading
 			if finalStorageKey != "" {
 				d.Checklist[i].StorageKey = finalStorageKey
@@ -655,14 +748,14 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 				d.Checklist[i].ContentType = contentType
 				d.Checklist[i].FileSize = size
 				d.Checklist[i].UploadedBy = uploadedBy
-				
+
 				// Set FileURL dynamically (it might be empty on private S3)
-			// We'll expose it directly via gateway
-			d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
-		} else if fileURL != "" {
+				// We'll expose it directly via gateway
+				d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
+			} else if fileURL != "" {
 				d.Checklist[i].FileURL = fileURL
 			}
-			
+
 			found = true
 			break
 		}
@@ -699,6 +792,108 @@ type ChecklistItemUploadURL struct {
 	ContentType string    `json:"content_type"`
 	FileName    string    `json:"file_name"`
 	FileSize    int64     `json:"file_size"`
+}
+
+type AttachmentUploadURL struct {
+	UploadURL   string    `json:"upload_url"`
+	Bucket      string    `json:"bucket"`
+	StorageKey  string    `json:"storage_key"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	ContentType string    `json:"content_type"`
+	FileName    string    `json:"file_name"`
+	FileSize    int64     `json:"file_size"`
+}
+
+type AttachmentUploadComplete struct {
+	StorageKey string `json:"storage_key"`
+}
+
+func (s *DealService) GetMyDealMaintenanceAttachmentUploadURL(ctx context.Context, accountID, email, dealID, filename, contentType string, size int64) (*AttachmentUploadURL, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+	base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
+	if base == "" {
+		base = "attachment"
+	}
+
+	bucket := "toca-documents"
+	storageKey := fmt.Sprintf("%s/maintenance/%s/%s_%s%s", foundDeal.TenantID, foundDeal.ID, uuid.New().String()[:8], base, ext)
+
+	expiry := 15 * time.Minute
+	uploadURL, err := s.storage.GetPresignedPutURL(ctx, bucket, storageKey, expiry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &AttachmentUploadURL{
+		UploadURL:   uploadURL,
+		Bucket:      bucket,
+		StorageKey:  storageKey,
+		ExpiresAt:   time.Now().Add(expiry),
+		ContentType: contentType,
+		FileName:    filename,
+		FileSize:    size,
+	}, nil
+}
+
+func (s *DealService) CompleteMyDealMaintenanceAttachmentUpload(ctx context.Context, accountID, email, dealID, storageKey string) (*AttachmentUploadComplete, error) {
+	_, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	return &AttachmentUploadComplete{StorageKey: storageKey}, nil
+}
+
+func (s *DealService) GetMyTicketAttachmentUploadURL(ctx context.Context, accountID, email, ticketID, filename, contentType string, size int64) (*AttachmentUploadURL, error) {
+	t, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+	base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
+	if base == "" {
+		base = "attachment"
+	}
+
+	bucket := "toca-documents"
+	storageKey := fmt.Sprintf("%s/tickets/%s/%s_%s%s", t.TenantID, ticketID, uuid.New().String()[:8], base, ext)
+
+	expiry := 15 * time.Minute
+	uploadURL, err := s.storage.GetPresignedPutURL(ctx, bucket, storageKey, expiry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &AttachmentUploadURL{
+		UploadURL:   uploadURL,
+		Bucket:      bucket,
+		StorageKey:  storageKey,
+		ExpiresAt:   time.Now().Add(expiry),
+		ContentType: contentType,
+		FileName:    filename,
+		FileSize:    size,
+	}, nil
+}
+
+func (s *DealService) CompleteMyTicketAttachmentUpload(ctx context.Context, accountID, email, ticketID, storageKey string) (*AttachmentUploadComplete, error) {
+	_, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	return &AttachmentUploadComplete{StorageKey: storageKey}, nil
 }
 
 func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID, email, dealID, itemID, filename, contentType string, size int64) (*ChecklistItemUploadURL, error) {
@@ -866,7 +1061,7 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	d.AddHistory(d.Status, email, "Proposal accepted by client")
-	
+
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
@@ -921,7 +1116,7 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	d.AddHistory(d.Status, email, "Proposal rejected by client")
-	
+
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
@@ -976,13 +1171,13 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id string, sta
 			customerAccountIDs = append(customerAccountIDs, signer.AccountID)
 		}
 		evt := DealStatusChangedEvent{
-			DealID:     d.ID,
-			TenantID:   d.TenantID,
-			PropertyID: d.PropertyID,
-			OldStatus:  oldStatus,
-			NewStatus:  status,
+			DealID:             d.ID,
+			TenantID:           d.TenantID,
+			PropertyID:         d.PropertyID,
+			OldStatus:          oldStatus,
+			NewStatus:          status,
 			CustomerAccountIDs: customerAccountIDs,
-			Timestamp:  time.Now(),
+			Timestamp:          time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
 
@@ -1265,13 +1460,13 @@ func isValidTransition(current, next deal.Status) bool {
 // Events
 
 type DealCreatedEvent struct {
-	DealID             string      `json:"deal_id"`
-	TenantID           string      `json:"tenant_id"`
-	PropertyID         string      `json:"property_id"`
-	Status             deal.Status `json:"status"`
-	CustomerAccountID  string      `json:"customer_account_id"`
-	BrokerID           string      `json:"broker_id"`
-	Timestamp          time.Time   `json:"timestamp"`
+	DealID            string      `json:"deal_id"`
+	TenantID          string      `json:"tenant_id"`
+	PropertyID        string      `json:"property_id"`
+	Status            deal.Status `json:"status"`
+	CustomerAccountID string      `json:"customer_account_id"`
+	BrokerID          string      `json:"broker_id"`
+	Timestamp         time.Time   `json:"timestamp"`
 }
 
 func (e DealCreatedEvent) Name() string {
@@ -1358,9 +1553,9 @@ type ClientTicketCreatedEvent struct {
 	Timestamp         time.Time `json:"timestamp"`
 }
 
-func (e ClientTicketCreatedEvent) Name() string { return "client.ticket.created" }
+func (e ClientTicketCreatedEvent) Name() string         { return "client.ticket.created" }
 func (e ClientTicketCreatedEvent) Payload() interface{} { return e }
-func (e ClientTicketCreatedEvent) EventID() string { return "" }
+func (e ClientTicketCreatedEvent) EventID() string      { return "" }
 
 type ClientAppointmentRequestedEvent struct {
 	AppointmentID     string    `json:"appointment_id"`
@@ -1372,9 +1567,9 @@ type ClientAppointmentRequestedEvent struct {
 	Timestamp         time.Time `json:"timestamp"`
 }
 
-func (e ClientAppointmentRequestedEvent) Name() string { return "client.appointment.requested" }
+func (e ClientAppointmentRequestedEvent) Name() string         { return "client.appointment.requested" }
 func (e ClientAppointmentRequestedEvent) Payload() interface{} { return e }
-func (e ClientAppointmentRequestedEvent) EventID() string { return "" }
+func (e ClientAppointmentRequestedEvent) EventID() string      { return "" }
 
 type ClientDocumentUploadedEvent struct {
 	DealID            string    `json:"deal_id"`
@@ -1385,9 +1580,9 @@ type ClientDocumentUploadedEvent struct {
 	Timestamp         time.Time `json:"timestamp"`
 }
 
-func (e ClientDocumentUploadedEvent) Name() string { return "client.document.uploaded" }
+func (e ClientDocumentUploadedEvent) Name() string         { return "client.document.uploaded" }
 func (e ClientDocumentUploadedEvent) Payload() interface{} { return e }
-func (e ClientDocumentUploadedEvent) EventID() string { return "" }
+func (e ClientDocumentUploadedEvent) EventID() string      { return "" }
 
 // DeleteProposal removes a proposal from a deal
 func (s *DealService) DeleteProposal(ctx context.Context, tenantID, dealID, proposalID string) error {
@@ -1431,7 +1626,7 @@ type ClientInvitedEvent struct {
 func (e ClientInvitedEvent) EventID() string {
 	return fmt.Sprintf("%s-%s-%d", e.Name(), e.Email, time.Now().UnixNano())
 }
-func (e ClientInvitedEvent) Name() string      { return "auth.client.invited" }
+func (e ClientInvitedEvent) Name() string         { return "auth.client.invited" }
 func (e ClientInvitedEvent) Payload() interface{} { return e }
 
 func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, signerID string) error {
