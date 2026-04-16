@@ -94,6 +94,9 @@ func main() {
 		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "debtor_id", Value: 1}, {Key: "status", Value: 1}}},
 		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "deal_id", Value: 1}}},
 		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "owner_id", Value: 1}}},
+		{Collection: "rental_charge_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
+		{Collection: "rental_charge_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
+		{Collection: "rental_charge_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
 	}); err != nil {
 		logger.Error("Failed to ensure MongoDB indexes", "error", err)
 	}
@@ -107,7 +110,10 @@ func main() {
 	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
 
 	chargeRepo := mongodb.NewChargeRepository(db.DB)
-	chargeService := service.NewChargeService(chargeRepo, paymentService)
+	rentalConfigRepo := mongodb.NewRentalChargeConfigRepository(db.DB)
+	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService)
+
+	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 
 	transferRepo := mongodb.NewTransferRepository(db.DB)
 	transferService := service.NewTransferService(transferRepo)
@@ -134,7 +140,7 @@ func main() {
 				logger.Info("Subscribed to deal.converted")
 			}
 
-			contractSignedHandler := service.NewContractSignedEventHandler(db, chargeService, transferService, txService)
+			contractSignedHandler := service.NewContractSignedEventHandler(db, chargeService, transferService, txService, rentalConfigService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
