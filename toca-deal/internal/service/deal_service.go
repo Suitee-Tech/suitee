@@ -1224,6 +1224,10 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID string, 
 		return nil, err
 	}
 	d.AddProposal(value, paymentMethod, installments, downPayment, createdBy, notes)
+	if d.Status == deal.StatusNegotiation {
+		d.Status = deal.StatusProposal
+		d.AddHistory(deal.StatusProposal, createdBy, "Deal advanced to Proposal stage")
+	}
 	d.AddHistory(d.Status, createdBy, "Proposal added")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
