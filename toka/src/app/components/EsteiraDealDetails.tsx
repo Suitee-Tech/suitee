@@ -55,6 +55,7 @@ import { propertyService, PropertyDTO } from "../services/property.service";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { unwrapApiData, toGatewayUrl, getAccessToken } from "../services/api";
+import { useWsSubscription } from "../hooks/useWsSubscription";
 import { toast } from "sonner";
 import { fillDocxTemplate, base64ToFile } from "../utils/docx";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
@@ -254,9 +255,27 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
 
 function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDeal, dealDetails: DealDTO | null, onRefresh: () => void }) {
   const [isAdding, setIsAdding] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [newValue, setNewValue] = useState(contract.value);
   const [paymentMethod, setPaymentMethod] = useState('À Vista');
   const [notes, setNotes] = useState('');
+
+  const proposalStatusConfig = {
+    DRAFT: { label: 'Rascunho', className: 'bg-slate-100 text-slate-600' },
+    SENT: { label: 'Enviada', className: 'bg-blue-100 text-blue-700' },
+    ACCEPTED: { label: 'Aceita', className: 'bg-emerald-100 text-emerald-700' },
+    REJECTED: { label: 'Recusada', className: 'bg-red-100 text-red-700' },
+    COUNTER_OFFER: { label: 'Contraproposta', className: 'bg-amber-100 text-amber-700' },
+  } as const;
+
+  const formatCurrency = (value: number) =>
+    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+
+  useWsSubscription('proposal_update', (event) => {
+    if (event?.payload?.deal_id === contract.id) {
+      onRefresh();
+    }
+  });
 
   const handleAddProposal = async () => {
     try {
@@ -300,13 +319,30 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-xs text-muted-foreground">Valor Ofertado</p>
-                <p className="text-lg font-bold text-foreground">{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(latestProposal.value)}</p>
+                <p className="text-lg font-bold text-foreground">{formatCurrency(latestProposal.value)}</p>
+                <span
+                  className={clsx(
+                    "inline-flex mt-1 text-[10px] font-bold px-2 py-1 rounded-lg",
+                    proposalStatusConfig[latestProposal.status]?.className ?? "bg-slate-100 text-slate-600"
+                  )}
+                >
+                  {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
+                </span>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Forma de Pagamento</p>
                 <p className="text-sm font-medium text-foreground">{latestProposal.payment_method}</p>
                 {latestProposal.notes && <p className="text-xs text-muted-foreground mt-1 italic">"{latestProposal.notes}"</p>}
               </div>
+              {latestProposal.status === 'COUNTER_OFFER' && latestProposal.counter_value && (
+                <div className="col-span-2">
+                  <p className="text-xs text-muted-foreground">Contraproposta do cliente</p>
+                  <p className="text-lg font-bold text-amber-600">{formatCurrency(latestProposal.counter_value)}</p>
+                  {latestProposal.notes && (
+                    <p className="text-xs text-muted-foreground italic">"{latestProposal.notes}"</p>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-center py-4 text-muted-foreground text-sm">
@@ -321,7 +357,10 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
             >
               <Plus className="w-4 h-4" /> Nova Proposta
             </button>
-            <button className="flex-1 bg-card border border-border text-foreground text-sm font-bold py-2 rounded-lg hover:bg-muted transition-colors flex items-center justify-center gap-2">
+            <button
+              onClick={() => setShowHistory((v) => !v)}
+              className="flex-1 bg-card border border-border text-foreground text-sm font-bold py-2 rounded-lg hover:bg-muted transition-colors flex items-center justify-center gap-2"
+            >
               <History className="w-4 h-4" /> Histórico ({proposals.length})
             </button>
           </div>
@@ -379,32 +418,51 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
         </div>
       </div>
 
-      {/* Fluxo de Aprovação (Mock Visual for now as backend doesn't have detailed approval flow yet) */}
-      <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-        <h3 className="font-bold text-foreground mb-4">Fluxo de Aprovação</h3>
-        <div className="relative">
-          <div className="absolute left-6 top-4 bottom-4 w-0.5 bg-muted"></div>
-          <div className="space-y-4">
-            {/* Simple visualization of proposals */}
-            {proposals.map((p, i) => (
-              <div key={i} className="flex items-center gap-4 relative z-10">
-                <div className="w-12 h-12 rounded-full bg-primary-100 border-4 border-white shadow-sm flex items-center justify-center flex-shrink-0">
-                  <FileText className="w-6 h-6 text-primary-600" />
-                </div>
-                <div className="flex-1 bg-muted border border-border rounded-xl p-3">
-                  <div className="flex justify-between items-center">
-                    <p className="text-sm font-bold text-foreground">Proposta #{i + 1}</p>
-                    <span className="text-[10px] text-muted-foreground">{new Date(p.created_at).toLocaleDateString()}</span>
+      {showHistory && (
+        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+          <h3 className="font-bold text-foreground mb-4">Histórico de Propostas</h3>
+          <div className="relative">
+            <div className="absolute left-6 top-4 bottom-4 w-0.5 bg-muted"></div>
+            <div className="space-y-4">
+              {proposals.map((p, i) => (
+                <div key={p.id ?? i} className="flex items-center gap-4 relative z-10">
+                  <div className="w-12 h-12 rounded-full bg-primary-100 border-4 border-white shadow-sm flex items-center justify-center flex-shrink-0">
+                    <FileText className="w-6 h-6 text-primary-600" />
                   </div>
-                  <p className="text-xs text-muted-foreground">Valor: {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(p.value)} ({p.payment_method})</p>
-                  {p.notes && <p className="text-xs text-muted-foreground mt-1">"{p.notes}"</p>}
+                  <div className="flex-1 bg-muted border border-border rounded-xl p-3">
+                    <div className="flex justify-between items-center gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-sm font-bold text-foreground">Proposta #{i + 1}</p>
+                        <span
+                          className={clsx(
+                            "text-[10px] font-bold px-2 py-0.5 rounded-lg",
+                            proposalStatusConfig[p.status]?.className ?? "bg-slate-100 text-slate-600"
+                          )}
+                        >
+                          {proposalStatusConfig[p.status]?.label ?? p.status}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                        {new Date(p.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Valor: {formatCurrency(p.value)} ({p.payment_method})
+                    </p>
+                    {p.status === 'COUNTER_OFFER' && p.counter_value && (
+                      <p className="text-xs text-amber-700 font-bold mt-1">
+                        Contraproposta: {formatCurrency(p.counter_value)}
+                      </p>
+                    )}
+                    {p.notes && <p className="text-xs text-muted-foreground mt-1">"{p.notes}"</p>}
+                  </div>
                 </div>
-              </div>
-            ))}
-            {proposals.length === 0 && <p className="text-sm text-muted-foreground italic pl-14">Aguardando propostas...</p>}
+              ))}
+              {proposals.length === 0 && <p className="text-sm text-muted-foreground italic pl-14">Aguardando propostas...</p>}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -639,8 +697,10 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                             type="button"
                             onClick={(e) => {
                               e.preventDefault();
+                              const fileUrl = item.fileUrl;
+                              if (!fileUrl) return;
                               setViewer({
-                                url: `${toGatewayUrl(item.fileUrl)}${item.fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`,
+                                url: `${toGatewayUrl(fileUrl)}${fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`,
                                 title: item.name,
                               });
                             }}
