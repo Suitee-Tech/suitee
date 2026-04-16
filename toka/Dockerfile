@@ -11,8 +11,10 @@ RUN pnpm install --frozen-lockfile
 # Build-time env
 ARG VITE_API_URL=/api/v1
 ARG VITE_WS_URL
+ARG VITE_IMGPROXY_URL
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_WS_URL=$VITE_WS_URL
+ENV VITE_IMGPROXY_URL=$VITE_IMGPROXY_URL
 
 # Copy source files (exclude node_modules via .dockerignore)
 COPY src ./src

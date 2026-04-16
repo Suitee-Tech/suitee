@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
 import { toGatewayUrl } from "../services/api";
+import { getImgproxyUrl } from "../services/imgproxy";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -202,7 +203,13 @@ export function PortalBuscar() {
             <div key={prop.id} className="bg-white border border-slate-100 rounded-3xl shadow-sm overflow-hidden">
               <div className="relative h-40 bg-slate-200">
                 {prop.image_url ? (
-                  <img src={toGatewayUrl(prop.image_url)} alt={prop.title || "Imóvel"} className="w-full h-full object-cover" />
+                  <img
+                    src={getImgproxyUrl(toGatewayUrl(prop.image_url), { width: 600, height: 400 })}
+                    alt={prop.title || "Imóvel"}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                    decoding="async"
+                  />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
                 )}

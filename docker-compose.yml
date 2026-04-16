@@ -90,6 +90,37 @@ services:
     networks:
       - toca-network
 
+  imgproxy:
+    image: darthsim/imgproxy:latest
+    container_name: toca-imgproxy
+    ports:
+      - "8091:8080"
+    environment:
+      - IMGPROXY_BIND=:8080
+      - IMGPROXY_USE_S3=true
+      - IMGPROXY_S3_ENDPOINT=http://minio:9000
+      - IMGPROXY_S3_REGION=${S3_REGION:-us-east-1}
+      - IMGPROXY_S3_FORCE_PATH_STYLE=true
+      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:-minioadmin}
+      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:-minioadmin}
+      - IMGPROXY_ALLOWED_SOURCES=s3://
+      - IMGPROXY_CONCURRENCY=4
+      - IMGPROXY_MAX_SRC_RESOLUTION=25
+      - IMGPROXY_DOWNLOAD_TIMEOUT=10
+      - IMGPROXY_WRITE_TIMEOUT=20
+    mem_limit: 512m
+    depends_on:
+      - minio
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - toca-network
+
   prometheus:
     image: prom/prometheus:v2.55.0
     container_name: toca-prometheus
@@ -554,6 +585,7 @@ services:
       args:
         # Usar URL relativa evita CORS e funciona com proxy do Nginx
         - VITE_API_URL=/api/v1
+        - VITE_IMGPROXY_URL=${VITE_IMGPROXY_URL:-}
     container_name: toca-frontend
     ports:
       - "${FRONTEND_PORT:-3000}:80"

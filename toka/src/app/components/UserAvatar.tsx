@@ -2,6 +2,7 @@ import React from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { getInitials } from "../utils/initials";
 import { getMediaUrl } from "./Layout";
+import { getImgproxyUrl } from "../services/imgproxy";
 
 type Props = {
  name?: string | null;
@@ -12,7 +13,8 @@ type Props = {
 
 export function UserAvatar({ name, avatarUrl, className, fallbackClassName }: Props) {
  const initials = getInitials(name);
- const src = avatarUrl ? getMediaUrl(avatarUrl) : undefined;
+ const rawSrc = avatarUrl ? getMediaUrl(avatarUrl) : undefined;
+ const src = rawSrc ? getImgproxyUrl(rawSrc, { width: 64, height: 64 }) : undefined;
 
  return (
  <Avatar className={className}>
@@ -21,4 +23,3 @@ export function UserAvatar({ name, avatarUrl, className, fallbackClassName }: Pr
  </Avatar>
  );
 }
-
