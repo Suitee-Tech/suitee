@@ -5,10 +5,26 @@ export interface PortalNotification {
   type: string;
   title: string;
   message: string;
+  content?: string;
   link?: string;
   is_read: boolean;
   created_at: string;
 }
+
+export type PortalNotificationLink = {
+  pathname: string;
+  search?: string;
+};
+
+export const getPortalNotificationLink = (n: PortalNotification): PortalNotificationLink | null => {
+  const link = (n.link || "").trim();
+  if (!link) return null;
+  if (/^https?:\/\//i.test(link)) return null;
+  const normalized = link.startsWith("/") ? link : `/${link}`;
+  if (!normalized.startsWith("/portal/")) return null;
+  const [pathname, search] = normalized.split("?");
+  return { pathname, search: search ? `?${search}` : "" };
+};
 
 export interface PortalNotificationListResponse {
   items: PortalNotification[];
@@ -21,13 +37,20 @@ export const portalNotificationService = {
     const data = response.data;
     if (data && typeof data === "object" && "data" in data) {
       const inner = (data as any).data;
+      const itemsRaw = Array.isArray(inner) ? inner : Array.isArray(inner?.items) ? inner.items : [];
       return {
-        items: Array.isArray(inner) ? inner : Array.isArray(inner?.items) ? inner.items : [],
+        items: itemsRaw.map((n: any) => ({
+          ...n,
+          message: n?.message ?? n?.content ?? "",
+        })),
         total: typeof (data as any)?.meta?.total === "number" ? (data as any).meta.total : typeof inner?.total === "number" ? inner.total : 0,
       };
     }
     return {
-      items: Array.isArray((data as any)?.items) ? (data as any).items : [],
+      items: (Array.isArray((data as any)?.items) ? (data as any).items : []).map((n: any) => ({
+        ...n,
+        message: n?.message ?? n?.content ?? "",
+      })),
       total: typeof (data as any)?.total === "number" ? (data as any).total : 0,
     };
   },
