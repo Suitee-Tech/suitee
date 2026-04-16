@@ -6,7 +6,7 @@ import { ptBR } from "date-fns/locale";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
-import { portalNotificationService, PortalNotification } from "../../services/portal-notification.service";
+import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../../services/portal-notification.service";
 import { usePortalWebSocket } from "../../hooks/usePortalWebSocket";
 
 export function NotificationCenter() {
@@ -51,6 +51,18 @@ export function NotificationCenter() {
     }
   };
 
+  const handleOpenNotification = async (n: PortalNotification) => {
+    try {
+      if (!n.is_read) {
+        await portalNotificationService.markAsRead(n.id);
+        setNotifications(prev => prev.map(x => x.id === n.id ? { ...x, is_read: true } : x));
+        setUnreadCount(prev => Math.max(0, prev - 1));
+      }
+    } catch {
+    }
+    setIsOpen(false);
+  };
+
   const handleMarkAllAsRead = async () => {
     try {
       await portalNotificationService.markAllAsRead();
@@ -89,18 +101,28 @@ export function NotificationCenter() {
           ) : (
             <div className="divide-y divide-slate-100">
               {notifications.map((n) => (
-                <div 
-                  key={n.id} 
-                  className={`p-4 hover:bg-slate-50 transition-colors ${!n.is_read ? 'bg-slate-50/50' : ''}`}
-                >
+                <div key={n.id} className={`p-4 hover:bg-slate-50 transition-colors ${!n.is_read ? 'bg-slate-50/50' : ''}`}>
                   <div className="flex gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm ${!n.is_read ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>
-                        {n.title}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2">
-                        {n.message}
-                      </p>
+                      {(() => {
+                        const to = getPortalNotificationLink(n);
+                        const content = (
+                          <>
+                            <p className={`text-sm ${!n.is_read ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>
+                              {n.title}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                              {n.message}
+                            </p>
+                          </>
+                        );
+                        if (!to) return content;
+                        return (
+                          <Link to={`${to.pathname}${to.search || ""}`} onClick={() => handleOpenNotification(n)} className="block">
+                            {content}
+                          </Link>
+                        );
+                      })()}
                       <div className="flex items-center justify-between mt-2">
                         <span className="text-[10px] font-medium text-slate-400">
                           {formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale: ptBR })}

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { clsx } from "clsx";
 import { Heart, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
+import { format as formatDateFns } from "date-fns";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
 import { toGatewayUrl } from "../services/api";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
@@ -47,7 +48,7 @@ export function PortalBuscar() {
     if (!activeDeal?.id || !selectedPropertyId) return;
     try {
       setIsScheduling(true);
-      const dateStr = data.date.toISOString().split("T")[0];
+      const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
       
       await portalService.createDealAppointment(activeDeal.id, {
         date: dateStr,

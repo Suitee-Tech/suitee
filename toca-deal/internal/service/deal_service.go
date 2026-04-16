@@ -1176,6 +1176,7 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id string, sta
 			PropertyID:         d.PropertyID,
 			OldStatus:          oldStatus,
 			NewStatus:          status,
+			DealType:           string(d.Type),
 			CustomerAccountIDs: customerAccountIDs,
 			Timestamp:          time.Now(),
 		}
@@ -1499,6 +1500,7 @@ type DealStatusChangedEvent struct {
 	PropertyID         string      `json:"property_id"`
 	OldStatus          deal.Status `json:"old_status"`
 	NewStatus          deal.Status `json:"new_status"`
+	DealType           string      `json:"deal_type,omitempty"`
 	CustomerAccountIDs []string    `json:"customer_account_ids,omitempty"`
 	Timestamp          time.Time   `json:"timestamp"`
 }

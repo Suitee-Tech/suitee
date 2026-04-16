@@ -5,17 +5,21 @@ import (
 	"errors"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 )
 
 type InvoiceService struct {
-	repo invoice.Repository
+	repo     invoice.Repository
+	eventBus events.EventBus
 }
 
-func NewInvoiceService(repo invoice.Repository) *InvoiceService {
+func NewInvoiceService(repo invoice.Repository, eventBus events.EventBus) *InvoiceService {
 	return &InvoiceService{
-		repo: repo,
+		repo:     repo,
+		eventBus: eventBus,
 	}
 }
 
@@ -86,7 +90,23 @@ func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice
 	}
 
 	log.Info("invoice paid successfully")
-	// TODO: Publish invoice.paid event to trigger commission payment
+	if s.eventBus != nil {
+		paidAt := ""
+		if inv.PaidAt != nil {
+			paidAt = inv.PaidAt.UTC().Format(time.RFC3339)
+		}
+		_ = s.eventBus.Publish(ctx, contracts.InvoicePaidEvent{
+			Data: contracts.InvoicePaidEventPayload{
+				InvoiceID:   inv.ID,
+				TenantID:    inv.TenantID,
+				ReferenceID: inv.ReferenceID,
+				Type:        string(inv.Type),
+				Amount:      inv.Amount,
+				Currency:    inv.Currency,
+				PaidAt:      paidAt,
+			},
+		})
+	}
 
 	return inv, nil
 }
