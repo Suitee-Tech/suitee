@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { portalService } from "../services/portal.service";
 import type { DealDTO } from "../services/deal.service";
 import { usePortalAuth } from "./PortalAuthContext";
@@ -10,6 +10,10 @@ interface PortalDealsContextType {
   isLoading: boolean;
   setActiveDealId: (id: string) => void;
   refreshDeals: () => Promise<void>;
+  getDeal: (id: string) => DealDTO | null;
+  fetchDeal: (id: string, options?: { force?: boolean }) => Promise<DealDTO>;
+  invalidateDeal: (id: string) => Promise<DealDTO>;
+  updateDeal: (id: string, updater: (prev: DealDTO) => DealDTO) => void;
 }
 
 const PortalDealsContext = createContext<PortalDealsContextType | undefined>(undefined);
@@ -24,11 +28,24 @@ function pickDefaultDeal(deals: DealDTO[]): DealDTO | null {
 export function PortalDealsProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = usePortalAuth();
   const [deals, setDeals] = useState<DealDTO[]>([]);
+  const [dealCache, setDealCache] = useState<Record<string, DealDTO>>({});
+  const inFlightFetch = useRef<Record<string, Promise<DealDTO>>>({});
   const [activeDealId, setActiveDealIdState] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     return window.localStorage.getItem(STORAGE_KEY);
   });
   const [isLoading, setIsLoading] = useState(true);
+
+  const upsertDeal = useCallback((deal: DealDTO) => {
+    setDealCache((prev) => ({ ...prev, [deal.id]: deal }));
+    setDeals((prev) => {
+      const idx = prev.findIndex((d) => d.id === deal.id);
+      if (idx < 0) return [...prev, deal];
+      const next = prev.slice();
+      next[idx] = deal;
+      return next;
+    });
+  }, []);
 
   const refreshDeals = useCallback(async () => {
     setIsLoading(true);
@@ -36,6 +53,13 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
       const data = await portalService.getDeals();
       const list = Array.isArray(data) ? (data as DealDTO[]) : [];
       setDeals(list);
+      setDealCache((prev) => {
+        const next = { ...prev };
+        for (const d of list) {
+          next[d.id] = d;
+        }
+        return next;
+      });
 
       const current = activeDealId ? list.find((d) => d.id === activeDealId) : null;
       if (current) return;
@@ -58,12 +82,74 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
     refreshDeals().catch(() => {});
   }, [isAuthenticated, refreshDeals]);
 
+  useEffect(() => {
+    if (isAuthenticated) return;
+    setDeals([]);
+    setDealCache({});
+    inFlightFetch.current = {};
+    setActiveDealIdState(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+    setIsLoading(false);
+  }, [isAuthenticated]);
+
   const setActiveDealId = useCallback((id: string) => {
     setActiveDealIdState(id);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(STORAGE_KEY, id);
     }
   }, []);
+
+  const getDeal = useCallback(
+    (id: string) => {
+      if (!id) return null;
+      return dealCache[id] || deals.find((d) => d.id === id) || null;
+    },
+    [dealCache, deals]
+  );
+
+  const fetchDeal = useCallback(
+    async (id: string, options?: { force?: boolean }) => {
+      if (!id) throw new Error("missing deal id");
+      const cached = dealCache[id];
+      if (cached && !options?.force) return cached;
+
+      if (inFlightFetch.current[id]) return inFlightFetch.current[id];
+
+      const p = (async () => {
+        try {
+          const d = (await portalService.getDealById(id)) as DealDTO;
+          upsertDeal(d);
+          return d;
+        } finally {
+          delete inFlightFetch.current[id];
+        }
+      })();
+
+      inFlightFetch.current[id] = p;
+      return p;
+    },
+    [dealCache, upsertDeal]
+  );
+
+  const invalidateDeal = useCallback(
+    async (id: string) => {
+      return fetchDeal(id, { force: true });
+    },
+    [fetchDeal]
+  );
+
+  const updateDeal = useCallback(
+    (id: string, updater: (prev: DealDTO) => DealDTO) => {
+      if (!id) return;
+      const current = getDeal(id);
+      if (!current) return;
+      const next = updater(current);
+      upsertDeal(next);
+    },
+    [getDeal, upsertDeal]
+  );
 
   const activeDeal = useMemo(() => {
     if (!activeDealId) return pickDefaultDeal(deals);
@@ -79,6 +165,10 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
         isLoading,
         setActiveDealId,
         refreshDeals,
+        getDeal,
+        fetchDeal,
+        invalidateDeal,
+        updateDeal,
       }}
     >
       {children}
@@ -91,4 +181,3 @@ export function usePortalDeals(): PortalDealsContextType {
   if (!ctx) throw new Error("usePortalDeals must be used within a PortalDealsProvider");
   return ctx;
 }
-

@@ -11,6 +11,7 @@ import { toGatewayUrl } from "../services/api";
 import { getPortalAccessToken } from "../services/portal-api";
 
 import { usePortalAuth } from "../context/PortalAuthContext";
+import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
@@ -66,26 +67,26 @@ export function PortalDealDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
-  const [deal, setDeal] = useState<DealDTO | null>(null);
   const [property, setProperty] = useState<PortalPropertySummary | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
   const { user } = usePortalAuth();
+  const { getDeal, fetchDeal, invalidateDeal, updateDeal } = usePortalDeals();
+  const deal = useMemo(() => (id ? getDeal(id) : null), [getDeal, id]);
 
   useEffect(() => {
     if (!id) return;
     setLoading(true);
     (async () => {
       try {
-        const [d, p, c, a] = await Promise.all([
-          portalService.getDealById(id) as Promise<DealDTO>,
+        const [, p, c, a] = await Promise.all([
+          fetchDeal(id),
           portalService.getDealProperty(id),
           portalService.getDealChecklist(id),
           portalService.getDealAppointments(id),
         ]);
-        setDeal(d);
         setProperty(p);
         setChecklist(Array.isArray(c) ? c : []);
         setAppointments(Array.isArray(a) ? a : []);
@@ -96,7 +97,7 @@ export function PortalDealDetail() {
         setLoading(false);
       }
     })();
-  }, [id, navigate]);
+  }, [fetchDeal, id, navigate]);
 
   useEffect(() => {
     if (deal) {
@@ -133,15 +134,11 @@ export function PortalDealDetail() {
       setIsSubmittingProposal(true);
       await portalService.acceptProposal(id, proposalId);
       toast.success("Proposta aceita! A imobiliária será notificada.");
-      setDeal((prev) => {
-        if (!prev?.proposals) return prev;
-        return {
-          ...prev,
-          proposals: prev.proposals.map((p) => (p.id === proposalId ? { ...p, status: "ACCEPTED" } : p)),
-        } as DealDTO;
-      });
-      const d = await portalService.getDealById(id);
-      setDeal(d as DealDTO);
+      updateDeal(id, (prev) => ({
+        ...prev,
+        proposals: (prev.proposals || []).map((p) => (p.id === proposalId ? { ...p, status: "ACCEPTED" } : p)),
+      }));
+      await invalidateDeal(id);
     } catch {
       toast.error("Erro ao aceitar proposta.");
     } finally {
@@ -181,15 +178,13 @@ export function PortalDealDetail() {
       setIsSubmittingProposal(true);
       await portalService.rejectProposal(id, selectedProposalId, rejectReason, counterValue);
       toast.success("Contraproposta enviada com sucesso.");
-      setDeal((prev) => {
-        if (!prev?.proposals) return prev;
-        return {
-          ...prev,
-          proposals: prev.proposals.map((p) => (p.id === selectedProposalId ? { ...p, status: "COUNTER_OFFER", notes: rejectReason, value: counterValue ?? p.value } : p)),
-        } as DealDTO;
-      });
-      const d = await portalService.getDealById(id);
-      setDeal(d as DealDTO);
+      updateDeal(id, (prev) => ({
+        ...prev,
+        proposals: (prev.proposals || []).map((p) =>
+          p.id === selectedProposalId ? { ...p, status: "COUNTER_OFFER", notes: rejectReason, value: counterValue ?? p.value } : p
+        ),
+      }));
+      await invalidateDeal(id);
       setRejectModalOpen(false);
     } catch {
       toast.error("Erro ao recusar proposta.");
