@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
 import { portalService } from "../services/portal.service";
@@ -32,6 +32,7 @@ interface MenuItem {
   href?: string;
   onClick?: () => void;
   disabled?: boolean;
+  badge?: ReactNode;
 }
 
 interface MenuSection {
@@ -43,6 +44,8 @@ export function PortalMenu() {
   const { user, logout } = usePortalAuth();
   const navigate = useNavigate();
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
+  const [openMaintenanceCount, setOpenMaintenanceCount] = useState<number>(0);
+  const [openTicketsCount, setOpenTicketsCount] = useState<number>(0);
 
   useEffect(() => {
     (async () => {
@@ -57,6 +60,28 @@ export function PortalMenu() {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!activeDeal?.id) return;
+    (async () => {
+      try {
+        const [tickets, maintenance] = await Promise.all([
+          portalService.getDealTickets(activeDeal.id),
+          portalService.getDealMaintenance(activeDeal.id),
+        ]);
+        const ticketList = Array.isArray(tickets) ? tickets : [];
+        const maintenanceList = Array.isArray(maintenance) ? maintenance : [];
+        const openTicketStatuses = new Set(["open", "assigned", "in_progress", "awaiting_client"]);
+        const openTickets = ticketList.filter((t) => openTicketStatuses.has((t.status || "").toLowerCase())).length;
+        const openMaintenance = maintenanceList.filter((t) => (t.status || "").toLowerCase() !== "concluído" && (t.status || "").toLowerCase() !== "concluido").length;
+        setOpenTicketsCount(openTickets);
+        setOpenMaintenanceCount(openMaintenance);
+      } catch {
+        setOpenTicketsCount(0);
+        setOpenMaintenanceCount(0);
+      }
+    })();
+  }, [activeDeal?.id]);
+
   const initials = user?.name
     ? user.name
         .split(" ")
@@ -65,6 +90,16 @@ export function PortalMenu() {
         .join("")
         .toUpperCase()
     : "LF";
+
+  const maintenanceBadge = useMemo(() => {
+    const total = openMaintenanceCount + openTicketsCount;
+    if (!total) return null;
+    return (
+      <Badge variant="secondary" className="ml-2 bg-slate-100 text-slate-600 font-semibold text-[10px] py-0 px-2 h-5">
+        {total}
+      </Badge>
+    );
+  }, [openMaintenanceCount, openTicketsCount]);
 
   const sections: MenuSection[] = [
     {
@@ -85,7 +120,7 @@ export function PortalMenu() {
           onClick: () => activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal") 
         },
         { label: "Histórico de pagamentos", icon: CreditCard, onClick: () => navigate("/portal/finance") },
-        { label: "Chamados abertos", icon: Wrench, onClick: () => navigate("/portal/chamados") },
+        { label: "Manutenção", icon: Wrench, onClick: () => navigate("/portal/chamados?tab=maintenance"), badge: maintenanceBadge },
         { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
       ],
     },
@@ -148,6 +183,7 @@ export function PortalMenu() {
                       <div className="flex items-center gap-3.5">
                         <Icon className="w-[18px] h-[18px] text-slate-400" />
                         <span className="text-[15px] font-medium text-slate-800">{item.label}</span>
+                        {!item.disabled && item.badge}
                         {item.disabled && (
                           <Badge variant="secondary" className="ml-2 bg-slate-100 text-slate-500 font-medium text-[10px] py-0 px-2 h-5">
                             Em breve
