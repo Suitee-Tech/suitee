@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
@@ -104,10 +105,20 @@ func (s *DealService) Create(
 
 	// Publish DealCreated event
 	if s.eventBus != nil {
+		customerAccountID := ""
+		for _, signer := range d.Signers {
+			if signer.AccountID != "" {
+				customerAccountID = signer.AccountID
+				break
+			}
+		}
 		evt := DealCreatedEvent{
 			DealID:     d.ID,
+			TenantID:   d.TenantID,
 			PropertyID: d.PropertyID,
 			Status:     d.Status,
+			CustomerAccountID: customerAccountID,
+			BrokerID:          d.BrokerID,
 			Timestamp:  time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
@@ -344,6 +355,117 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 	return ticket, nil
 }
 
+func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, dealID string) ([]*clients.Ticket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	tickets, err := s.opsClient.ListTicketsByRequester(ctx, foundDeal.TenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+
+	filtered := []*clients.Ticket{}
+	for _, t := range tickets {
+		if t != nil && t.DealID == foundDeal.ID {
+			filtered = append(filtered, t)
+		}
+	}
+	return filtered, nil
+}
+
+func (s *DealService) CreateMyDealTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateTicketRequest) (*clients.Ticket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(req.Subject) == "" {
+		return nil, errors.New("subject is required")
+	}
+	if strings.TrimSpace(req.Description) == "" {
+		return nil, errors.New("description is required")
+	}
+
+	tType := strings.TrimSpace(req.Type)
+	if tType == "" {
+		tType = "support"
+	}
+	category := strings.TrimSpace(req.Category)
+	if category == "" {
+		category = "general"
+	}
+	priority := strings.TrimSpace(req.Priority)
+	if priority == "" {
+		priority = "medium"
+	}
+
+	t, err := s.opsClient.CreateTicket(ctx, foundDeal.TenantID, clients.CreateTicketRequest{
+		DealID:             foundDeal.ID,
+		PropertyID:         foundDeal.PropertyID,
+		Type:               tType,
+		Category:           category,
+		Subject:            strings.TrimSpace(req.Subject),
+		Description:        strings.TrimSpace(req.Description),
+		Priority:           priority,
+		RequesterAccountID: accountID,
+		RequesterName:      name,
+		RequesterEmail:     email,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketID string) (*clients.Ticket, error) {
+	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := map[string]bool{}
+	for _, d := range deals {
+		if d == nil || d.TenantID == "" {
+			continue
+		}
+		if seen[d.TenantID] {
+			continue
+		}
+		seen[d.TenantID] = true
+		t, err := s.opsClient.GetTicketByID(ctx, d.TenantID, ticketID)
+		if err != nil {
+			continue
+		}
+		if t != nil && t.RequesterAccountID == accountID {
+			return t, nil
+		}
+	}
+	return nil, errors.New("ticket not found or access denied")
+}
+
+func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, name, ticketID string, req portal.AddTicketCommentRequest) (*clients.TicketComment, error) {
+	t, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.Content) == "" {
+		return nil, errors.New("content is required")
+	}
+
+	comment, err := s.opsClient.AddTicketComment(ctx, t.TenantID, t.ID, clients.AddTicketCommentRequest{
+		AuthorID:   accountID,
+		AuthorName: name,
+		AuthorType: "client",
+		Content:    strings.TrimSpace(req.Content),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return comment, nil
+}
+
 func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, email, name, dealID string, req portal.CreateAppointmentRequest) (*clients.Appointment, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
@@ -363,6 +485,7 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		Type:        strings.TrimSpace(req.Type),
 		Priority:    "Media",
 		Client:      strings.TrimSpace(name),
+		CustomerAccountID: accountID,
 		DealID:      foundDeal.ID,
 		PropertyID:  foundDeal.PropertyID,
 		Agent:       "Portal",
@@ -669,10 +792,22 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		return nil, err
 	}
 
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, contracts.ProposalRespondedEvent{
+			Data: contracts.ProposalRespondedEventPayload{
+				DealID:            d.ID,
+				TenantID:          d.TenantID,
+				ProposalID:        proposalID,
+				Action:            "accepted",
+				CustomerAccountID: accountID,
+			},
+		})
+	}
+
 	return d, nil
 }
 
-func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID, reason string) (*deal.Deal, error) {
+func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID, reason string, counterValue *float64) (*deal.Deal, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -684,9 +819,16 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	found := false
+	action := "rejected"
 	for i := range d.Proposals {
 		if d.Proposals[i].ID == proposalID {
-			d.Proposals[i].Status = deal.ProposalStatusRejected
+			if counterValue != nil {
+				d.Proposals[i].Status = deal.ProposalStatusCounter
+				d.Proposals[i].CounterValue = counterValue
+				action = "counter_offer"
+			} else {
+				d.Proposals[i].Status = deal.ProposalStatusRejected
+			}
 			if reason != "" {
 				d.Proposals[i].Notes = reason
 			}
@@ -703,6 +845,18 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
+	}
+
+	if s.eventBus != nil {
+		_ = s.eventBus.Publish(ctx, contracts.ProposalRespondedEvent{
+			Data: contracts.ProposalRespondedEventPayload{
+				DealID:            d.ID,
+				TenantID:          d.TenantID,
+				ProposalID:        proposalID,
+				Action:            action,
+				CustomerAccountID: accountID,
+			},
+		})
 	}
 
 	return d, nil
@@ -730,11 +884,25 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id string, sta
 
 	// Publish DealStatusChanged event
 	if s.eventBus != nil {
+		customerAccountIDs := []string{}
+		seen := map[string]bool{}
+		for _, signer := range d.Signers {
+			if signer.AccountID == "" {
+				continue
+			}
+			if seen[signer.AccountID] {
+				continue
+			}
+			seen[signer.AccountID] = true
+			customerAccountIDs = append(customerAccountIDs, signer.AccountID)
+		}
 		evt := DealStatusChangedEvent{
 			DealID:     d.ID,
+			TenantID:   d.TenantID,
 			PropertyID: d.PropertyID,
 			OldStatus:  oldStatus,
 			NewStatus:  status,
+			CustomerAccountIDs: customerAccountIDs,
 			Timestamp:  time.Now(),
 		}
 		_ = s.eventBus.Publish(ctx, evt)
@@ -785,6 +953,33 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID string, 
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	if s.eventBus != nil && len(d.Proposals) > 0 {
+		customerAccountIDs := []string{}
+		seen := map[string]bool{}
+		for _, signer := range d.Signers {
+			if signer.AccountID == "" {
+				continue
+			}
+			if seen[signer.AccountID] {
+				continue
+			}
+			seen[signer.AccountID] = true
+			customerAccountIDs = append(customerAccountIDs, signer.AccountID)
+		}
+
+		proposalID := d.Proposals[len(d.Proposals)-1].ID
+		_ = s.eventBus.Publish(ctx, contracts.ProposalSentEvent{
+			Data: contracts.ProposalSentEventPayload{
+				DealID:             d.ID,
+				TenantID:           d.TenantID,
+				ProposalID:         proposalID,
+				Value:              value,
+				CustomerAccountIDs: customerAccountIDs,
+			},
+		})
+	}
+
 	return d, nil
 }
 
@@ -991,10 +1186,13 @@ func isValidTransition(current, next deal.Status) bool {
 // Events
 
 type DealCreatedEvent struct {
-	DealID     string      `json:"deal_id"`
-	PropertyID string      `json:"property_id"`
-	Status     deal.Status `json:"status"`
-	Timestamp  time.Time   `json:"timestamp"`
+	DealID             string      `json:"deal_id"`
+	TenantID           string      `json:"tenant_id"`
+	PropertyID         string      `json:"property_id"`
+	Status             deal.Status `json:"status"`
+	CustomerAccountID  string      `json:"customer_account_id"`
+	BrokerID           string      `json:"broker_id"`
+	Timestamp          time.Time   `json:"timestamp"`
 }
 
 func (e DealCreatedEvent) Name() string {
@@ -1022,11 +1220,13 @@ func (e DealConvertedEvent) Payload() interface{} {
 }
 
 type DealStatusChangedEvent struct {
-	DealID     string      `json:"deal_id"`
-	PropertyID string      `json:"property_id"`
-	OldStatus  deal.Status `json:"old_status"`
-	NewStatus  deal.Status `json:"new_status"`
-	Timestamp  time.Time   `json:"timestamp"`
+	DealID             string      `json:"deal_id"`
+	TenantID           string      `json:"tenant_id"`
+	PropertyID         string      `json:"property_id"`
+	OldStatus          deal.Status `json:"old_status"`
+	NewStatus          deal.Status `json:"new_status"`
+	CustomerAccountIDs []string    `json:"customer_account_ids,omitempty"`
+	Timestamp          time.Time   `json:"timestamp"`
 }
 
 func (e DealStatusChangedEvent) Name() string {

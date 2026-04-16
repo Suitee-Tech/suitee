@@ -68,6 +68,54 @@ export interface PortalMaintenanceTicket {
   completed_at?: string | null;
 }
 
+export interface PortalTicketComment {
+  id: string;
+  author_id: string;
+  author_name?: string;
+  author_type: "client" | "operator";
+  content: string;
+  attachments?: string[];
+  created_at: string;
+}
+
+export interface PortalTicket {
+  id: string;
+  tenant_id: string;
+  deal_id?: string;
+  property_id?: string;
+  type: string;
+  category: string;
+  subject: string;
+  description?: string;
+  status: string;
+  priority: string;
+  requester_account_id: string;
+  requester_name?: string;
+  requester_email?: string;
+  assigned_to_id?: string;
+  assigned_to_name?: string;
+  comments?: PortalTicketComment[];
+  created_at: string;
+  updated_at: string;
+  resolved_at?: string | null;
+  closed_at?: string | null;
+}
+
+export interface CreateTicketRequest {
+  type?: string;
+  category?: string;
+  subject: string;
+  description: string;
+  priority?: string;
+}
+
+export interface PortalLead {
+  id: string;
+  status: string;
+  property_title?: string;
+  preferred_location?: string;
+}
+
 export interface CreateMaintenanceTicketRequest {
   type?: string;
   category?: string;
@@ -180,6 +228,31 @@ export const portalService = {
     return unwrapPortalData<PortalMaintenanceTicket>(response);
   },
 
+  getDealTickets: async (dealId: string): Promise<PortalTicket[]> => {
+    const response = await portalApi.get(`/client-portal/deals/${dealId}/tickets`);
+    return unwrapPortalData<PortalTicket[]>(response);
+  },
+
+  createDealTicket: async (dealId: string, req: CreateTicketRequest): Promise<PortalTicket> => {
+    const response = await portalApi.post(`/client-portal/deals/${dealId}/tickets`, req);
+    return unwrapPortalData<PortalTicket>(response);
+  },
+
+  getTicketById: async (ticketId: string): Promise<PortalTicket> => {
+    const response = await portalApi.get(`/client-portal/tickets/${ticketId}`);
+    return unwrapPortalData<PortalTicket>(response);
+  },
+
+  addTicketComment: async (ticketId: string, content: string): Promise<PortalTicketComment> => {
+    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, { content });
+    return unwrapPortalData<PortalTicketComment>(response);
+  },
+
+  getLeads: async (): Promise<PortalLead[]> => {
+    const response = await portalApi.get(`/client-portal/leads`);
+    return unwrapPortalData<PortalLead[]>(response);
+  },
+
   searchProperties: async (dealId: string, params: PropertySearchParams = {}): Promise<PortalPropertySummary[]> => {
     const response = await portalApi.get(`/client-portal/deals/${dealId}/properties`, { params });
     return unwrapPortalData<PortalPropertySummary[]>(response);
@@ -233,8 +306,8 @@ export const portalService = {
     return unwrapPortalData(response);
   },
 
-  rejectProposal: async (dealId: string, proposalId: string, reason?: string) => {
-    const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/reject`, { reason });
+  rejectProposal: async (dealId: string, proposalId: string, reason?: string, counterValue?: number) => {
+    const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/reject`, { reason, counter_value: counterValue });
     return unwrapPortalData(response);
   },
 };

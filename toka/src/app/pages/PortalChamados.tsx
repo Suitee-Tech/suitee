@@ -4,8 +4,10 @@ import { ArrowLeft, Plus, Wrench } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
 import { toast } from "sonner";
+import { Badge } from "../components/ui/badge";
 import { DealDTO } from "../services/deal.service";
-import { CreateMaintenanceTicketRequest, portalService, PortalMaintenanceTicket } from "../services/portal.service";
+import { portalService, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
+import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 
 function formatDateBR(dateStr: string) {
   try {
@@ -18,16 +20,22 @@ function formatDateBR(dateStr: string) {
 export function PortalChamados() {
   const navigate = useNavigate();
   const [deals, setDeals] = useState<DealDTO[]>([]);
-  const [tickets, setTickets] = useState<PortalMaintenanceTicket[]>([]);
+  const [tickets, setTickets] = useState<PortalTicket[]>([]);
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
-  const [form, setForm] = useState<CreateMaintenanceTicketRequest>({
-    type: "Manutenção",
-    category: "Geral",
-    priority: "Media",
+  const [tab, setTab] = useState<"all" | "support" | "maintenance" | "billing">("all");
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [selectedTicket, setSelectedTicket] = useState<PortalTicket | null>(null);
+  const [newComment, setNewComment] = useState("");
+  const [form, setForm] = useState<CreateTicketRequest>({
+    type: "support",
+    category: "general",
+    priority: "medium",
+    subject: "",
     description: "",
   });
+  const { onMessage } = usePortalWebSocket();
 
   useEffect(() => {
     (async () => {
@@ -50,7 +58,7 @@ export function PortalChamados() {
   const reload = async () => {
       if (!dealId) return;
       try {
-        const t = await portalService.getDealMaintenance(dealId);
+        const t = await portalService.getDealTickets(dealId);
         setTickets(Array.isArray(t) ? t : []);
       } catch {
         toast.error("Erro ao carregar chamados.");
@@ -63,23 +71,39 @@ export function PortalChamados() {
     reload();
   }, [dealId]);
 
+  useEffect(() => {
+    return onMessage((type, payload) => {
+      if (type === "ticket_update" || type === "ticket_comment") {
+        if (payload?.deal_id && payload.deal_id !== dealId) return;
+        reload();
+        if (selectedTicketId) {
+          portalService.getTicketById(selectedTicketId).then(setSelectedTicket).catch(() => {});
+        }
+      }
+    });
+  }, [onMessage, dealId, selectedTicketId]);
+
+  useEffect(() => {
+    if (!selectedTicketId) {
+      setSelectedTicket(null);
+      return;
+    }
+    portalService.getTicketById(selectedTicketId).then(setSelectedTicket).catch(() => setSelectedTicket(null));
+  }, [selectedTicketId]);
+
   const onCreate = async () => {
     if (!dealId) return;
-    if (!form.description.trim()) {
-      toast.error("Descreva o problema para abrir o chamado.");
+    if (!form.subject.trim() || !form.description.trim()) {
+      toast.error("Preencha assunto e descrição para abrir o chamado.");
       return;
     }
     setIsCreating(true);
     try {
-      await portalService.createDealMaintenance(dealId, {
-        type: form.type,
-        category: form.category,
-        priority: form.priority,
-        description: form.description,
-      });
+      const created = await portalService.createDealTicket(dealId, form);
       toast.success("Chamado aberto com sucesso!");
-      setForm((prev) => ({ ...prev, description: "" }));
+      setForm((prev) => ({ ...prev, subject: "", description: "" }));
       await reload();
+      setSelectedTicketId(created.id);
     } catch {
       toast.error("Não foi possível abrir o chamado.");
     } finally {
@@ -87,7 +111,30 @@ export function PortalChamados() {
     }
   };
 
-  const sorted = useMemo(() => [...tickets].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)), [tickets]);
+  const filtered = useMemo(() => {
+    const byType = (t: PortalTicket) => {
+      if (tab === "all") return true;
+      if (tab === "billing") return t.type === "billing";
+      return t.type === tab;
+    };
+    return tickets.filter(byType);
+  }, [tickets, tab]);
+
+  const sorted = useMemo(() => [...filtered].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)), [filtered]);
+
+  const onSendComment = async () => {
+    if (!selectedTicketId) return;
+    if (!newComment.trim()) return;
+    try {
+      await portalService.addTicketComment(selectedTicketId, newComment.trim());
+      setNewComment("");
+      const t = await portalService.getTicketById(selectedTicketId);
+      setSelectedTicket(t);
+      await reload();
+    } catch {
+      toast.error("Não foi possível enviar o comentário.");
+    }
+  };
 
   if (isLoading) {
     return (
@@ -128,6 +175,13 @@ export function PortalChamados() {
       </header>
 
       <div className="px-5 mt-2">
+        <div className="flex gap-2 overflow-auto pb-2">
+          <button onClick={() => setTab("all")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "all" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Todos</button>
+          <button onClick={() => setTab("support")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "support" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Suporte</button>
+          <button onClick={() => setTab("maintenance")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "maintenance" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Manutenção</button>
+          <button onClick={() => setTab("billing")} className={`px-4 h-10 rounded-full text-sm font-semibold ${tab === "billing" ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>Financeiro</button>
+        </div>
+
         <button
           onClick={() => setIsCreating((v) => !v)}
           className="w-full h-12 rounded-2xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center gap-2"
@@ -140,25 +194,40 @@ export function PortalChamados() {
           <div className="mt-4 bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
             <div className="grid grid-cols-2 gap-3">
               <select
+                value={form.type}
+                onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
+                className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
+              >
+                <option value="support">Suporte</option>
+                <option value="maintenance">Manutenção</option>
+                <option value="billing">Financeiro</option>
+                <option value="documentation">Documentação</option>
+                <option value="general">Geral</option>
+              </select>
+              <select
                 value={form.category}
                 onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
                 className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
               >
-                <option value="Geral">Geral</option>
-                <option value="Hidráulica">Hidráulica</option>
-                <option value="Elétrica">Elétrica</option>
-                <option value="Estrutural">Estrutural</option>
+                <option value="general">Geral</option>
+                <option value="documentation">Documentação</option>
+                <option value="billing">Cobrança</option>
+                <option value="technical">Técnico</option>
               </select>
-              <select
-                value={form.priority}
-                onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
-                className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white"
-              >
-                <option value="Baixa">Baixa</option>
-                <option value="Media">Média</option>
-                <option value="Alta">Alta</option>
+              <select value={form.priority} onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))} className="h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 bg-white">
+                <option value="low">Baixa</option>
+                <option value="medium">Média</option>
+                <option value="high">Alta</option>
+                <option value="urgent">Urgente</option>
               </select>
             </div>
+
+            <input
+              value={form.subject}
+              onChange={(e) => setForm((p) => ({ ...p, subject: e.target.value }))}
+              placeholder="Assunto"
+              className="mt-3 w-full h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none"
+            />
 
             <textarea
               value={form.description}
@@ -178,13 +247,56 @@ export function PortalChamados() {
         )}
       </div>
 
+      {selectedTicket && (
+        <section className="px-5 mt-6">
+          <div className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[16px] font-bold text-slate-800">{selectedTicket.subject}</div>
+                <div className="text-[12px] text-slate-500 mt-1">{selectedTicket.category} · {selectedTicket.type}</div>
+                <div className="text-[12px] text-slate-500 mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
+              </div>
+              <div className="flex flex-col items-end gap-2">
+                <Badge variant="outline">{selectedTicket.status}</Badge>
+                <Badge variant="secondary">{selectedTicket.priority}</Badge>
+              </div>
+            </div>
+
+            <div className="mt-3 text-sm text-slate-700 whitespace-pre-wrap">{selectedTicket.description}</div>
+
+            <div className="mt-4 border-t pt-4">
+              <div className="text-[13px] font-bold text-slate-800">Comentários</div>
+              <div className="mt-3 space-y-3">
+                {(selectedTicket.comments || []).map((c) => (
+                  <div key={c.id} className="bg-slate-50 border border-slate-100 rounded-2xl p-3">
+                    <div className="flex items-center justify-between">
+                      <div className="text-[12px] font-semibold text-slate-700">{c.author_name || (c.author_type === "client" ? "Você" : "Equipe")}</div>
+                      <div className="text-[11px] text-slate-500">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
+                    </div>
+                    <div className="mt-2 text-[13px] text-slate-700 whitespace-pre-wrap">{c.content}</div>
+                  </div>
+                ))}
+                {(selectedTicket.comments || []).length === 0 && <div className="text-[13px] text-slate-500 mt-3">Nenhum comentário ainda.</div>}
+              </div>
+
+              <div className="mt-4 flex gap-2">
+                <input value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Escreva um comentário..." className="flex-1 h-11 rounded-2xl border border-slate-200 px-3 text-sm outline-none" />
+                <button onClick={onSendComment} disabled={!newComment.trim()} className="h-11 px-4 rounded-2xl bg-emerald-500 text-white font-semibold text-sm disabled:opacity-50">
+                  Enviar
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="px-5 mt-6 space-y-3">
         {sorted.map((t) => (
-          <div key={t.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div key={t.id} onClick={() => setSelectedTicketId(t.id)} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex items-center justify-between cursor-pointer">
             <div>
-              <p className="text-[14px] font-bold text-slate-800">{t.description}</p>
+              <p className="text-[14px] font-bold text-slate-800">{t.subject}</p>
               <p className="text-[12px] text-slate-500 mt-1">
-                {t.category} · Aberto em {formatDateBR(t.created_at)}
+                {t.category} · {t.type} · Aberto em {formatDateBR(t.created_at)}
               </p>
             </div>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
@@ -206,4 +318,3 @@ export function PortalChamados() {
     </div>
   );
 }
-

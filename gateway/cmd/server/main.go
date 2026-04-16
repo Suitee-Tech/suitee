@@ -195,7 +195,7 @@ func main() {
 	r.Use(securityHeaders())
 
 	initRedis()
-	// Use Redis cache BEFORE rate limiting. This way, cached responses are served immediately 
+	// Use Redis cache BEFORE rate limiting. This way, cached responses are served immediately
 	// without consuming the user's rate limit budget!
 	r.Use(redisCacheMiddleware())
 
@@ -215,7 +215,7 @@ func main() {
 	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
 
 	// Specialized Services (Specific Paths)
-        r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/commissions/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/invoices", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/invoices/*path", reverseProxy(financialServiceURL))
@@ -271,6 +271,8 @@ func main() {
 
 	r.Any("/api/v1/maintenance", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/maintenance/*path", reverseProxy(opsServiceURL))
+	r.Any("/api/v1/tickets", reverseProxy(opsServiceURL))
+	r.Any("/api/v1/tickets/*path", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/keys", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/keys/*path", reverseProxy(opsServiceURL))
 	r.Any("/api/v1/inspections", reverseProxy(opsServiceURL))
@@ -352,7 +354,7 @@ func reverseProxy(target string) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
-		
+
 		// Fix for WebSocket connections
 		if c.GetHeader("Upgrade") == "websocket" {
 			c.Request.Header.Set("Connection", "Upgrade")
