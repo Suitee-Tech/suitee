@@ -44,6 +44,8 @@ export interface PortalPropertySummary {
   listing_type?: string;
 }
 
+export type PortalFavoriteIDs = string[];
+
 export interface PortalCharge {
   id: string;
   description: string;
@@ -170,10 +172,7 @@ export const portalService = {
   },
 
   getCurrentUser: async (options?: { silent?: boolean }): Promise<PortalUser> => {
-    const response = await portalApi.get('/auth/me', {
-      // @ts-expect-error — custom flag consumed by portal-api interceptor
-      _silent: options?.silent ?? false,
-    } as any);
+    const response = await portalApi.get('/auth/me', { _silent: options?.silent ?? false } as any);
     return unwrapPortalData<PortalUser>(response);
   },
 
@@ -309,5 +308,18 @@ export const portalService = {
   rejectProposal: async (dealId: string, proposalId: string, reason?: string, counterValue?: number) => {
     const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/reject`, { reason, counter_value: counterValue });
     return unwrapPortalData(response);
+  },
+
+  getDealFavorites: async (dealId: string): Promise<PortalFavoriteIDs> => {
+    const response = await portalApi.get(`/client-portal/deals/${dealId}/favorites`);
+    return unwrapPortalData<PortalFavoriteIDs>(response);
+  },
+
+  addDealFavorite: async (dealId: string, propertyId: string): Promise<void> => {
+    await portalApi.post(`/client-portal/deals/${dealId}/favorites`, { property_id: propertyId });
+  },
+
+  removeDealFavorite: async (dealId: string, propertyId: string): Promise<void> => {
+    await portalApi.delete(`/client-portal/deals/${dealId}/favorites/${propertyId}`);
   },
 };
