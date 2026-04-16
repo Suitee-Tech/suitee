@@ -23,7 +23,7 @@ func NewDealRepository(db *mongo.Database) *DealRepository {
 		db:         db,
 		collection: db.Collection("deals"),
 	}
-	
+
 	// Ensure index on signers.email and signers.account_id
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -33,7 +33,10 @@ func NewDealRepository(db *mongo.Database) *DealRepository {
 	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.M{"signers.account_id": 1},
 	})
-	
+	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "broker_id", Value: 1}, {Key: "created_at", Value: -1}},
+	})
+
 	return repo
 }
 
@@ -62,6 +65,18 @@ func (r *DealRepository) Create(ctx context.Context, d *deal.Deal) error {
 func (r *DealRepository) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
 	var d deal.Deal
 	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID}).Decode(&d)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("deal not found")
+		}
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *DealRepository) GetByIDScoped(ctx context.Context, tenantID, id, brokerID string) (*deal.Deal, error) {
+	var d deal.Deal
+	err := r.collection.FindOne(ctx, bson.M{"_id": id, "tenant_id": tenantID, "broker_id": brokerID}).Decode(&d)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, errors.New("deal not found")
@@ -102,8 +117,43 @@ func (r *DealRepository) Delete(ctx context.Context, tenantID, id string) error 
 	return nil
 }
 
+func (r *DealRepository) DeleteScoped(ctx context.Context, tenantID, id, brokerID string) error {
+	filter := bson.M{"_id": id, "tenant_id": tenantID, "broker_id": brokerID}
+	result, err := r.collection.DeleteOne(ctx, filter)
+	if err != nil {
+		return err
+	}
+	if result.DeletedCount == 0 {
+		return errors.New("deal not found")
+	}
+	return nil
+}
+
 func (r *DealRepository) List(ctx context.Context, tenantID string, limit, offset int64) ([]*deal.Deal, int64, error) {
 	filter := bson.M{"tenant_id": tenantID}
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, 0, err
+	}
+
+	total, err := r.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return deals, total, nil
+}
+
+func (r *DealRepository) ListScoped(ctx context.Context, tenantID, brokerID string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	filter := bson.M{"tenant_id": tenantID, "broker_id": brokerID}
 	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
 
 	cursor, err := r.collection.Find(ctx, filter, opts)
@@ -178,10 +228,63 @@ func (r *DealRepository) GetStats(ctx context.Context, tenantID string) (int64, 
 	return proposalCount, totalSales, nil
 }
 
+func (r *DealRepository) GetStatsScoped(ctx context.Context, tenantID, brokerID string) (int64, float64, error) {
+	proposalFilter := bson.M{
+		"tenant_id": tenantID,
+		"broker_id": brokerID,
+		"status":    deal.StatusProposal,
+	}
+	proposalCount, err := r.collection.CountDocuments(ctx, proposalFilter)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	now := time.Now()
+	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	nextMonth := startOfMonth.AddDate(0, 1, 0)
+
+	salesPipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{
+			"tenant_id": tenantID,
+			"broker_id": brokerID,
+			"status":    deal.StatusConverted,
+			"type":      deal.TypeSale,
+			"updated_at": bson.M{
+				"$gte": startOfMonth,
+				"$lt":  nextMonth,
+			},
+		}}},
+		{{Key: "$group", Value: bson.M{
+			"_id":   nil,
+			"total": bson.M{"$sum": "$value"},
+		}}},
+	}
+
+	cursor, err := r.collection.Aggregate(ctx, salesPipeline)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var result []struct {
+		Total float64 `bson:"total"`
+	}
+	if err := cursor.All(ctx, &result); err != nil {
+		return 0, 0, err
+	}
+
+	var totalSales float64
+	if len(result) > 0 {
+		totalSales = result[0].Total
+	}
+
+	return proposalCount, totalSales, nil
+}
+
 func (r *DealRepository) FindBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
 	filter := bson.M{"signers.email": email}
 	opts := options.Find().SetSort(bson.M{"created_at": -1})
-	
+
 	cursor, err := r.collection.Find(ctx, filter, opts)
 	if err != nil {
 		return nil, err

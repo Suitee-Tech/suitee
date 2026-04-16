@@ -30,6 +30,18 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 	return &DealHandler{service: service}
 }
 
+func (h *DealHandler) scopedBrokerID(c *gin.Context) (string, string, error) {
+	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	accountID, err := context.GetAccountID(c.Request.Context())
+	if err != nil {
+		return "", "", err
+	}
+	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+		return accountID, accountID, nil
+	}
+	return "", accountID, nil
+}
+
 type CreateDealRequest struct {
 	Type              deal.Type `json:"type" binding:"required"`
 	PropertyID        string    `json:"property_id" binding:"required"`
@@ -126,7 +138,13 @@ func (h *DealHandler) List(c *gin.Context) {
 		return
 	}
 
-	deals, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	deals, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, brokerID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -153,7 +171,13 @@ func (h *DealHandler) GetStats(c *gin.Context) {
 		return
 	}
 
-	proposals, sales, err := h.service.GetStats(c.Request.Context(), tenantID)
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	proposals, sales, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -183,7 +207,12 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	d, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, id, brokerID)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -218,14 +247,13 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 		return
 	}
 
-	// Get UserID from context
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	d, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, req.Status, userID, req.Notes)
+	d, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -253,7 +281,12 @@ func (h *DealHandler) Delete(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), tenantID, id); err != nil {
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), tenantID, id, brokerID); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -295,13 +328,13 @@ func (h *DealHandler) AddProposal(c *gin.Context) {
 		return
 	}
 
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	d, err := h.service.AddProposal(c.Request.Context(), tenantID, id, req.Value, req.PaymentMethod, req.Installments, req.DownPayment, userID, req.Notes)
+	d, err := h.service.AddProposal(c.Request.Context(), tenantID, id, brokerID, req.Value, req.PaymentMethod, req.Installments, req.DownPayment, userID, req.Notes)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -344,13 +377,13 @@ func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 		return
 	}
 
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	d, err := h.service.UpdateDueDiligence(c.Request.Context(), tenantID, id, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
+	d, err := h.service.UpdateDueDiligence(c.Request.Context(), tenantID, id, brokerID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -392,13 +425,13 @@ func (h *DealHandler) AddSigner(c *gin.Context) {
 		return
 	}
 
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	d, err := h.service.AddSigner(c.Request.Context(), tenantID, id, req.Name, req.Email, req.Role, userID)
+	d, err := h.service.AddSigner(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Email, req.Role, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -441,13 +474,13 @@ func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
 		return
 	}
 
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	d, err := h.service.UpdateSignerStatus(c.Request.Context(), tenantID, id, signerID, req.Status, req.SignatureURL, userID)
+	d, err := h.service.UpdateSignerStatus(c.Request.Context(), tenantID, id, brokerID, signerID, req.Status, req.SignatureURL, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -479,13 +512,13 @@ func (h *DealHandler) RemoveSigner(c *gin.Context) {
 		return
 	}
 
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
-	d, err := h.service.RemoveSigner(c.Request.Context(), tenantID, id, signerID, userID)
+	d, err := h.service.RemoveSigner(c.Request.Context(), tenantID, id, brokerID, signerID, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -518,7 +551,13 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.InviteSigner(c.Request.Context(), tenantID, id, signerID); err != nil {
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	if err := h.service.InviteSigner(c.Request.Context(), tenantID, id, brokerID, signerID); err != nil {
 		if err.Error() == "deal not found" || err.Error() == "signer not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "signer must have an email to be invited" {
@@ -575,12 +614,12 @@ func (h *DealHandler) InitChecklist(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.InitDealChecklist(c.Request.Context(), tenantID, id, req.Items, userID)
+	d, err := h.service.InitDealChecklist(c.Request.Context(), tenantID, id, brokerID, req.Items, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -613,12 +652,12 @@ func (h *DealHandler) AddChecklistItem(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, req.Name, req.Category, req.Required, req.Description, userID)
+	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Category, req.Required, req.Description, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -646,12 +685,12 @@ func (h *DealHandler) RemoveChecklistItem(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.RemoveChecklistItem(c.Request.Context(), tenantID, id, itemID, userID)
+	d, err := h.service.RemoveChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -686,12 +725,12 @@ func (h *DealHandler) UpdateChecklistItemStatus(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.UpdateChecklistItemStatus(c.Request.Context(), tenantID, id, itemID, req.Status, req.RejectionReason, userID)
+	d, err := h.service.UpdateChecklistItemStatus(c.Request.Context(), tenantID, id, brokerID, itemID, req.Status, req.RejectionReason, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -719,12 +758,12 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	userID, err := context.GetAccountID(c.Request.Context())
+	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, itemID, userID)
+	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -768,7 +807,7 @@ func (h *DealHandler) GetPortalDeal(c *gin.Context) {
 		response.ValidationError(c, "invalid portal token")
 		return
 	}
-	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID)
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID, "")
 	if err != nil {
 		response.NotFound(c, "deal not found")
 		return
@@ -800,7 +839,7 @@ func (h *DealHandler) GetPortalChecklist(c *gin.Context) {
 		response.ValidationError(c, "invalid portal token")
 		return
 	}
-	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID)
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID, "")
 	if err != nil {
 		response.NotFound(c, "deal not found")
 		return
@@ -835,7 +874,7 @@ func (h *DealHandler) PortalUploadChecklistItem(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID)
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, dealID, "")
 	if err != nil {
 		response.NotFound(c, "deal not found")
 		return
@@ -901,7 +940,13 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.AddBrokerParticipation(c.Request.Context(), tenantID, id, req.BrokerID, req.Role, req.Commission, req.Percentage)
+	scopeBrokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.AddBrokerParticipation(c.Request.Context(), tenantID, id, scopeBrokerID, req.BrokerID, req.Role, req.Commission, req.Percentage)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -1342,7 +1387,7 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 		return
 	}
 
-	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, itemID)
+	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, "", itemID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -1383,7 +1428,13 @@ func (h *DealHandler) DownloadChecklistItem(c *gin.Context) {
 	itemID := c.Param("itemId")
 	tenantID := c.GetString("tenant_id")
 
-	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), tenantID, id, itemID)
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), tenantID, id, brokerID, itemID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
