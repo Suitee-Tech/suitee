@@ -33,9 +33,9 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 
 	// API V1
 	v1 := r.Group("/api/v1")
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
 
 	internalGroup := v1.Group("/ops/internal")
+	internalGroup.Use(auth.RequireInternalKey())
 	{
 		internalGroup.POST("/maintenance-tickets", maintenanceHandler.Create)
 		internalGroup.GET("/properties/:id/maintenance-tickets", maintenanceHandler.ListByProperty)
@@ -45,8 +45,11 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 		internalGroup.GET("/tickets/:id", ticketHandler.GetByIDInternal)
 	}
 
+	secured := v1.Group("")
+	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+
 	// Maintenance Routes
-	maintenanceGroup := v1.Group("/maintenance")
+	maintenanceGroup := secured.Group("/maintenance")
 	{
 		maintenanceGroup.POST("", maintenanceHandler.Create)
 		maintenanceGroup.GET("", maintenanceHandler.List)
@@ -57,7 +60,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	}
 
 	// Key Routes
-	keysGroup := v1.Group("/keys")
+	keysGroup := secured.Group("/keys")
 	{
 		keysGroup.POST("", keyHandler.Create)
 		keysGroup.GET("", keyHandler.List)
@@ -68,7 +71,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	}
 
 	// Inspection Routes
-	inspectionsGroup := v1.Group("/inspections")
+	inspectionsGroup := secured.Group("/inspections")
 	{
 		inspectionsGroup.POST("", inspectionHandler.Create)
 		inspectionsGroup.GET("", inspectionHandler.List)
@@ -78,7 +81,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	}
 
 	// Tickets Routes
-	ticketsGroup := v1.Group("/tickets")
+	ticketsGroup := secured.Group("/tickets")
 	{
 		ticketsGroup.POST("", ticketHandler.Create)
 		ticketsGroup.GET("", ticketHandler.List)

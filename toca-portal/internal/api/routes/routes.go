@@ -43,7 +43,7 @@ func SetupRouter(
 
 	// ===== AUTHENTICATED ROUTES (JWT required) =====
 	v1 := r.Group("/api/v1")
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
 
 	// Integration management
 	integrations := v1.Group("/integrations")

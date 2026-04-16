@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -52,14 +53,6 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			return
 		}
 
-		// Internal Key check
-		internalKeyHeader := c.GetHeader("X-Internal-Key")
-		if internalKeyHeader != "" && internalKeyHeader == os.Getenv("INTERNAL_API_KEY") {
-			// Valid internal request, allow it
-			c.Next()
-			return
-		}
-
 		authHeader := c.GetHeader("Authorization")
 		tokenString := ""
 
@@ -87,6 +80,9 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		c.Set("auth_token", tokenString)
 
 		token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
+			if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
+				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+			}
 			return []byte(cfg.JWTSecret), nil
 		})
 
@@ -103,7 +99,6 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		}
 
 		if claims, ok := token.Claims.(*Claims); ok && token.Valid {
-			// Reject refresh tokens used as access tokens
 			if claims.TokenType == TokenTypeRefresh {
 				logger.Warn("Refresh token used as access token", map[string]interface{}{
 					"ip":         c.ClientIP(),
@@ -111,6 +106,18 @@ func Middleware(cfg Config) gin.HandlerFunc {
 					"account_id": claims.AccountID,
 				})
 				response.Unauthorized(c, "refresh tokens cannot be used for API access")
+				c.Abort()
+				return
+			}
+
+			if claims.TokenType != "" && claims.TokenType != TokenTypeAccess {
+				response.Unauthorized(c, "invalid token type")
+				c.Abort()
+				return
+			}
+
+			if claims.FunctionalRole == "cliente" && claims.SessionID == "" {
+				response.Unauthorized(c, "invalid session")
 				c.Abort()
 				return
 			}
@@ -184,6 +191,66 @@ func isPublicEndpoint(path string) bool {
 		}
 	}
 	return false
+}
+
+func RequireInternalKey() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		internalKey := os.Getenv("INTERNAL_API_KEY")
+		if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
+			response.Unauthorized(c, "unauthorized internal access")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+func RequireFunctionalRole(roles ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		roleVal, exists := c.Get("functional_role")
+		if !exists {
+			response.Forbidden(c, "permission denied: no functional role assigned")
+			c.Abort()
+			return
+		}
+		roleStr, ok := roleVal.(string)
+		if !ok || roleStr == "" {
+			response.Forbidden(c, "permission denied: invalid functional role")
+			c.Abort()
+			return
+		}
+		for _, r := range roles {
+			if roleStr == r {
+				c.Next()
+				return
+			}
+		}
+		response.Forbidden(c, "permission denied: insufficient permissions")
+		c.Abort()
+	}
+}
+
+func RejectFunctionalRole(roles ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		roleVal, exists := c.Get("functional_role")
+		if !exists {
+			c.Next()
+			return
+		}
+		roleStr, ok := roleVal.(string)
+		if !ok || roleStr == "" {
+			c.Next()
+			return
+		}
+		for _, r := range roles {
+			if roleStr == r {
+				response.Forbidden(c, "permission denied: insufficient permissions")
+				c.Abort()
+				return
+			}
+		}
+		c.Next()
+	}
 }
 
 // RequireRole is a legacy middleware to check if the user has the required static role (AccountRole/Profile)

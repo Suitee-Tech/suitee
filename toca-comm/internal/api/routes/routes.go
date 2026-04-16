@@ -40,11 +40,13 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 
 	// Internal/unprotected notifications (called by other microservices, network-level security)
 	notifications := v1.Group("/notifications")
+	notifications.Use(pkgauth.RequireInternalKey())
 	{
 		notifications.POST("/send", notifHandler.Send)
 	}
 
 	internalComm := v1.Group("/comm/internal")
+	internalComm.Use(pkgauth.RequireInternalKey())
 	{
 		internalComm.POST("/channels/ensure", msgHandler.EnsureChannelForDeal)
 		internalComm.GET("/channels", msgHandler.ListChannelsByParticipant)
