@@ -48,7 +48,7 @@ func SetupRouter(
 	commHandler := handlers.NewCommissionHandler(commService)
 
 	invRepo := mongodb.NewInvoiceRepository(db.DB)
-	invService := service.NewInvoiceService(invRepo)
+	invService := service.NewInvoiceService(invRepo, eventBus)
 	invHandler := handlers.NewInvoiceHandler(invService)
 
 	txRepo := mongodb.NewTransactionRepository(db.DB)

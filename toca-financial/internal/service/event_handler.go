@@ -180,3 +180,19 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 	}
 }
 
+func NewInvoicePaidEventHandler(commService *CommissionService) events.EventHandler {
+	return func(ctx context.Context, event events.Event) error {
+		payloadMap, ok := event.Payload().(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("invalid payload type: %T", event.Payload())
+		}
+
+		tenantID := getString(payloadMap, "tenant_id")
+		referenceID := getString(payloadMap, "reference_id")
+		if tenantID == "" || referenceID == "" {
+			return nil
+		}
+
+		return commService.PayByDealID(ctx, tenantID, referenceID)
+	}
+}

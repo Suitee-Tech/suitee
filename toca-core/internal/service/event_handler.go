@@ -20,6 +20,7 @@ func NewDealEventHandler(propService PropertyService) events.EventHandler {
 		// Extract fields safely
 		propID, _ := payload["property_id"].(string)
 		newStatus, _ := payload["new_status"].(string)
+		dealType, _ := payload["deal_type"].(string)
 
 		if propID == "" || newStatus == "" {
 			return nil // Skip invalid events
@@ -36,10 +37,11 @@ func NewDealEventHandler(propService PropertyService) events.EventHandler {
 		case "CONTRACT":
 			propStatus = property.PropertyStatusContract
 		case "CONVERTED":
-			// Need to check deal type if possible, or generic sold/rented?
-			// For now let's assume Sold as default or check payload if available
-			// TODO: check deal type to distinguish Rented vs Sold
-			propStatus = property.PropertyStatusSold
+			if dealType == "RENT" || dealType == "rent" || dealType == "LOCACAO" || dealType == "locacao" {
+				propStatus = property.PropertyStatusRented
+			} else {
+				propStatus = property.PropertyStatusSold
+			}
 		case "CANCELLED":
 			// If cancelled, it goes back to... Published? Attending?
 			// Ideally it should go back to the previous state, but we don't track it easily here.

@@ -140,6 +140,13 @@ func main() {
 			} else {
 				logger.Info("Subscribed to contract.signed")
 			}
+
+			invoicePaidHandler := service.NewInvoicePaidEventHandler(commService)
+			if err := rb.SubscribeWithQueue("toca-financial.invoice.paid", "invoice.paid", invoicePaidHandler); err != nil {
+				logger.Error("Failed to subscribe to invoice.paid events", "error", err)
+			} else {
+				logger.Info("Subscribed to invoice.paid")
+			}
 		}
 	}
 
