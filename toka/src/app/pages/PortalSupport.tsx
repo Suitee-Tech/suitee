@@ -1,32 +1,14 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Phone, Mail, MessageCircle, Info, ChevronRight } from "lucide-react";
-import { portalService } from "../services/portal.service";
-import { DealDTO } from "../services/deal.service";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 
 export function PortalSupport() {
-  const [deal, setDeal] = useState<DealDTO | null>(null);
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
-  const [loadingDetail, setLoadingDetail] = useState(false);
 
-  useEffect(() => {
-    if (!activeDeal?.id) {
-      setDeal(null);
-      return;
-    }
-    setLoadingDetail(true);
-    portalService
-      .getDealById(activeDeal.id)
-      .then((d) => setDeal(d as DealDTO))
-      .catch(() => setDeal(null))
-      .finally(() => setLoadingDetail(false));
-  }, [activeDeal?.id]);
-
-  if (isLoading || loadingDetail) {
+  if (isLoading) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Suporte</h1>
