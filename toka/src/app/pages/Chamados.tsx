@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { BadgeCheck, CircleUser, Info, Play, X } from "lucide-react";
-import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketCommentAuthorLabel, ticketPriorityLabel, ticketStatusLabel } from "../lib/tickets/presentation";
+import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketCategoryLabel, ticketCommentAuthorLabel, ticketPriorityLabel, ticketStatusLabel, ticketTypeLabel } from "../lib/tickets/presentation";
 
 export default function Chamados() {
   const { user } = useAuth();
@@ -168,7 +168,7 @@ export default function Chamados() {
                         <span className="text-xs text-muted-foreground">{t.category}</span>
                       </div>
                     </TableCell>
-                    <TableCell>{t.type}</TableCell>
+                    <TableCell>{ticketTypeLabel(t.type)}</TableCell>
                     <TableCell>
                       <Badge variant={badgeVariantForTicketPriority(t.priority)}>{ticketPriorityLabel(t.priority)}</Badge>
                     </TableCell>
@@ -195,7 +195,7 @@ export default function Chamados() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-lg font-semibold">{selected.subject}</div>
-                  <div className="text-sm text-muted-foreground mt-1">{selected.category} · {selected.type}</div>
+                  <div className="text-sm text-muted-foreground mt-1">{ticketCategoryLabel(selected.category)} · {ticketTypeLabel(selected.type)}</div>
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <Badge variant={badgeVariantForTicketPriority(selected.priority)}>{ticketPriorityLabel(selected.priority)}</Badge>
