@@ -36,6 +36,9 @@ func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error {
 func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return m.charges, m.total, m.listErr
 }
+func (m *mockChargeRepo) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return m.charges, m.total, m.listErr
+}
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return m.charges, m.overdueErr
 }

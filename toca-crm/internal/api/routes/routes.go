@@ -41,6 +41,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, eventBus)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
 	historyHandler := handlers.NewRouletteHistoryHandler(historyRepo)
+	customerHandler := handlers.NewCustomerHandler(leadRepo)
 
 	// Roleta por evento: ao receber lead.created, atribui corretor automaticamente (round-robin).
 	// Em RabbitMQ, usamos fila nomeada para ser durável e permitir múltiplas instâncias.
@@ -91,6 +92,17 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		brokers.GET("/:id/performance", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetPerformance)
 		brokers.PUT("/:id", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Update)
 		brokers.DELETE("/:id", auth.RequirePermission(permissionProvider, "brokers:delete"), brokerHandler.Delete)
+	}
+
+	customers := v1.Group("/customers")
+	{
+		customers.GET("/:id", auth.RequirePermission(permissionProvider, "customers:read"), customerHandler.GetProfile)
+		customers.GET("/:id/summary", auth.RequirePermission(permissionProvider, "customers:read"), customerHandler.GetSummary)
+		customers.GET("/:id/leads", auth.RequirePermission(permissionProvider, "customers:read"), customerHandler.ListLeads)
+		customers.GET("/:id/deals", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "deals:read"), customerHandler.ListDeals)
+		customers.GET("/:id/charges", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "charges:read"), customerHandler.ListCharges)
+		customers.GET("/:id/appointments", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "leads:read"), customerHandler.ListAppointments)
+		customers.GET("/:id/tickets", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "tickets:read"), customerHandler.ListTickets)
 	}
 
 	return r
