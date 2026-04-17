@@ -129,8 +129,8 @@ interface CRMContextType {
  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
  deleteTransaction: (id: string) => Promise<void>;
  updatePropertyStatus: (id: string, status: Property['status']) => void;
- addProperty: (property: Omit<Property, 'id'>) => void;
- updateProperty: (id: string, property: Partial<Property>) => void;
+ addProperty: (property: Omit<Property, 'id'>) => Promise<void>;
+ updateProperty: (id: string, property: Partial<Property>) => Promise<void>;
  createContract: (data: CreateContractRequest) => Promise<void>;
  createContractFromDeal: (dealId: string, data: any) => Promise<Contract | void>;
 
@@ -241,8 +241,8 @@ const defaultContextValue: CRMContextType = {
  updateTransaction: async () => { },
  deleteTransaction: async () => { },
  updatePropertyStatus: noop,
- addProperty: noop,
- updateProperty: noop,
+ addProperty: async () => {},
+ updateProperty: async () => {},
  createContract: async () => { },
  createContractFromDeal: async () => { },
  isRouletteEnabled: false,
@@ -472,7 +472,28 @@ const propertyStatusMap: Record<string, BackendPropertyStatus> = {
  'Inativo': 'inactive'
 };
 
+const extractPropertyImageFilename = (url?: string): string | undefined => {
+ if (!url) return;
+ try {
+ const u = new URL(url, window.location.origin);
+ const parts = u.pathname.split('/').filter(Boolean);
+ const idx = parts.indexOf('toca-property-images');
+ if (idx === -1) return;
+ const rest = parts.slice(idx + 1).join('/');
+ return rest || undefined;
+ } catch {
+ return;
+ }
+};
+
 const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
+ const images = dto.media?.images?.map((img, idx) => ({
+ url: img.url,
+ description: img.description,
+ order: img.order ?? idx,
+ filename: img.filename ?? extractPropertyImageFilename(img.url),
+ })) || [];
+
  return {
  id: dto.id,
  displayId: dto.display_id,
@@ -501,7 +522,9 @@ const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
  parkingSpaces: dto.features.parking_spaces,
  area: dto.areas.total_area_m2,
  amenities: dto.amenities || [],
- image: dto.media?.images?.[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800&h=500', // Fallback
+ image: images[0]?.url || dto.media?.images?.[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800&h=500', // Fallback
+ images,
+ videos: dto.media?.videos || [],
  ownerId: dto.owner?.id,
  owners: dto.owners?.map(o => ({ id: o.id, percentage: o.percentage })),
  capturingBrokers: dto.capturing_brokers?.map(b => ({ id: b.id, role: b.role, creci: b.creci })),
@@ -1671,7 +1694,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  },
  amenities: property.amenities || [],
  media: {
- images: [{ url: property.image, order: 0 }]
+ images: (() => {
+ const imgs = (property.images || [])
+ .filter(img => img.url && !img.url.startsWith('blob:'))
+ .map((img, idx) => ({
+ url: img.url,
+ description: img.description,
+ order: img.order ?? idx,
+ }));
+ if (imgs.length > 0) return imgs;
+ if (property.image) return [{ url: property.image, order: 0 }];
+ return [];
+ })(),
+ videos: (property.videos || []).filter(v => v.url),
  },
  owners: property.owners?.map(o => ({ id: o.id, type: 'person', percentage: o.percentage })),
  capturing_brokers: property.capturingBrokers?.map(b => ({ id: b.id, role: b.role as any, creci: b.creci })),
@@ -1725,7 +1760,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const oldProp = prev.find(p => p.id === id);
  if (oldProp) {
  const changes: { field: string; oldValue: string; newValue: string }[] = [];
- const skipFields = ['id', 'image', 'images', 'avatarUrl'];
+ const skipFields = ['id', 'image', 'images', 'videos', 'avatarUrl'];
  for (const key of Object.keys(updates)) {
  if (skipFields.includes(key)) continue;
  const oldVal = (oldProp as any)[key];
@@ -1811,6 +1846,24 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : (oldProp.parkingSpaces || 0)
  } as any,
  amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
+ };
+
+ const finalImages = updates.images !== undefined ? updates.images : oldProp.images;
+ const finalVideos = updates.videos !== undefined ? updates.videos : oldProp.videos;
+ dto.media = {
+ images: (() => {
+ const imgs = (finalImages || [])
+ .filter(img => img.url && !img.url.startsWith('blob:'))
+ .map((img, idx) => ({
+ url: img.url,
+ description: img.description,
+ order: img.order ?? idx,
+ }));
+ if (imgs.length > 0) return imgs;
+ if (updates.image || oldProp.image) return [{ url: updates.image ?? oldProp.image, order: 0 }];
+ return [];
+ })(),
+ videos: (finalVideos || []).filter(v => v.url),
  };
 
  const finalOwners = updates.owners !== undefined ? updates.owners : oldProp.owners;

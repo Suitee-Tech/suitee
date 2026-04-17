@@ -210,7 +210,7 @@ export function Properties() {
  >
  <div className="relative h-56 overflow-hidden bg-muted">
  <img
- src={property.image}
+ src={property.images?.[0]?.url || property.image}
  alt={property.title}
  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
  />

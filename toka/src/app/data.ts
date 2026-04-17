@@ -86,6 +86,8 @@ export interface Property {
  parkingSpaces?: number;
  area: number;
  image: string;
+ images?: { url: string; description?: string; order?: number; filename?: string }[];
+ videos?: { url: string; platform?: 'youtube' | 'vimeo' | 'other' }[];
  amenities?: string[];
  ownerId?: string;
  owners?: { id: string; percentage?: number }[];
