@@ -36,6 +36,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { useWsConnectionState } from "../hooks/useWsConnectionState";
 import settingsService from "../services/settings.service";
+import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
@@ -58,6 +59,9 @@ export function LeadRoulette() {
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
  const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
  const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
+ const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
+ const [unassignedCount, setUnassignedCount] = useState(0);
+ const [unassignedDialogLoading, setUnassignedDialogLoading] = useState(false);
 
  const handleToggleRoulette = useCallback(async () => {
   if (isRouletteEnabled) {
@@ -69,18 +73,41 @@ export function LeadRoulette() {
    const status = await leadService.getRouletteUnassignedStatus();
    const hasUnassigned = !!status?.has_unassigned;
    const count = Number(status?.count || 0);
-   const assign =
-    hasUnassigned
-     ? window.confirm(
-        `Existem ${count} lead${count === 1 ? "" : "s"} sem corretor. Deseja atribuí-${count === 1 ? "lo" : "los"} automaticamente ao ativar a roleta?`,
-       )
-     : false;
-
-   await setIsRouletteEnabled(true, { assignUnassignedLeads: assign });
+   if (hasUnassigned && count > 0) {
+    setUnassignedCount(count);
+    setUnassignedDialogOpen(true);
+    return;
+   }
+   await setIsRouletteEnabled(true);
   } catch {
    await setIsRouletteEnabled(true);
   }
  }, [isRouletteEnabled, setIsRouletteEnabled]);
+
+ const handleEnableAssignAutomatically = useCallback(async () => {
+  setUnassignedDialogLoading(true);
+  try {
+   await setIsRouletteEnabled(true, { assignUnassignedLeads: true });
+  } finally {
+   setUnassignedDialogLoading(false);
+   setUnassignedDialogOpen(false);
+  }
+ }, [setIsRouletteEnabled]);
+
+ const handleEnableKeepManual = useCallback(async () => {
+  setUnassignedDialogLoading(true);
+  try {
+   await setIsRouletteEnabled(true, { assignUnassignedLeads: false });
+  } finally {
+   setUnassignedDialogLoading(false);
+   setUnassignedDialogOpen(false);
+  }
+ }, [setIsRouletteEnabled]);
+
+ const handleUnassignedDialogCancel = useCallback(() => {
+  if (unassignedDialogLoading) return;
+  setUnassignedDialogOpen(false);
+ }, [unassignedDialogLoading]);
  const [stagePoolsError, setStagePoolsError] = useState<string>('');
  const [stagePools, setStagePools] = useState<Array<{ stage: string; brokerIds: string[] }>>([]);
  const [newStage, setNewStage] = useState<string>('NEW');
@@ -347,6 +374,14 @@ export function LeadRoulette() {
  {isRouletteEnabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
  {isRouletteEnabled ? "Pausar Distribuição" : "Ativar Distribuição"}
  </button>
+ <RouletteUnassignedAlertDialog
+  open={unassignedDialogOpen}
+  count={unassignedCount}
+  isLoading={unassignedDialogLoading}
+  onAssignAutomatically={handleEnableAssignAutomatically}
+  onKeepManual={handleEnableKeepManual}
+  onCancel={handleUnassignedDialogCancel}
+ />
  </div>
 
  {/* Tabs */}

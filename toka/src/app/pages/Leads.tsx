@@ -19,6 +19,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { leadService } from "../services/lead.service";
+import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 
 import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
@@ -337,6 +338,9 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
 // Subcomponent: Roulette Configuration Modal
 function RouletteModal({ onClose }: { onClose: () => void }) {
  const { isRouletteEnabled, setIsRouletteEnabled, agents, activeRouletteAgents, setActiveRouletteAgents } = useCRM();
+ const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
+ const [unassignedCount, setUnassignedCount] = useState(0);
+ const [unassignedDialogLoading, setUnassignedDialogLoading] = useState(false);
 
  const handleToggleRoulette = async () => {
   if (isRouletteEnabled) {
@@ -348,16 +352,40 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
    const status = await leadService.getRouletteUnassignedStatus();
    const hasUnassigned = !!status?.has_unassigned;
    const count = Number(status?.count || 0);
-   const assign =
-    hasUnassigned
-     ? window.confirm(
-        `Existem ${count} lead${count === 1 ? "" : "s"} sem corretor. Deseja atribuí-${count === 1 ? "lo" : "los"} automaticamente ao ativar a roleta?`,
-       )
-     : false;
-   await setIsRouletteEnabled(true, { assignUnassignedLeads: assign });
+   if (hasUnassigned && count > 0) {
+    setUnassignedCount(count);
+    setUnassignedDialogOpen(true);
+    return;
+   }
+   await setIsRouletteEnabled(true);
   } catch {
    await setIsRouletteEnabled(true);
   }
+ };
+
+ const handleEnableAssignAutomatically = async () => {
+  setUnassignedDialogLoading(true);
+  try {
+   await setIsRouletteEnabled(true, { assignUnassignedLeads: true });
+  } finally {
+   setUnassignedDialogLoading(false);
+   setUnassignedDialogOpen(false);
+  }
+ };
+
+ const handleEnableKeepManual = async () => {
+  setUnassignedDialogLoading(true);
+  try {
+   await setIsRouletteEnabled(true, { assignUnassignedLeads: false });
+  } finally {
+   setUnassignedDialogLoading(false);
+   setUnassignedDialogOpen(false);
+  }
+ };
+
+ const handleUnassignedDialogCancel = () => {
+  if (unassignedDialogLoading) return;
+  setUnassignedDialogOpen(false);
  };
 
  const toggleAgent = (agentId: string) => {
@@ -410,6 +438,14 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
  {isRouletteEnabled ? <ToggleRight className="w-8 h-8" /> : <ToggleLeft className="w-8 h-8" />}
  </button>
  </div>
+ <RouletteUnassignedAlertDialog
+  open={unassignedDialogOpen}
+  count={unassignedCount}
+  isLoading={unassignedDialogLoading}
+  onAssignAutomatically={handleEnableAssignAutomatically}
+  onKeepManual={handleEnableKeepManual}
+  onCancel={handleUnassignedDialogCancel}
+ />
 
  <div className={clsx("transition-opacity", !isRouletteEnabled && "opacity-50 pointer-events-none")}>
  <h3 className="text-sm font-bold text-foreground mb-3">Corretores na Roleta</h3>
