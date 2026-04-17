@@ -1,4 +1,4 @@
-import api from './api';
+import api, { unwrapApiData } from './api';
 
 export type PropertyStatus =
  | 'prospecting'
@@ -63,8 +63,22 @@ export interface Features {
  parking_spaces: number;
 }
 
+export interface PropertyImage {
+ url: string;
+ description?: string;
+ order?: number;
+ filename?: string;
+}
+
+export interface PropertyVideo {
+ url: string;
+ platform?: 'youtube' | 'vimeo' | 'other';
+}
+
 export interface Media {
- images: { url: string; order: number }[];
+ images: PropertyImage[];
+ videos?: PropertyVideo[];
+ virtual_tours?: { url: string }[];
 }
 
 /** Owner reference — supports multiple owners with percentage */
@@ -205,6 +219,19 @@ class PropertyService {
 
  async delete(id: string) {
  return api.delete(`${this.baseUrl}/${id}`);
+ }
+
+ async uploadImage(propertyId: string, file: File): Promise<{ url: string; filename: string }> {
+ const fd = new FormData();
+ fd.append('file', file);
+ const res = await api.post(`${this.baseUrl}/${propertyId}/media/images`, fd, {
+ headers: { 'Content-Type': 'multipart/form-data' },
+ });
+ return unwrapApiData<{ url: string; filename: string }>(res);
+ }
+
+ async deleteImage(propertyId: string, filename: string): Promise<void> {
+ await api.delete(`${this.baseUrl}/${propertyId}/media/images`, { params: { filename } });
  }
 
  // ── Cross-entity linking (single source of truth) ──────────────────────────

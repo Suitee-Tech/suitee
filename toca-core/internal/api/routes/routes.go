@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca-core/internal/api/middleware"
 	"github.com/oginoino/toca-core/internal/api/v1/handlers"
 	"github.com/oginoino/toca-core/internal/app"
@@ -19,13 +20,14 @@ func SetupRouter(
 	propertyService service.PropertyService,
 	partnershipService *service.PartnershipService,
 	settingsService *service.SettingsService,
+	storageSvc storage.Service,
 ) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
 	r := gin.New()
-	r.MaxMultipartMemory = 8 << 20 // 8 MB
+	r.MaxMultipartMemory = 12 << 20 // 12 MB
 
 	// Middlewares
 	r.Use(middleware.Logger())
@@ -40,7 +42,7 @@ func SetupRouter(
 	r.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}), pkgAuth.RejectFunctionalRole("cliente"))
 
 	// Dependencies
-	propertyHandler := handlers.NewPropertyHandler(propertyService)
+	propertyHandler := handlers.NewPropertyHandler(propertyService, storageSvc)
 	partnershipHandler := handlers.NewPartnershipHandler(partnershipService)
 	healthHandler := handlers.NewHealthHandler()
 	settingsHandler := handlers.NewSettingsHandler(settingsService)
@@ -72,6 +74,8 @@ func SetupRouter(
 			properties.GET("", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetAll)
 			properties.PUT("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Update)
 			properties.DELETE("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:delete"), propertyHandler.Delete)
+			properties.POST("/:id/media/images", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.UploadImage)
+			properties.DELETE("/:id/media/images", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.DeleteImage)
 
 			// Cross-entity linking — single source of truth
 			properties.POST("/:id/interested-leads", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.AddInterestedLead)

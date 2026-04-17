@@ -5,8 +5,7 @@ import { Heart, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
-import { toGatewayUrl } from "../services/api";
-import { getImgproxyUrl } from "../services/imgproxy";
+import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -202,13 +201,13 @@ export function PortalBuscar() {
           return (
             <div key={prop.id} className="bg-white border border-slate-100 rounded-3xl shadow-sm overflow-hidden">
               <div className="relative h-40 bg-slate-200">
-                {prop.image_url ? (
-                  <img
-                    src={getImgproxyUrl(toGatewayUrl(prop.image_url), { width: 600, height: 400 })}
+                {(prop as any)?.media?.images?.length || prop.image_url ? (
+                  <PropertyMediaCarousel
+                    images={(prop as any)?.media?.images}
+                    fallbackUrl={prop.image_url}
                     alt={prop.title || "Imóvel"}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                    decoding="async"
+                    className="w-full h-full"
+                    imgClassName="w-full h-full object-cover"
                   />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />

@@ -17,10 +17,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { toGatewayUrl } from "../services/api";
-import { getImgproxyUrl } from "../services/imgproxy";
 import { NotificationCenter } from "../components/portal/NotificationCenter";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
+import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
 
@@ -198,13 +197,13 @@ export function PortalDashboard() {
       <section className="px-5">
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">
           <div className="relative h-48 bg-slate-200">
-            {activeProperty?.image_url ? (
-              <img
-                src={getImgproxyUrl(toGatewayUrl(activeProperty.image_url), { width: 400, height: 300 })}
-                alt={activeProperty.title || "Imóvel"}
-                className="w-full h-full object-cover"
-                loading="lazy"
-                decoding="async"
+            {((activeProperty as any)?.media?.images?.length || activeProperty?.image_url) ? (
+              <PropertyMediaCarousel
+                images={(activeProperty as any)?.media?.images}
+                fallbackUrl={activeProperty?.image_url}
+                alt={activeProperty?.title || "Imóvel"}
+                className="w-full h-full"
+                imgClassName="w-full h-full object-cover"
               />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
@@ -343,13 +342,13 @@ export function PortalDashboard() {
                 className="min-w-[240px] w-[240px] bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden snap-start"
               >
                 <div className="relative h-32 bg-slate-200">
-                  {prop.image_url ? (
-                    <img
-                      src={getImgproxyUrl(toGatewayUrl(prop.image_url), { width: 400, height: 300 })}
+                  {(prop as any)?.media?.images?.length || prop.image_url ? (
+                    <PropertyMediaCarousel
+                      images={(prop as any)?.media?.images}
+                      fallbackUrl={prop.image_url}
                       alt={prop.title}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                      decoding="async"
+                      className="w-full h-full"
+                      imgClassName="w-full h-full object-cover"
                     />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
