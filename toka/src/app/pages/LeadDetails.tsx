@@ -209,7 +209,7 @@ export function LeadDetails() {
         email: lead.email,
         phone: lead.phone,
         source: lead.source ? (sourceMap[lead.source] || 'MANUAL') as any : undefined,
-        assigned_broker_id: lead.agentId,
+        assigned_broker_id: lead.agentId ?? "",
         property_interest: editInterest,
         role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
       };
@@ -529,7 +529,7 @@ export function LeadDetails() {
                                 <CommandItem
                                   value="unassigned"
                                   onSelect={() => {
-                                    setLead({ ...lead, agentId: undefined });
+                                    setLead({ ...lead, agentId: "" });
                                     setBrokerComboOpen(false);
                                   }}
                                   className="cursor-pointer"
