@@ -150,6 +150,10 @@ func (s *ChargeService) List(ctx context.Context, tenantID, contractID, status, 
 	return s.repo.List(ctx, tenantID, contractID, status, referenceMonth, limit, offset)
 }
 
+func (s *ChargeService) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return s.repo.ListByPartyIDs(ctx, tenantID, partyIDs, status, referenceMonth, limit, offset)
+}
+
 func (s *ChargeService) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return s.repo.ListOverdue(ctx, tenantID)
 }

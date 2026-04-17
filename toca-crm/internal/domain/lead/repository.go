@@ -8,6 +8,7 @@ import (
 type Repository interface {
 Create(ctx context.Context, l *Lead) error
 GetByID(ctx context.Context, id string) (*Lead, error)
+	ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*Lead, error)
 Update(ctx context.Context, l *Lead) error
 AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error)
 Delete(ctx context.Context, id string) error

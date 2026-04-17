@@ -175,6 +175,52 @@ func (r *DealRepository) ListScoped(ctx context.Context, tenantID, brokerID stri
 	return deals, total, nil
 }
 
+func (r *DealRepository) ListByCustomerIDs(ctx context.Context, tenantID string, customerIDs []string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	filter := bson.M{"tenant_id": tenantID, "customer_id": bson.M{"$in": customerIDs}}
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, 0, err
+	}
+
+	total, err := r.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return deals, total, nil
+}
+
+func (r *DealRepository) ListByCustomerIDsScoped(ctx context.Context, tenantID, brokerID string, customerIDs []string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	filter := bson.M{"tenant_id": tenantID, "broker_id": brokerID, "customer_id": bson.M{"$in": customerIDs}}
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, 0, err
+	}
+
+	total, err := r.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return deals, total, nil
+}
+
 func (r *DealRepository) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
 	// Active Proposals
 	proposalFilter := bson.M{

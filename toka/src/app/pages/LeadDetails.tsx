@@ -53,6 +53,7 @@ import { toast } from "sonner";
 import { ContractStatus } from "../types";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -90,6 +91,7 @@ export function LeadDetails() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { leads, updateLead, updateLeadStatus, agents, deals, properties, contracts, appointments } = useCRM();
+  const { can } = usePermissionsContext();
 
   const originalLead = leads.find(l => l.id === id);
 
@@ -359,12 +361,14 @@ export function LeadDetails() {
                   </button>
                   {isClient ? (
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => setIsClientDrawerOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 border border-purple-200 text-sm font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm"
-                      >
-                        <User className="w-4 h-4" /> Perfil 360°
-                      </button>
+                      {can('customers:read') && (
+                        <button
+                          onClick={() => setIsClientDrawerOpen(true)}
+                          className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 border border-purple-200 text-sm font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm"
+                        >
+                          <User className="w-4 h-4" /> Perfil 360°
+                        </button>
+                      )}
                       <button
                         onClick={handleInviteClient}
                         className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 text-sm font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
@@ -1391,7 +1395,7 @@ export function LeadDetails() {
         <ClientContextDrawer
           open={isClientDrawerOpen}
           onClose={() => setIsClientDrawerOpen(false)}
-          clientId={id}
+          clientId={lead?.accountId || id}
         />
       )}
     </div>
