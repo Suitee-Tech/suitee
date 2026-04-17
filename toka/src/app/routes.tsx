@@ -11,6 +11,7 @@ import { PropertyDetails } from "./pages/PropertyDetails";
 import { Finance } from "./pages/Finance";
 import { ContractDetails } from "./pages/ContractDetails";
 import { Esteira } from "./pages/Esteira";
+import { EsteiraDealDetail } from "./pages/EsteiraDealDetail";
 import { Rentals } from "./pages/Rentals";
 import { Partners } from "./pages/Partners";
 import { Inadimplencia } from "./pages/Inadimplencia";
@@ -108,6 +109,7 @@ export const router = createBrowserRouter([
  { path: "contratos/:id", element: <RequirePermission permission="contracts:read"><ContractDetails /></RequirePermission>, errorElement: routeError },
  { path: "modelos-contrato", element: <RequirePermission permission="templates:read"><ContractTemplates /></RequirePermission>, errorElement: routeError },
  { path: "documentos", element: <RequirePermission permission="documents:read"><Documents /></RequirePermission>, errorElement: routeError },
+ { path: "esteira/deals/:id", element: <RequirePermission permission="deals:read"><EsteiraDealDetail /></RequirePermission>, errorElement: routeError },
  { path: "esteira", element: <RequirePermission permission="deals:read"><Esteira /></RequirePermission>, errorElement: routeError },
  { path: "financeiro", element: <RequirePermission permission="finance:read"><Finance /></RequirePermission>, errorElement: routeError },
  { path: "inadimplencia", element: <RequirePermission permission="charges:read"><Inadimplencia /></RequirePermission>, errorElement: routeError },
