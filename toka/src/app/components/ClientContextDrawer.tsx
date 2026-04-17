@@ -73,39 +73,53 @@ export const ClientContextDrawer: React.FC<{
   if (!open) return null;
 
   const customerIsClient = !!summary?.customer?.is_client;
-  const customerRole = summary?.customer?.role as string | undefined;
+  const customerRoleRaw = (summary?.customer?.role as string | undefined) || '';
+  const customerRole = customerRoleRaw.toLowerCase();
   const customerName = summary?.customer?.name || summary?.customer?.email || clientId;
   const leadsCount = Number(summary?.leads || 0);
 
+  const customerRoleLabel = useMemo(() => {
+    if (customerRole === 'owner') return 'Proprietário';
+    if (customerRole === 'buyer') return 'Comprador';
+    if (customerRole === 'tenant' || customerRole === 'inquilino' || customerRole === 'locatario') return 'Locatário';
+    return customerRoleRaw || '';
+  }, [customerRole, customerRoleRaw]);
+
   const allTabs = useMemo(() => {
-    const interestLabel = customerIsClient ? 'Interesses' : 'Leads';
+    const interestLabel = customerRole === 'owner' ? 'Captações' : (customerIsClient ? 'Interesses' : 'Leads');
+    const showInterestTab = customerRole === 'owner' ? true : (!customerIsClient || leadsCount > 1);
+    const showDeals = customerRole === 'buyer' || customerRole === 'tenant' || Number(summary?.deals || 0) > 0;
+    const showFinance = customerRole === 'tenant' || Number(summary?.open_charges || 0) > 0;
+    const showVisits = customerRole !== 'owner' || !!summary?.next_visit;
     const tabsRaw = [
       { id: 'resumo', label: 'Resumo', icon: User, permission: 'customers:read' },
       { id: 'dados', label: 'Dados', icon: User, permission: 'customers:read' },
-      { id: 'leads', label: interestLabel, icon: User, permission: 'leads:read', visible: !customerIsClient || leadsCount > 1 },
-      { id: 'deals', label: 'Negócios', icon: Briefcase, permission: 'deals:read' },
-      { id: 'finance', label: 'Financeiro', icon: Wallet, permission: 'charges:read' },
-      { id: 'visits', label: 'Visitas', icon: Calendar, permission: 'leads:read' },
+      { id: 'leads', label: interestLabel, icon: User, permission: 'leads:read', visible: showInterestTab },
+      { id: 'deals', label: 'Negócios', icon: Briefcase, permission: 'deals:read', visible: showDeals },
+      { id: 'finance', label: 'Cobranças', icon: Wallet, permission: 'charges:read', visible: showFinance },
+      { id: 'visits', label: 'Visitas', icon: Calendar, permission: 'leads:read', visible: showVisits },
       { id: 'tickets', label: 'Tickets', icon: Ticket, permission: 'tickets:read' },
       { id: 'docs', label: 'Docs', icon: FileText, permission: 'documents:read' },
       { id: 'messages', label: 'Mensagens', icon: MessageSquare, permission: 'module:crm', visible: false },
       { id: 'timeline', label: 'Timeline', icon: Clock, permission: 'module:crm', visible: false },
     ] as const;
     return tabsRaw.filter((t: any) => t.visible !== false);
-  }, [customerIsClient, leadsCount]);
+  }, [customerIsClient, customerRole, leadsCount, summary?.deals, summary?.next_visit, summary?.open_charges]);
 
   const tabs = useMemo(() => allTabs.filter(t => t.permission === 'customers:read' || can(t.permission)), [allTabs, can]);
 
   const summaryCards = useMemo(() => {
     const cards: Array<{ id: string; label: string; icon: any; value: React.ReactNode; tone?: 'danger' | 'neutral' }> = [];
 
-    if (!customerIsClient) {
+    if (customerRole === 'owner') {
+      cards.push({ id: 'captacoes', label: 'Captações', icon: User, value: leadsCount });
+    } else if (!customerIsClient) {
       cards.push({ id: 'leads', label: 'Leads', icon: User, value: summary?.leads || 0 });
     } else if (leadsCount > 1) {
       cards.push({ id: 'interesses', label: 'Interesses', icon: User, value: leadsCount });
     }
 
-    if (can('deals:read')) {
+    if (can('deals:read') && (customerRole === 'buyer' || customerRole === 'tenant' || Number(summary?.deals || 0) > 0)) {
       cards.push({ id: 'deals', label: 'Negócios', icon: Briefcase, value: summary?.deals || 0 });
     }
 
@@ -113,7 +127,7 @@ export const ClientContextDrawer: React.FC<{
       cards.push({ id: 'tickets', label: 'Tickets', icon: Ticket, value: summary?.tickets_count || 0 });
     }
 
-    if (can('charges:read')) {
+    if (can('charges:read') && (customerRole === 'tenant' || Number(summary?.open_charges || 0) > 0)) {
       const openCharges = Number(summary?.open_charges || 0);
       cards.push({
         id: 'open_charges',
@@ -124,7 +138,7 @@ export const ClientContextDrawer: React.FC<{
       });
     }
 
-    if (can('leads:read')) {
+    if (can('leads:read') && (customerRole !== 'owner' || !!summary?.next_visit)) {
       cards.push({
         id: 'next_visit',
         label: 'Próxima Visita',
@@ -178,9 +192,9 @@ export const ClientContextDrawer: React.FC<{
               )}>
                 {customerIsClient ? 'Cliente' : 'Lead'}
               </span>
-              {customerRole && (
+              {customerRoleLabel && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
-                  {customerRole}
+                  {customerRoleLabel}
                 </span>
               )}
             </div>
@@ -279,7 +293,7 @@ export const ClientContextDrawer: React.FC<{
                   ) : activeTab === 'leads' ? (
                     <div className="space-y-3">
                       {(tabData.leads || []).length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">{customerIsClient ? 'Nenhum interesse encontrado.' : 'Nenhum lead encontrado.'}</div>
+                        <div className="text-center text-gray-500 py-10">{customerRole === 'owner' ? 'Nenhuma captação encontrada.' : (customerIsClient ? 'Nenhum interesse encontrado.' : 'Nenhum lead encontrado.')}</div>
                       ) : (
                         (tabData.leads || []).map((l: any) => (
                           <div key={l.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
