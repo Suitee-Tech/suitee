@@ -142,6 +142,32 @@ const genTierId = () => `sla-custom-${tierCounter++}`;
 let escCounter = 5;
 const genEscId = () => `esc-${escCounter++}`;
 
+const normalizeSlaTiers = (input: any): SLATier[] => {
+ if (!Array.isArray(input)) return DEFAULT_SLA_TIERS;
+ const out = input
+  .map((t: any): SLATier | null => {
+   if (!t) return null;
+   const rawActions = t.actions ?? t.Actions;
+   return {
+    id: String(t.id ?? t.ID ?? ""),
+    name: String(t.name ?? t.Name ?? ""),
+    color: String(t.color ?? t.Color ?? "primary"),
+    timeLimitMin: Number(t.timeLimitMin ?? t.TimeLimitMin ?? 5),
+    maxRetries: Number(t.maxRetries ?? t.MaxRetries ?? 1),
+    actions: {
+     redirectNext: !!(rawActions?.redirectNext ?? rawActions?.RedirectNext),
+     autoPauseBroker: !!(rawActions?.autoPauseBroker ?? rawActions?.AutoPauseBroker),
+     notifyManager: !!(rawActions?.notifyManager ?? rawActions?.NotifyManager),
+     escalateToSupervisor: !!(rawActions?.escalateToSupervisor ?? rawActions?.EscalateToSupervisor),
+     markAsUrgent: !!(rawActions?.markAsUrgent ?? rawActions?.MarkAsUrgent),
+    },
+    appliesTo: Array.isArray(t.appliesTo ?? t.AppliesTo) ? (t.appliesTo ?? t.AppliesTo) : [],
+   };
+  })
+  .filter(Boolean) as SLATier[];
+ return out.length > 0 ? out : DEFAULT_SLA_TIERS;
+};
+
 // ─── Component ──────────────────────────────────────────────────
 export function SLARulesConfig() {
  const [distMethod, setDistMethod] = useState<DistMethod>("sequential");
@@ -179,7 +205,7 @@ export function SLARulesConfig() {
  if (config.respectSchedule !== undefined) setRespectSchedule(config.respectSchedule);
  if (config.autoCapLimit !== undefined) setAutoCapLimit(config.autoCapLimit);
  
- if (config.slaTiers && config.slaTiers.length > 0) setSlaTiers(config.slaTiers);
+ if (config.slaTiers && config.slaTiers.length > 0) setSlaTiers(normalizeSlaTiers(config.slaTiers));
  if (config.escalation && config.escalation.length > 0) setEscalation(config.escalation);
  if (config.notifChannels && config.notifChannels.length > 0) setNotifChannels(config.notifChannels);
  }
