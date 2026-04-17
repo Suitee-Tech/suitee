@@ -67,6 +67,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	leads := v1.Group("/leads")
 	{
 		leads.GET("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteConfig)
+		leads.GET("/roulette/unassigned", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteUnassignedStatus)
 		leads.PUT("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.UpdateRouletteConfig)
 		leads.POST("/roulette/simulate", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.SimulateRoulette)
 		leads.GET("/roulette/history", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), historyHandler.ListRouletteHistory)

@@ -58,6 +58,29 @@ export function LeadRoulette() {
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
  const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
  const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
+
+ const handleToggleRoulette = useCallback(async () => {
+  if (isRouletteEnabled) {
+   await setIsRouletteEnabled(false);
+   return;
+  }
+
+  try {
+   const status = await leadService.getRouletteUnassignedStatus();
+   const hasUnassigned = !!status?.has_unassigned;
+   const count = Number(status?.count || 0);
+   const assign =
+    hasUnassigned
+     ? window.confirm(
+        `Existem ${count} lead${count === 1 ? "" : "s"} sem corretor. Deseja atribuí-${count === 1 ? "lo" : "los"} automaticamente ao ativar a roleta?`,
+       )
+     : false;
+
+   await setIsRouletteEnabled(true, { assignUnassignedLeads: assign });
+  } catch {
+   await setIsRouletteEnabled(true);
+  }
+ }, [isRouletteEnabled, setIsRouletteEnabled]);
  const [stagePoolsError, setStagePoolsError] = useState<string>('');
  const [stagePools, setStagePools] = useState<Array<{ stage: string; brokerIds: string[] }>>([]);
  const [newStage, setNewStage] = useState<string>('NEW');
@@ -315,7 +338,7 @@ export function LeadRoulette() {
  </p>
  </div>
  <button 
- onClick={() => setIsRouletteEnabled(!isRouletteEnabled)}
+ onClick={handleToggleRoulette}
  className={clsx(
  "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl transition-colors shadow-sm",
  isRouletteEnabled ? "bg-card border border-border text-foreground hover:bg-muted" : "bg-primary-600 text-white hover:bg-primary-700"

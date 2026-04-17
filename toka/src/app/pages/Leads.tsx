@@ -18,6 +18,7 @@ import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
+import { leadService } from "../services/lead.service";
 
 import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
@@ -337,6 +338,28 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
 function RouletteModal({ onClose }: { onClose: () => void }) {
  const { isRouletteEnabled, setIsRouletteEnabled, agents, activeRouletteAgents, setActiveRouletteAgents } = useCRM();
 
+ const handleToggleRoulette = async () => {
+  if (isRouletteEnabled) {
+   await setIsRouletteEnabled(false);
+   return;
+  }
+
+  try {
+   const status = await leadService.getRouletteUnassignedStatus();
+   const hasUnassigned = !!status?.has_unassigned;
+   const count = Number(status?.count || 0);
+   const assign =
+    hasUnassigned
+     ? window.confirm(
+        `Existem ${count} lead${count === 1 ? "" : "s"} sem corretor. Deseja atribuí-${count === 1 ? "lo" : "los"} automaticamente ao ativar a roleta?`,
+       )
+     : false;
+   await setIsRouletteEnabled(true, { assignUnassignedLeads: assign });
+  } catch {
+   await setIsRouletteEnabled(true);
+  }
+ };
+
  const toggleAgent = (agentId: string) => {
     setActiveRouletteAgents(prev => {
       if (prev.includes(agentId)) {
@@ -378,7 +401,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
  <p className="text-xs text-muted-foreground mt-0.5">Distribuir novos leads uniformemente</p>
  </div>
  <button
- onClick={() => setIsRouletteEnabled(!isRouletteEnabled)}
+ onClick={handleToggleRoulette}
  className={clsx(
  "p-1 rounded-full transition-colors",
  isRouletteEnabled ? "text-primary-600" : "text-muted-foreground"
