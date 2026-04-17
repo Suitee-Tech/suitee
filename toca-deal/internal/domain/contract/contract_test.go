@@ -2,6 +2,7 @@ package contract_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 )
@@ -60,5 +61,20 @@ func TestValidateSignatories(t *testing.T) {
 				t.Errorf("ValidateSignatories() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestNew_Locacao_DefaultEndDate30Months(t *testing.T) {
+	start := time.Date(2026, 4, 16, 0, 0, 0, 0, time.UTC)
+	c, err := contract.New("deal-1", "content", nil, start, nil, "tenant-1", contract.TypeLocacao)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if c.EndDate == nil {
+		t.Fatalf("expected end_date, got nil")
+	}
+	want := start.AddDate(0, contract.DefaultLeaseTermMonths, 0)
+	if !c.EndDate.Equal(want) {
+		t.Fatalf("expected %s, got %s", want.Format(time.RFC3339), c.EndDate.Format(time.RFC3339))
 	}
 }

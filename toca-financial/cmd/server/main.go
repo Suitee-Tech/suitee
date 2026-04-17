@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -111,7 +112,7 @@ func main() {
 
 	chargeRepo := mongodb.NewChargeRepository(db.DB)
 	rentalConfigRepo := mongodb.NewRentalChargeConfigRepository(db.DB)
-	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService)
+	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 

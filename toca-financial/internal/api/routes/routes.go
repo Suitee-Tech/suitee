@@ -62,7 +62,7 @@ func SetupRouter(
 
 	chargeRepo := mongodb.NewChargeRepository(db.DB)
 	rentalConfigRepo := mongodb.NewRentalChargeConfigRepository(db.DB)
-	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService)
+	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)

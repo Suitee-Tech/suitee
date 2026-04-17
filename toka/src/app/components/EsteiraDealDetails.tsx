@@ -83,17 +83,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const { inviteClient } = useCRM();
 
   const todayDate = new Date().toISOString().split('T')[0];
-  const defaultEndDate = (() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() + 1);
-    return d.toISOString().split('T')[0];
-  })();
 
   const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
-  const [rentalEndDate, setRentalEndDate] = useState<string>(defaultEndDate);
+  const [rentalEndDate, setRentalEndDate] = useState<string>("");
   const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
   const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
   const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
+
+  const addMonthsToDate = (dateStr: string, months: number): string => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return "";
+    d.setUTCMonth(d.getUTCMonth() + months);
+    return d.toISOString().split('T')[0];
+  };
+
+  const computedEndDate = addMonthsToDate(rentalStartDate, 30);
 
   const handleSendPortalInvite = async () => {
     if (!dealDetails?.customer_id) {
@@ -1112,10 +1116,21 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
       const isRentalDeal = dealDetails.type !== 'SALE';
       const startDateIso = isRentalDeal ? new Date(`${rentalStartDate}T00:00:00Z`).toISOString() : new Date().toISOString();
-      const endDateIso = isRentalDeal ? new Date(`${rentalEndDate}T00:00:00Z`).toISOString() : undefined;
+      const endDateBase = isRentalDeal ? (rentalEndDate || computedEndDate) : "";
+      const endDateIso = isRentalDeal ? new Date(`${endDateBase}T00:00:00Z`).toISOString() : undefined;
 
-      if (isRentalDeal && (!rentalEndDate || isNaN(Date.parse(`${rentalEndDate}T00:00:00Z`)))) {
-        toast.error("Informe a data de término do contrato (locação).");
+      if (isRentalDeal && (!rentalStartDate || isNaN(Date.parse(`${rentalStartDate}T00:00:00Z`)))) {
+        toast.error("Informe a data de início do contrato (locação).");
+        setGenerating(false);
+        return;
+      }
+      if (isRentalDeal && (!endDateBase || isNaN(Date.parse(`${endDateBase}T00:00:00Z`)))) {
+        toast.error("Não foi possível calcular a data de término (30 meses). Informe manualmente.");
+        setGenerating(false);
+        return;
+      }
+      if (isRentalDeal && new Date(`${endDateBase}T00:00:00Z`) < new Date(`${rentalStartDate}T00:00:00Z`)) {
+        toast.error("A data de término não pode ser menor que a data de início.");
         setGenerating(false);
         return;
       }
@@ -1437,6 +1452,11 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
                     onChange={(e) => setRentalEndDate(e.target.value)}
                     className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   />
+                  {!rentalEndDate && computedEndDate && (
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      Padrão: 30 meses a partir do início ({computedEndDate})
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1.5">Tipo do 1º vencimento</label>

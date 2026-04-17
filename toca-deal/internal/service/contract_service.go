@@ -40,14 +40,18 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 	}
 
 	// 2. Create Contract
-	c := contract.New(
+	c, err := contract.New(
 		req.DealID,
 		req.Content,
 		req.Signatories,
 		req.StartDate,
 		req.EndDate,
 		tenantID,
+		req.Type,
 	)
+	if err != nil {
+		return nil, err
+	}
 
 	if err := s.contractRepo.Create(ctx, c); err != nil {
 		return nil, err

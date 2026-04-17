@@ -92,6 +92,27 @@ func (h *ContractHandler) GetByID(c *gin.Context) {
 	response.Success(c, "Contract retrieved successfully", contract)
 }
 
+func (h *ContractHandler) GetByIDInternal(c *gin.Context) {
+	id := c.Param("id")
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.ValidationError(c, "tenant_id is required")
+		return
+	}
+
+	contract, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	if err != nil {
+		if err.Error() == "contract not found" {
+			response.NotFound(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Contract retrieved successfully", contract)
+}
+
 // ListByDeal godoc
 // @Summary      List contracts by deal
 // @Description  List all contracts associated with a deal
