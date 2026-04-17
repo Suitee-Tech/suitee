@@ -12,49 +12,49 @@ const (
 )
 
 type SLATierActions struct {
-	RedirectNext         bool `bson:"redirect_next"`
-	AutoPauseBroker      bool `bson:"auto_pause_broker"`
-	NotifyManager        bool `bson:"notify_manager"`
-	EscalateToSupervisor bool `bson:"escalate_to_supervisor"`
-	MarkAsUrgent         bool `bson:"mark_as_urgent"`
+	RedirectNext         bool `bson:"redirect_next" json:"redirectNext"`
+	AutoPauseBroker      bool `bson:"auto_pause_broker" json:"autoPauseBroker"`
+	NotifyManager        bool `bson:"notify_manager" json:"notifyManager"`
+	EscalateToSupervisor bool `bson:"escalate_to_supervisor" json:"escalateToSupervisor"`
+	MarkAsUrgent         bool `bson:"mark_as_urgent" json:"markAsUrgent"`
 }
 
 type SLATier struct {
-	ID           string         `bson:"id"`
-	Name         string         `bson:"name"`
-	Color        string         `bson:"color"`
-	TimeLimitMin int            `bson:"time_limit_min"`
-	MaxRetries   int            `bson:"max_retries"`
-	Actions      SLATierActions `bson:"actions"`
-	AppliesTo    []string       `bson:"applies_to"`
+	ID           string         `bson:"id" json:"id"`
+	Name         string         `bson:"name" json:"name"`
+	Color        string         `bson:"color" json:"color"`
+	TimeLimitMin int            `bson:"time_limit_min" json:"timeLimitMin"`
+	MaxRetries   int            `bson:"max_retries" json:"maxRetries"`
+	Actions      SLATierActions `bson:"actions" json:"actions"`
+	AppliesTo    []string       `bson:"applies_to" json:"appliesTo"`
 }
 
 type EscalationStep struct {
-	ID           string `bson:"id"`
-	AfterMinutes int    `bson:"after_minutes"`
-	Action       string `bson:"action"`
-	Label        string `bson:"label"`
+	ID           string `bson:"id" json:"id"`
+	AfterMinutes int    `bson:"after_minutes" json:"afterMinutes"`
+	Action       string `bson:"action" json:"action"`
+	Label        string `bson:"label" json:"label"`
 }
 
 type NotifChannel struct {
-	ID          string `bson:"id"`
-	Name        string `bson:"name"`
-	Icon        string `bson:"icon"`
-	Enabled     bool   `bson:"enabled"`
-	Description string `bson:"description"`
+	ID          string `bson:"id" json:"id"`
+	Name        string `bson:"name" json:"name"`
+	Icon        string `bson:"icon" json:"icon"`
+	Enabled     bool   `bson:"enabled" json:"enabled"`
+	Description string `bson:"description" json:"description"`
 }
 
 type QualField struct {
-	ID               string   `bson:"id"`
-	Label            string   `bson:"label"`
-	Type             string   `bson:"type"`
-	Required         bool     `bson:"required"`
-	Active           bool     `bson:"active"`
-	Options          []string `bson:"options"`
-	Placeholder      string   `bson:"placeholder"`
-	HelpText         string   `bson:"help_text"`
-	ConditionalOn    *string  `bson:"conditional_on"`
-	ConditionalValue *string  `bson:"conditional_value"`
+	ID               string   `bson:"id" json:"id"`
+	Label            string   `bson:"label" json:"label"`
+	Type             string   `bson:"type" json:"type"`
+	Required         bool     `bson:"required" json:"required"`
+	Active           bool     `bson:"active" json:"active"`
+	Options          []string `bson:"options" json:"options"`
+	Placeholder      string   `bson:"placeholder" json:"placeholder"`
+	HelpText         string   `bson:"help_text" json:"helpText"`
+	ConditionalOn    *string  `bson:"conditional_on" json:"conditionalOn"`
+	ConditionalValue *string  `bson:"conditional_value" json:"conditionalValue"`
 }
 
 type RouletteConfig struct {
