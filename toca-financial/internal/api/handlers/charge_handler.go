@@ -4,6 +4,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -124,6 +125,33 @@ func (h *ChargeHandler) List(c *gin.Context) {
 
 	contractID := c.Query("contract_id")
 	referenceMonth := c.Query("reference_month")
+	partyIDs := make([]string, 0)
+	if v := c.Query("party_id"); v != "" {
+		partyIDs = append(partyIDs, strings.TrimSpace(v))
+	}
+	if v := c.Query("party_ids"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				partyIDs = append(partyIDs, part)
+			}
+		}
+	}
+	if len(partyIDs) > 0 {
+		seen := map[string]struct{}{}
+		uniq := make([]string, 0, len(partyIDs))
+		for _, id := range partyIDs {
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			uniq = append(uniq, id)
+		}
+		partyIDs = uniq
+	}
 
 	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
@@ -132,7 +160,13 @@ func (h *ChargeHandler) List(c *gin.Context) {
 		return
 	}
 
-	charges, total, err := h.service.List(ctx, tenantID, contractID, status, referenceMonth, limit, offset)
+	var charges []*charge.Charge
+	var total int64
+	if len(partyIDs) > 0 {
+		charges, total, err = h.service.ListByPartyIDs(ctx, tenantID, partyIDs, status, referenceMonth, limit, offset)
+	} else {
+		charges, total, err = h.service.List(ctx, tenantID, contractID, status, referenceMonth, limit, offset)
+	}
 	if err != nil {
 		log.Error("failed to list charges", "error", err)
 		response.InternalServerError(c, err.Error())

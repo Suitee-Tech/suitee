@@ -144,7 +144,41 @@ func (h *DealHandler) List(c *gin.Context) {
 		return
 	}
 
-	deals, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, brokerID)
+	customerIDs := make([]string, 0)
+	if v := c.Query("customer_id"); v != "" {
+		customerIDs = append(customerIDs, strings.TrimSpace(v))
+	}
+	if v := c.Query("customer_ids"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				customerIDs = append(customerIDs, part)
+			}
+		}
+	}
+	if len(customerIDs) > 0 {
+		seen := map[string]struct{}{}
+		uniq := make([]string, 0, len(customerIDs))
+		for _, id := range customerIDs {
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			uniq = append(uniq, id)
+		}
+		customerIDs = uniq
+	}
+
+	var deals []*deal.Deal
+	var total int64
+	if len(customerIDs) > 0 {
+		deals, total, err = h.service.ListByCustomerIDs(c.Request.Context(), tenantID, customerIDs, limit, offset, brokerID)
+	} else {
+		deals, total, err = h.service.List(c.Request.Context(), tenantID, limit, offset, brokerID)
+	}
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

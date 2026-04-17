@@ -65,6 +65,7 @@ import { useRef } from "react";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { DocumentViewerDialog } from "./DocumentViewerDialog";
 import { getImgproxyUrl } from "../services/imgproxy";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -81,6 +82,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [isInviting, setIsInviting] = useState(false);
   const [lastInviteAt, setLastInviteAt] = useState<number | null>(null);
   const { inviteClient } = useCRM();
+  const { can } = usePermissionsContext();
 
   const handleSendPortalInvite = async () => {
     if (!dealDetails?.customer_id) {
@@ -190,9 +192,11 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                 </button>
               )}
               {dealDetails?.customer_id && (
-                <button onClick={() => setIsClientDrawerOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm">
-                  <User className="w-3.5 h-3.5" /> Perfil 360°
-                </button>
+                can('customers:read') && (
+                  <button onClick={() => setIsClientDrawerOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm">
+                    <User className="w-3.5 h-3.5" /> Perfil 360°
+                  </button>
+                )
               )}
               {expandButton}
               {closeButton}
@@ -247,7 +251,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         <ClientContextDrawer
           open={isClientDrawerOpen}
           onClose={() => setIsClientDrawerOpen(false)}
-          clientId={dealDetails.customer_id}
+          clientId={dealDetails.customer_account_id || dealDetails.customer_id}
         />
       )}
     </ExpandableSidePanel>

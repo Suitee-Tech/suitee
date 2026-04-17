@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -65,7 +66,21 @@ func (r *chargeRepository) List(ctx context.Context, tenantID, contractID, statu
 		filter["contract_id"] = contractID
 	}
 	if status != "" {
-		filter["status"] = status
+		if strings.Contains(status, ",") {
+			parts := strings.Split(status, ",")
+			in := make([]string, 0, len(parts))
+			for _, p := range parts {
+				p = strings.TrimSpace(p)
+				if p != "" {
+					in = append(in, p)
+				}
+			}
+			if len(in) > 0 {
+				filter["status"] = bson.M{"$in": in}
+			}
+		} else {
+			filter["status"] = status
+		}
 	}
 	if referenceMonth != "" {
 		filter["reference_month"] = referenceMonth
@@ -88,6 +103,57 @@ func (r *chargeRepository) List(ctx context.Context, tenantID, contractID, statu
 		return nil, 0, fmt.Errorf("failed to decode charges: %w", err)
 	}
 	
+	var charges []*charge.Charge
+	for _, m := range models {
+		charges = append(charges, fromChargeModel(m))
+	}
+	return charges, total, nil
+}
+
+func (r *chargeRepository) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	filter := bson.M{"tenant_id": tenantID}
+	filter["$or"] = []bson.M{
+		{"tenant_party_id": bson.M{"$in": partyIDs}},
+		{"owner_id": bson.M{"$in": partyIDs}},
+	}
+	if status != "" {
+		if strings.Contains(status, ",") {
+			parts := strings.Split(status, ",")
+			in := make([]string, 0, len(parts))
+			for _, p := range parts {
+				p = strings.TrimSpace(p)
+				if p != "" {
+					in = append(in, p)
+				}
+			}
+			if len(in) > 0 {
+				filter["status"] = bson.M{"$in": in}
+			}
+		} else {
+			filter["status"] = status
+		}
+	}
+	if referenceMonth != "" {
+		filter["reference_month"] = referenceMonth
+	}
+
+	total, err := r.collection.CountDocuments(ctx, filter)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count charges: %w", err)
+	}
+
+	opts := options.Find().SetLimit(limit).SetSkip(offset).SetSort(bson.M{"created_at": -1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list charges: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var models []*ChargeModel
+	if err := cursor.All(ctx, &models); err != nil {
+		return nil, 0, fmt.Errorf("failed to decode charges: %w", err)
+	}
+
 	var charges []*charge.Charge
 	for _, m := range models {
 		charges = append(charges, fromChargeModel(m))

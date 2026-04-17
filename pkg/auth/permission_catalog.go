@@ -65,6 +65,11 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "rentals:write", Label: "Editar Locação", Module: "Locação", DefaultRoles: map[string]bool{"admin": true, "operacoes": true}},
 	{ID: "rentals:inspect", Label: "Vistorias", Module: "Locação", DefaultRoles: map[string]bool{"admin": true, "operacoes": true, "corretor": true}},
 
+	{ID: "tickets:read", Label: "Ver Chamados", Module: "Chamados", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "auditor": true}},
+	{ID: "tickets:write", Label: "Editar Chamados", Module: "Chamados", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
+
+	{ID: "customers:read", Label: "Ver Clientes", Module: "Clientes", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "financeiro": true, "auditor": true}},
+
 	{ID: "reports:read", Label: "Visualizar Relatórios", Module: "Relatórios", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "operacoes": true, "marketing": true, "auditor": true}},
 	{ID: "reports:export", Label: "Exportar Relatórios", Module: "Relatórios", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "auditor": true}},
 

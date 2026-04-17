@@ -53,6 +53,27 @@ func (r *LeadRepository) GetByID(ctx context.Context, id string) (*lead.Lead, er
 	return &l, nil
 }
 
+func (r *LeadRepository) ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*lead.Lead, error) {
+	filter := bson.M{"account_id": accountID}
+	if tenantID != "" {
+		filter["tenant_id"] = tenantID
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	opts := options.Find().SetLimit(limit).SetSort(bson.M{"created_at": -1})
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	out := make([]*lead.Lead, 0)
+	if err := cursor.All(ctx, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *LeadRepository) Update(ctx context.Context, l *lead.Lead) error {
 	l.UpdatedAt = time.Now()
 	filter := bson.M{"_id": l.ID}
