@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -24,6 +25,8 @@ const (
 	TypeVenda   ContractType = "venda"
 	TypeLocacao ContractType = "locacao"
 )
+
+const DefaultLeaseTermMonths = 30
 
 type SignatoryRole string
 
@@ -119,11 +122,24 @@ func ValidateSignatories(contractType ContractType, signatories []Signatory) err
 	return nil
 }
 
-func New(dealID string, content string, signatories []Signatory, startDate time.Time, endDate *time.Time, tenantID string) *Contract {
+func CalculateDefaultEndDate(startDate time.Time) *time.Time {
+	d := startDate.AddDate(0, DefaultLeaseTermMonths, 0)
+	return &d
+}
+
+func New(dealID string, content string, signatories []Signatory, startDate time.Time, endDate *time.Time, tenantID string, contractType ContractType) (*Contract, error) {
 	now := time.Now()
 	if signatories == nil {
 		signatories = []Signatory{}
 	}
+
+	if contractType == TypeLocacao && endDate == nil {
+		endDate = CalculateDefaultEndDate(startDate)
+	}
+	if endDate != nil && endDate.Before(startDate) {
+		return nil, errors.New("end_date must be >= start_date")
+	}
+
 	return &Contract{
 		ID:          uuid.New().String(),
 		DealID:      dealID,
@@ -132,8 +148,9 @@ func New(dealID string, content string, signatories []Signatory, startDate time.
 		Signatories: signatories,
 		StartDate:   startDate,
 		EndDate:     endDate,
+		Type:        contractType,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		TenantID:    tenantID,
-	}
+	}, nil
 }

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -19,7 +21,10 @@ type RentalChargeConfigService struct {
 	repo       rental_charge_config.Repository
 	chargeRepo rentalChargeConfigChargeRepo
 	paymentSvc *PaymentService
+	dealClient *clients.DealClient
 }
+
+const defaultLeaseTermMonths = 30
 
 type rentalChargeConfigChargeRepo interface {
 	Create(ctx context.Context, c *charge.Charge) error
@@ -27,8 +32,8 @@ type rentalChargeConfigChargeRepo interface {
 	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error)
 }
 
-func NewRentalChargeConfigService(db *database.MongoDB, repo rental_charge_config.Repository, chargeRepo rentalChargeConfigChargeRepo, paymentSvc *PaymentService) *RentalChargeConfigService {
-	return &RentalChargeConfigService{db: db, repo: repo, chargeRepo: chargeRepo, paymentSvc: paymentSvc}
+func NewRentalChargeConfigService(db *database.MongoDB, repo rental_charge_config.Repository, chargeRepo rentalChargeConfigChargeRepo, paymentSvc *PaymentService, dealClient *clients.DealClient) *RentalChargeConfigService {
+	return &RentalChargeConfigService{db: db, repo: repo, chargeRepo: chargeRepo, paymentSvc: paymentSvc, dealClient: dealClient}
 }
 
 func (s *RentalChargeConfigService) CreateAndGenerateCharges(
@@ -40,6 +45,8 @@ func (s *RentalChargeConfigService) CreateAndGenerateCharges(
 	defaultDueDay int,
 	monthlyAmount int64,
 ) (*rental_charge_config.RentalChargeConfig, int, error) {
+	startDate, endDate = s.normalizeWithContract(ctx, tenantID, contractID, startDate, endDate)
+
 	if s.db != nil {
 		var outCfg *rental_charge_config.RentalChargeConfig
 		var created int
@@ -145,6 +152,12 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		return nil, 0, err
 	}
 
+	if existingCfg != nil {
+		if err := s.ValidateContractConsistency(ctx, existingCfg); err != nil {
+			logger.FromContext(ctx).Warn("contract/config mismatch", "error", err, "contract_id", contractID)
+		}
+	}
+
 	_, total, err := s.chargeRepo.List(ctx, tenantID, contractID, "", "", 1, 0)
 	if err == nil && total > 0 {
 		if existingCfg != nil {
@@ -162,6 +175,10 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		if err := s.repo.Create(ctx, cfg); err != nil {
 			return nil, 0, err
 		}
+	}
+
+	if err := s.ValidateContractConsistency(ctx, cfg); err != nil {
+		logger.FromContext(ctx).Warn("contract/config mismatch", "error", err, "contract_id", contractID)
 	}
 
 	charges, err := s.buildCharges(cfg)
@@ -209,6 +226,83 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	}
 
 	return out, nil
+}
+
+func (s *RentalChargeConfigService) ValidateContractConsistency(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) error {
+	if s.dealClient == nil || cfg == nil {
+		return nil
+	}
+
+	c, err := s.dealClient.GetContract(ctx, cfg.TenantID, cfg.ContractID)
+	if err != nil {
+		return err
+	}
+
+	contractType := strings.ToLower(strings.TrimSpace(c.Type))
+	if contractType != "locacao" && contractType != "locação" {
+		return fmt.Errorf("contract type is not locacao: %s", c.Type)
+	}
+
+	contractStart := c.StartDate
+	contractEnd := c.EndDate
+	if contractEnd == nil {
+		d := contractStart.AddDate(0, defaultLeaseTermMonths, 0)
+		contractEnd = &d
+	}
+
+	updated := false
+	if !sameDay(cfg.StartDate, contractStart) {
+		cfg.StartDate = contractStart
+		updated = true
+	}
+	if contractEnd != nil && !sameDay(cfg.EndDate, *contractEnd) {
+		cfg.EndDate = *contractEnd
+		updated = true
+	}
+
+	if updated {
+		if err := s.repo.Update(ctx, cfg); err != nil {
+			return err
+		}
+		return fmt.Errorf("config dates adjusted to match contract")
+	}
+
+	return nil
+}
+
+func (s *RentalChargeConfigService) normalizeWithContract(ctx context.Context, tenantID, contractID string, startDate, endDate time.Time) (time.Time, time.Time) {
+	if s.dealClient == nil {
+		if endDate.IsZero() {
+			endDate = startDate.AddDate(0, defaultLeaseTermMonths, 0)
+		}
+		return startDate, endDate
+	}
+
+	c, err := s.dealClient.GetContract(ctx, tenantID, contractID)
+	if err != nil {
+		if endDate.IsZero() {
+			endDate = startDate.AddDate(0, defaultLeaseTermMonths, 0)
+		}
+		return startDate, endDate
+	}
+
+	if strings.ToLower(strings.TrimSpace(c.Type)) == "locacao" || strings.ToLower(strings.TrimSpace(c.Type)) == "locação" {
+		startDate = c.StartDate
+		if c.EndDate != nil {
+			endDate = *c.EndDate
+		} else {
+			endDate = startDate.AddDate(0, defaultLeaseTermMonths, 0)
+		}
+	}
+
+	if endDate.IsZero() {
+		endDate = startDate.AddDate(0, defaultLeaseTermMonths, 0)
+	}
+	if endDate.Before(startDate) {
+		endDate = startDate
+	}
+
+	return startDate, endDate
 }
 
 func (s *RentalChargeConfigService) updateChargeDates(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig, oldFirstChargeDate time.Time) error {
@@ -322,4 +416,3 @@ func setDayOfMonth(year int, month time.Month, day int, loc *time.Location) time
 	}
 	return time.Date(year, month, day, 0, 0, 0, 0, loc)
 }
-
