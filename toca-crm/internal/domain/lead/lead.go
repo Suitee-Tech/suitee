@@ -15,26 +15,26 @@ const (
 	LeadStatusNew               LeadStatus = "NEW"
 	LeadStatusPendingAcceptance LeadStatus = "PENDING_ACCEPTANCE"
 	LeadStatusContacted         LeadStatus = "CONTACTED"
-	LeadStatusQualified   LeadStatus = "QUALIFIED"
-	LeadStatusProposal    LeadStatus = "PROPOSAL"
-	LeadStatusNegotiation LeadStatus = "NEGOTIATION"
-	LeadStatusConverted   LeadStatus = "CONVERTED"
-	LeadStatusLost        LeadStatus = "LOST"
+	LeadStatusQualified         LeadStatus = "QUALIFIED"
+	LeadStatusProposal          LeadStatus = "PROPOSAL"
+	LeadStatusNegotiation       LeadStatus = "NEGOTIATION"
+	LeadStatusConverted         LeadStatus = "CONVERTED"
+	LeadStatusLost              LeadStatus = "LOST"
 )
 
 type LeadSource string
 
 const (
-	LeadSourceWebsite   LeadSource = "WEBSITE"
-	LeadSourceReferral  LeadSource = "REFERRAL"
-	LeadSourceSocial    LeadSource = "SOCIAL"
-	LeadSourceManual    LeadSource = "MANUAL"
-	LeadSourceCampaign  LeadSource = "CAMPAIGN"
-	LeadSourceOther     LeadSource = "OTHER"
+	LeadSourceWebsite  LeadSource = "WEBSITE"
+	LeadSourceReferral LeadSource = "REFERRAL"
+	LeadSourceSocial   LeadSource = "SOCIAL"
+	LeadSourceManual   LeadSource = "MANUAL"
+	LeadSourceCampaign LeadSource = "CAMPAIGN"
+	LeadSourceOther    LeadSource = "OTHER"
 	// Portal sources — leads captured from real estate portals
-	LeadSourceZAP       LeadSource = "ZAP_IMOVEIS"
-	LeadSourceOLX       LeadSource = "OLX_GRUPO_ZAP"
-	LeadSourceVivaReal  LeadSource = "VIVAREAL"
+	LeadSourceZAP      LeadSource = "ZAP_IMOVEIS"
+	LeadSourceOLX      LeadSource = "OLX_GRUPO_ZAP"
+	LeadSourceVivaReal LeadSource = "VIVAREAL"
 )
 
 type AuthMetadata struct {
@@ -72,7 +72,7 @@ type Lead struct {
 
 	PropertyInterest *LeadProperty `bson:"property_interest,omitempty"`
 	PropertyIDs      []string      `bson:"property_ids,omitempty"`
-	AssignedBrokerID string        `bson:"assigned_broker_id,omitempty"`
+	AssignedBrokerID string        `bson:"assigned_broker_id"`
 	History          []LeadHistory `bson:"history,omitempty"`
 
 	// Client segmentation — set when lead is converted to a client
@@ -82,7 +82,7 @@ type Lead struct {
 
 	// Captação lead fields — set when this lead represents an owner from property acquisition
 	CaptacaoPropertyID string `bson:"captacao_property_id,omitempty"` // property being registered
-	OwnerLeadID        string `bson:"owner_lead_id,omitempty"`               // owner lead linked at captação
+	OwnerLeadID        string `bson:"owner_lead_id,omitempty"`        // owner lead linked at captação
 
 	// ContractID is set when the lead is converted to a client via a signed contract
 	ContractID string `bson:"contract_id,omitempty"`
