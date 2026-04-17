@@ -10,6 +10,7 @@ import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
 import { getPortalAccessToken } from "../services/portal-api";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
+import { toGatewayUrl } from "../services/api";
 
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
