@@ -1,12 +1,17 @@
 package handlers
 
 import (
+	"bytes"
+	"io"
 	"strconv"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/storage"
 )
 
 // Force usage of property package for Swagger
@@ -14,11 +19,13 @@ var _ = property.Property{}
 
 type PropertyHandler struct {
 	service service.PropertyService
+	storage storage.Service
 }
 
-func NewPropertyHandler(service service.PropertyService) *PropertyHandler {
+func NewPropertyHandler(service service.PropertyService, storageSvc storage.Service) *PropertyHandler {
 	return &PropertyHandler{
 		service: service,
+		storage: storageSvc,
 	}
 }
 
@@ -211,6 +218,69 @@ func (h *PropertyHandler) Delete(c *gin.Context) {
 	}
 
 	response.Success(c, "Property deleted successfully", nil)
+}
+
+func (h *PropertyHandler) UploadImage(c *gin.Context) {
+	id := c.Param("id")
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		response.ValidationError(c, "file is required: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	head := make([]byte, 512)
+	n, err := file.Read(head)
+	if err != nil && err != io.EOF {
+		response.InternalServerError(c, "failed to read file header")
+		return
+	}
+
+	ext, err := storage.Validate("toca-property-images", header.Filename, header.Size, head[:n])
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
+	filename := id + "/" + uuid.NewString() + ext
+
+	url, err := h.storage.Upload(c.Request.Context(), "toca-property-images", filename, contentType, multiFile)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Property image uploaded successfully", gin.H{
+		"url":      url,
+		"filename": filename,
+	})
+}
+
+func (h *PropertyHandler) DeleteImage(c *gin.Context) {
+	id := c.Param("id")
+	filename := c.Query("filename")
+	if filename == "" {
+		response.ValidationError(c, "filename is required")
+		return
+	}
+	if !strings.HasPrefix(filename, id+"/") {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	if err := h.storage.Delete(c.Request.Context(), "toca-property-images", filename); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Status(204)
 }
 
 // AddInterestedLead godoc

@@ -7,7 +7,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
 import { CHECKLIST_CATEGORY_LABELS } from "../data";
-import { toGatewayUrl } from "../services/api";
+import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
 import { getPortalAccessToken } from "../services/portal-api";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 
@@ -309,11 +309,13 @@ export function PortalDealDetail() {
       <section className="px-5 mt-2">
         <div className="flex items-center gap-4 bg-white rounded-3xl border border-slate-100 p-4 shadow-sm">
           <div className="w-[60px] h-[60px] rounded-[14px] bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
-            {property?.image_url ? (
-              <img
-                src={toGatewayUrl(property.image_url)}
-                alt={property.title || "Imóvel"}
-                className="w-full h-full object-cover"
+            {((property as any)?.media?.images?.length || property?.image_url) ? (
+              <PropertyMediaCarousel
+                images={(property as any)?.media?.images}
+                fallbackUrl={property?.image_url}
+                alt={property?.title || "Imóvel"}
+                className="w-full h-full"
+                imgClassName="w-full h-full object-cover"
               />
             ) : (
               <div className="w-full h-full bg-slate-200" />
