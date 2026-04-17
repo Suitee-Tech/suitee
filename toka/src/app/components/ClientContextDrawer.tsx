@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { clsx } from 'clsx';
 import api, { unwrapApiData } from '../services/api';
-import { User, Briefcase, FileText, MessageSquare, Clock, Calendar, CheckCircle2, Wallet, Ticket, X } from 'lucide-react';
+import { User, Briefcase, FileText, MessageSquare, Clock, Calendar, Wallet, Ticket } from 'lucide-react';
 import { usePermissionsContext } from '../../lib/permissions/PermissionsContext';
 import { useNavigate } from 'react-router';
+import { ExpandableSidePanel } from './ExpandableSidePanel';
 
 export const ClientContextDrawer: React.FC<{
   open: boolean;
@@ -170,308 +171,317 @@ export const ClientContextDrawer: React.FC<{
   }, [tabData.deals, dealsSearch, dealsStatus]);
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end">
-      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={onClose} />
-      <div className="w-full max-w-2xl bg-white h-full shadow-2xl relative flex flex-col animate-in slide-in-from-right duration-300">
-
-        <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">Perfil 360° do Cliente</h2>
-            <div className="mt-1 flex items-center gap-2 flex-wrap">
-              <p className="text-sm text-gray-600">{customerName}</p>
-              {summary?.customer?.email && summary?.customer?.name && (
-                <span className="text-xs text-gray-400">•</span>
-              )}
-              {summary?.customer?.email && summary?.customer?.name && (
-                <p className="text-xs text-gray-500">{summary.customer.email}</p>
-              )}
-              <span className="text-xs text-gray-400">•</span>
-              <span className={clsx(
-                "text-[10px] font-bold px-2 py-0.5 rounded-full border",
-                customerIsClient ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-700 border-slate-200"
-              )}>
-                {customerIsClient ? 'Cliente' : 'Lead'}
-              </span>
-              {customerRoleLabel && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
-                  {customerRoleLabel}
+    <ExpandableSidePanel
+      open={open}
+      onClose={onClose}
+      defaultSize="2xl"
+      expandedSize="full"
+      zIndex={100}
+      renderHeader={({ expandButton, closeButton }) => (
+        <div className="px-6 py-4 border-b border-border flex items-start justify-between flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-muted rounded-xl">
+              <User className="w-5 h-5 text-muted-foreground" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-foreground">Perfil 360°</h2>
+              <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+                <p className="text-xs text-muted-foreground">{customerName}</p>
+                {summary?.customer?.email && summary?.customer?.name && (
+                  <span className="text-xs text-muted-foreground/60">•</span>
+                )}
+                {summary?.customer?.email && summary?.customer?.name && (
+                  <p className="text-xs text-muted-foreground">{summary.customer.email}</p>
+                )}
+                <span className="text-xs text-muted-foreground/60">•</span>
+                <span className={clsx(
+                  "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                  customerIsClient ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-muted text-muted-foreground border-border"
+                )}>
+                  {customerIsClient ? 'Cliente' : 'Lead'}
                 </span>
-              )}
+                {customerRoleLabel && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-primary-50 text-primary-700 border-primary-200">
+                    {customerRoleLabel}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-            <X className="w-5 h-5" />
+          <div className="flex items-center gap-2">
+            {expandButton}
+            {closeButton}
+          </div>
+        </div>
+      )}
+    >
+      <div className="px-6 border-b border-border flex overflow-x-auto no-scrollbar bg-muted/30 flex-shrink-0">
+        {tabs.map(tab => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={clsx(
+              "flex items-center gap-2 py-4 px-4 border-b-2 text-sm font-medium whitespace-nowrap transition-colors",
+              activeTab === tab.id
+                ? "border-primary-600 text-primary-600"
+                : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+            )}
+          >
+            <tab.icon className="w-4 h-4" />
+            {tab.label}
           </button>
-        </div>
-
-        <div className="px-6 border-b border-gray-100 flex overflow-x-auto no-scrollbar bg-white">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={clsx(
-                "flex items-center gap-2 py-4 px-4 border-b-2 text-sm font-medium whitespace-nowrap transition-colors",
-                activeTab === tab.id
-                  ? "border-blue-600 text-blue-600"
-                  : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-              )}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="p-6 overflow-y-auto flex-1 bg-gray-50">
-          {permsLoading ? (
-            <div className="flex items-center justify-center h-40">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-            </div>
-          ) : !can('customers:read') ? (
-            <div className="bg-white p-8 rounded-xl shadow-sm border border-gray-100 text-center">
-              <h3 className="text-lg font-bold text-gray-900">Acesso negado</h3>
-              <p className="text-gray-500 mt-1">Você não tem permissão para visualizar clientes.</p>
-            </div>
-          ) : loadingSummary ? (
-            <div className="flex items-center justify-center h-40">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-            </div>
-          ) : error ? (
-            <div className="text-center text-gray-500 mt-10">{error}</div>
-          ) : summary ? (
-            <div className="space-y-6">
-              {activeTab === 'resumo' && (
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                  {summaryCards.map((card) => (
-                    <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                      <div className="text-gray-500 text-sm mb-1 flex items-center gap-2">
-                        <card.icon className="w-4 h-4" /> {card.label}
-                      </div>
-                      <div className={clsx(
-                        "font-bold",
-                        typeof card.value === 'number' ? "text-2xl" : "text-sm mt-2",
-                        card.tone === 'danger' ? "text-red-600" : "text-gray-900"
-                      )}>
-                        {card.value}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {activeTab !== 'resumo' && (
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                  {loadingTab ? (
-                    <div className="flex items-center justify-center h-32">
-                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                    </div>
-                  ) : tabData[activeTab]?.__error ? (
-                    <div className="text-center text-gray-500 py-10">Não foi possível carregar os dados.</div>
-                  ) : activeTab === 'dados' ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">Nome</div>
-                        <div className="text-sm font-semibold text-gray-900 mt-1">{(tabData.dados?.primary_lead?.name || summary.customer?.name) ?? '-'}</div>
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">Email</div>
-                        <div className="text-sm font-semibold text-gray-900 mt-1">{(tabData.dados?.primary_lead?.email || summary.customer?.email) ?? '-'}</div>
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">Telefone</div>
-                        <div className="text-sm font-semibold text-gray-900 mt-1">{(tabData.dados?.primary_lead?.phone || summary.customer?.phone) ?? '-'}</div>
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">Role</div>
-                        <div className="text-sm font-semibold text-gray-900 mt-1">{(tabData.dados?.primary_lead?.role || summary.customer?.role) ?? '-'}</div>
-                      </div>
-                      <div className="md:col-span-2">
-                        <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">Account ID</div>
-                        <div className="text-sm font-semibold text-gray-900 mt-1">{tabData.dados?.account_id || summary.customer?.account_id || '-'}</div>
-                      </div>
-                    </div>
-                  ) : activeTab === 'leads' ? (
-                    <div className="space-y-3">
-                      {(tabData.leads || []).length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">{customerRole === 'owner' ? 'Nenhuma captação encontrada.' : (customerIsClient ? 'Nenhum interesse encontrado.' : 'Nenhum lead encontrado.')}</div>
-                      ) : (
-                        (tabData.leads || []).map((l: any) => (
-                          <div key={l.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
-                            <div>
-                              <div className="text-sm font-bold text-gray-900">{l.name}</div>
-                              <div className="text-xs text-gray-500 mt-1">{l.email} · {l.phone}</div>
-                            </div>
-                            <div className="text-xs text-gray-500">{l.display_id || l.id}</div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  ) : activeTab === 'deals' ? (
-                    <div className="space-y-4">
-                      <div className="flex flex-col gap-3">
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => setDealsStatus('all')}
-                            className={clsx(
-                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
-                              dealsStatus === 'all' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                            )}
-                          >
-                            Todos
-                          </button>
-                          <button
-                            onClick={() => setDealsStatus('active')}
-                            className={clsx(
-                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
-                              dealsStatus === 'active' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                            )}
-                          >
-                            Ativos
-                          </button>
-                          <button
-                            onClick={() => setDealsStatus('converted')}
-                            className={clsx(
-                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
-                              dealsStatus === 'converted' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                            )}
-                          >
-                            Convertidos
-                          </button>
-                          <button
-                            onClick={() => setDealsStatus('cancelled')}
-                            className={clsx(
-                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
-                              dealsStatus === 'cancelled' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                            )}
-                          >
-                            Cancelados
-                          </button>
-                        </div>
-                        <input
-                          value={dealsSearch}
-                          onChange={(e) => setDealsSearch(e.target.value)}
-                          placeholder="Buscar por ID do negócio…"
-                          className="w-full px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-300"
-                        />
-                      </div>
-
-                      {dealsList.length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">Nenhum negócio encontrado.</div>
-                      ) : (
-                        <div className="space-y-3">
-                          {dealsList.map((d: any) => {
-                            const status = String(d.status || '').toUpperCase();
-                            const tone =
-                              status === 'CONVERTED' ? 'emerald' :
-                                status === 'CANCELLED' ? 'red' :
-                                  status === 'CONTRACT' ? 'blue' :
-                                    status === 'ANALYSIS' ? 'amber' :
-                                      'slate';
-                            return (
-                              <div key={d.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between gap-4">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <div className="text-sm font-bold text-gray-900 truncate">{d.display_id || d.id}</div>
-                                    <span className={clsx(
-                                      "text-[10px] font-bold px-2 py-0.5 rounded-full border",
-                                      tone === 'emerald' && "bg-emerald-50 text-emerald-700 border-emerald-200",
-                                      tone === 'red' && "bg-red-50 text-red-700 border-red-200",
-                                      tone === 'blue' && "bg-blue-50 text-blue-700 border-blue-200",
-                                      tone === 'amber' && "bg-amber-50 text-amber-700 border-amber-200",
-                                      tone === 'slate' && "bg-slate-50 text-slate-700 border-slate-200",
-                                    )}>
-                                      {status || '—'}
-                                    </span>
-                                  </div>
-                                  <div className="text-xs text-gray-500 mt-1">{d.type} · {d.created_at ? new Date(d.created_at).toLocaleDateString('pt-BR') : '-'}</div>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                  <div className="text-sm font-bold text-gray-900 whitespace-nowrap">
-                                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.value || 0)}
-                                  </div>
-                                  <button
-                                    onClick={() => {
-                                      navigate(`/esteira/deals/${d.id}`);
-                                      onClose();
-                                    }}
-                                    className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                                  >
-                                    Abrir
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  ) : activeTab === 'finance' ? (
-                    <div className="space-y-3">
-                      {(tabData.finance || []).length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">Nenhuma cobrança encontrada.</div>
-                      ) : (
-                        (tabData.finance || []).map((ch: any) => (
-                          <div key={ch.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
-                            <div>
-                              <div className="text-sm font-bold text-gray-900">{ch.description || ch.id}</div>
-                              <div className="text-xs text-gray-500 mt-1">{ch.status} · {ch.due_date ? new Date(ch.due_date).toLocaleDateString('pt-BR') : '-'}</div>
-                            </div>
-                            <div className="text-sm font-bold text-gray-900">
-                              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(ch.total_amount || 0)}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  ) : activeTab === 'visits' ? (
-                    <div className="space-y-3">
-                      {(tabData.visits || []).length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">Nenhuma visita encontrada.</div>
-                      ) : (
-                        (tabData.visits || []).map((a: any) => (
-                          <div key={a.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
-                            <div>
-                              <div className="text-sm font-bold text-gray-900">{a.title || a.type}</div>
-                              <div className="text-xs text-gray-500 mt-1">{a.date} {a.time} · {a.status}</div>
-                            </div>
-                            <div className="text-xs text-gray-500">{a.property || '-'}</div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  ) : activeTab === 'tickets' ? (
-                    <div className="space-y-3">
-                      {(tabData.tickets || []).length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">Nenhum ticket encontrado.</div>
-                      ) : (
-                        (tabData.tickets || []).map((t: any) => (
-                          <div key={t.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
-                            <div>
-                              <div className="text-sm font-bold text-gray-900">{t.subject || t.id}</div>
-                              <div className="text-xs text-gray-500 mt-1">{t.status} · {t.priority}</div>
-                            </div>
-                            <div className="text-xs text-gray-500">{t.created_at ? new Date(t.created_at).toLocaleDateString('pt-BR') : '-'}</div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  ) : (
-                    <div className="text-center text-gray-500 py-10">
-                      <div className="mx-auto w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-3">
-                        <Clock className="w-6 h-6" />
-                      </div>
-                      <h3 className="text-lg font-bold text-gray-900">Em Desenvolvimento</h3>
-                      <p className="text-gray-500 mt-1">Esta aba será integrada em breve.</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="text-center text-gray-500 mt-10">Não foi possível carregar os dados.</div>
-          )}
-        </div>
+        ))}
       </div>
-    </div>
+
+      <div className="p-6 overflow-y-auto flex-1 bg-muted/20">
+        {permsLoading ? (
+          <div className="flex items-center justify-center h-40">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+          </div>
+        ) : !can('customers:read') ? (
+          <div className="bg-card p-8 rounded-xl shadow-sm border border-border text-center">
+            <h3 className="text-lg font-bold text-foreground">Acesso negado</h3>
+            <p className="text-muted-foreground mt-1">Você não tem permissão para visualizar clientes.</p>
+          </div>
+        ) : loadingSummary ? (
+          <div className="flex items-center justify-center h-40">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+          </div>
+        ) : error ? (
+          <div className="text-center text-muted-foreground mt-10">{error}</div>
+        ) : summary ? (
+          <div className="space-y-6">
+            {activeTab === 'resumo' && (
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                {summaryCards.map((card) => (
+                  <div key={card.id} className="bg-card p-4 rounded-xl shadow-sm border border-border">
+                    <div className="text-muted-foreground text-sm mb-1 flex items-center gap-2">
+                      <card.icon className="w-4 h-4" /> {card.label}
+                    </div>
+                    <div className={clsx(
+                      "font-bold",
+                      typeof card.value === 'number' ? "text-2xl" : "text-sm mt-2",
+                      card.tone === 'danger' ? "text-red-600" : "text-foreground"
+                    )}>
+                      {card.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeTab !== 'resumo' && (
+              <div className="bg-card p-6 rounded-xl shadow-sm border border-border">
+                {loadingTab ? (
+                  <div className="flex items-center justify-center h-32">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+                  </div>
+                ) : tabData[activeTab]?.__error ? (
+                  <div className="text-center text-muted-foreground py-10">Não foi possível carregar os dados.</div>
+                ) : activeTab === 'dados' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nome</div>
+                      <div className="text-sm font-semibold text-foreground mt-1">{(tabData.dados?.primary_lead?.name || summary.customer?.name) ?? '-'}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Email</div>
+                      <div className="text-sm font-semibold text-foreground mt-1">{(tabData.dados?.primary_lead?.email || summary.customer?.email) ?? '-'}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Telefone</div>
+                      <div className="text-sm font-semibold text-foreground mt-1">{(tabData.dados?.primary_lead?.phone || summary.customer?.phone) ?? '-'}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Perfil</div>
+                      <div className="text-sm font-semibold text-foreground mt-1">{customerRoleLabel || '-'}</div>
+                    </div>
+                    <div className="md:col-span-2">
+                      <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Account ID</div>
+                      <div className="text-sm font-semibold text-foreground mt-1">{tabData.dados?.account_id || summary.customer?.account_id || '-'}</div>
+                    </div>
+                  </div>
+                ) : activeTab === 'leads' ? (
+                  <div className="space-y-3">
+                    {(tabData.leads || []).length === 0 ? (
+                      <div className="text-center text-muted-foreground py-10">{customerRole === 'owner' ? 'Nenhuma captação encontrada.' : (customerIsClient ? 'Nenhum interesse encontrado.' : 'Nenhum lead encontrado.')}</div>
+                    ) : (
+                      (tabData.leads || []).map((l: any) => (
+                        <div key={l.id} className="p-4 rounded-lg border border-border bg-muted/30 flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-foreground">{l.name}</div>
+                            <div className="text-xs text-muted-foreground mt-1">{l.email} · {l.phone}</div>
+                          </div>
+                          <div className="text-xs text-muted-foreground">{l.display_id || l.id}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : activeTab === 'deals' ? (
+                  <div className="space-y-4">
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => setDealsStatus('all')}
+                          className={clsx(
+                            "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                            dealsStatus === 'all' ? "bg-primary-50 text-primary-700 border-primary-200" : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          Todos
+                        </button>
+                        <button
+                          onClick={() => setDealsStatus('active')}
+                          className={clsx(
+                            "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                            dealsStatus === 'active' ? "bg-primary-50 text-primary-700 border-primary-200" : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          Ativos
+                        </button>
+                        <button
+                          onClick={() => setDealsStatus('converted')}
+                          className={clsx(
+                            "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                            dealsStatus === 'converted' ? "bg-primary-50 text-primary-700 border-primary-200" : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          Convertidos
+                        </button>
+                        <button
+                          onClick={() => setDealsStatus('cancelled')}
+                          className={clsx(
+                            "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                            dealsStatus === 'cancelled' ? "bg-primary-50 text-primary-700 border-primary-200" : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          Cancelados
+                        </button>
+                      </div>
+                      <input
+                        value={dealsSearch}
+                        onChange={(e) => setDealsSearch(e.target.value)}
+                        placeholder="Buscar por ID do negócio…"
+                        className="w-full px-3 py-2 rounded-lg border border-border bg-card text-sm outline-none focus:ring-2 focus:ring-primary-200 focus:border-primary-300"
+                      />
+                    </div>
+
+                    {dealsList.length === 0 ? (
+                      <div className="text-center text-muted-foreground py-10">Nenhum negócio encontrado.</div>
+                    ) : (
+                      <div className="space-y-3">
+                        {dealsList.map((d: any) => {
+                          const status = String(d.status || '').toUpperCase();
+                          const tone =
+                            status === 'CONVERTED' ? 'emerald' :
+                              status === 'CANCELLED' ? 'red' :
+                                status === 'CONTRACT' ? 'blue' :
+                                  status === 'ANALYSIS' ? 'amber' :
+                                    'slate';
+                          return (
+                            <div key={d.id} className="p-4 rounded-lg border border-border bg-muted/30 flex items-center justify-between gap-4">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <div className="text-sm font-bold text-foreground truncate">{d.display_id || d.id}</div>
+                                  <span className={clsx(
+                                    "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                                    tone === 'emerald' && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                                    tone === 'red' && "bg-red-50 text-red-700 border-red-200",
+                                    tone === 'blue' && "bg-blue-50 text-blue-700 border-blue-200",
+                                    tone === 'amber' && "bg-amber-50 text-amber-700 border-amber-200",
+                                    tone === 'slate' && "bg-muted text-muted-foreground border-border",
+                                  )}>
+                                    {status || '—'}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-muted-foreground mt-1">{d.type} · {d.created_at ? new Date(d.created_at).toLocaleDateString('pt-BR') : '-'}</div>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <div className="text-sm font-bold text-foreground whitespace-nowrap">
+                                  {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.value || 0)}
+                                </div>
+                                <button
+                                  onClick={() => {
+                                    navigate(`/esteira/deals/${d.id}`);
+                                    onClose();
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold border border-border bg-card text-foreground hover:bg-muted"
+                                >
+                                  Abrir
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : activeTab === 'finance' ? (
+                  <div className="space-y-3">
+                    {(tabData.finance || []).length === 0 ? (
+                      <div className="text-center text-muted-foreground py-10">Nenhuma cobrança encontrada.</div>
+                    ) : (
+                      (tabData.finance || []).map((ch: any) => (
+                        <div key={ch.id} className="p-4 rounded-lg border border-border bg-muted/30 flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-foreground">{ch.description || ch.id}</div>
+                            <div className="text-xs text-muted-foreground mt-1">{ch.status} · {ch.due_date ? new Date(ch.due_date).toLocaleDateString('pt-BR') : '-'}</div>
+                          </div>
+                          <div className="text-sm font-bold text-foreground">
+                            {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(ch.total_amount || 0)}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : activeTab === 'visits' ? (
+                  <div className="space-y-3">
+                    {(tabData.visits || []).length === 0 ? (
+                      <div className="text-center text-muted-foreground py-10">Nenhuma visita encontrada.</div>
+                    ) : (
+                      (tabData.visits || []).map((a: any) => (
+                        <div key={a.id} className="p-4 rounded-lg border border-border bg-muted/30 flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-foreground">{a.title || a.type}</div>
+                            <div className="text-xs text-muted-foreground mt-1">{a.date} {a.time} · {a.status}</div>
+                          </div>
+                          <div className="text-xs text-muted-foreground">{a.property || '-'}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : activeTab === 'tickets' ? (
+                  <div className="space-y-3">
+                    {(tabData.tickets || []).length === 0 ? (
+                      <div className="text-center text-muted-foreground py-10">Nenhum ticket encontrado.</div>
+                    ) : (
+                      (tabData.tickets || []).map((t: any) => (
+                        <div key={t.id} className="p-4 rounded-lg border border-border bg-muted/30 flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-foreground">{t.subject || t.id}</div>
+                            <div className="text-xs text-muted-foreground mt-1">{t.status} · {t.priority}</div>
+                          </div>
+                          <div className="text-xs text-muted-foreground">{t.created_at ? new Date(t.created_at).toLocaleDateString('pt-BR') : '-'}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-center text-muted-foreground py-10">
+                    <div className="mx-auto w-12 h-12 bg-primary-50 text-primary-600 rounded-full flex items-center justify-center mb-3">
+                      <Clock className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-lg font-bold text-foreground">Em Desenvolvimento</h3>
+                    <p className="text-muted-foreground mt-1">Esta aba será integrada em breve.</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-center text-muted-foreground mt-10">Não foi possível carregar os dados.</div>
+        )}
+      </div>
+    </ExpandableSidePanel>
   );
 };
