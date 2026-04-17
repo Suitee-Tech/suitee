@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
-	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -210,11 +210,11 @@ func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offse
 			{"email": bson.M{"$regex": search, "$options": "i"}},
 		}
 	}
-	
+
 	if role != "" {
 		filter["role"] = role
 	}
-	
+
 	if isClient != nil {
 		filter["is_client"] = *isClient
 	}
@@ -269,6 +269,18 @@ func (r *LeadRepository) ListUnassigned(ctx context.Context, tenantID string, li
 		return nil, err
 	}
 	return out, nil
+}
+
+func (r *LeadRepository) CountUnassigned(ctx context.Context, tenantID string) (int64, error) {
+	filter := bson.M{
+		"tenant_id": tenantID,
+		"$or": []bson.M{
+			{"assigned_broker_id": ""},
+			{"assigned_broker_id": bson.M{"$exists": false}},
+		},
+		"status": bson.M{"$nin": []string{"CONVERTED", "converted", "LOST", "lost", "DISCARDED", "discarded"}},
+	}
+	return r.collection.CountDocuments(ctx, filter)
 }
 
 func (r *LeadRepository) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {
@@ -334,9 +346,9 @@ func (r *LeadRepository) GetActiveLeadCountsByBroker(ctx context.Context, tenant
 	terminal := []string{"CONVERTED", "converted", "LOST", "lost", "DISCARDED", "discarded"}
 
 	match := bson.M{
-		"tenant_id": tenantID,
+		"tenant_id":          tenantID,
 		"assigned_broker_id": bson.M{"$in": brokerIDs},
-		"status": bson.M{"$nin": terminal},
+		"status":             bson.M{"$nin": terminal},
 	}
 
 	pipeline := mongo.Pipeline{

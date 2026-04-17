@@ -187,6 +187,7 @@ export interface RouletteConfig {
 
 export interface UpdateRouletteConfigDTO {
  enabled?: boolean;
+ assign_unassigned_leads?: boolean;
  active_brokers?: string[];
 
  distMethod?: string;
@@ -299,6 +300,11 @@ class LeadService {
  async getRouletteConfig() {
  const response = await api.get(`${this.baseUrl}/roulette`);
  return unwrapApiData<RouletteConfig>(response);
+ }
+
+ async getRouletteUnassignedStatus() {
+ const response = await api.get(`${this.baseUrl}/roulette/unassigned`);
+ return unwrapApiData<{ has_unassigned: boolean; count: number }>(response);
  }
 
  async updateRouletteConfig(data: UpdateRouletteConfigDTO) {
