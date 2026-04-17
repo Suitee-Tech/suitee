@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { clsx } from 'clsx';
 import api, { unwrapApiData } from '../services/api';
 import { User, Briefcase, FileText, MessageSquare, Clock, Calendar, CheckCircle2, Wallet, Ticket, X } from 'lucide-react';
 import { usePermissionsContext } from '../../lib/permissions/PermissionsContext';
+import { useNavigate } from 'react-router';
 
 export const ClientContextDrawer: React.FC<{
   open: boolean;
@@ -16,12 +17,17 @@ export const ClientContextDrawer: React.FC<{
   const [loadingTab, setLoadingTab] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { can, isLoading: permsLoading } = usePermissionsContext();
+  const navigate = useNavigate();
+  const [dealsSearch, setDealsSearch] = useState('');
+  const [dealsStatus, setDealsStatus] = useState<'all' | 'active' | 'converted' | 'cancelled'>('all');
 
   useEffect(() => {
     if (open && clientId) {
       setError(null);
       setActiveTab('resumo');
       setTabData({});
+      setDealsSearch('');
+      setDealsStatus('all');
       setLoadingSummary(true);
       api.get(`/customers/${clientId}/summary`)
         .then(res => {
@@ -66,21 +72,88 @@ export const ClientContextDrawer: React.FC<{
 
   if (!open) return null;
 
-  const allTabs = [
-    { id: 'resumo', label: 'Resumo', icon: User, permission: 'customers:read' },
-    { id: 'dados', label: 'Dados', icon: User, permission: 'customers:read' },
-    { id: 'leads', label: 'Leads', icon: User, permission: 'leads:read' },
-    { id: 'deals', label: 'Negócios', icon: Briefcase, permission: 'deals:read' },
-    { id: 'finance', label: 'Financeiro', icon: Wallet, permission: 'charges:read' },
-    { id: 'visits', label: 'Visitas', icon: Calendar, permission: 'leads:read' },
-    { id: 'tickets', label: 'Tickets', icon: Ticket, permission: 'tickets:read' },
-    { id: 'docs', label: 'Docs', icon: FileText, permission: 'documents:read' },
-    { id: 'messages', label: 'Mensagens', icon: MessageSquare, permission: 'module:crm' },
-    { id: 'timeline', label: 'Timeline', icon: Clock, permission: 'module:crm' },
-  ] as const;
-
-  const tabs = allTabs.filter(t => t.permission === 'customers:read' || can(t.permission));
+  const customerIsClient = !!summary?.customer?.is_client;
+  const customerRole = summary?.customer?.role as string | undefined;
   const customerName = summary?.customer?.name || summary?.customer?.email || clientId;
+  const leadsCount = Number(summary?.leads || 0);
+
+  const allTabs = useMemo(() => {
+    const interestLabel = customerIsClient ? 'Interesses' : 'Leads';
+    const tabsRaw = [
+      { id: 'resumo', label: 'Resumo', icon: User, permission: 'customers:read' },
+      { id: 'dados', label: 'Dados', icon: User, permission: 'customers:read' },
+      { id: 'leads', label: interestLabel, icon: User, permission: 'leads:read', visible: !customerIsClient || leadsCount > 1 },
+      { id: 'deals', label: 'Negócios', icon: Briefcase, permission: 'deals:read' },
+      { id: 'finance', label: 'Financeiro', icon: Wallet, permission: 'charges:read' },
+      { id: 'visits', label: 'Visitas', icon: Calendar, permission: 'leads:read' },
+      { id: 'tickets', label: 'Tickets', icon: Ticket, permission: 'tickets:read' },
+      { id: 'docs', label: 'Docs', icon: FileText, permission: 'documents:read' },
+      { id: 'messages', label: 'Mensagens', icon: MessageSquare, permission: 'module:crm', visible: false },
+      { id: 'timeline', label: 'Timeline', icon: Clock, permission: 'module:crm', visible: false },
+    ] as const;
+    return tabsRaw.filter((t: any) => t.visible !== false);
+  }, [customerIsClient, leadsCount]);
+
+  const tabs = useMemo(() => allTabs.filter(t => t.permission === 'customers:read' || can(t.permission)), [allTabs, can]);
+
+  const summaryCards = useMemo(() => {
+    const cards: Array<{ id: string; label: string; icon: any; value: React.ReactNode; tone?: 'danger' | 'neutral' }> = [];
+
+    if (!customerIsClient) {
+      cards.push({ id: 'leads', label: 'Leads', icon: User, value: summary?.leads || 0 });
+    } else if (leadsCount > 1) {
+      cards.push({ id: 'interesses', label: 'Interesses', icon: User, value: leadsCount });
+    }
+
+    if (can('deals:read')) {
+      cards.push({ id: 'deals', label: 'Negócios', icon: Briefcase, value: summary?.deals || 0 });
+    }
+
+    if (can('tickets:read')) {
+      cards.push({ id: 'tickets', label: 'Tickets', icon: Ticket, value: summary?.tickets_count || 0 });
+    }
+
+    if (can('charges:read')) {
+      const openCharges = Number(summary?.open_charges || 0);
+      cards.push({
+        id: 'open_charges',
+        label: 'Cobranças em Aberto',
+        icon: Wallet,
+        value: new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(openCharges),
+        tone: openCharges > 0 ? 'danger' : 'neutral',
+      });
+    }
+
+    if (can('leads:read')) {
+      cards.push({
+        id: 'next_visit',
+        label: 'Próxima Visita',
+        icon: Calendar,
+        value: summary?.next_visit ? new Date(summary.next_visit).toLocaleString('pt-BR') : 'Nenhuma agendada',
+      });
+    }
+
+    return cards;
+  }, [can, customerIsClient, leadsCount, summary]);
+
+  const dealsList = useMemo(() => {
+    const items = Array.isArray(tabData.deals) ? tabData.deals : [];
+    const q = dealsSearch.trim().toLowerCase();
+    const byText = q
+      ? items.filter((d: any) => String(d.display_id || d.id || '').toLowerCase().includes(q))
+      : items;
+
+    const statusFiltered = byText.filter((d: any) => {
+      const s = String(d.status || '').toUpperCase();
+      if (dealsStatus === 'all') return true;
+      if (dealsStatus === 'converted') return s === 'CONVERTED';
+      if (dealsStatus === 'cancelled') return s === 'CANCELLED';
+      if (dealsStatus === 'active') return s !== 'CONVERTED' && s !== 'CANCELLED';
+      return true;
+    });
+
+    return statusFiltered;
+  }, [tabData.deals, dealsSearch, dealsStatus]);
 
   return (
     <div className="fixed inset-0 z-[100] flex justify-end">
@@ -90,7 +163,27 @@ export const ClientContextDrawer: React.FC<{
         <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
           <div>
             <h2 className="text-xl font-bold text-gray-900">Perfil 360° do Cliente</h2>
-            <p className="text-sm text-gray-500 mt-1">{customerName}</p>
+            <div className="mt-1 flex items-center gap-2 flex-wrap">
+              <p className="text-sm text-gray-600">{customerName}</p>
+              {summary?.customer?.email && summary?.customer?.name && (
+                <span className="text-xs text-gray-400">•</span>
+              )}
+              {summary?.customer?.email && summary?.customer?.name && (
+                <p className="text-xs text-gray-500">{summary.customer.email}</p>
+              )}
+              <span className="text-xs text-gray-400">•</span>
+              <span className={clsx(
+                "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                customerIsClient ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-700 border-slate-200"
+              )}>
+                {customerIsClient ? 'Cliente' : 'Lead'}
+              </span>
+              {customerRole && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                  {customerRole}
+                </span>
+              )}
+            </div>
           </div>
           <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
             <X className="w-5 h-5" />
@@ -135,34 +228,20 @@ export const ClientContextDrawer: React.FC<{
             <div className="space-y-6">
               {activeTab === 'resumo' && (
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <div className="text-gray-500 text-sm mb-1 flex items-center gap-2"><User className="w-4 h-4" /> Leads</div>
-                    <div className="text-2xl font-bold text-gray-900">{summary.leads || 0}</div>
-                  </div>
-                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <div className="text-gray-500 text-sm mb-1 flex items-center gap-2"><Briefcase className="w-4 h-4" /> Negócios</div>
-                    <div className="text-2xl font-bold text-gray-900">{summary.deals || 0}</div>
-                  </div>
-                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <div className="text-gray-500 text-sm mb-1 flex items-center gap-2"><Ticket className="w-4 h-4" /> Tickets</div>
-                    <div className="text-2xl font-bold text-gray-900">{summary.tickets_count || 0}</div>
-                  </div>
-                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <div className="text-gray-500 text-sm mb-1 flex items-center gap-2"><Wallet className="w-4 h-4" /> Cobranças Abertas</div>
-                    <div className="text-2xl font-bold text-red-600">
-                      {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(summary.open_charges || 0)}
+                  {summaryCards.map((card) => (
+                    <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                      <div className="text-gray-500 text-sm mb-1 flex items-center gap-2">
+                        <card.icon className="w-4 h-4" /> {card.label}
+                      </div>
+                      <div className={clsx(
+                        "font-bold",
+                        typeof card.value === 'number' ? "text-2xl" : "text-sm mt-2",
+                        card.tone === 'danger' ? "text-red-600" : "text-gray-900"
+                      )}>
+                        {card.value}
+                      </div>
                     </div>
-                  </div>
-                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <div className="text-gray-500 text-sm mb-1 flex items-center gap-2"><MessageSquare className="w-4 h-4" /> Mensagens Não Lidas</div>
-                    <div className="text-2xl font-bold text-gray-900">{summary.unread_messages || 0}</div>
-                  </div>
-                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <div className="text-gray-500 text-sm mb-1 flex items-center gap-2"><Calendar className="w-4 h-4" /> Próxima Visita</div>
-                    <div className="text-sm font-bold text-gray-900 mt-2">
-                      {summary.next_visit ? new Date(summary.next_visit).toLocaleDateString('pt-BR') : 'Nenhuma agendada'}
-                    </div>
-                  </div>
+                  ))}
                 </div>
               )}
 
@@ -200,7 +279,7 @@ export const ClientContextDrawer: React.FC<{
                   ) : activeTab === 'leads' ? (
                     <div className="space-y-3">
                       {(tabData.leads || []).length === 0 ? (
-                        <div className="text-center text-gray-500 py-10">Nenhum lead encontrado.</div>
+                        <div className="text-center text-gray-500 py-10">{customerIsClient ? 'Nenhum interesse encontrado.' : 'Nenhum lead encontrado.'}</div>
                       ) : (
                         (tabData.leads || []).map((l: any) => (
                           <div key={l.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
@@ -214,21 +293,102 @@ export const ClientContextDrawer: React.FC<{
                       )}
                     </div>
                   ) : activeTab === 'deals' ? (
-                    <div className="space-y-3">
-                      {(tabData.deals || []).length === 0 ? (
+                    <div className="space-y-4">
+                      <div className="flex flex-col gap-3">
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setDealsStatus('all')}
+                            className={clsx(
+                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                              dealsStatus === 'all' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                            )}
+                          >
+                            Todos
+                          </button>
+                          <button
+                            onClick={() => setDealsStatus('active')}
+                            className={clsx(
+                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                              dealsStatus === 'active' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                            )}
+                          >
+                            Ativos
+                          </button>
+                          <button
+                            onClick={() => setDealsStatus('converted')}
+                            className={clsx(
+                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                              dealsStatus === 'converted' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                            )}
+                          >
+                            Convertidos
+                          </button>
+                          <button
+                            onClick={() => setDealsStatus('cancelled')}
+                            className={clsx(
+                              "px-3 py-1.5 rounded-lg text-xs font-bold border",
+                              dealsStatus === 'cancelled' ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                            )}
+                          >
+                            Cancelados
+                          </button>
+                        </div>
+                        <input
+                          value={dealsSearch}
+                          onChange={(e) => setDealsSearch(e.target.value)}
+                          placeholder="Buscar por ID do negócio…"
+                          className="w-full px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-300"
+                        />
+                      </div>
+
+                      {dealsList.length === 0 ? (
                         <div className="text-center text-gray-500 py-10">Nenhum negócio encontrado.</div>
                       ) : (
-                        (tabData.deals || []).map((d: any) => (
-                          <div key={d.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between">
-                            <div>
-                              <div className="text-sm font-bold text-gray-900">{d.display_id || d.id}</div>
-                              <div className="text-xs text-gray-500 mt-1">{d.type} · {d.status}</div>
-                            </div>
-                            <div className="text-sm font-bold text-gray-900">
-                              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.value || 0)}
-                            </div>
-                          </div>
-                        ))
+                        <div className="space-y-3">
+                          {dealsList.map((d: any) => {
+                            const status = String(d.status || '').toUpperCase();
+                            const tone =
+                              status === 'CONVERTED' ? 'emerald' :
+                                status === 'CANCELLED' ? 'red' :
+                                  status === 'CONTRACT' ? 'blue' :
+                                    status === 'ANALYSIS' ? 'amber' :
+                                      'slate';
+                            return (
+                              <div key={d.id} className="p-4 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-between gap-4">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <div className="text-sm font-bold text-gray-900 truncate">{d.display_id || d.id}</div>
+                                    <span className={clsx(
+                                      "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                                      tone === 'emerald' && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                                      tone === 'red' && "bg-red-50 text-red-700 border-red-200",
+                                      tone === 'blue' && "bg-blue-50 text-blue-700 border-blue-200",
+                                      tone === 'amber' && "bg-amber-50 text-amber-700 border-amber-200",
+                                      tone === 'slate' && "bg-slate-50 text-slate-700 border-slate-200",
+                                    )}>
+                                      {status || '—'}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-gray-500 mt-1">{d.type} · {d.created_at ? new Date(d.created_at).toLocaleDateString('pt-BR') : '-'}</div>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <div className="text-sm font-bold text-gray-900 whitespace-nowrap">
+                                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.value || 0)}
+                                  </div>
+                                  <button
+                                    onClick={() => {
+                                      navigate(`/esteira/deals/${d.id}`);
+                                      onClose();
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                                  >
+                                    Abrir
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   ) : activeTab === 'finance' ? (
