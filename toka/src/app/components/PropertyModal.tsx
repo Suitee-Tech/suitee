@@ -1,5 +1,5 @@
 import { useForm, useFieldArray } from "react-hook-form";
-import { X, Building2, MapPin, DollarSign, Home, Bed, Bath, Square, Image as ImageIcon, User, Briefcase, Plus, Trash2, ChevronsUpDown, Check } from "lucide-react";
+import { X, Building2, MapPin, DollarSign, Home, Bed, Bath, Square, User, Briefcase, Plus, Trash2, ChevronsUpDown, Check } from "lucide-react";
 import { Property, PropertyStatus, PropertyAddress } from "../data";
 import { useCRM } from "../context/CRMContext";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -7,8 +7,10 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Can } from "../../lib/permissions/Can";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { clsx } from "clsx";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
+import { PropertyMediaSection } from "./PropertyMediaSection";
+import { propertyService } from "../services/property.service";
 
 interface PropertyModalProps {
  isOpen: boolean;
@@ -55,6 +57,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  baths: property.baths,
  area: property.area,
  image: property.image,
+ images: property.images && property.images.length > 0 ? property.images : (property.image ? [{ url: property.image, order: 0 }] : []),
+ videos: property.videos || [],
  description: property.description || "",
  condominiumFee: property.condominiumFee || 0,
  propertyTax: property.propertyTax || 0,
@@ -77,6 +81,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  parkingSpaces: 0,
  area: 0,
  image: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
+ images: [{ url: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800", order: 0 }],
+ videos: [],
  description: "",
  condominiumFee: 0,
  propertyTax: 0,
@@ -105,12 +111,53 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
  if (!isOpen) return null;
 
- const onSubmit = (data: PropertyFormData) => {
+ const pendingFilesRef = useRef<Map<string, File>>(new Map());
+ const pendingDeletesRef = useRef<string[]>([]);
+
+ const onSubmit = async (data: PropertyFormData) => {
+ const normalizedImages = (data.images || [])
+ .filter(img => img?.url)
+ .map((img, idx) => ({ ...img, order: idx }));
+
+ const normalizedVideos = (data.videos || [])
+ .filter(v => v?.url)
+ .map((v, idx) => ({ ...v, order: idx }));
+
+ const image = normalizedImages[0]?.url || data.image;
+
  if (property) {
- updateProperty(property.id, data);
+ const uploadedImages = [];
+ for (const img of normalizedImages) {
+ if (img.filename && typeof img.filename === 'string' && img.filename.startsWith('pending:')) {
+ const f = pendingFilesRef.current.get(img.filename);
+ if (f) {
+ const res = await propertyService.uploadImage(property.id, f);
+ pendingFilesRef.current.delete(img.filename);
+ uploadedImages.push({ ...img, url: res.url, filename: res.filename });
  } else {
- addProperty(data);
+ uploadedImages.push(img);
  }
+ } else {
+ uploadedImages.push(img);
+ }
+ }
+
+ await updateProperty(property.id, { ...data, image, images: uploadedImages, videos: normalizedVideos });
+
+ const deletes = pendingDeletesRef.current;
+ pendingDeletesRef.current = [];
+ for (const filename of deletes) {
+ try {
+ await propertyService.deleteImage(property.id, filename);
+ } catch (e) {
+ console.error(e);
+ }
+ }
+ } else {
+ const creatableImages = normalizedImages.filter(img => !String(img.url || '').startsWith('blob:'));
+ await addProperty({ ...data, image: creatableImages[0]?.url || image, images: creatableImages, videos: normalizedVideos });
+ }
+
  reset();
  onClose();
  };
@@ -335,13 +382,15 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  </div>
 
  <div className="md:col-span-2">
- <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
- <ImageIcon className="w-4 h-4 text-muted-foreground" /> URL da Imagem
- </label>
- <input 
- {...register("image")}
- className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
- placeholder="https://..."
+ <PropertyMediaSection
+ control={control}
+ register={register}
+ watch={watch}
+ setValue={setValue}
+ propertyId={property?.id}
+ onAddPendingFile={(pendingId, file) => pendingFilesRef.current.set(pendingId, file)}
+ onRemovePendingFile={(pendingId) => pendingFilesRef.current.delete(pendingId)}
+ onMarkDeleteFilename={(filename) => pendingDeletesRef.current.push(filename)}
  />
  </div>
  </div>

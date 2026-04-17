@@ -32,6 +32,10 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { useAuth } from "../context/AuthContext";
 import React from "react";
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "../components/ui/carousel";
+import { getImgproxyUrl } from "../services/imgproxy";
+import { toGatewayUrl } from "../services/api";
+import { getVideoEmbedUrl } from "../services/video-platform";
 
 import { Can } from "../../lib/permissions/Can";
 
@@ -112,9 +116,9 @@ export function PropertyDetails() {
  );
  }
 
- const handleSave = () => {
+ const handleSave = async () => {
  if (property) {
- updateProperty(property.id, property);
+ await updateProperty(property.id, property);
  }
  setIsEditing(false);
  };
@@ -188,11 +192,21 @@ export function PropertyDetails() {
  <div className="bg-card rounded-3xl border border-border shadow-sm overflow-hidden flex flex-col lg:flex-row">
  {/* Gallery */}
  <div className="lg:w-[55%] h-[300px] lg:h-[450px] relative bg-muted group">
+ <Carousel opts={{ loop: true }} className="h-full">
+ <CarouselContent className="h-full">
+ {(property.images?.length ? property.images : [{ url: property.image }]).map((img, idx) => (
+ <CarouselItem key={`${img.url}-${idx}`} className="h-full">
  <img
- src={property.image}
+ src={getImgproxyUrl(toGatewayUrl(img.url), { width: 1200, height: 720 })}
  alt={property.title}
  className="w-full h-full object-cover"
  />
+ </CarouselItem>
+ ))}
+ </CarouselContent>
+ <CarouselPrevious className="left-4 top-1/2 -translate-y-1/2" />
+ <CarouselNext className="right-4 top-1/2 -translate-y-1/2" />
+ </Carousel>
 
  {isEditing && (
  <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center p-6 backdrop-blur-sm z-10">
@@ -201,7 +215,11 @@ export function PropertyDetails() {
  <input
  type="text"
  value={property.image}
- onChange={(e) => setProperty({ ...property, image: e.target.value })}
+ onChange={(e) => {
+ const url = e.target.value;
+ const nextImages = property.images && property.images.length > 0 ? [{ ...property.images[0], url }, ...property.images.slice(1)] : [{ url, order: 0 }];
+ setProperty({ ...property, image: url, images: nextImages });
+ }}
  className="w-full text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
  />
  </div>
@@ -252,7 +270,7 @@ export function PropertyDetails() {
  </div>
  <button className="px-4 py-2 bg-card/90 backdrop-blur-md text-foreground text-sm font-medium rounded-lg shadow-sm hover:bg-card transition-colors flex items-center gap-2">
  <ImageIcon className="w-4 h-4" />
- Ver Fotos (12)
+ Ver Fotos ({property.images?.length || 1})
  </button>
  </div>
  </div>
@@ -282,6 +300,26 @@ export function PropertyDetails() {
  <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, postalCode: e.target.value } })} className="col-span-2 text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="CEP" />
  </div>
  </div>
+
+ {property.videos && property.videos.length > 0 ? (
+ <div className="bg-card rounded-2xl border border-border shadow-sm p-6 space-y-4">
+ <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Vídeos</h3>
+ <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+ {property.videos.map((v, idx) => (
+ <div key={`${v.url}-${idx}`} className="bg-muted rounded-xl overflow-hidden border border-border">
+ <div className="aspect-video">
+ <iframe
+ src={getVideoEmbedUrl(v as any)}
+ className="w-full h-full"
+ allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+ allowFullScreen
+ />
+ </div>
+ </div>
+ ))}
+ </div>
+ </div>
+ ) : null}
  <div className="grid grid-cols-2 gap-4">
  <div>
  <label className="block text-xs font-bold text-muted-foreground uppercase mb-1">Tipo de Imóvel</label>

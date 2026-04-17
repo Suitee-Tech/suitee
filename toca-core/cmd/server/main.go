@@ -126,7 +126,7 @@ func main() {
 		logger.Warn("RabbitMQ URI not configured. Event subscription disabled.")
 	}
 
-	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService)
+	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService)
 	router.Use(tracing.Middleware("toca-core"))
 
 	srv := &http.Server{

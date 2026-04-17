@@ -40,6 +40,7 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 		"toca-avatars":             true,
 		"toca-logos":               true,
 		"toca-message-attachments": true,
+		"toca-property-images":     true,
 	}
 
 	privateBuckets := map[string]bool{
@@ -49,7 +50,7 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 	ctx := context.Background()
 
 	// Initialize buckets
-	allBuckets := []string{"toca-avatars", "toca-logos", "toca-message-attachments", "toca-documents"}
+	allBuckets := []string{"toca-avatars", "toca-logos", "toca-message-attachments", "toca-property-images", "toca-documents"}
 	for _, bucket := range allBuckets {
 		err = client.MakeBucket(ctx, bucket, minio.MakeBucketOptions{Region: cfg.Region})
 		if err != nil {

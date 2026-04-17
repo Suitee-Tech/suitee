@@ -50,6 +50,14 @@ var limits = map[string]BucketLimit{
 			"application/pdf",
 		},
 	},
+	"toca-property-images": {
+		MaxSize: 10 * 1024 * 1024,
+		AllowedMIME: []string{
+			"image/jpeg",
+			"image/png",
+			"image/webp",
+		},
+	},
 }
 
 func Validate(bucket string, filename string, size int64, headBytes []byte) (string, error) {
