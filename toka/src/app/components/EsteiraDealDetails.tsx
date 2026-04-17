@@ -82,23 +82,6 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [lastInviteAt, setLastInviteAt] = useState<number | null>(null);
   const { inviteClient } = useCRM();
 
-  const todayDate = new Date().toISOString().split('T')[0];
-
-  const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
-  const [rentalEndDate, setRentalEndDate] = useState<string>("");
-  const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
-  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
-  const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
-
-  const addMonthsToDate = (dateStr: string, months: number): string => {
-    const d = new Date(`${dateStr}T00:00:00Z`);
-    if (Number.isNaN(d.getTime())) return "";
-    d.setUTCMonth(d.getUTCMonth() + months);
-    return d.toISOString().split('T')[0];
-  };
-
-  const computedEndDate = addMonthsToDate(rentalStartDate, 30);
-
   const handleSendPortalInvite = async () => {
     if (!dealDetails?.customer_id) {
       toast.error("Associe um cliente/lead ao negócio antes de enviar o convite.");
@@ -926,6 +909,21 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
 
   const [contract, setContract] = useState<Contract | null>(null);
+  const todayDate = new Date().toISOString().split('T')[0];
+  const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
+  const [rentalEndDate, setRentalEndDate] = useState<string>("");
+  const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
+  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
+  const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
+
+  const addMonthsToDate = (dateStr: string, months: number): string => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return "";
+    d.setUTCMonth(d.getUTCMonth() + months);
+    return d.toISOString().split('T')[0];
+  };
+
+  const computedEndDate = addMonthsToDate(rentalStartDate, 30);
 
   // Fetch buyer lead for contract template data
   useEffect(() => {
