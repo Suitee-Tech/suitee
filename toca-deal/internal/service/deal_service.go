@@ -169,6 +169,13 @@ func (s *DealService) List(ctx context.Context, tenantID string, limit, offset i
 	return s.repo.List(ctx, tenantID, limit, offset)
 }
 
+func (s *DealService) ListByCustomerIDs(ctx context.Context, tenantID string, customerIDs []string, limit, offset int64, brokerID string) ([]*deal.Deal, int64, error) {
+	if brokerID != "" {
+		return s.repo.ListByCustomerIDsScoped(ctx, tenantID, brokerID, customerIDs, limit, offset)
+	}
+	return s.repo.ListByCustomerIDs(ctx, tenantID, customerIDs, limit, offset)
+}
+
 func (s *DealService) ListBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
 	return s.repo.FindBySignerEmail(ctx, email)
 }

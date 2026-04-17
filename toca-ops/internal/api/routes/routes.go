@@ -3,6 +3,7 @@ package routes
 import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-ops/internal/api/handlers"
@@ -22,6 +23,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	keyHandler := handlers.NewKeyHandler(keyService)
 	inspectionHandler := handlers.NewInspectionHandler(inspectionService)
 	ticketHandler := handlers.NewTicketHandler(ticketService)
+	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// Health check
 	r.Any("/health", func(c *gin.Context) {
@@ -83,12 +85,12 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	// Tickets Routes
 	ticketsGroup := secured.Group("/tickets")
 	{
-		ticketsGroup.POST("", ticketHandler.Create)
-		ticketsGroup.GET("", ticketHandler.List)
-		ticketsGroup.GET("/:id", ticketHandler.GetByID)
-		ticketsGroup.PATCH("/:id/status", ticketHandler.UpdateStatus)
-		ticketsGroup.PATCH("/:id/assign", ticketHandler.Assign)
-		ticketsGroup.POST("/:id/comments", ticketHandler.AddComment)
+		ticketsGroup.POST("", auth.RequirePermission(permissionProvider, "tickets:write"), ticketHandler.Create)
+		ticketsGroup.GET("", auth.RequirePermission(permissionProvider, "tickets:read"), ticketHandler.List)
+		ticketsGroup.GET("/:id", auth.RequirePermission(permissionProvider, "tickets:read"), ticketHandler.GetByID)
+		ticketsGroup.PATCH("/:id/status", auth.RequirePermission(permissionProvider, "tickets:write"), ticketHandler.UpdateStatus)
+		ticketsGroup.PATCH("/:id/assign", auth.RequirePermission(permissionProvider, "tickets:write"), ticketHandler.Assign)
+		ticketsGroup.POST("/:id/comments", auth.RequirePermission(permissionProvider, "tickets:write"), ticketHandler.AddComment)
 	}
 
 	return r
