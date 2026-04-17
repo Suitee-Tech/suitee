@@ -48,11 +48,18 @@ func New(tenantID, propertyID, contractID, tenantPartyID, ownerID string, startD
 	if endDate.Before(startDate) {
 		return nil, errors.New("end_date must be >= start_date")
 	}
+	if startDate.AddDate(0, 1, 0).After(endDate) {
+		return nil, errors.New("contract term must be at least 1 month")
+	}
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if endDate.Before(today) {
+		return nil, errors.New("end_date must be in the future")
+	}
 	if err := ValidateFirstChargeType(firstChargeType); err != nil {
 		return nil, err
 	}
 
-	now := time.Now()
 	return &RentalChargeConfig{
 		ID:              uuid.New().String(),
 		TenantID:        tenantID,
@@ -83,6 +90,22 @@ func (c *RentalChargeConfig) CanBeEdited() bool {
 	return !c.FirstChargePaid
 }
 
+func (c *RentalChargeConfig) GetTermInMonths() int {
+	if c.EndDate.Before(c.StartDate) {
+		return 0
+	}
+	sy, sm, sd := c.StartDate.Date()
+	ey, em, ed := c.EndDate.Date()
+	months := (ey-sy)*12 + int(em-sm)
+	if ed < sd {
+		months--
+	}
+	if months < 0 {
+		return 0
+	}
+	return months
+}
+
 func CalculateFirstChargeAmount(startDate time.Time, monthlyAmount int64, chargeType FirstChargeType) (int64, error) {
 	if monthlyAmount <= 0 {
 		return 0, errors.New("monthly_amount must be greater than zero")
@@ -111,4 +134,3 @@ func CalculateProRataAmount(startDate time.Time, monthlyAmount int64) int64 {
 func endOfMonth(d time.Time) time.Time {
 	return time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, d.Location())
 }
-

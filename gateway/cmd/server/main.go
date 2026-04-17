@@ -271,6 +271,8 @@ func main() {
 	r.Any("/api/v1/deals/*path", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/contracts", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/contracts/*path", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/deal/internal", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/deal/internal/*path", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/contract-templates", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/contract-templates/*path", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/documents", reverseProxy(dealServiceURL))

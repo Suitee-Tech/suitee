@@ -44,13 +44,26 @@ func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeSe
 			commissionPct = c
 		}
 
+		dealType := getString(payloadMap, "type")
+
 		startDate, err := parseEventTime(payloadMap, "start_date")
 		if err != nil {
 			startDate = time.Now()
 		}
 		endDate, err := parseEventTime(payloadMap, "end_date")
 		if err != nil {
-			endDate = startDate.AddDate(1, 0, 0)
+			if isRentalDealType(dealType) {
+				endDate = startDate.AddDate(0, 30, 0)
+			} else {
+				endDate = startDate.AddDate(1, 0, 0)
+			}
+		}
+		if endDate.Before(startDate) {
+			if isRentalDealType(dealType) {
+				endDate = startDate.AddDate(0, 30, 0)
+			} else {
+				endDate = startDate
+			}
 		}
 		
 		payload := contracts.ContractSignedEventPayload{
@@ -59,7 +72,7 @@ func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeSe
 			TenantID:      getString(payloadMap, "tenant_id"),
 			Value:         value,
 			CommissionPct: commissionPct,
-			Type:          getString(payloadMap, "type"),
+			Type:          dealType,
 			CustomerID:    getString(payloadMap, "customer_id"),
 			OwnerID:       getString(payloadMap, "owner_id"),
 			PropertyID:    getString(payloadMap, "property_id"),
@@ -83,7 +96,7 @@ payload.BrokerParticipations = append(payload.BrokerParticipations, bp)
 dealID := payload.DealID
 contractID := payload.ContractID
 tenantID := payload.TenantID
-dealType := payload.Type
+dealType = payload.Type
 customerID := payload.CustomerID
 ownerID := payload.OwnerID
 propertyID := payload.PropertyID
