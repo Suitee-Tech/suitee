@@ -136,7 +136,7 @@ interface CRMContextType {
 
  // Lead Roulette
  isRouletteEnabled: boolean;
- setIsRouletteEnabled: (enabled: boolean) => void;
+ setIsRouletteEnabled: (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => Promise<void>;
  activeRouletteAgents: string[];
  setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
  addLead: (lead: Lead) => void;
@@ -246,7 +246,7 @@ const defaultContextValue: CRMContextType = {
  createContract: async () => { },
  createContractFromDeal: async () => { },
  isRouletteEnabled: false,
- setIsRouletteEnabled: noop,
+ setIsRouletteEnabled: async () => {},
  activeRouletteAgents: [],
  setActiveRouletteAgents: noop as any,
  addLead: noop,
@@ -1338,10 +1338,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const setIsRouletteEnabled = async (enabled: boolean) => {
+ const setIsRouletteEnabled = async (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
  setIsRouletteEnabledState(enabled);
  try {
- await leadService.updateRouletteConfig({ enabled });
+ const payload: any = { enabled };
+ if (enabled && options?.assignUnassignedLeads !== undefined) {
+ payload.assign_unassigned_leads = options.assignUnassignedLeads;
+ }
+ await leadService.updateRouletteConfig(payload);
  } catch (error) {
  console.error("Erro ao atualizar status da roleta:", error);
  fetchRouletteConfig(); // Revert on error

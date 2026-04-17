@@ -58,10 +58,10 @@ type QualField struct {
 }
 
 type RouletteConfig struct {
-	TenantID      string   `bson:"tenant_id"`
-	Enabled       bool     `bson:"enabled"`
-	ActiveBrokers []string `bson:"active_brokers"`
-	LastIndex     int      `bson:"last_index"`
+	TenantID      string    `bson:"tenant_id"`
+	Enabled       bool      `bson:"enabled"`
+	ActiveBrokers []string  `bson:"active_brokers"`
+	LastIndex     int       `bson:"last_index"`
 	UpdatedAt     time.Time `bson:"updated_at"`
 
 	// Esteira (pipeline) → pool de corretores por etapa/status do lead.
@@ -85,18 +85,19 @@ type RouletteConfig struct {
 }
 
 type UpdateRouletteConfigDTO struct {
-	Enabled       *bool     `json:"enabled"`
-	ActiveBrokers []string `json:"active_brokers"`
-	StageBrokerPools map[string][]string `json:"stage_broker_pools,omitempty"`
-	
-	DistMethod       *DistMethod       `json:"distMethod"`
-	RespectSpecialty *bool             `json:"respectSpecialty"`
-	RespectRegion    *bool             `json:"respectRegion"`
-	RespectSchedule  *bool             `json:"respectSchedule"`
-	AutoCapLimit     *bool             `json:"autoCapLimit"`
-	SLATiers         []SLATier         `json:"slaTiers"`
-	Escalation       []EscalationStep  `json:"escalation"`
-	NotifChannels    []NotifChannel    `json:"notifChannels"`
-	
+	Enabled               *bool               `json:"enabled"`
+	AssignUnassignedLeads *bool               `json:"assign_unassigned_leads,omitempty"`
+	ActiveBrokers         []string            `json:"active_brokers"`
+	StageBrokerPools      map[string][]string `json:"stage_broker_pools,omitempty"`
+
+	DistMethod       *DistMethod      `json:"distMethod"`
+	RespectSpecialty *bool            `json:"respectSpecialty"`
+	RespectRegion    *bool            `json:"respectRegion"`
+	RespectSchedule  *bool            `json:"respectSchedule"`
+	AutoCapLimit     *bool            `json:"autoCapLimit"`
+	SLATiers         []SLATier        `json:"slaTiers"`
+	Escalation       []EscalationStep `json:"escalation"`
+	NotifChannels    []NotifChannel   `json:"notifChannels"`
+
 	QualFields []QualField `json:"qualFields"`
 }

@@ -227,7 +227,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 	status := c.Query("status")
 	search := c.Query("search")
 	role := c.Query("role")
-	
+
 	var isClient *bool
 	if isClientStr := c.Query("is_client"); isClientStr != "" {
 		val, err := strconv.ParseBool(isClientStr)
@@ -253,7 +253,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 	// Get user context to enforce visibility
 	userProfile, _ := context.GetUserPermission(c.Request.Context())
 	accountID, _ := context.GetAccountID(c.Request.Context())
-	
+
 	var brokerID string
 	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
 		brokerID = accountID
@@ -315,7 +315,7 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 
 	userProfile, _ := context.GetUserPermission(c.Request.Context())
 	accountID, _ := context.GetAccountID(c.Request.Context())
-	
+
 	var brokerID string
 	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
 		brokerID = accountID
@@ -363,6 +363,37 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 	}
 
 	response.Success(c, "Roulette config retrieved successfully", dto.MapRouletteConfigToDTO(config))
+}
+
+// GetRouletteUnassignedStatus godoc
+// @Summary      Check unassigned leads when enabling roulette
+// @Description  Returns whether there are leads without assigned broker for the tenant
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/roulette/unassigned [get]
+func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	count, err := h.rouletteService.CountUnassignedLeads(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Unassigned leads status retrieved successfully", gin.H{"has_unassigned": count > 0, "count": count})
 }
 
 // UpdateRouletteConfig godoc
@@ -521,6 +552,7 @@ func (h *LeadHandler) InviteClient(c *gin.Context) {
 
 	response.Success(c, "Client invited successfully", nil)
 }
+
 // @Summary      Convert lead to client
 // @Description  Promote a lead to a client with a specified role (owner, buyer, tenant, guarantor), preserving the unique ID
 // @Tags         leads
