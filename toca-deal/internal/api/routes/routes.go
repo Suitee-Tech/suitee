@@ -60,6 +60,12 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	// API V1
 	v1 := r.Group("/api/v1")
 
+	internal := r.Group("/api/v1/deal/internal")
+	internal.Use(auth.RequireInternalKey())
+	{
+		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
+	}
+
 	// Swagger
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
