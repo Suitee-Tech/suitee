@@ -77,7 +77,16 @@ func (r *LeadRepository) ListByAccountID(ctx context.Context, tenantID, accountI
 func (r *LeadRepository) Update(ctx context.Context, l *lead.Lead) error {
 	l.UpdatedAt = time.Now()
 	filter := bson.M{"_id": l.ID}
-	update := bson.M{"$set": l}
+	raw, err := bson.Marshal(l)
+	if err != nil {
+		return err
+	}
+	var setDoc bson.M
+	if err := bson.Unmarshal(raw, &setDoc); err != nil {
+		return err
+	}
+	setDoc["assigned_broker_id"] = l.AssignedBrokerID
+	update := bson.M{"$set": setDoc}
 
 	result, err := r.collection.UpdateOne(ctx, filter, update)
 	if err != nil {
