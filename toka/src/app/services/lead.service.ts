@@ -247,7 +247,7 @@ export interface RouletteHistoryResponse {
 class LeadService {
  private readonly baseUrl = '/leads';
 
- async getAll(params?: { page?: number; limit?: number; offset?: number; status?: string; search?: string; role?: string; is_client?: boolean }) {
+ async getAll(params?: { page?: number; limit?: number; offset?: number; status?: string; search?: string; role?: string; is_client?: boolean; scope?: 'broker' | 'tenant' }) {
  const response = await api.get<{ data: ApiLead[], total: number, page: number, limit: number }>(this.baseUrl, { params });
  return response.data;
  }

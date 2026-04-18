@@ -18,17 +18,18 @@ import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
-import { leadService } from "../services/lead.service";
+import { leadService, ApiLead } from "../services/lead.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 
 import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
 import { useCan } from "../../lib/permissions/usePermission";
+import { toast } from "sonner";
 
 type ViewMode = "board" | "list";
 
 export function Leads() {
- const { leads, addLead, agents, isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, updateLeadStatus } = useCRM();
+ const { leads, addLead, updateLead, agents, isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, updateLeadStatus } = useCRM();
  const { user } = useAuth();
  const [viewMode, setViewMode] = useState<ViewMode>("board");
 
@@ -294,8 +295,12 @@ export function Leads() {
  >
  <NewLeadPanel
  onClose={() => setIsNewLeadModalOpen(false)}
- onSave={(newLead) => {
- addLead(newLead);
+ onCreate={async (newLead) => {
+ await addLead(newLead);
+ setIsNewLeadModalOpen(false);
+ }}
+ onUpdate={async (id, updates) => {
+ await updateLead(id, updates);
  setIsNewLeadModalOpen(false);
  }}
  />
@@ -520,10 +525,28 @@ const leadTypeOptions: { value: LeadType; label: string; description: string; ic
 ];
 
 // Subcomponent: New Lead Side Panel
-function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead: Lead) => void }) {
+function NewLeadPanel({
+ onClose,
+ onCreate,
+ onUpdate,
+}: {
+ onClose: () => void;
+ onCreate: (lead: Lead) => Promise<void>;
+ onUpdate: (id: string, updates: Partial<Lead>) => Promise<void>;
+}) {
  const { properties, agents } = useCRM();
  const { user } = useAuth();
  const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
+ const [leadMode, setLeadMode] = useState<"new" | "existing">("new");
+ const [isSubmitting, setIsSubmitting] = useState(false);
+ const [leadComboOpen, setLeadComboOpen] = useState(false);
+ const [searchLeadTerm, setSearchLeadTerm] = useState("");
+ const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
+ const [searchingLeads, setSearchingLeads] = useState(false);
+ const [selectedExistingLead, setSelectedExistingLead] = useState<ApiLead | null>(null);
+ const [duplicateCandidates, setDuplicateCandidates] = useState<ApiLead[]>([]);
+ const [duplicateQueryKey, setDuplicateQueryKey] = useState("");
+ const [dismissedDuplicateQueryKey, setDismissedDuplicateQueryKey] = useState("");
  const [brokerComboOpen, setBrokerComboOpen] = useState(false);
  const [propertyComboOpen, setPropertyComboOpen] = useState(false);
  const hasPreSelected = useRef(false);
@@ -580,6 +603,117 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  (selectedBrokerId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você' } : undefined);
  const selectedPropertyId = watch("property");
  const selectedProperty = properties.find(p => p.id === selectedPropertyId);
+ const watchName = watch("name");
+ const watchEmail = watch("email");
+ const watchPhone = watch("phone");
+
+ const roleToLeadTypeMap: Record<string, LeadType> = {
+ owner: "captacao",
+ buyer: "compra_venda",
+ tenant: "locacao",
+ };
+
+ const apiStatusToFormStatus: Record<string, LeadFormData["status"]> = {
+ NEW: "Novo",
+ CONTACTED: "Em Atendimento",
+ QUALIFIED: "Qualificado",
+ PROPOSAL: "Qualificado",
+ NEGOTIATION: "Qualificado",
+ CONVERTED: "Qualificado",
+ LOST: "Qualificado",
+ };
+
+ const apiSourceToFormSource: Record<string, LeadSource> = {
+ WEBSITE: "Site",
+ REFERRAL: "Indicacao",
+ SOCIAL: "Redes Sociais",
+ MANUAL: "Manual",
+ CAMPAIGN: "Campanha",
+ OTHER: "Outros",
+ };
+
+ const applyExistingLeadToForm = (lead: ApiLead) => {
+ setSelectedExistingLead(lead);
+ setLeadMode("existing");
+ setSearchLeadTerm("");
+ setSuggestedLeads([]);
+ setLeadComboOpen(false);
+
+ const mappedType = lead.role ? roleToLeadTypeMap[lead.role] : null;
+ if (mappedType) setSelectedLeadType(mappedType);
+
+ setValue("name", lead.name || "", { shouldDirty: true, shouldValidate: true });
+ setValue("email", lead.email || "", { shouldDirty: true, shouldValidate: true });
+ setValue("phone", lead.phone || "", { shouldDirty: true, shouldValidate: true });
+ setValue("agentId", lead.assigned_broker_id || "", { shouldDirty: true, shouldValidate: true });
+
+ const budget = lead.property_interest?.price_range?.max ?? 0;
+ setValue("budget", budget, { shouldDirty: true, shouldValidate: true });
+
+ const status = apiStatusToFormStatus[lead.status] || "Novo";
+ setValue("status", status, { shouldDirty: true, shouldValidate: true });
+
+ const source = (lead.source && apiSourceToFormSource[lead.source]) ? apiSourceToFormSource[lead.source] : "Manual";
+ setValue("source", source, { shouldDirty: true, shouldValidate: true });
+
+ const propertyId = lead.property_ids?.[0] || "";
+ setValue("property", propertyId, { shouldDirty: true, shouldValidate: true });
+ };
+
+ useEffect(() => {
+ if (leadMode === "new") {
+ setSelectedExistingLead(null);
+ }
+ }, [leadMode]);
+
+ useEffect(() => {
+ if (!leadComboOpen) return;
+
+ if (!searchLeadTerm || searchLeadTerm.length < 2) {
+ setSearchingLeads(false);
+ setSuggestedLeads([]);
+ return;
+ }
+
+ const timer = setTimeout(() => {
+ setSearchingLeads(true);
+ leadService.getAll({ search: searchLeadTerm, limit: 10, scope: "tenant" })
+ .then(data => setSuggestedLeads(data.data || []))
+ .catch(() => setSuggestedLeads([]))
+ .finally(() => setSearchingLeads(false));
+ }, 300);
+
+ return () => clearTimeout(timer);
+ }, [searchLeadTerm, leadComboOpen]);
+
+ useEffect(() => {
+ if (leadMode !== "new") return;
+ if (selectedExistingLead) return;
+
+ const email = (watchEmail || "").trim();
+ const name = (watchName || "").trim();
+ const digits = (watchPhone || "").replace(/\D/g, "");
+
+ let query = "";
+ if (email.includes("@") && email.length >= 5) query = email;
+ else if (digits.length >= 8) query = digits;
+ else if (name.length >= 3) query = name;
+
+ setDuplicateQueryKey(query);
+
+ if (!query || query.length < 2) {
+ setDuplicateCandidates([]);
+ return;
+ }
+
+ const timer = setTimeout(() => {
+ leadService.getAll({ search: query, limit: 5, scope: "tenant" })
+ .then(data => setDuplicateCandidates(data.data || []))
+ .catch(() => setDuplicateCandidates([]));
+ }, 400);
+
+ return () => clearTimeout(timer);
+ }, [watchName, watchEmail, watchPhone, leadMode, selectedExistingLead]);
 
  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
  let value = e.target.value.replace(/\D/g, "");
@@ -596,7 +730,27 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  setValue("phone", value, { shouldValidate: true });
  };
 
- const onSubmit = (data: LeadFormData) => {
+ const onSubmit = async (data: LeadFormData) => {
+ if (isSubmitting) return;
+ setIsSubmitting(true);
+ try {
+ if (leadMode === "existing" && selectedExistingLead) {
+ const updates: Partial<Lead> = {
+ name: data.name,
+ email: data.email,
+ phone: data.phone,
+ property: data.property || "",
+ budget: Number(data.budget) || 0,
+ status: data.status as LeadStatus,
+ leadType: selectedLeadType || undefined,
+ source: data.source,
+ agentId: data.agentId,
+ };
+ await onUpdate(selectedExistingLead.id, updates);
+ toast.success(`Cadastro do lead "${data.name}" atualizado.`);
+ return;
+ }
+
  const newLead: Lead = {
  id: `L-${Math.floor(Math.random() * 10000)}`,
  name: data.name,
@@ -611,7 +765,12 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  source: data.source,
  agentId: data.agentId,
  };
- onSave(newLead);
+ await onCreate(newLead);
+ } catch {
+ toast.error("Não foi possível salvar o lead. Tente novamente.");
+ } finally {
+ setIsSubmitting(false);
+ }
  };
 
  const propertyLabel = selectedLeadType === "captacao" ? "Imovel para Captacao" : "Imovel de Interesse";
@@ -621,6 +780,110 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  <div className="flex flex-col h-full font-sans overflow-hidden">
  {!selectedLeadType ? (
  <div className="flex-1 p-6 space-y-3 overflow-y-auto">
+ <div className="p-4 rounded-xl border border-border bg-muted/30">
+ <p className="text-sm font-semibold text-foreground mb-2">Já existe na imobiliária?</p>
+ <div className="flex items-center gap-2 mb-3">
+ <button
+ type="button"
+ onClick={() => setLeadMode("new")}
+ className={clsx(
+ "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
+ leadMode === "new" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
+ )}
+ >
+ Novo lead
+ </button>
+ <button
+ type="button"
+ onClick={() => setLeadMode("existing")}
+ className={clsx(
+ "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
+ leadMode === "existing" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
+ )}
+ >
+ Aproveitar existente
+ </button>
+ </div>
+
+ <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
+ <PopoverTrigger asChild>
+ <button
+ type="button"
+ className="w-full flex items-center justify-between px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground hover:bg-muted focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
+ >
+ {selectedExistingLead ? (
+ <div className="flex items-center gap-2">
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={selectedExistingLead.avatar} alt={selectedExistingLead.name} />
+ <AvatarFallback className="text-[10px] font-bold">{selectedExistingLead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ </Avatar>
+ <span className="truncate">{selectedExistingLead.name}</span>
+ </div>
+ ) : (
+ <span className="text-muted-foreground">Buscar por nome, e-mail ou telefone...</span>
+ )}
+ <ChevronsUpDown className="w-4 h-4 text-muted-foreground opacity-50" />
+ </button>
+ </PopoverTrigger>
+ <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+ <Command>
+ <CommandInput placeholder="Buscar lead na imobiliária..." value={searchLeadTerm} onValueChange={setSearchLeadTerm} />
+ <CommandList>
+ {searchingLeads ? (
+ <CommandEmpty>Buscando...</CommandEmpty>
+ ) : searchLeadTerm.length < 2 ? (
+ <CommandEmpty>Digite pelo menos 2 caracteres para buscar.</CommandEmpty>
+ ) : (
+ <CommandEmpty>Nenhum lead encontrado.</CommandEmpty>
+ )}
+ <CommandGroup>
+ {suggestedLeads.map((lead) => (
+ <CommandItem
+ key={lead.id}
+ value={`${lead.name} ${lead.email} ${lead.phone}`}
+ onSelect={() => applyExistingLeadToForm(lead)}
+ className="cursor-pointer"
+ >
+ <div className="flex items-center justify-between gap-3 w-full">
+ <div className="flex items-center gap-2 min-w-0">
+ <Avatar className="w-6 h-6 border border-border">
+ <AvatarImage src={lead.avatar} alt={lead.name} />
+ <AvatarFallback className="text-[10px] font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ </Avatar>
+ <div className="min-w-0">
+ <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email} • {lead.phone}</p>
+ </div>
+ </div>
+ <Badge variant="secondary" className="shrink-0">{lead.display_id || lead.id.slice(0, 8)}</Badge>
+ </div>
+ </CommandItem>
+ ))}
+ </CommandGroup>
+ </CommandList>
+ </Command>
+ </PopoverContent>
+ </Popover>
+
+ {selectedExistingLead && (
+ <div className="flex items-center justify-between mt-3">
+ <p className="text-xs text-muted-foreground">Você poderá atualizar os dados antes de salvar.</p>
+ <button
+ type="button"
+ onClick={() => {
+ setSelectedExistingLead(null);
+ setSearchLeadTerm("");
+ setSuggestedLeads([]);
+ setLeadMode("new");
+ }}
+ className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+ >
+ Limpar
+ </button>
+ </div>
+ )}
+ </div>
+
  <p className="text-sm font-medium text-foreground mb-4">Qual o tipo deste lead?</p>
  {leadTypeOptions.map((option) => {
  const Icon = option.icon;
@@ -663,6 +926,139 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  Este lead e um proprietario que deseja cadastrar um imovel. Preencha os dados do proprietario abaixo.
  </div>
  )}
+
+ {leadMode === "new" && duplicateCandidates.length > 0 && dismissedDuplicateQueryKey !== duplicateQueryKey && (
+ <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+ <div className="flex items-start justify-between gap-3">
+ <div className="min-w-0">
+ <p className="text-sm font-semibold text-amber-900">Este lead já pode existir na imobiliária</p>
+ <p className="text-xs text-amber-800 mt-0.5 truncate">
+ Encontramos {duplicateCandidates.length} resultado(s) parecido(s). Você pode aproveitar e atualizar o cadastro.
+ </p>
+ <div className="flex items-center gap-2 mt-2">
+ <button
+ type="button"
+ onClick={() => applyExistingLeadToForm(duplicateCandidates[0])}
+ className="px-3 py-1.5 text-xs font-semibold bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
+ >
+ Aproveitar e atualizar
+ </button>
+ <button
+ type="button"
+ onClick={() => setDismissedDuplicateQueryKey(duplicateQueryKey)}
+ className="px-3 py-1.5 text-xs font-semibold bg-card border border-amber-200 text-amber-900 rounded-lg hover:bg-amber-100 transition-colors"
+ >
+ Criar mesmo assim
+ </button>
+ </div>
+ </div>
+ <button
+ type="button"
+ onClick={() => setDismissedDuplicateQueryKey(duplicateQueryKey)}
+ className="text-amber-800 hover:text-amber-900 transition-colors p-1"
+ >
+ <X className="w-4 h-4" />
+ </button>
+ </div>
+ </div>
+ )}
+
+ <div className="p-4 rounded-xl border border-border bg-muted/30">
+ <p className="text-sm font-semibold text-foreground mb-2">Aproveitar lead existente</p>
+ <div className="flex items-center gap-2 mb-3">
+ <button
+ type="button"
+ onClick={() => setLeadMode("new")}
+ className={clsx(
+ "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
+ leadMode === "new" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
+ )}
+ >
+ Novo lead
+ </button>
+ <button
+ type="button"
+ onClick={() => setLeadMode("existing")}
+ className={clsx(
+ "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
+ leadMode === "existing" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
+ )}
+ >
+ Aproveitar existente
+ </button>
+ {selectedExistingLead && (
+ <button
+ type="button"
+ onClick={() => {
+ setSelectedExistingLead(null);
+ setLeadMode("new");
+ }}
+ className="ml-auto text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+ >
+ Limpar
+ </button>
+ )}
+ </div>
+ <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
+ <PopoverTrigger asChild>
+ <button
+ type="button"
+ className="w-full flex items-center justify-between px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground hover:bg-muted focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
+ >
+ {selectedExistingLead ? (
+ <div className="flex items-center gap-2">
+ <Avatar className="w-5 h-5 border border-border">
+ <AvatarImage src={selectedExistingLead.avatar} alt={selectedExistingLead.name} />
+ <AvatarFallback className="text-[10px] font-bold">{selectedExistingLead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ </Avatar>
+ <span className="truncate">{selectedExistingLead.name}</span>
+ </div>
+ ) : (
+ <span className="text-muted-foreground">Buscar por nome, e-mail ou telefone...</span>
+ )}
+ <ChevronsUpDown className="w-4 h-4 text-muted-foreground opacity-50" />
+ </button>
+ </PopoverTrigger>
+ <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+ <Command>
+ <CommandInput placeholder="Buscar lead na imobiliária..." value={searchLeadTerm} onValueChange={setSearchLeadTerm} />
+ <CommandList>
+ {searchingLeads ? (
+ <CommandEmpty>Buscando...</CommandEmpty>
+ ) : searchLeadTerm.length < 2 ? (
+ <CommandEmpty>Digite pelo menos 2 caracteres para buscar.</CommandEmpty>
+ ) : (
+ <CommandEmpty>Nenhum lead encontrado.</CommandEmpty>
+ )}
+ <CommandGroup>
+ {suggestedLeads.map((lead) => (
+ <CommandItem
+ key={lead.id}
+ value={`${lead.name} ${lead.email} ${lead.phone}`}
+ onSelect={() => applyExistingLeadToForm(lead)}
+ className="cursor-pointer"
+ >
+ <div className="flex items-center justify-between gap-3 w-full">
+ <div className="flex items-center gap-2 min-w-0">
+ <Avatar className="w-6 h-6 border border-border">
+ <AvatarImage src={lead.avatar} alt={lead.name} />
+ <AvatarFallback className="text-[10px] font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ </Avatar>
+ <div className="min-w-0">
+ <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email} • {lead.phone}</p>
+ </div>
+ </div>
+ <Badge variant="secondary" className="shrink-0">{lead.display_id || lead.id.slice(0, 8)}</Badge>
+ </div>
+ </CommandItem>
+ ))}
+ </CommandGroup>
+ </CommandList>
+ </Command>
+ </PopoverContent>
+ </Popover>
+ </div>
 
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">
@@ -881,9 +1277,15 @@ function NewLeadPanel({ onClose, onSave }: { onClose: () => void, onSave: (lead:
  </button>
  <button
  type="submit"
- className="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
+ disabled={isSubmitting || (leadMode === "existing" && !selectedExistingLead)}
+ className={clsx(
+ "px-4 py-2 text-sm font-medium rounded-lg transition-colors shadow-sm",
+ (isSubmitting || (leadMode === "existing" && !selectedExistingLead))
+ ? "bg-primary-600/60 text-white cursor-not-allowed"
+ : "text-white bg-primary-600 hover:bg-primary-700"
+ )}
  >
- Criar Lead
+ {leadMode === "existing" ? "Atualizar Cadastro" : "Criar Lead"}
  </button>
  </div>
  </form>
