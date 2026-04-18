@@ -21,21 +21,22 @@ func NewAppointmentHandler(svc *service.AppointmentService) *AppointmentHandler 
 }
 
 type CreateAppointmentRequest struct {
-	Title       string              `json:"title" binding:"required"`
-	Date        string              `json:"date" binding:"required"`
-	Time        string              `json:"time" binding:"required"`
-	EndTime     string              `json:"end_time" binding:"required"`
-	Type        appointment.Type    `json:"type" binding:"required"`
-	Priority    appointment.Priority `json:"priority"`
-	Client      string              `json:"client" binding:"required"`
-	LeadID      string              `json:"lead_id,omitempty"`
-	Property    string              `json:"property"`
-	PropertyID  string              `json:"property_id,omitempty"`
-	Agent       string              `json:"agent" binding:"required"`
-	AgentID     string              `json:"agent_id,omitempty"`
-	DealID      string              `json:"deal_id,omitempty"`
-	CustomerAccountID string         `json:"customer_account_id,omitempty"`
-	Description string              `json:"description,omitempty"`
+	TenantID          string               `json:"tenant_id,omitempty"`
+	Title             string               `json:"title" binding:"required"`
+	Date              string               `json:"date" binding:"required"`
+	Time              string               `json:"time" binding:"required"`
+	EndTime           string               `json:"end_time" binding:"required"`
+	Type              appointment.Type     `json:"type" binding:"required"`
+	Priority          appointment.Priority `json:"priority"`
+	Client            string               `json:"client" binding:"required"`
+	LeadID            string               `json:"lead_id,omitempty"`
+	Property          string               `json:"property"`
+	PropertyID        string               `json:"property_id,omitempty"`
+	Agent             string               `json:"agent" binding:"required"`
+	AgentID           string               `json:"agent_id,omitempty"`
+	DealID            string               `json:"deal_id,omitempty"`
+	CustomerAccountID string               `json:"customer_account_id,omitempty"`
+	Description       string               `json:"description,omitempty"`
 }
 
 type UpdateAppointmentRequest struct {
@@ -64,6 +65,9 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
+		tenantID = req.TenantID
+	}
+	if tenantID == "" {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
