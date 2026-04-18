@@ -8,7 +8,7 @@ import { ScrollArea } from "../ui/scroll-area";
 
 type Tab = "sistema" | "documento";
 
-const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
+const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Negociação", "Financeiro", "Contrato", "Data"] as const;
 
 interface VariableSidebarProps {
  detection: VariableDetectionState;
