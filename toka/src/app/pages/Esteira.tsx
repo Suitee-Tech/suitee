@@ -470,12 +470,11 @@ function EsteiraBoard() {
  />
  )}
 
- {isModalOpen && (
  <EsteiraDealModal
- onClose={() => setIsModalOpen(false)}
- dealToEdit={editingDeal}
+  open={isModalOpen}
+  onClose={() => setIsModalOpen(false)}
+  dealToEdit={editingDeal}
  />
- )}
 
  {auditDealId && (
  <AuditTrailPanel
