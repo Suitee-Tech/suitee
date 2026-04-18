@@ -931,48 +931,53 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             )}
 
             {/* Header */}
-            <div className="flex items-center justify-between mb-4">
-              <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-4">
+              <div className="min-w-0">
                 <h3 className="font-bold text-foreground">Checklist de Documentos</h3>
                 <p className="text-xs text-muted-foreground">Gerencie os documentos exigidos para este negócio.</p>
               </div>
-              <div className="flex items-center gap-2">
-                {isMultiParty && (
-                  <select
-                    value={selectedPartyId}
-                    onChange={(e) => setSelectedPartyId(e.target.value)}
-                    className="text-xs bg-card text-foreground px-2 py-1.5 rounded-lg font-bold border border-border hover:bg-muted transition-colors"
+              <div className="flex flex-col gap-2 sm:items-end">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  {isMultiParty && (
+                    <select
+                      value={selectedPartyId}
+                      onChange={(e) => setSelectedPartyId(e.target.value)}
+                      className="h-9 w-full sm:w-auto max-w-full sm:max-w-[320px] min-w-0 text-xs bg-card text-foreground px-2 rounded-lg font-bold border border-border hover:bg-muted transition-colors truncate"
+                    >
+                      <option value="">Geral</option>
+                      {parties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <span className="text-sm font-bold text-foreground whitespace-nowrap">
+                    <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 justify-start sm:justify-end">
+                  <button
+                    onClick={() => dealId && solicitAllPending(dealId, selectedPartyId)}
+                    className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1 whitespace-nowrap"
                   >
-                    <option value="">Geral</option>
-                    {parties.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <span className="text-sm font-bold text-foreground">
-                  <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
-                </span>
-                <button
-                  onClick={() => dealId && solicitAllPending(dealId, selectedPartyId)}
-                  className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1"
-                >
-                  <Send className="w-3 h-3" /> Solicitar Todos
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOpenPicker(true)}
-                  className="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg font-bold border border-blue-100 hover:bg-blue-100 transition-colors flex items-center gap-1"
-                >
-                  <ChevronsUpDown className="w-3 h-3" /> Selecionar docs
-                </button>
-                <button
-                  onClick={() => setIsAddingItem(true)}
-                  className="text-xs bg-muted text-foreground px-3 py-1.5 rounded-lg font-bold border border-border hover:bg-muted transition-colors flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Adicionar
-                </button>
+                    <Send className="w-3 h-3" /> Solicitar Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPicker(true)}
+                    className="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg font-bold border border-blue-100 hover:bg-blue-100 transition-colors flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <ChevronsUpDown className="w-3 h-3" /> Selecionar docs
+                  </button>
+                  <button
+                    onClick={() => setIsAddingItem(true)}
+                    className="text-xs bg-muted text-foreground px-3 py-1.5 rounded-lg font-bold border border-border hover:bg-muted transition-colors flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Plus className="w-3 h-3" /> Adicionar
+                  </button>
+                </div>
               </div>
             </div>
 
