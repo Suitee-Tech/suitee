@@ -18,7 +18,7 @@ export type AppointmentPickerValues = {
 };
 
 const timeToMinutes = (value: string) => {
-  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  const match = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
   if (!match) return null;
   const h = Number(match[1]);
   const m = Number(match[2]);
@@ -26,11 +26,19 @@ const timeToMinutes = (value: string) => {
   return h * 60 + m;
 };
 
+const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
+
 const schema = z
   .object({
     date: z.date({ message: "Selecione uma data" }),
-    startTime: z.string().min(1, "Informe o horário de início"),
-    endTime: z.string().min(1, "Informe o horário de término"),
+    startTime: z.preprocess(
+      (v) => (typeof v === "string" ? v.trim() : ""),
+      z.string().min(1, "Informe o horário de início").regex(timeRegex, "Horário inválido")
+    ),
+    endTime: z.preprocess(
+      (v) => (typeof v === "string" ? v.trim() : ""),
+      z.string().min(1, "Informe o horário de término").regex(timeRegex, "Horário inválido")
+    ),
     note: z.string().optional(),
   })
   .refine((v) => {
@@ -119,13 +127,19 @@ export function AppointmentPickerDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
               <div className="text-xs font-bold text-slate-700">Início</div>
-              <Input type="time" {...register("startTime")} />
+              <Input
+                type="time"
+                {...register("startTime", { setValueAs: (v) => (typeof v === "string" ? v : "") })}
+              />
               {errors.startTime?.message && <div className="text-xs text-red-600">{errors.startTime.message}</div>}
             </div>
 
             <div className="grid gap-2">
               <div className="text-xs font-bold text-slate-700">Término</div>
-              <Input type="time" {...register("endTime")} />
+              <Input
+                type="time"
+                {...register("endTime", { setValueAs: (v) => (typeof v === "string" ? v : "") })}
+              />
               {errors.endTime?.message && <div className="text-xs text-red-600">{errors.endTime.message}</div>}
             </div>
           </div>
