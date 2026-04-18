@@ -36,6 +36,8 @@ export function AddPartyDialog({
   description,
   defaultRole,
   lockRole,
+  defaultIsPrimary,
+  lockPrimary,
   spouseOfPartyId,
 }: {
   open: boolean;
@@ -47,6 +49,8 @@ export function AddPartyDialog({
   description?: string;
   defaultRole?: PartyRole;
   lockRole?: boolean;
+  defaultIsPrimary?: boolean;
+  lockPrimary?: boolean;
   spouseOfPartyId?: string;
 }) {
   const roles = roleOptionsByDealType[dealType] ?? ["tenant", "owner", "guarantor", "witness"];
@@ -57,7 +61,7 @@ export function AddPartyDialog({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState<PartyRole>(defaultRole ?? roles[0]);
-  const [isPrimary, setIsPrimary] = useState(false);
+  const [isPrimary, setIsPrimary] = useState(Boolean(defaultIsPrimary));
 
   const loadFromLead = (leadId: string) => {
     const l = leadById.get(leadId);
@@ -74,7 +78,7 @@ export function AddPartyDialog({
     setEmail("");
     setPhone("");
     setRole(defaultRole ?? roles[0]);
-    setIsPrimary(false);
+    setIsPrimary(Boolean(defaultIsPrimary));
   };
 
   const canSubmit = role && (selectedLeadId || (name.trim() && email.trim()));
@@ -175,7 +179,13 @@ export function AddPartyDialog({
             <div className="space-y-1">
               <Label>Primário</Label>
               <div className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm flex items-center gap-2">
-                <Checkbox checked={isPrimary} onCheckedChange={(v) => setIsPrimary(Boolean(v))} />
+                <Checkbox
+                  checked={isPrimary}
+                  onCheckedChange={(v) => {
+                    if (lockPrimary) return;
+                    setIsPrimary(Boolean(v));
+                  }}
+                />
                 <span>Definir como primário</span>
               </div>
             </div>

@@ -535,8 +535,24 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
 
   const dealId = dealDetails?.id || '';
   const parties = dealDetails?.parties ?? [];
+  const roleOptionLabel: Record<string, string> = {
+    tenant: "Inquilino",
+    buyer: "Comprador",
+    owner: "Proprietário",
+    guarantor: "Fiador/Avalista",
+    witness: "Testemunha",
+    spouse: "Cônjuge",
+    attorney: "Procurador",
+    legal_representative: "Representante legal",
+    guardian: "Tutor",
+    curator: "Curador",
+  };
   const partyNameById = parties.reduce<Record<string, string>>((acc, p) => {
     acc[p.id] = p.name || p.email || p.lead_id || p.id;
+    return acc;
+  }, {});
+  const partyRoleById = parties.reduce<Record<string, string>>((acc, p) => {
+    acc[p.id] = p.role;
     return acc;
   }, {});
   const checklist = dealChecklists[dealId] || [];
@@ -613,7 +629,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
             {flags.multiPartyUI && item.partyId && (
               <span className="text-[10px] bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded font-bold border border-primary-100">
-                {partyNameById[item.partyId] ?? item.partyId}
+                {(partyRoleById[item.partyId] ? `${roleOptionLabel[partyRoleById[item.partyId]] ?? partyRoleById[item.partyId]} — ` : "") + (partyNameById[item.partyId] ?? item.partyId)}
               </span>
             )}
             {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
@@ -835,8 +851,12 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                   {checklist.filter((i) => !i.partyId).map((i) => renderChecklistItem(i, 'general-'))}
                 </PartyChecklistSection>
                 {parties.map((p) => (
-                  <PartyChecklistSection key={p.id} title={partyNameById[p.id] ?? p.id} defaultOpen={false}>
-                    {checklist.filter((i) => i.partyId === p.id || !i.partyId).map((i) => renderChecklistItem(i, `${p.id}-`))}
+                  <PartyChecklistSection
+                    key={p.id}
+                    title={`${roleOptionLabel[p.role] ?? p.role} — ${partyNameById[p.id] ?? p.id}`}
+                    defaultOpen={false}
+                  >
+                    {checklist.filter((i) => i.partyId === p.id).map((i) => renderChecklistItem(i, `${p.id}-`))}
                   </PartyChecklistSection>
                 ))}
               </div>
@@ -886,6 +906,24 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
 
   if (dealDetails && flags.multiPartyUI && parties.length > 0) {
     const relevant = parties.filter((p) => p.role !== 'witness');
+    const roleOptionLabel: Record<string, string> = {
+      tenant: "Inquilino",
+      buyer: "Comprador",
+      owner: "Proprietário",
+      guarantor: "Fiador/Avalista",
+      witness: "Testemunha",
+      spouse: "Cônjuge",
+      attorney: "Procurador",
+      legal_representative: "Representante legal",
+      guardian: "Tutor",
+      curator: "Curador",
+    };
+    const order = (dealDetails.type === "SALE"
+      ? (["buyer", "owner", "guarantor", "spouse", "attorney", "legal_representative", "guardian", "curator"] as const)
+      : (["tenant", "owner", "guarantor", "spouse", "attorney", "legal_representative", "guardian", "curator"] as const)
+    ) as unknown as string[];
+    const byRole: Record<string, typeof relevant> = {};
+    for (const p of relevant) byRole[p.role] = [...(byRole[p.role] ?? []), p];
     return (
       <div className="space-y-4">
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
@@ -900,10 +938,30 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {relevant.map((p) => (
-            <PartyDueDiligenceCard key={p.id} dealId={dealDetails.id} dealType={dealDetails.type} party={p} onRefresh={onRefresh} />
-          ))}
+        <div className="space-y-4">
+          {order.map((role) => {
+            const items = byRole[role] ?? [];
+            if (items.length === 0) return null;
+            return (
+              <div key={role} className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-foreground">{roleOptionLabel[role] ?? role}</h4>
+                  <div className="text-xs text-muted-foreground">{items.length}</div>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {items.map((p) => (
+                    <PartyDueDiligenceCard
+                      key={p.id}
+                      dealId={dealDetails.id}
+                      dealType={dealDetails.type}
+                      party={p}
+                      onRefresh={onRefresh}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     );

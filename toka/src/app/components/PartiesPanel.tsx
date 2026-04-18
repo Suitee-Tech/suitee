@@ -45,6 +45,25 @@ const signatureStatusLabel: Record<string, string> = {
   PENDING: "Pendente",
 };
 
+const partyRoleOrderSale = ["buyer", "owner", "guarantor", "spouse", "attorney", "legal_representative", "guardian", "curator", "witness"] as const;
+const partyRoleOrderRent = ["tenant", "owner", "guarantor", "spouse", "attorney", "legal_representative", "guardian", "curator", "witness"] as const;
+
+const isIncompleteParty = (p: PartyDTO) => {
+  const n = (p.name ?? "").trim().toLowerCase();
+  const e = (p.email ?? "").trim().toLowerCase();
+  if (!n && !e) return true;
+  if (n === "unknown") return true;
+  return false;
+};
+
+const displayPartyLabel = (p: PartyDTO) => {
+  const n = (p.name ?? "").trim();
+  const e = (p.email ?? "").trim();
+  if (n) return n;
+  if (e) return e;
+  return "Cadastro pendente";
+};
+
 export function PartiesPanel({
   deal,
   onRefresh,
@@ -58,21 +77,29 @@ export function PartiesPanel({
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const [repFor, setRepFor] = useState<PartyDTO | null>(null);
   const [openRep, setOpenRep] = useState(false);
+  const [addingRole, setAddingRole] = useState<{ role: any; title: string; description: string; isPrimary: boolean } | null>(null);
+  const [showIncomplete, setShowIncomplete] = useState<Record<string, boolean>>({});
 
   const parties = deal.parties ?? [];
 
-  const grouped = useMemo(() => {
-    const m = new Map<string, PartyDTO[]>();
+  const rolesToRender = useMemo(() => {
+    const base = deal.type === "SALE" ? partyRoleOrderSale : partyRoleOrderRent;
+    return base as unknown as string[];
+  }, [deal.type]);
+
+  const partiesByRole = useMemo(() => {
+    const out: Record<string, PartyDTO[]> = {};
+    for (const role of rolesToRender) out[role] = [];
     for (const p of parties) {
-      const k = p.role ?? "other";
-      m.set(k, [...(m.get(k) ?? []), p]);
+      const r = p.role ?? "other";
+      out[r] = [...(out[r] ?? []), p];
     }
-    return Array.from(m.entries());
-  }, [parties]);
+    return out;
+  }, [parties, rolesToRender]);
 
   const partyNameById = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const p of parties) out[p.id] = p.name || p.email || p.lead_id || p.id;
+    for (const p of parties) out[p.id] = displayPartyLabel(p);
     return out;
   }, [parties]);
 
@@ -116,6 +143,24 @@ export function PartiesPanel({
         onAdd={async (party) => {
           await addPartyToDeal(deal.id, party);
           await onRefresh();
+        }}
+      />
+
+      <AddPartyDialog
+        open={!!addingRole}
+        onOpenChange={(v) => !v && setAddingRole(null)}
+        dealType={deal.type}
+        leads={leads}
+        title={addingRole?.title}
+        description={addingRole?.description}
+        defaultRole={addingRole?.role}
+        lockRole
+        defaultIsPrimary={addingRole?.isPrimary}
+        lockPrimary={addingRole?.isPrimary}
+        onAdd={async (party) => {
+          await addPartyToDeal(deal.id, party);
+          await onRefresh();
+          setAddingRole(null);
         }}
       />
 
@@ -183,20 +228,69 @@ export function PartiesPanel({
       />
 
       <div className="space-y-4">
-        {grouped.length === 0 && (
+        {parties.length === 0 && (
           <div className="p-4 border border-border rounded-2xl bg-card text-sm text-muted-foreground">
             Nenhuma parte cadastrada.
           </div>
         )}
 
-        {grouped.map(([role, items]) => (
-          <div key={role} className="border border-border rounded-2xl bg-card overflow-hidden">
-            <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-              <div className="text-sm font-bold text-foreground">{roleLabel[role] ?? role}</div>
-              <div className="text-xs text-muted-foreground">{items.length}</div>
-            </div>
-            <div className="divide-y divide-border">
-              {items.map((p) => {
+        {rolesToRender.map((role) => {
+          const items = partiesByRole[role] ?? [];
+          const incompleteCount = items.filter(isIncompleteParty).length;
+          const visibleItems = (showIncomplete[role] ? items : items.filter((p) => !isIncompleteParty(p)));
+          const canAddPrimaryRole =
+            (deal.type === "SALE" && (role === "buyer" || role === "owner")) ||
+            (deal.type !== "SALE" && (role === "tenant" || role === "owner"));
+          const emptyState =
+            visibleItems.length === 0
+              ? role === "owner" || role === "buyer" || role === "tenant"
+                ? `Nenhum ${roleOptionLabel[role] ?? role} definido.`
+                : `Nenhuma parte cadastrada para ${roleLabel[role] ?? role}.`
+              : null;
+
+          return (
+            <div key={role} className="border border-border rounded-2xl bg-card overflow-hidden">
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                <div className="text-sm font-bold text-foreground">{roleLabel[role] ?? role}</div>
+                <div className="text-xs text-muted-foreground">{items.filter((p) => !isIncompleteParty(p)).length}</div>
+              </div>
+
+              {emptyState && (
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="text-sm text-muted-foreground">{emptyState}</div>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      setAddingRole({
+                        role,
+                        title: `Adicionar ${roleOptionLabel[role] ?? "parte"}`,
+                        description: "Cadastre a pessoa e defina o papel dela na transação.",
+                        isPrimary: canAddPrimaryRole,
+                      })
+                    }
+                  >
+                    Adicionar
+                  </Button>
+                </div>
+              )}
+
+              {incompleteCount > 0 && !showIncomplete[role] && (
+                <div className="px-4 py-3 border-t border-border bg-muted/30 flex items-center justify-between">
+                  <div className="text-xs text-muted-foreground">
+                    {incompleteCount} registro{incompleteCount > 1 ? "s" : ""} com dados incompletos oculto{incompleteCount > 1 ? "s" : ""}.
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowIncomplete((prev) => ({ ...prev, [role]: true }))}
+                  >
+                    Ver
+                  </Button>
+                </div>
+              )}
+
+              <div className="divide-y divide-border">
+                {visibleItems.map((p) => {
                 const signer = (deal.signers ?? []).find((s) => s.id === p.id);
                 const label = partyNameById[p.id];
                 const ddStatusRaw = (p.due_diligence?.status ?? "").toUpperCase();
@@ -370,7 +464,8 @@ export function PartiesPanel({
               })}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
