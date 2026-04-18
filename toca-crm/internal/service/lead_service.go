@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
@@ -73,6 +74,81 @@ func NewLeadService(
 		eventBus:     eventBus,
 		bootstrapping: map[string]bool{},
 	}
+}
+
+func clientRoleFromPartyRole(role string, dealType string) (lead.ClientRole, bool) {
+	switch role {
+	case "owner":
+		return lead.ClientRoleOwner, true
+	case "buyer":
+		return lead.ClientRoleBuyer, true
+	case "tenant":
+		return lead.ClientRoleTenant, true
+	case "guarantor":
+		return lead.ClientRoleGuarantor, true
+	}
+	if dealType == "SALE" || dealType == "sale" {
+		return lead.ClientRoleBuyer, true
+	}
+	if dealType == "RENT" || dealType == "rent" {
+		return lead.ClientRoleTenant, true
+	}
+	return "", false
+}
+
+func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event events.Event) error {
+	payload := event.Payload()
+
+	var p contracts.ContractSignedEventPayload
+	switch v := payload.(type) {
+	case contracts.ContractSignedEventPayload:
+		p = v
+	case map[string]interface{}:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		_ = json.Unmarshal(b, &p)
+	default:
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return nil
+		}
+		_ = json.Unmarshal(b, &p)
+	}
+
+	if p.ContractID == "" || p.TenantID == "" {
+		return nil
+	}
+
+	parties := p.Parties
+	if len(parties) == 0 && p.CustomerID != "" {
+		parties = []contracts.PartyPayload{{
+			LeadID: p.CustomerID,
+			Role:   "",
+		}}
+	}
+
+	for _, party := range parties {
+		leadID := party.LeadID
+		if leadID == "" {
+			continue
+		}
+		role, ok := clientRoleFromPartyRole(party.Role, p.Type)
+		if !ok {
+			continue
+		}
+		l, err := s.repo.GetByID(ctx, leadID)
+		if err != nil || l == nil {
+			continue
+		}
+		if l.TenantID == "" && p.TenantID != "" {
+			l.TenantID = p.TenantID
+		}
+		l.ConvertToClient(role, p.ContractID)
+		_ = s.Update(ctx, l)
+	}
+	return nil
 }
 
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {

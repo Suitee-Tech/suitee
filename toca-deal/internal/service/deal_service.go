@@ -78,6 +78,21 @@ func (s *DealService) Create(
 		d.LeadID = leadID
 	}
 
+	_ = d.AddParty(deal.Party{
+		LeadID:    ownerID,
+		Role:      deal.PartyRoleOwner,
+		IsPrimary: true,
+	})
+
+	customerPartyRole := deal.PartyRoleTenant
+	if dealType == deal.TypeSale {
+		customerPartyRole = deal.PartyRoleBuyer
+	}
+	customerPartyLeadID := d.LeadID
+	if customerPartyLeadID == "" {
+		customerPartyLeadID = customerID
+	}
+
 	// Automatically add the customer as a signer if provided
 	if customerName != "" && customerEmail != "" {
 		role := deal.SignatoryRole(customerRole)
@@ -89,14 +104,23 @@ func (s *DealService) Create(
 			}
 		}
 		if err := d.AddSigner(customerName, customerEmail, role); err == nil {
-			// Find the newly added signer and set their AccountID
 			for i := range d.Signers {
 				if d.Signers[i].Email == customerEmail {
 					d.Signers[i].AccountID = customerAccountID
+					if partyIdx := findPartyIndexByID(d.Parties, d.Signers[i].ID); partyIdx != -1 {
+						d.Parties[partyIdx].AccountID = customerAccountID
+						d.Parties[partyIdx].LeadID = customerPartyLeadID
+					}
 					break
 				}
 			}
 		}
+	} else {
+		_ = d.AddParty(deal.Party{
+			LeadID:    customerPartyLeadID,
+			Role:      customerPartyRole,
+			IsPrimary: true,
+		})
 	}
 
 	if err := s.repo.Create(ctx, d); err != nil {
@@ -104,6 +128,185 @@ func (s *DealService) Create(
 	}
 
 	// Publish DealCreated event
+	if s.eventBus != nil {
+		customerAccountID := ""
+		for _, signer := range d.Signers {
+			if signer.AccountID != "" {
+				customerAccountID = signer.AccountID
+				break
+			}
+		}
+		evt := DealCreatedEvent{
+			DealID:            d.ID,
+			TenantID:          d.TenantID,
+			PropertyID:        d.PropertyID,
+			Status:            d.Status,
+			CustomerAccountID: customerAccountID,
+			BrokerID:          d.BrokerID,
+			Timestamp:         time.Now(),
+		}
+		_ = s.eventBus.Publish(ctx, evt)
+	}
+
+	return d, nil
+}
+
+func findPartyIndexByID(parties []deal.Party, partyID string) int {
+	for i := range parties {
+		if parties[i].ID == partyID {
+			return i
+		}
+	}
+	return -1
+}
+
+func signatoryRoleFromPartyRole(dealType deal.Type, role deal.PartyRole) (deal.SignatoryRole, bool) {
+	switch dealType {
+	case deal.TypeSale:
+		switch role {
+		case deal.PartyRoleBuyer:
+			return deal.SignatoryRoleComprador, true
+		case deal.PartyRoleOwner:
+			return deal.SignatoryRoleVendedor, true
+		case deal.PartyRoleGuarantor:
+			return deal.SignatoryRoleAvalista, true
+		case deal.PartyRoleWitness:
+			return deal.SignatoryRoleTestemunha, true
+		default:
+			return "", false
+		}
+	case deal.TypeRent:
+		switch role {
+		case deal.PartyRoleTenant:
+			return deal.SignatoryRoleLocatario, true
+		case deal.PartyRoleOwner:
+			return deal.SignatoryRoleLocador, true
+		case deal.PartyRoleGuarantor:
+			return deal.SignatoryRoleFiador, true
+		case deal.PartyRoleWitness:
+			return deal.SignatoryRoleTestemunha, true
+		default:
+			return "", false
+		}
+	default:
+		return "", false
+	}
+}
+
+func ensureSignersFromParties(d *deal.Deal) {
+	if d == nil {
+		return
+	}
+	for _, p := range d.Parties {
+		if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Email) == "" {
+			continue
+		}
+		if p.ID != "" {
+			exists := false
+			for i := range d.Signers {
+				if d.Signers[i].ID == p.ID {
+					exists = true
+					break
+				}
+			}
+			if exists {
+				continue
+			}
+		}
+		sr, ok := signatoryRoleFromPartyRole(d.Type, p.Role)
+		if !ok {
+			continue
+		}
+		_ = d.AddSigner(p.Name, p.Email, sr)
+		if p.AccountID != "" {
+			for i := range d.Signers {
+				if d.Signers[i].Email == p.Email {
+					d.Signers[i].AccountID = p.AccountID
+					if partyIdx := findPartyIndexByID(d.Parties, d.Signers[i].ID); partyIdx != -1 {
+						d.Parties[partyIdx].AccountID = p.AccountID
+						if d.Parties[partyIdx].LeadID == "" && p.LeadID != "" {
+							d.Parties[partyIdx].LeadID = p.LeadID
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+}
+
+func (s *DealService) CreateWithParties(
+	ctx context.Context,
+	dealType deal.Type,
+	propertyID, ownerID, customerID, brokerID, leadID string,
+	value float64,
+	tenantID string,
+	parties []deal.Party,
+) (*deal.Deal, error) {
+	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	if leadID != "" {
+		d.LeadID = leadID
+	}
+
+	for _, p := range parties {
+		if err := d.AddParty(p); err != nil {
+			return nil, err
+		}
+	}
+
+	if d.PrimaryByRole(deal.PartyRoleOwner) == nil && ownerID != "" {
+		_ = d.AddParty(deal.Party{LeadID: ownerID, Role: deal.PartyRoleOwner, IsPrimary: true})
+	}
+
+	customerPartyRole := deal.PartyRoleTenant
+	if dealType == deal.TypeSale {
+		customerPartyRole = deal.PartyRoleBuyer
+	}
+	customerPartyLeadID := d.LeadID
+	if customerPartyLeadID == "" {
+		customerPartyLeadID = customerID
+	}
+	if d.PrimaryByRole(customerPartyRole) == nil && customerPartyLeadID != "" {
+		_ = d.AddParty(deal.Party{LeadID: customerPartyLeadID, Role: customerPartyRole, IsPrimary: true})
+	}
+
+	for _, p := range d.Parties {
+		if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Email) == "" {
+			continue
+		}
+		sr, ok := signatoryRoleFromPartyRole(dealType, p.Role)
+		if !ok {
+			continue
+		}
+		if err := d.AddSigner(p.Name, p.Email, sr); err != nil {
+			return nil, err
+		}
+		if p.AccountID != "" {
+			for i := range d.Signers {
+				if d.Signers[i].Email == p.Email {
+					d.Signers[i].AccountID = p.AccountID
+					if partyIdx := findPartyIndexByID(d.Parties, d.Signers[i].ID); partyIdx != -1 {
+						d.Parties[partyIdx].AccountID = p.AccountID
+						if d.Parties[partyIdx].LeadID == "" && p.LeadID != "" {
+							d.Parties[partyIdx].LeadID = p.LeadID
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+
+	d.SyncLegacyIDsFromParties()
+
+	if err := s.repo.Create(ctx, d); err != nil {
+		return nil, err
+	}
+
 	if s.eventBus != nil {
 		customerAccountID := ""
 		for _, signer := range d.Signers {
@@ -139,6 +342,9 @@ func (s *DealService) GetByID(ctx context.Context, tenantID, id, brokerID string
 	if err != nil {
 		return nil, err
 	}
+
+	d.EnsurePartiesFromLegacy()
+	ensureSignersFromParties(d)
 
 	// Add missing presigned URLs for checklist items
 	s.populateChecklistURLs(ctx, d)
@@ -1071,10 +1277,54 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		return nil, err
 	}
 
+	d.EnsurePartiesFromLegacy()
+
+	myParty := (*deal.Party)(nil)
+	if accountID != "" {
+		for i := range d.Parties {
+			if d.Parties[i].AccountID == accountID {
+				myParty = &d.Parties[i]
+				break
+			}
+		}
+	}
+	if myParty == nil && email != "" {
+		for i := range d.Parties {
+			if strings.EqualFold(d.Parties[i].Email, email) {
+				myParty = &d.Parties[i]
+				break
+			}
+		}
+	}
+	if myParty == nil {
+		return nil, errors.New("party not found")
+	}
+	if !myParty.IsPrimary {
+		return nil, errors.New("only primary parties can accept proposals")
+	}
+	if myParty.Role != deal.PartyRoleTenant && myParty.Role != deal.PartyRoleBuyer && myParty.Role != deal.PartyRoleOwner {
+		return nil, errors.New("party role cannot accept proposals")
+	}
+
 	found := false
+	var acceptedProposal *deal.Proposal
 	for i := range d.Proposals {
 		if d.Proposals[i].ID == proposalID {
-			d.Proposals[i].Status = deal.ProposalStatusAccepted
+			already := false
+			for _, a := range d.Proposals[i].AcceptedBy {
+				if a.PartyID == myParty.ID {
+					already = true
+					break
+				}
+			}
+			if !already {
+				d.Proposals[i].AcceptedBy = append(d.Proposals[i].AcceptedBy, deal.ProposalAcceptance{
+					PartyID:    myParty.ID,
+					Role:       myParty.Role,
+					AcceptedAt: time.Now(),
+				})
+			}
+			acceptedProposal = &d.Proposals[i]
 			found = true
 			break
 		}
@@ -1082,6 +1332,42 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 
 	if !found {
 		return nil, errors.New("proposal not found")
+	}
+
+	required := []string{}
+	customerRole := deal.PartyRoleTenant
+	if d.Type == deal.TypeSale {
+		customerRole = deal.PartyRoleBuyer
+	}
+	if p := d.PrimaryByRole(customerRole); p != nil {
+		required = append(required, p.ID)
+	}
+	if p := d.PrimaryByRole(deal.PartyRoleOwner); p != nil {
+		required = append(required, p.ID)
+	}
+
+	hasAcceptance := func(partyID string) bool {
+		if acceptedProposal == nil {
+			return false
+		}
+		for _, a := range acceptedProposal.AcceptedBy {
+			if a.PartyID == partyID {
+				return true
+			}
+		}
+		return false
+	}
+
+	allAccepted := len(required) > 0
+	for _, id := range required {
+		if id == "" || !hasAcceptance(id) {
+			allAccepted = false
+			break
+		}
+	}
+
+	if allAccepted {
+		acceptedProposal.Status = deal.ProposalStatusAccepted
 	}
 
 	d.AddHistory(d.Status, email, "Proposal accepted by client")
@@ -1171,6 +1457,16 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 	// Validate transition (Basic state machine)
 	if !isValidTransition(d.Status, status) {
 		return nil, errors.New("invalid status transition")
+	}
+
+	if status == deal.StatusAnalysis || status == deal.StatusContract {
+		if len(d.Proposals) == 0 {
+			return nil, errors.New("proposal must be accepted before advancing")
+		}
+		latest := d.Proposals[len(d.Proposals)-1]
+		if latest.Status != deal.ProposalStatusAccepted {
+			return nil, errors.New("proposal must be accepted before advancing")
+		}
 	}
 
 	d.Status = status
@@ -1291,11 +1587,82 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 	if err != nil {
 		return nil, err
 	}
-	d.UpdateDueDiligence(score, cndStatus, legalOpinion, status)
+
+	customerRole := deal.PartyRoleTenant
+	if d.Type == deal.TypeSale {
+		customerRole = deal.PartyRoleBuyer
+	}
+	primary := d.PrimaryByRole(customerRole)
+	if primary == nil {
+		return nil, errors.New("primary party not found")
+	}
+
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(primary.ID, score, cndStatus, legalOpinion, status)
+	if err != nil {
+		return nil, err
+	}
+
+	d.DueDiligence = d.AggregatedDueDiligence()
 	d.AddHistory(d.Status, userID, "Due Diligence updated")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	if s.eventBus != nil {
+		accountID := ""
+		if p := d.PrimaryByRole(customerRole); p != nil {
+			accountID = p.AccountID
+		}
+		_ = s.eventBus.Publish(ctx, contracts.DealPartyDueDiligenceUpdatedEvent{
+			Data: contracts.DealPartyDueDiligenceUpdatedEventPayload{
+				DealID:    d.ID,
+				PartyID:   primary.ID,
+				TenantID:  d.TenantID,
+				AccountID: accountID,
+				OldStatus: oldStatus,
+				NewStatus: newStatus,
+				UpdatedAt: time.Now().Format(time.RFC3339),
+			},
+		})
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dealID, brokerID, partyID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(partyID, score, cndStatus, legalOpinion, status)
+	if err != nil {
+		return nil, err
+	}
+
+	d.DueDiligence = d.AggregatedDueDiligence()
+	d.AddHistory(d.Status, userID, "Party due diligence updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		accountID := ""
+		if idx := findPartyIndexByID(d.Parties, partyID); idx != -1 {
+			accountID = d.Parties[idx].AccountID
+		}
+		_ = s.eventBus.Publish(ctx, contracts.DealPartyDueDiligenceUpdatedEvent{
+			Data: contracts.DealPartyDueDiligenceUpdatedEventPayload{
+				DealID:    d.ID,
+				PartyID:   partyID,
+				TenantID:  d.TenantID,
+				AccountID: accountID,
+				OldStatus: oldStatus,
+				NewStatus: newStatus,
+				UpdatedAt: time.Now().Format(time.RFC3339),
+			},
+		})
+	}
+
 	return d, nil
 }
 
@@ -1341,6 +1708,129 @@ func (s *DealService) RemoveSigner(ctx context.Context, tenantID, dealID, broker
 	return d, nil
 }
 
+func (s *DealService) ListDealParties(ctx context.Context, tenantID, dealID, brokerID string) ([]deal.Party, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	return d.Parties, nil
+}
+
+func (s *DealService) AddParty(ctx context.Context, tenantID, dealID, brokerID string, p deal.Party, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	if p.ID == "" {
+		p.ID = uuid.New().String()
+	}
+	if err := d.AddParty(p); err != nil {
+		return nil, err
+	}
+	if p.Name != "" && p.Email != "" {
+		exists := false
+		for i := range d.Signers {
+			if d.Signers[i].ID == p.ID {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			if sr, ok := signatoryRoleFromPartyRole(d.Type, p.Role); ok {
+				_ = d.AddSigner(p.Name, p.Email, sr)
+				if p.AccountID != "" {
+					for i := range d.Signers {
+						if d.Signers[i].Email == p.Email {
+							d.Signers[i].AccountID = p.AccountID
+							if partyIdx := findPartyIndexByID(d.Parties, d.Signers[i].ID); partyIdx != -1 {
+								d.Parties[partyIdx].AccountID = p.AccountID
+								if d.Parties[partyIdx].LeadID == "" && p.LeadID != "" {
+									d.Parties[partyIdx].LeadID = p.LeadID
+								}
+							}
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	d.SyncLegacyIDsFromParties()
+	d.AddHistory(d.Status, userID, "Party added")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) RemoveParty(ctx context.Context, tenantID, dealID, brokerID, partyID, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.RemoveParty(partyID); err != nil {
+		return nil, err
+	}
+	if len(d.Signers) > 0 {
+		filtered := make([]deal.Signer, 0, len(d.Signers))
+		for _, sgn := range d.Signers {
+			if sgn.ID == partyID {
+				continue
+			}
+			filtered = append(filtered, sgn)
+		}
+		d.Signers = filtered
+	}
+	d.SyncLegacyIDsFromParties()
+	d.AddHistory(d.Status, userID, "Party removed")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, brokerID, partyID string, role deal.PartyRole, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.UpdatePartyRole(partyID, role); err != nil {
+		return nil, err
+	}
+	for i := range d.Signers {
+		if d.Signers[i].ID != partyID {
+			continue
+		}
+		sr, ok := signatoryRoleFromPartyRole(d.Type, role)
+		if ok {
+			d.Signers[i].Role = sr
+		}
+		break
+	}
+	d.SyncLegacyIDsFromParties()
+	d.AddHistory(d.Status, userID, "Party role updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) SetPrimaryParty(ctx context.Context, tenantID, dealID, brokerID, partyID, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.SetPrimaryParty(partyID); err != nil {
+		return nil, err
+	}
+	d.SyncLegacyIDsFromParties()
+	d.AddHistory(d.Status, userID, "Primary party updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 // AddBrokerParticipation adds a broker with a role to a deal (idempotent by broker+role).
 func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, dealID, scopeBrokerID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
@@ -1369,12 +1859,15 @@ func (s *DealService) InitDealChecklist(ctx context.Context, tenantID, dealID, b
 	return d, nil
 }
 
-func (s *DealService) AddChecklistItem(ctx context.Context, tenantID, dealID, brokerID, name string, category deal.ChecklistItemCategory, required bool, description, userID string) (*deal.Deal, error) {
+func (s *DealService) AddChecklistItem(ctx context.Context, tenantID, dealID, brokerID, name string, category deal.ChecklistItemCategory, required bool, description, partyID, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
 	}
 	d.AddChecklistItem(name, category, required, description)
+	if partyID != "" && len(d.Checklist) > 0 {
+		d.Checklist[len(d.Checklist)-1].PartyID = partyID
+	}
 	d.AddHistory(d.Status, userID, "Checklist item added: "+name)
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
@@ -1408,12 +1901,12 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, d
 	return d, nil
 }
 
-func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, userID string) (*deal.Deal, error) {
+func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
 	}
-	d.SolicitChecklistItem(itemID)
+	d.SolicitChecklistItemScoped(itemID, partyID)
 	d.AddHistory(d.Status, userID, "Checklist item solicited")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
@@ -1750,6 +2243,9 @@ func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, broker
 	}
 
 	targetSigner.AccountID = authResp.Data.AccountID
+	if partyIdx := findPartyIndexByID(d.Parties, targetSigner.ID); partyIdx != -1 {
+		d.Parties[partyIdx].AccountID = authResp.Data.AccountID
+	}
 	if err := s.repo.Update(ctx, d); err != nil {
 		return fmt.Errorf("failed to update deal with account_id: %w", err)
 	}

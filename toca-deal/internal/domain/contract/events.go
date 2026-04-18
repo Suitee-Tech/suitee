@@ -8,3 +8,4 @@ import (
 type ContractSignedEvent = contracts.ContractSignedEvent
 type ContractSignedEventPayload = contracts.ContractSignedEventPayload
 type BrokerParticipationPayload = contracts.BrokerParticipation
+type PartyPayload = contracts.PartyPayload

@@ -34,6 +34,15 @@ func NewDealRepository(db *mongo.Database) *DealRepository {
 		Keys: bson.M{"signers.account_id": 1},
 	})
 	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.M{"parties.email": 1},
+	})
+	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.M{"parties.account_id": 1},
+	})
+	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.M{"parties.lead_id": 1},
+	})
+	_, _ = repo.collection.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "broker_id", Value: 1}, {Key: "created_at", Value: -1}},
 	})
 
@@ -56,6 +65,8 @@ func (r *DealRepository) Create(ctx context.Context, d *deal.Deal) error {
 		}
 	}
 
+	d.EnsurePartiesFromLegacy()
+	d.SyncLegacyIDsFromParties()
 	d.CreatedAt = time.Now()
 	d.UpdatedAt = time.Now()
 	_, err := r.collection.InsertOne(ctx, d)
@@ -71,6 +82,7 @@ func (r *DealRepository) GetByID(ctx context.Context, tenantID, id string) (*dea
 		}
 		return nil, err
 	}
+	d.EnsurePartiesFromLegacy()
 	return &d, nil
 }
 
@@ -83,10 +95,13 @@ func (r *DealRepository) GetByIDScoped(ctx context.Context, tenantID, id, broker
 		}
 		return nil, err
 	}
+	d.EnsurePartiesFromLegacy()
 	return &d, nil
 }
 
 func (r *DealRepository) Update(ctx context.Context, d *deal.Deal) error {
+	d.EnsurePartiesFromLegacy()
+	d.SyncLegacyIDsFromParties()
 	d.UpdatedAt = time.Now()
 	filter := bson.M{"_id": d.ID, "tenant_id": d.TenantID}
 	update := bson.M{"$set": d}
@@ -149,6 +164,7 @@ func (r *DealRepository) List(ctx context.Context, tenantID string, limit, offse
 		return nil, 0, err
 	}
 
+	r.ensureDealsParties(deals)
 	return deals, total, nil
 }
 
@@ -172,6 +188,7 @@ func (r *DealRepository) ListScoped(ctx context.Context, tenantID, brokerID stri
 		return nil, 0, err
 	}
 
+	r.ensureDealsParties(deals)
 	return deals, total, nil
 }
 
@@ -195,6 +212,7 @@ func (r *DealRepository) ListByCustomerIDs(ctx context.Context, tenantID string,
 		return nil, 0, err
 	}
 
+	r.ensureDealsParties(deals)
 	return deals, total, nil
 }
 
@@ -218,6 +236,7 @@ func (r *DealRepository) ListByCustomerIDsScoped(ctx context.Context, tenantID, 
 		return nil, 0, err
 	}
 
+	r.ensureDealsParties(deals)
 	return deals, total, nil
 }
 
@@ -327,8 +346,22 @@ func (r *DealRepository) GetStatsScoped(ctx context.Context, tenantID, brokerID 
 	return proposalCount, totalSales, nil
 }
 
-func (r *DealRepository) FindBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
-	filter := bson.M{"signers.email": email}
+func (r *DealRepository) ensureDealsParties(deals []*deal.Deal) {
+	for _, d := range deals {
+		if d == nil {
+			continue
+		}
+		d.EnsurePartiesFromLegacy()
+	}
+}
+
+func (r *DealRepository) FindByPartyEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	filter := bson.M{
+		"$or": []bson.M{
+			{"parties.email": email},
+			{"signers.email": email},
+		},
+	}
 	opts := options.Find().SetSort(bson.M{"created_at": -1})
 
 	cursor, err := r.collection.Find(ctx, filter, opts)
@@ -341,11 +374,49 @@ func (r *DealRepository) FindBySignerEmail(ctx context.Context, email string) ([
 	if err = cursor.All(ctx, &deals); err != nil {
 		return nil, err
 	}
+	r.ensureDealsParties(deals)
+	return deals, nil
+}
+
+func (r *DealRepository) FindBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	return r.FindByPartyEmail(ctx, email)
+}
+
+func (r *DealRepository) FindByPartyAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
+	filter := bson.M{
+		"$or": []bson.M{
+			{"parties.account_id": accountID},
+			{"signers.account_id": accountID},
+		},
+	}
+	opts := options.Find().SetSort(bson.M{"created_at": -1})
+
+	cursor, err := r.collection.Find(ctx, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var deals []*deal.Deal
+	if err = cursor.All(ctx, &deals); err != nil {
+		return nil, err
+	}
+	r.ensureDealsParties(deals)
 	return deals, nil
 }
 
 func (r *DealRepository) FindBySignerAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
-	filter := bson.M{"signers.account_id": accountID}
+	return r.FindByPartyAccountID(ctx, accountID)
+}
+
+func (r *DealRepository) FindByPartyLeadID(ctx context.Context, leadID string) ([]*deal.Deal, error) {
+	filter := bson.M{
+		"$or": []bson.M{
+			{"parties.lead_id": leadID},
+			{"customer_id": leadID},
+			{"owner_id": leadID},
+		},
+	}
 	opts := options.Find().SetSort(bson.M{"created_at": -1})
 
 	cursor, err := r.collection.Find(ctx, filter, opts)
@@ -358,6 +429,7 @@ func (r *DealRepository) FindBySignerAccountID(ctx context.Context, accountID st
 	if err = cursor.All(ctx, &deals); err != nil {
 		return nil, err
 	}
+	r.ensureDealsParties(deals)
 	return deals, nil
 }
 
@@ -365,9 +437,11 @@ func (r *DealRepository) FindBySignerIdentity(ctx context.Context, accountID, em
 	or := []bson.M{}
 	if accountID != "" {
 		or = append(or, bson.M{"signers.account_id": accountID})
+		or = append(or, bson.M{"parties.account_id": accountID})
 	}
 	if email != "" {
 		or = append(or, bson.M{"signers.email": email})
+		or = append(or, bson.M{"parties.email": email})
 	}
 	if len(or) == 0 {
 		return []*deal.Deal{}, nil
@@ -386,5 +460,6 @@ func (r *DealRepository) FindBySignerIdentity(ctx context.Context, accountID, em
 	if err = cursor.All(ctx, &deals); err != nil {
 		return nil, err
 	}
+	r.ensureDealsParties(deals)
 	return deals, nil
 }
