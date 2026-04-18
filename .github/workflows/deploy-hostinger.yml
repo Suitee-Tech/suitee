@@ -67,6 +67,7 @@ jobs:
           build-args: |
             VITE_API_URL=https://api.suitee.com.br/api/v1
             VITE_MEDIA_URL=https://api.suitee.com.br
+            VITE_MULTI_PARTY_UI=true
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:latest
