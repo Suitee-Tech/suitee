@@ -161,6 +161,18 @@ func findPartyIndexByID(parties []deal.Party, partyID string) int {
 }
 
 func signatoryRoleFromPartyRole(dealType deal.Type, role deal.PartyRole) (deal.SignatoryRole, bool) {
+	switch role {
+	case deal.PartyRoleSpouse:
+		return deal.SignatoryRoleConjuge, true
+	case deal.PartyRoleAttorney:
+		return deal.SignatoryRoleProcurador, true
+	case deal.PartyRoleLegalRep:
+		return deal.SignatoryRoleRepLegal, true
+	case deal.PartyRoleGuardian:
+		return deal.SignatoryRoleTutor, true
+	case deal.PartyRoleCurator:
+		return deal.SignatoryRoleCurador, true
+	}
 	switch dealType {
 	case deal.TypeSale:
 		switch role {
@@ -1299,10 +1311,39 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 	if myParty == nil {
 		return nil, errors.New("party not found")
 	}
-	if !myParty.IsPrimary {
+	acceptingParty := myParty
+	if myParty.Role == deal.PartyRoleAttorney || myParty.Role == deal.PartyRoleLegalRep || myParty.Role == deal.PartyRoleGuardian || myParty.Role == deal.PartyRoleCurator {
+		principal := (*deal.Party)(nil)
+		for i := range d.Parties {
+			p := &d.Parties[i]
+			if p.Representation == nil {
+				continue
+			}
+			if p.Representation.RepresentativePartyID != myParty.ID {
+				continue
+			}
+			if !p.Representation.AllowRepresentativeProposal {
+				continue
+			}
+			if p.Role != deal.PartyRoleTenant && p.Role != deal.PartyRoleBuyer && p.Role != deal.PartyRoleOwner {
+				continue
+			}
+			if !p.IsPrimary {
+				continue
+			}
+			principal = p
+			break
+		}
+		if principal == nil {
+			return nil, errors.New("party role cannot accept proposals")
+		}
+		acceptingParty = principal
+	}
+
+	if !acceptingParty.IsPrimary {
 		return nil, errors.New("only primary parties can accept proposals")
 	}
-	if myParty.Role != deal.PartyRoleTenant && myParty.Role != deal.PartyRoleBuyer && myParty.Role != deal.PartyRoleOwner {
+	if acceptingParty.Role != deal.PartyRoleTenant && acceptingParty.Role != deal.PartyRoleBuyer && acceptingParty.Role != deal.PartyRoleOwner {
 		return nil, errors.New("party role cannot accept proposals")
 	}
 
@@ -1312,15 +1353,15 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		if d.Proposals[i].ID == proposalID {
 			already := false
 			for _, a := range d.Proposals[i].AcceptedBy {
-				if a.PartyID == myParty.ID {
+				if a.PartyID == acceptingParty.ID {
 					already = true
 					break
 				}
 			}
 			if !already {
 				d.Proposals[i].AcceptedBy = append(d.Proposals[i].AcceptedBy, deal.ProposalAcceptance{
-					PartyID:    myParty.ID,
-					Role:       myParty.Role,
+					PartyID:    acceptingParty.ID,
+					Role:       acceptingParty.Role,
 					AcceptedAt: time.Now(),
 				})
 			}
@@ -1466,6 +1507,38 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		latest := d.Proposals[len(d.Proposals)-1]
 		if latest.Status != deal.ProposalStatusAccepted {
 			return nil, errors.New("proposal must be accepted before advancing")
+		}
+
+		d.EnsurePartiesFromLegacy()
+
+		customerRole := deal.PartyRoleTenant
+		if d.Type == deal.TypeSale {
+			customerRole = deal.PartyRoleBuyer
+		}
+		requiredPrincipals := []*deal.Party{
+			d.PrimaryByRole(customerRole),
+			d.PrimaryByRole(deal.PartyRoleOwner),
+		}
+
+		hasSpouse := func(partyID string) bool {
+			for _, p := range d.Parties {
+				if p.Role == deal.PartyRoleSpouse && p.SpouseOfPartyID == partyID {
+					return true
+				}
+			}
+			return false
+		}
+
+		for _, principal := range requiredPrincipals {
+			if principal == nil {
+				continue
+			}
+			if principal.NoSpouseDeclared {
+				continue
+			}
+			if !hasSpouse(principal.ID) {
+				return nil, errors.New("spouse required before advancing")
+			}
 		}
 	}
 
@@ -1809,6 +1882,46 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 	}
 	d.SyncLegacyIDsFromParties()
 	d.AddHistory(d.Status, userID, "Party role updated")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	if role != nil {
+		if err := d.UpdatePartyRole(partyID, *role); err != nil {
+			return nil, err
+		}
+		for i := range d.Signers {
+			if d.Signers[i].ID != partyID {
+				continue
+			}
+			sr, ok := signatoryRoleFromPartyRole(d.Type, *role)
+			if ok {
+				d.Signers[i].Role = sr
+			}
+			break
+		}
+	}
+
+	if idx := findPartyIndexByID(d.Parties, partyID); idx != -1 {
+		if noSpouseDeclared != nil {
+			d.Parties[idx].NoSpouseDeclared = *noSpouseDeclared
+		}
+		if representation != nil {
+			d.Parties[idx].Representation = representation
+		}
+		d.Parties[idx].UpdatedAt = time.Now()
+	}
+
+	d.SyncLegacyIDsFromParties()
+	d.AddHistory(d.Status, userID, "Party updated")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}

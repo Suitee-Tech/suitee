@@ -61,7 +61,28 @@ const (
 	PartyRoleOwner     PartyRole = "owner"
 	PartyRoleGuarantor PartyRole = "guarantor"
 	PartyRoleWitness   PartyRole = "witness"
+	PartyRoleSpouse    PartyRole = "spouse"
+	PartyRoleAttorney  PartyRole = "attorney"
+	PartyRoleLegalRep  PartyRole = "legal_representative"
+	PartyRoleGuardian  PartyRole = "guardian"
+	PartyRoleCurator   PartyRole = "curator"
 )
+
+type RepresentationType string
+
+const (
+	RepresentationTypeAttorney RepresentationType = "attorney"
+	RepresentationTypeLegalRep RepresentationType = "legal_representative"
+	RepresentationTypeGuardian RepresentationType = "guardian"
+	RepresentationTypeCurator  RepresentationType = "curator"
+)
+
+type PartyRepresentation struct {
+	Type                      RepresentationType `json:"type" bson:"type"`
+	RepresentativePartyID      string             `json:"representative_party_id" bson:"representative_party_id"`
+	RequiresPrincipalSignature bool               `json:"requires_principal_signature" bson:"requires_principal_signature"`
+	AllowRepresentativeProposal bool              `json:"allow_representative_proposal" bson:"allow_representative_proposal"`
+}
 
 type Party struct {
 	ID           string        `json:"id" bson:"_id"`
@@ -73,6 +94,9 @@ type Party struct {
 	Document     string        `json:"document,omitempty" bson:"document,omitempty"`
 	Kind         PartyKind     `json:"kind,omitempty" bson:"kind,omitempty"`
 	Role         PartyRole     `json:"role" bson:"role"`
+	SpouseOfPartyID  string             `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
+	NoSpouseDeclared bool               `json:"no_spouse_declared,omitempty" bson:"no_spouse_declared,omitempty"`
+	Representation   *PartyRepresentation `json:"representation,omitempty" bson:"representation,omitempty"`
 	SharePct     float64       `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
 	IsPrimary    bool          `json:"is_primary" bson:"is_primary"`
 	SignStatus   SignerStatus  `json:"sign_status,omitempty" bson:"sign_status,omitempty"`
@@ -195,6 +219,11 @@ const (
 	SignatoryRoleVendedor     SignatoryRole = "vendedor"
 	SignatoryRoleAvalista     SignatoryRole = "avalista"
 	SignatoryRoleTestemunha   SignatoryRole = "testemunha"
+	SignatoryRoleConjuge      SignatoryRole = "conjuge"
+	SignatoryRoleProcurador   SignatoryRole = "procurador"
+	SignatoryRoleRepLegal     SignatoryRole = "representante_legal"
+	SignatoryRoleTutor        SignatoryRole = "tutor"
+	SignatoryRoleCurador      SignatoryRole = "curador"
 )
 
 type SignerStatus string
@@ -828,11 +857,13 @@ func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string) {
 func (d *Deal) validatePartyRole(role PartyRole) error {
 	switch d.Type {
 	case TypeSale:
-		if role != PartyRoleBuyer && role != PartyRoleOwner && role != PartyRoleGuarantor && role != PartyRoleWitness {
+		if role != PartyRoleBuyer && role != PartyRoleOwner && role != PartyRoleGuarantor && role != PartyRoleWitness &&
+			role != PartyRoleSpouse && role != PartyRoleAttorney && role != PartyRoleLegalRep && role != PartyRoleGuardian && role != PartyRoleCurator {
 			return fmt.Errorf("invalid party role '%s' for sale deal", role)
 		}
 	case TypeRent:
-		if role != PartyRoleTenant && role != PartyRoleOwner && role != PartyRoleGuarantor && role != PartyRoleWitness {
+		if role != PartyRoleTenant && role != PartyRoleOwner && role != PartyRoleGuarantor && role != PartyRoleWitness &&
+			role != PartyRoleSpouse && role != PartyRoleAttorney && role != PartyRoleLegalRep && role != PartyRoleGuardian && role != PartyRoleCurator {
 			return fmt.Errorf("invalid party role '%s' for rental deal", role)
 		}
 	}
@@ -851,6 +882,16 @@ func partyRoleFromSignatoryRole(role SignatoryRole) (PartyRole, bool) {
 		return PartyRoleGuarantor, true
 	case SignatoryRoleTestemunha:
 		return PartyRoleWitness, true
+	case SignatoryRoleConjuge:
+		return PartyRoleSpouse, true
+	case SignatoryRoleProcurador:
+		return PartyRoleAttorney, true
+	case SignatoryRoleRepLegal:
+		return PartyRoleLegalRep, true
+	case SignatoryRoleTutor:
+		return PartyRoleGuardian, true
+	case SignatoryRoleCurador:
+		return PartyRoleCurator, true
 	default:
 		return "", false
 	}
