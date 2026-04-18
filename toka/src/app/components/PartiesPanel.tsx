@@ -5,7 +5,7 @@ import { AddPartyDialog } from "./AddPartyDialog";
 import { PartyRepresentationPanel } from "./PartyRepresentationPanel";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { Trash2, UserPlus } from "lucide-react";
+import { Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 
 const roleLabel: Record<string, string> = {
   tenant: "Inquilinos",
@@ -260,6 +260,7 @@ export function PartiesPanel({
                   <div className="text-sm text-muted-foreground">{emptyState}</div>
                   <Button
                     size="sm"
+                    className="gap-2"
                     onClick={() =>
                       setAddingRole({
                         role,
@@ -269,6 +270,7 @@ export function PartiesPanel({
                       })
                     }
                   >
+                    <UserPlus className="w-4 h-4" />
                     Adicionar
                   </Button>
                 </div>
@@ -360,72 +362,88 @@ export function PartiesPanel({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {needsSpouse && (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setSpouseFor({ partyId: p.id, label })}
-                              disabled={!!spouse}
-                            >
-                              Adicionar cônjuge
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={async () => {
-                                await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
-                                await onRefresh();
-                              }}
-                            >
-                              {p.no_spouse_declared ? "Desfazer" : "Sem cônjuge"}
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setRepFor(p);
-                            setOpenRep(true);
-                          }}
-                          disabled={p.role === "spouse"}
-                        >
-                          Representação
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={async () => {
-                            await setPartyPrimary(deal.id, p.id);
-                            await onRefresh();
-                          }}
-                        >
-                          Definir primário
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={async () => {
-                            if (signer) {
-                              await inviteSigner(deal.id, signer.id);
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {needsSpouse && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-2 border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                onClick={() => setSpouseFor({ partyId: p.id, label })}
+                                disabled={!!spouse}
+                              >
+                                <Users className="w-4 h-4" />
+                                Adicionar cônjuge
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-2 border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                onClick={async () => {
+                                  await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
+                                  await onRefresh();
+                                }}
+                              >
+                                {p.no_spouse_declared ? <Undo2 className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
+                                {p.no_spouse_declared ? "Desfazer" : "Sem cônjuge"}
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-2 border-slate-200 bg-card text-foreground hover:bg-muted"
+                            onClick={() => {
+                              setRepFor(p);
+                              setOpenRep(true);
+                            }}
+                            disabled={p.role === "spouse"}
+                          >
+                            <Scale className="w-4 h-4" />
+                            Representação
+                          </Button>
+                        </div>
+
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-2 border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100"
+                            onClick={async () => {
+                              await setPartyPrimary(deal.id, p.id);
                               await onRefresh();
-                            }
-                          }}
-                          disabled={!canInvite || inviteDisabledByRep}
-                        >
-                          Convidar portal
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={async () => {
-                            setRemoving({ id: p.id, label });
-                          }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                            }}
+                          >
+                            <Star className="w-4 h-4" />
+                            Definir primário
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-2 border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            onClick={async () => {
+                              if (signer) {
+                                await inviteSigner(deal.id, signer.id);
+                                await onRefresh();
+                              }
+                            }}
+                            disabled={!canInvite || inviteDisabledByRep}
+                          >
+                            <Send className="w-4 h-4" />
+                            Convidar portal
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={async () => {
+                              setRemoving({ id: p.id, label });
+                            }}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
 

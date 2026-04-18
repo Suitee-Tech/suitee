@@ -333,7 +333,13 @@ func (d *Deal) AddParty(p Party) error {
 }
 
 func (d *Deal) RemoveParty(partyID string) error {
-	return d.removePartyByID(partyID, true)
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return nil
+	}
+	role := d.Parties[idx].Role
+	enforcePrimary := role == PartyRoleTenant || role == PartyRoleBuyer
+	return d.removePartyByID(partyID, enforcePrimary)
 }
 
 func (d *Deal) SetPrimaryParty(partyID string) error {
