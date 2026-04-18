@@ -71,7 +71,7 @@ export function Leads() {
  };
 
  const handleExportCSV = () => {
- const headers = ["ID", "Nome", "Email", "Telefone", "Imovel de Interesse", "Orcamento", "Status", "Data de Criacao"];
+ const headers = ["ID", "Nome", "Email", "Telefone", "Imóvel de Interesse", "Orçamento", "Status", "Data de Criação"];
  const csvRows = [headers.join(",")];
 
  for (const lead of filteredLeads) {
@@ -506,20 +506,20 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
 const leadTypeOptions: { value: LeadType; label: string; description: string; icon: typeof Home }[] = [
  {
  value: "captacao",
- label: "Captacao de Imovel",
- description: "Proprietario que deseja cadastrar um imovel para venda ou locacao",
+  label: "Captação de imóvel",
+  description: "Proprietário que quer cadastrar um imóvel para venda ou locação",
  icon: Building2,
  },
  {
  value: "compra_venda",
- label: "Compra e Venda",
- description: "Cliente interessado em comprar um imovel",
+  label: "Compra e venda",
+  description: "Cliente interessado em comprar um imóvel",
  icon: ShoppingBag,
  },
  {
  value: "locacao",
- label: "Locacao",
- description: "Cliente interessado em alugar um imovel",
+  label: "Locação",
+  description: "Cliente interessado em alugar um imóvel",
  icon: Key,
  },
 ];
@@ -662,9 +662,19 @@ function NewLeadPanel({
 
  useEffect(() => {
  if (leadMode === "new") {
+ if (selectedExistingLead) {
  setSelectedExistingLead(null);
+ setValue("name", "", { shouldDirty: true, shouldValidate: true });
+ setValue("email", "", { shouldDirty: true, shouldValidate: true });
+ setValue("phone", "", { shouldDirty: true, shouldValidate: true });
+ setValue("property", "", { shouldDirty: true, shouldValidate: true });
+ setValue("budget", 0, { shouldDirty: true, shouldValidate: true });
+ setValue("status", "Novo", { shouldDirty: true, shouldValidate: true });
+ setValue("source", "Manual", { shouldDirty: true, shouldValidate: true });
+ setDismissedDuplicateQueryKey("");
  }
- }, [leadMode]);
+ }
+ }, [leadMode, selectedExistingLead, setValue]);
 
  useEffect(() => {
  if (!leadComboOpen) return;
@@ -773,25 +783,25 @@ function NewLeadPanel({
  }
  };
 
- const propertyLabel = selectedLeadType === "captacao" ? "Imovel para Captacao" : "Imovel de Interesse";
- const budgetLabel = selectedLeadType === "locacao" ? "Orcamento Mensal (R$)" : "Orcamento (R$)";
+ const propertyLabel = selectedLeadType === "captacao" ? "Imóvel para captação" : "Imóvel de interesse";
+ const budgetLabel = selectedLeadType === "locacao" ? "Orçamento mensal (R$)" : "Orçamento (R$)";
 
  return (
  <div className="flex flex-col h-full font-sans overflow-hidden">
  {!selectedLeadType ? (
  <div className="flex-1 p-6 space-y-3 overflow-y-auto">
  <div className="p-4 rounded-xl border border-border bg-muted/30">
- <p className="text-sm font-semibold text-foreground mb-2">Já existe na imobiliária?</p>
+ <p className="text-sm font-semibold text-foreground mb-2">Cadastro</p>
  <div className="flex items-center gap-2 mb-3">
  <button
  type="button"
  onClick={() => setLeadMode("new")}
  className={clsx(
  "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
- leadMode === "new" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
+    leadMode === "new" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
  )}
  >
- Novo lead
+  Criar do zero
  </button>
  <button
  type="button"
@@ -805,6 +815,8 @@ function NewLeadPanel({
  </button>
  </div>
 
+ {leadMode === "existing" && (
+ <>
  <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
  <PopoverTrigger asChild>
  <button
@@ -864,17 +876,17 @@ function NewLeadPanel({
  </Command>
  </PopoverContent>
  </Popover>
-
- {selectedExistingLead && (
- <div className="flex items-center justify-between mt-3">
- <p className="text-xs text-muted-foreground">Você poderá atualizar os dados antes de salvar.</p>
+ {!selectedExistingLead ? (
+ <p className="text-xs text-muted-foreground mt-2">Selecione um lead para continuar. Ao salvar, você atualizará o cadastro existente.</p>
+ ) : (
+ <div className="flex items-center justify-between mt-2">
+ <p className="text-xs text-muted-foreground">Ao salvar, você atualizará o cadastro existente.</p>
  <button
  type="button"
  onClick={() => {
  setSelectedExistingLead(null);
  setSearchLeadTerm("");
  setSuggestedLeads([]);
- setLeadMode("new");
  }}
  className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
  >
@@ -882,28 +894,47 @@ function NewLeadPanel({
  </button>
  </div>
  )}
+ </>
+ )}
  </div>
 
- <p className="text-sm font-medium text-foreground mb-4">Qual o tipo deste lead?</p>
+ <p className="text-sm font-semibold text-foreground mt-2">Tipo do lead</p>
+ <div className="grid grid-cols-1 gap-3">
  {leadTypeOptions.map((option) => {
  const Icon = option.icon;
+ const disabled = leadMode === "existing" && !selectedExistingLead;
+ const tone = option.value === "captacao"
+ ? { icon: "bg-amber-100 text-amber-700 group-hover:bg-amber-200", hover: "hover:border-amber-300 hover:bg-amber-50/50" }
+ : option.value === "compra_venda"
+ ? { icon: "bg-emerald-100 text-emerald-700 group-hover:bg-emerald-200", hover: "hover:border-emerald-300 hover:bg-emerald-50/50" }
+ : { icon: "bg-blue-100 text-blue-700 group-hover:bg-blue-200", hover: "hover:border-blue-300 hover:bg-blue-50/50" };
  return (
  <button
  key={option.value}
  type="button"
+ disabled={disabled}
  onClick={() => setSelectedLeadType(option.value)}
- className="w-full flex items-start gap-4 p-4 rounded-xl border border-border hover:border-primary-300 hover:bg-primary-50/50 transition-all text-left group"
+ className={clsx(
+ "w-full flex items-start gap-4 p-4 rounded-xl border transition-all text-left group",
+ disabled
+ ? "bg-muted/30 border-border text-muted-foreground cursor-not-allowed opacity-60"
+   : clsx("bg-card border-border", tone.hover)
+ )}
  >
- <div className="w-10 h-10 rounded-lg bg-primary-100 text-primary-600 flex items-center justify-center flex-shrink-0 group-hover:bg-primary-200 transition-colors">
+ <div className={clsx(
+ "w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors",
+  disabled ? "bg-muted text-muted-foreground" : tone.icon
+ )}>
  <Icon className="w-5 h-5" />
  </div>
- <div>
+ <div className="min-w-0">
  <p className="text-sm font-semibold text-foreground">{option.label}</p>
  <p className="text-xs text-muted-foreground mt-0.5">{option.description}</p>
  </div>
  </button>
  );
  })}
+ </div>
  </div>
  ) : (
  <form onSubmit={handleSubmit(onSubmit as any)} className="flex flex-col flex-1 overflow-hidden">
@@ -923,7 +954,7 @@ function NewLeadPanel({
 
  {selectedLeadType === "captacao" && (
  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
- Este lead e um proprietario que deseja cadastrar um imovel. Preencha os dados do proprietario abaixo.
+ Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.
  </div>
  )}
 
@@ -963,41 +994,17 @@ function NewLeadPanel({
  </div>
  )}
 
- <div className="p-4 rounded-xl border border-border bg-muted/30">
- <p className="text-sm font-semibold text-foreground mb-2">Aproveitar lead existente</p>
- <div className="flex items-center gap-2 mb-3">
+ {leadMode === "existing" && (
+ <div className="p-3 rounded-xl border border-border bg-muted/30">
+ <div className="flex items-center justify-between gap-3 mb-2">
+ <p className="text-sm font-semibold text-foreground truncate">Atualizando cadastro existente</p>
  <button
  type="button"
  onClick={() => setLeadMode("new")}
- className={clsx(
- "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
- leadMode === "new" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
- )}
+ className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
  >
- Novo lead
+ Criar do zero
  </button>
- <button
- type="button"
- onClick={() => setLeadMode("existing")}
- className={clsx(
- "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
- leadMode === "existing" ? "bg-primary-600 text-white border-primary-600" : "bg-card text-foreground border-border hover:bg-muted"
- )}
- >
- Aproveitar existente
- </button>
- {selectedExistingLead && (
- <button
- type="button"
- onClick={() => {
- setSelectedExistingLead(null);
- setLeadMode("new");
- }}
- className="ml-auto text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
- >
- Limpar
- </button>
- )}
  </div>
  <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
  <PopoverTrigger asChild>
@@ -1058,11 +1065,17 @@ function NewLeadPanel({
  </Command>
  </PopoverContent>
  </Popover>
+ {!selectedExistingLead ? (
+ <p className="text-xs text-muted-foreground mt-2">Selecione um lead para atualizar o cadastro.</p>
+ ) : (
+ <p className="text-xs text-muted-foreground mt-2">Ao salvar, você atualizará este lead.</p>
+ )}
  </div>
+ )}
 
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">
- {selectedLeadType === "captacao" ? "Nome do Proprietario *" : "Nome Completo *"}
+ {selectedLeadType === "captacao" ? "Nome do proprietário *" : "Nome completo *"}
  </label>
  <input
  {...register("name")}
@@ -1071,7 +1084,7 @@ function NewLeadPanel({
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
  errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
- placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietaria)" : "Ex: Joao Silva"}
+ placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietária)" : "Ex: João Silva"}
  />
  {errors.name && <span className="text-xs text-rose-500 mt-1 block">{errors.name.message}</span>}
  </div>
@@ -1177,7 +1190,7 @@ function NewLeadPanel({
  >
  <option value="Manual">Manual</option>
  <option value="Site">Site</option>
- <option value="Indicacao">Indicacao</option>
+ <option value="Indicacao">Indicação</option>
  <option value="Redes Sociais">Redes Sociais</option>
  <option value="Campanha">Campanha</option>
  <option value="Outros">Outros</option>
