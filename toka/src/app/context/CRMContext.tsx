@@ -227,7 +227,7 @@ interface CRMContextType {
  removeChecklistItem: (dealId: string, itemId: string) => void;
  updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
  solicitChecklistItem: (dealId: string, itemId: string, partyId?: string) => void;
- solicitAllPending: (dealId: string) => void;
+ solicitAllPending: (dealId: string, partyId?: string) => void;
  updateChecklistFromDeal: (dealId: string, dealData: any) => void;
 }
 
@@ -762,9 +762,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const solicitAllPending = async (dealId: string) => {
+ const solicitAllPending = async (dealId: string, partyId?: string) => {
  const items = dealChecklists[dealId] || [];
- const pendingItems = items.filter(i => i.status === 'pending' && !i.solicited);
+ const pendingItems = items.filter(i => {
+  if (i.status !== 'pending' || i.solicited) return false;
+  if (partyId === undefined) return true;
+  if (partyId === "") return !i.partyId;
+  return i.partyId === partyId;
+ });
  let successCount = 0;
  for (const item of pendingItems) {
  try {
@@ -785,7 +790,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  setDealChecklists(prev => ({
  ...prev,
  [dealId]: (prev[dealId] || []).map(i => {
- if (i.status === 'pending' && !i.solicited) {
+  const matches =
+   i.status === 'pending' &&
+   !i.solicited &&
+   (partyId === undefined ? true : partyId === "" ? !i.partyId : i.partyId === partyId);
+  if (matches) {
  return { ...i, solicited: true, solicitedAt: now };
  }
  return i;

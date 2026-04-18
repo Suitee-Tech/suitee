@@ -23,20 +23,12 @@ import {
   Building,
   Briefcase,
   FileSignature,
-  Link as LinkIcon,
   Plus,
   Loader2,
-  Copy,
-  ClipboardCheck,
-  FileUp,
-  Search as SearchIcon,
-  UserCheck2,
-  ScrollText,
   Trash2,
   Maximize2,
   Minimize2,
   UserPlus,
-  Mail,
   ChevronsUpDown,
   Check,
   User
@@ -47,12 +39,12 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../data";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
-import { ClientContextDrawer } from "./ClientContextDrawer";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { flags } from "../config/flags";
 import { PartiesPanel } from "./PartiesPanel";
 import { PartyDueDiligenceCard } from "./PartyDueDiligenceCard";
 import { PartyChecklistSection } from "./PartyChecklistSection";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { documentService, DocumentDTO } from "../services/document.service";
 import { contractService } from "../services/contract.service";
 import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
@@ -71,7 +63,6 @@ import { useRef } from "react";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { DocumentViewerDialog } from "./DocumentViewerDialog";
 import { getImgproxyUrl } from "../services/imgproxy";
-import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -80,34 +71,24 @@ interface EsteiraDealDetailsProps {
 
 type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato';
 
+const ROLE_LABEL: Record<string, string> = {
+  tenant: "Inquilino",
+  buyer: "Comprador",
+  owner: "Proprietário",
+  guarantor: "Fiador/Avalista",
+  witness: "Testemunha",
+  spouse: "Cônjuge",
+  attorney: "Procurador",
+  legal_representative: "Representante legal",
+  guardian: "Tutor",
+  curator: "Curador",
+};
+
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
   const [loading, setLoading] = useState(false);
-  const [isClientDrawerOpen, setIsClientDrawerOpen] = useState(false);
-  const [isInviting, setIsInviting] = useState(false);
-  const [lastInviteAt, setLastInviteAt] = useState<number | null>(null);
-  const { inviteClient } = useCRM();
-  const { can } = usePermissionsContext();
-
-  const handleSendPortalInvite = async () => {
-    if (!dealDetails?.customer_id) {
-      toast.error("Associe um cliente/lead ao negócio antes de enviar o convite.");
-      return;
-    }
-    if (lastInviteAt) {
-      toast.error("Aguarde 1 minuto antes de reenviar o convite.");
-      return;
-    }
-    setIsInviting(true);
-    setLastInviteAt(Date.now());
-    window.setTimeout(() => setLastInviteAt(null), 60000);
-    try {
-      await inviteClient(dealDetails.customer_id);
-    } finally {
-      setIsInviting(false);
-    }
-  };
+  const { dealChecklists } = useCRM();
 
   useEffect(() => {
     const fetchDetails = async () => {
@@ -146,6 +127,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   };
 
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
+  const isMultiParty = !!(flags.multiPartyUI && dealDetails?.parties && dealDetails.parties.length > 0);
+  const dealId = dealDetails?.id ?? "";
+  const checklist = dealId ? (dealChecklists[dealId] ?? []) : [];
+  const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
+  const signedCount = (dealDetails?.signers ?? []).filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+  const signersCount = (dealDetails?.signers ?? []).length;
+  const proposalsCount = (dealDetails?.proposals ?? []).length;
+  const partiesCount = (dealDetails?.parties ?? []).filter((p) => (p.name || p.email) && (p.name ?? "").toLowerCase() !== "unknown").length;
+
+  const customerRole = dealDetails?.type === "RENT" ? "tenant" : "buyer";
+  const primaryCustomer = dealDetails?.parties?.find((p) => p.role === customerRole && p.is_primary);
+  const primaryOwner = dealDetails?.parties?.find((p) => p.role === "owner" && p.is_primary);
+  const hasPrimaryGap = isMultiParty && (!primaryCustomer || !primaryOwner);
+  const hasPendingDocs = pendingDocs > 0;
+  const hasPendingSigners = signersCount > 0 && signedCount < signersCount;
 
   return (
     <ExpandableSidePanel
@@ -188,22 +184,6 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             </div>
             <div className="flex items-center gap-2">
               {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-              {dealDetails?.customer_id && (
-                <button
-                  onClick={handleSendPortalInvite}
-                  disabled={isInviting || !!lastInviteAt}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  <Mail className="w-3.5 h-3.5" /> {isInviting ? "Enviando..." : "Enviar Convite por E-mail"}
-                </button>
-              )}
-              {dealDetails?.customer_id && (
-                can('customers:read') && (
-                  <button onClick={() => setIsClientDrawerOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm">
-                    <User className="w-3.5 h-3.5" /> Perfil 360°
-                  </button>
-                )
-              )}
               {expandButton}
               {closeButton}
             </div>
@@ -212,11 +192,11 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
           {/* Navigation Tabs */}
           <div className="flex gap-1 mt-6 bg-muted/50 p-1 rounded-xl">
             {[
-              { id: 'proposta', label: 'Gestao de Propostas', icon: FileCheck },
-              ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus }] : []),
-              { id: 'documentacao', label: 'Checklist / Docs', icon: UploadCloud },
-              { id: 'analise', label: 'Due Diligence', icon: ShieldCheck },
-              { id: 'contrato', label: 'Assinatura', icon: PenTool }
+              { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false },
+              ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
+              { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: checklist.length, warn: hasPendingDocs },
+              { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: null as any, warn: false },
+              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedCount}/${signersCount}` : null, warn: hasPendingSigners }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -230,6 +210,19 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               >
                 <tab.icon className="w-4 h-4" />
                 <span className="hidden sm:inline">{tab.label}</span>
+                {tab.badge ? (
+                  <span
+                    className={clsx(
+                      "ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                      activeTab === tab.id
+                        ? "bg-muted text-foreground border-border"
+                        : "bg-card text-muted-foreground border-border"
+                    )}
+                  >
+                    {tab.badge}
+                  </span>
+                ) : null}
+                {tab.warn ? <span className="w-2 h-2 rounded-full bg-amber-400" /> : null}
               </button>
             ))}
           </div>
@@ -238,6 +231,14 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
     >
       {/* Content Area */}
       <div className="flex-1 overflow-y-auto bg-muted p-6">
+        {loading && !dealDetails ? (
+          <div className="h-full flex items-center justify-center">
+            <div className="flex items-center gap-3 text-sm text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Carregando detalhes…
+            </div>
+          </div>
+        ) : null}
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
@@ -247,26 +248,29 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             transition={{ duration: 0.2 }}
             className="h-full"
           >
-            {activeTab === 'proposta' && <TabProposta contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} />}
+            {activeTab === 'proposta' && <TabProposta contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
             {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
             {activeTab === 'documentacao' && <TabDocumentacao dealDetails={dealDetails} />}
             {activeTab === 'analise' && <TabAnalise dealDetails={dealDetails} onRefresh={refreshDetails} />}
-            {activeTab === 'contrato' && <TabContrato dealDetails={dealDetails} onRefresh={refreshDetails} />}
+            {activeTab === 'contrato' && <TabContrato dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
           </motion.div>
         </AnimatePresence>
       </div>
-      {isClientDrawerOpen && dealDetails?.customer_id && (
-        <ClientContextDrawer
-          open={isClientDrawerOpen}
-          onClose={() => setIsClientDrawerOpen(false)}
-          clientId={dealDetails.customer_account_id || dealDetails.customer_id}
-        />
-      )}
     </ExpandableSidePanel>
   );
 }
 
-function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDeal, dealDetails: DealDTO | null, onRefresh: () => void }) {
+function TabProposta({
+  contract,
+  dealDetails,
+  onRefresh,
+  onGoToTab,
+}: {
+  contract: EsteiraDeal;
+  dealDetails: DealDTO | null;
+  onRefresh: () => void;
+  onGoToTab: (t: TabType) => void;
+}) {
   const [isAdding, setIsAdding] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [newValue, setNewValue] = useState(contract.value);
@@ -318,6 +322,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
   const isAcceptedBy = (partyId?: string) => !!partyId && acceptedBy.some(a => a.party_id === partyId);
   const requiredParties = [primaryCustomer, primaryOwner].filter(Boolean) as any[];
   const allRequiredAccepted = requiredParties.length > 0 && requiredParties.every(p => isAcceptedBy(p.id));
+  const missingRequiredPrimaries = flags.multiPartyUI && (!primaryCustomer || !primaryOwner);
 
   return (
     <div className="space-y-6">
@@ -371,6 +376,26 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
             </div>
           )}
 
+          {missingRequiredPrimaries && (
+            <div className="mt-4 p-4 bg-amber-50 rounded-xl border border-amber-200">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-amber-900">Partes primárias pendentes</div>
+                  <div className="text-xs text-amber-800 mt-1">
+                    Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário para avançar com proposta/contrato.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onGoToTab("partes")}
+                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                >
+                  Ir para Partes
+                </button>
+              </div>
+            </div>
+          )}
+
           {flags.multiPartyUI && latestProposal && requiredParties.length > 0 && (
             <div className="mt-4 p-4 bg-muted rounded-xl border border-border">
               <div className="flex items-center justify-between mb-2">
@@ -387,7 +412,7 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
                   <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-card border border-border">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
-                      <div className="text-[10px] text-muted-foreground truncate">{p.role}</div>
+                      <div className="text-[10px] text-muted-foreground truncate">{ROLE_LABEL[p.role] ?? p.role}</div>
                     </div>
                     {isAcceptedBy(p.id) ? (
                       <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -523,7 +548,6 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
 
 function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
-  const [copied, setCopied] = useState(false);
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [newItemName, setNewItemName] = useState('');
   const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>('pessoal');
@@ -532,6 +556,16 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
+  const [openPicker, setOpenPicker] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const [pickerSelected, setPickerSelected] = useState<Record<string, boolean>>({});
+  const [selectedTemplateByParty, setSelectedTemplateByParty] = useState<Record<string, ChecklistTemplateId | "">>({});
+  const [selectedTemplateGeneral, setSelectedTemplateGeneral] = useState<ChecklistTemplateId | "">("");
+  const [confirmAction, setConfirmAction] = useState<
+    | null
+    | { kind: "replace"; partyId: string | null; templateId: ChecklistTemplateId }
+    | { kind: "clear"; partyId: string | null }
+  >(null);
 
   const dealId = dealDetails?.id || '';
   const parties = dealDetails?.parties ?? [];
@@ -557,38 +591,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   }, {});
   const checklist = dealChecklists[dealId] || [];
   const approvedCount = checklist.filter(i => i.status === 'approved').length;
-
-  const generatePortalLink = (tenantId: string, id: string) => {
-    return `${window.location.origin}/portal/deals/${id}`;
-  };
-
-  const portalLink = dealId && dealDetails?.tenant_id ? generatePortalLink(dealDetails.tenant_id, dealId) : '';
-
-  const handleCopyLink = async () => {
-    if (!portalLink) {
-      toast.error("Nao foi possivel gerar o link. Aguarde o carregamento dos dados.");
-      return;
-    }
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(portalLink);
-      } else {
-        const textarea = document.createElement("textarea");
-        textarea.value = portalLink;
-        textarea.style.position = "fixed";
-        textarea.style.left = "-9999px";
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textarea);
-      }
-      setCopied(true);
-      toast.success("Link do portal copiado para a area de transferencia!");
-      setTimeout(() => setCopied(false), 3000);
-    } catch {
-      toast.error("Erro ao copiar o link. Tente novamente.");
-    }
-  };
+  const isMultiParty = flags.multiPartyUI && parties.length > 0;
 
   const handleAddItem = () => {
     if (!newItemName.trim() || !dealId) return;
@@ -607,13 +610,95 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
     toast.success("Documento rejeitado.");
   };
 
-  const portalFeatures = [
-    { icon: SearchIcon, label: "Acompanhamento do processo" },
-    { icon: AlertCircle, label: "Solucao de pendencias" },
-    { icon: FileUp, label: "Upload de documentos" },
-    { icon: ScrollText, label: "Aceite de termos" },
-    { icon: UserCheck2, label: "KYC - Verificacao de identidade" },
-  ];
+  const applyTemplate = async (templateId: ChecklistTemplateId, partyId: string | null, mode: "append" | "replace") => {
+    if (!dealId) return;
+    const template = DEFAULT_CHECKLIST_TEMPLATES.find((t) => t.id === templateId);
+    if (!template) {
+      toast.error("Modelo de checklist não encontrado.");
+      return;
+    }
+
+    const normalize = (s: string) => s.trim().toLowerCase();
+    const partyKey = partyId ?? "";
+    const current = checklist.filter((i) => (partyKey ? i.partyId === partyKey : !i.partyId));
+
+    if (mode === "replace") {
+      for (const item of current) {
+        await removeChecklistItem(dealId, item.id);
+      }
+    }
+
+    const existingNames = new Set(
+      checklist
+        .filter((i) => (partyKey ? i.partyId === partyKey : !i.partyId))
+        .map((i) => normalize(i.name))
+    );
+
+    let added = 0;
+    for (const item of template.items) {
+      const key = normalize(item.name);
+      if (existingNames.has(key) && mode === "append") continue;
+      await addChecklistItem(dealId, {
+        name: item.name,
+        category: item.category,
+        required: item.required,
+        description: item.description,
+        partyId: partyKey || undefined,
+      } as any);
+      existingNames.add(key);
+      added++;
+    }
+
+    toast.success(
+      mode === "replace"
+        ? `Checklist "${template.label}" aplicado (${added} itens).`
+        : `Checklist "${template.label}" complementado (${added} itens).`
+    );
+  };
+
+  const applyPickerSelection = async () => {
+    if (!dealId) return;
+    const partyKey = selectedPartyId || "";
+    const normalize = (s: string) => s.trim().toLowerCase();
+    const existing = new Set(
+      checklist
+        .filter((i) => (partyKey ? i.partyId === partyKey : !i.partyId))
+        .map((i) => normalize(i.name))
+    );
+
+    const selectedKeys = Object.entries(pickerSelected).filter(([, v]) => v).map(([k]) => k);
+    let added = 0;
+    for (const key of selectedKeys) {
+      const [tplId, name] = key.split("::");
+      const tpl = DEFAULT_CHECKLIST_TEMPLATES.find((t) => t.id === (tplId as any));
+      const item = tpl?.items.find((i) => i.name === name);
+      if (!item) continue;
+      if (existing.has(normalize(item.name))) continue;
+      await addChecklistItem(dealId, {
+        name: item.name,
+        category: item.category,
+        required: item.required,
+        description: item.description,
+        partyId: partyKey || undefined,
+      } as any);
+      existing.add(normalize(item.name));
+      added++;
+    }
+    toast.success(`${added} documento(s) adicionado(s) ao checklist.`);
+    setPickerSelected({});
+    setPickerQuery("");
+    setOpenPicker(false);
+  };
+
+  const clearPartyChecklist = async (partyId: string | null) => {
+    if (!dealId) return;
+    const partyKey = partyId ?? "";
+    const current = checklist.filter((i) => (partyKey ? i.partyId === partyKey : !i.partyId));
+    for (const item of current) {
+      await removeChecklistItem(dealId, item.id);
+    }
+    toast.success("Checklist removido.");
+  };
 
   const renderChecklistItem = (item: DocumentChecklistItem, keyPrefix: string) => (
     <div key={`${keyPrefix}${item.id}`} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
@@ -677,7 +762,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
         )}
         {(item.status === 'pending' || item.status === 'rejected') && (
           <button
-            onClick={() => solicitChecklistItem(dealId, item.id, item.partyId || selectedPartyId || undefined)}
+            onClick={() => solicitChecklistItem(dealId, item.id, item.partyId || undefined)}
             className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
             title="Solicitar ao cliente"
           >
@@ -697,54 +782,9 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
 
   return (
     <div className="space-y-6">
-      {/* Portal Cliente */}
-      <div className="bg-primary-600 rounded-2xl overflow-hidden shadow-md">
-        <div className="p-5 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-card/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-              <ShieldCheck className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h3 className="font-bold text-lg">Portal Seguro do Cliente</h3>
-              <p className="text-primary-100 text-sm">Link individual e seguro para o cliente.</p>
-            </div>
-          </div>
-          <button
-            onClick={handleCopyLink}
-            disabled={!portalLink}
-            className={clsx(
-              "px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap",
-              copied ? "bg-emerald-500 text-white" : "bg-card text-primary-600 hover:bg-primary-50",
-              !portalLink && "opacity-50 cursor-not-allowed"
-            )}
-          >
-            {copied ? <ClipboardCheck className="w-4 h-4" /> : <LinkIcon className="w-4 h-4" />}
-            {copied ? "Link Copiado!" : "Copiar Link de Acesso"}
-          </button>
-        </div>
-        <div className="px-5 pb-4 flex flex-wrap gap-2">
-          {portalFeatures.map((feat, i) => (
-            <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-card/10 rounded-lg text-xs text-primary-100 font-medium">
-              <feat.icon className="w-3.5 h-3.5" />
-              {feat.label}
-            </span>
-          ))}
-        </div>
-        {portalLink && (
-          <div className="px-5 pb-5">
-            <div className="flex items-center gap-2 bg-card/10 rounded-lg p-2 backdrop-blur-sm">
-              <input type="text" readOnly value={portalLink} className="flex-1 bg-transparent text-white text-xs font-mono outline-none placeholder-primary-200 select-all min-w-0" onClick={(e) => (e.target as HTMLInputElement).select()} />
-              <button onClick={handleCopyLink} className="p-1.5 text-white/70 hover:text-white hover:bg-card/10 rounded transition-colors flex-shrink-0" title="Copiar link">
-                {copied ? <ClipboardCheck className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Checklist de Documentos */}
       <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-        {checklist.length === 0 ? (
+        {!isMultiParty && checklist.length === 0 ? (
           /* Template selector when empty */
           <div className="text-center py-8">
             <UploadCloud className="w-10 h-10 mx-auto mb-3 text-slate-300" />
@@ -771,6 +811,125 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
           </div>
         ) : (
           <>
+            {isMultiParty && (
+              <div className="mb-4 p-4 bg-muted rounded-xl border border-border">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-foreground">Pacotes de documentos por parte</h4>
+                    <p className="text-xs text-muted-foreground">
+                      Aplique um modelo para cada parte. Você pode complementar, substituir ou limpar se precisar corrigir.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-3 bg-card rounded-xl border border-border">
+                    <div className="lg:col-span-3">
+                      <div className="text-xs font-bold text-foreground">Geral</div>
+                      <div className="text-[11px] text-muted-foreground">Itens que não pertencem a uma parte específica.</div>
+                    </div>
+                    <div className="lg:col-span-5">
+                      <select
+                        value={selectedTemplateGeneral}
+                        onChange={(e) => setSelectedTemplateGeneral(e.target.value as any)}
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="">Selecione um modelo…</option>
+                        {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="lg:col-span-4 flex flex-wrap gap-2 justify-end">
+                      <button
+                        type="button"
+                        disabled={!selectedTemplateGeneral}
+                        onClick={() => applyTemplate(selectedTemplateGeneral as any, null, "append")}
+                        className="px-3 py-2 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-100 rounded-lg hover:bg-primary-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        Aplicar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!selectedTemplateGeneral}
+                        onClick={() => setConfirmAction({ kind: "replace", partyId: null, templateId: selectedTemplateGeneral as any })}
+                        className="px-3 py-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-lg hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        Substituir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction({ kind: "clear", partyId: null })}
+                        className="px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-100 rounded-lg hover:bg-rose-100"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  </div>
+
+                  {parties.map((p) => {
+                    const value = selectedTemplateByParty[p.id] ?? "";
+                    return (
+                      <div key={p.id} className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-3 bg-card rounded-xl border border-border">
+                        <div className="lg:col-span-3 min-w-0">
+                          <div className="text-xs font-bold text-foreground truncate">
+                            {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground truncate">{p.email}</div>
+                        </div>
+                        <div className="lg:col-span-5">
+                          <select
+                            value={value}
+                            onChange={(e) =>
+                              setSelectedTemplateByParty((prev) => ({
+                                ...prev,
+                                [p.id]: e.target.value as any,
+                              }))
+                            }
+                            className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          >
+                            <option value="">Selecione um modelo…</option>
+                            {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+                              <option key={tpl.id} value={tpl.id}>
+                                {tpl.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="lg:col-span-4 flex flex-wrap gap-2 justify-end">
+                          <button
+                            type="button"
+                            disabled={!value}
+                            onClick={() => applyTemplate(value as any, p.id, "append")}
+                            className="px-3 py-2 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-100 rounded-lg hover:bg-primary-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Aplicar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!value}
+                            onClick={() => setConfirmAction({ kind: "replace", partyId: p.id, templateId: value as any })}
+                            className="px-3 py-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-lg hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Substituir
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAction({ kind: "clear", partyId: p.id })}
+                            className="px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-100 rounded-lg hover:bg-rose-100"
+                          >
+                            Limpar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Header */}
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -778,7 +937,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                 <p className="text-xs text-muted-foreground">Gerencie os documentos exigidos para este negócio.</p>
               </div>
               <div className="flex items-center gap-2">
-                {flags.multiPartyUI && parties.length > 0 && (
+                {isMultiParty && (
                   <select
                     value={selectedPartyId}
                     onChange={(e) => setSelectedPartyId(e.target.value)}
@@ -787,7 +946,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                     <option value="">Geral</option>
                     {parties.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {partyNameById[p.id] ?? p.id}
+                        {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
                       </option>
                     ))}
                   </select>
@@ -796,10 +955,17 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                   <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
                 </span>
                 <button
-                  onClick={() => dealId && solicitAllPending(dealId)}
+                  onClick={() => dealId && solicitAllPending(dealId, selectedPartyId)}
                   className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1"
                 >
                   <Send className="w-3 h-3" /> Solicitar Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpenPicker(true)}
+                  className="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg font-bold border border-blue-100 hover:bg-blue-100 transition-colors flex items-center gap-1"
+                >
+                  <ChevronsUpDown className="w-3 h-3" /> Selecionar docs
                 </button>
                 <button
                   onClick={() => setIsAddingItem(true)}
@@ -809,6 +975,119 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                 </button>
               </div>
             </div>
+
+            <ExpandableSidePanel
+              open={openPicker}
+              onClose={() => setOpenPicker(false)}
+              defaultSize="lg"
+              expandedSize="2xl"
+              zIndex={70}
+              renderHeader={({ expandButton, closeButton }) => (
+                <div className="flex-none px-6 py-5 border-b border-border bg-card">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="text-lg font-bold text-foreground">Selecionar documentos</h2>
+                      <p className="text-sm text-muted-foreground mt-0.5">
+                        Adicione documentos ao checklist de {selectedPartyId ? "uma parte" : "Geral"} sem aplicar um pacote completo.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {expandButton}
+                      {closeButton}
+                    </div>
+                  </div>
+                </div>
+              )}
+            >
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Buscar</div>
+                  <input
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="Ex: CPF, RG, certidão, procuração..."
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  />
+                </div>
+
+                <div className="space-y-3">
+                  {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => {
+                    const items = tpl.items.filter((i) => {
+                      if (!pickerQuery.trim()) return true;
+                      const q = pickerQuery.trim().toLowerCase();
+                      return i.name.toLowerCase().includes(q) || (i.description ?? "").toLowerCase().includes(q);
+                    });
+                    if (items.length === 0) return null;
+                    return (
+                      <div key={tpl.id} className="border border-border rounded-2xl bg-card overflow-hidden">
+                        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                          <div className="text-sm font-bold text-foreground">{tpl.label}</div>
+                          <div className="text-xs text-muted-foreground">{items.length}</div>
+                        </div>
+                        <div className="divide-y divide-border">
+                          {items.map((it) => {
+                            const key = `${tpl.id}::${it.name}`;
+                            const checked = !!pickerSelected[key];
+                            return (
+                              <label key={key} className="px-4 py-3 flex items-start gap-3 cursor-pointer hover:bg-muted">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setPickerSelected((prev) => ({
+                                      ...prev,
+                                      [key]: e.target.checked,
+                                    }))
+                                  }
+                                  className="mt-1 rounded border-border text-primary-600 focus:ring-primary-500"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold text-foreground">{it.name}</div>
+                                  <div className="mt-1 flex items-center gap-2 flex-wrap">
+                                    <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
+                                      {CHECKLIST_CATEGORY_LABELS[it.category]}
+                                    </span>
+                                    {it.required && (
+                                      <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">
+                                        Obrigatório
+                                      </span>
+                                    )}
+                                  </div>
+                                  {it.description && <div className="text-xs text-muted-foreground mt-1">{it.description}</div>}
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex-none px-6 py-4 border-t border-border bg-card">
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerSelected({});
+                      setPickerQuery("");
+                      setOpenPicker(false);
+                    }}
+                    className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyPickerSelection}
+                    className="px-4 py-2 text-sm font-bold text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors"
+                  >
+                    Adicionar selecionados
+                  </button>
+                </div>
+              </div>
+            </ExpandableSidePanel>
 
             {/* Add item form */}
             {isAddingItem && (
@@ -845,7 +1124,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             )}
 
             {/* Checklist items */}
-            {flags.multiPartyUI && parties.length > 0 ? (
+            {isMultiParty ? (
               <div className="space-y-3">
                 <PartyChecklistSection title="Geral">
                   {checklist.filter((i) => !i.partyId).map((i) => renderChecklistItem(i, 'general-'))}
@@ -885,6 +1164,34 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             )}
           </>
         )}
+
+        <ConfirmDialog
+          open={!!confirmAction}
+          title={confirmAction?.kind === "replace" ? "Substituir checklist" : "Limpar checklist"}
+          description={
+            confirmAction?.kind === "replace"
+              ? "Isso vai remover os documentos atuais desse escopo e aplicar o novo modelo."
+              : "Isso vai remover os documentos atuais desse escopo."
+          }
+          confirmLabel={confirmAction?.kind === "replace" ? "Substituir" : "Limpar"}
+          cancelLabel="Cancelar"
+          variant={confirmAction?.kind === "replace" ? "warning" : "danger"}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={async () => {
+            const action = confirmAction;
+            setConfirmAction(null);
+            if (!action) return;
+            try {
+              if (action.kind === "clear") {
+                await clearPartyChecklist(action.partyId);
+                return;
+              }
+              await applyTemplate(action.templateId, action.partyId, "replace");
+            } catch (e) {
+              toast.error("Não foi possível aplicar a alteração no checklist.");
+            }
+          }}
+        />
 
         {viewer && (
           <DocumentViewerDialog
@@ -1135,8 +1442,16 @@ import { leadService, ApiLead } from "../services/lead.service";
 
 // ... existing imports ...
 
-function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
-  const { createContractFromDeal, inviteSigner } = useCRM();
+function TabContrato({
+  dealDetails,
+  onRefresh,
+  onGoToTab,
+}: {
+  dealDetails: DealDTO | null;
+  onRefresh: () => void;
+  onGoToTab: (t: TabType) => void;
+}) {
+  const { createContractFromDeal, inviteSigner, dealChecklists } = useCRM();
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -1248,6 +1563,41 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const requiredPartyIDs = [primaryCustomer?.id, primaryOwner?.id].filter(Boolean) as string[];
   const requiredAccepted = requiredPartyIDs.length > 0 && requiredPartyIDs.every((id) => isAcceptedBy(id));
   const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === 'ACCEPTED' || requiredAccepted;
+
+  const isMultiParty = !!(flags.multiPartyUI && parties.length > 0);
+  const checklist = dealDetails?.id ? (dealChecklists[dealDetails.id] ?? []) : [];
+  const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
+  const signedCount = signers.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+  const signersCount = signers.length;
+  const missingPrimaries = isMultiParty && (!primaryCustomer || !primaryOwner);
+
+  const signerRoleLabel: Record<string, string> = {
+    comprador: "Comprador",
+    vendedor: "Vendedor",
+    inquilino: "Inquilino",
+    locatario: "Locatário",
+    locador: "Locador",
+    proprietario: "Proprietário",
+    fiador: "Fiador",
+    avalista: "Avalista",
+    testemunha: "Testemunha",
+    conjuge: "Cônjuge",
+    procurador: "Procurador",
+    representante_legal: "Representante legal",
+    tutor: "Tutor",
+    curador: "Curador",
+  };
+
+  const roleOrder = (dealDetails?.type === "SALE"
+    ? (["comprador", "vendedor", "avalista", "procurador", "representante_legal", "conjuge", "testemunha"] as const)
+    : (["inquilino", "locatario", "proprietario", "locador", "fiador", "procurador", "representante_legal", "conjuge", "testemunha"] as const)
+  ) as unknown as string[];
+
+  const signersByRole = signers.reduce<Record<string, typeof signers>>((acc, s) => {
+    const k = (s.role ?? "").toLowerCase();
+    acc[k] = [...(acc[k] ?? []), s];
+    return acc;
+  }, {});
 
   useEffect(() => {
     // Load available templates
@@ -1903,6 +2253,76 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
   return (
     <div className="space-y-6">
+      {isMultiParty && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className={clsx("p-4 rounded-2xl border shadow-sm", missingPrimaries ? "bg-amber-50 border-amber-200" : "bg-card border-border")}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Partes</div>
+                <div className={clsx("mt-1 text-sm font-bold", missingPrimaries ? "text-amber-900" : "text-foreground")}>
+                  {missingPrimaries ? "Primários pendentes" : "Primários OK"}
+                </div>
+                {missingPrimaries && (
+                  <div className="text-xs text-amber-800 mt-1">
+                    Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário.
+                  </div>
+                )}
+              </div>
+              {missingPrimaries && (
+                <button
+                  type="button"
+                  onClick={() => onGoToTab("partes")}
+                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                >
+                  Ir
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className={clsx("p-4 rounded-2xl border shadow-sm", pendingDocs > 0 ? "bg-amber-50 border-amber-200" : "bg-card border-border")}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Documentos</div>
+                <div className={clsx("mt-1 text-sm font-bold", pendingDocs > 0 ? "text-amber-900" : "text-foreground")}>
+                  {pendingDocs > 0 ? `${pendingDocs} pendente(s)` : "Sem pendências"}
+                </div>
+                {pendingDocs > 0 && <div className="text-xs text-amber-800 mt-1">Solicite os itens pendentes por parte.</div>}
+              </div>
+              {pendingDocs > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onGoToTab("documentacao")}
+                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                >
+                  Ver
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className={clsx("p-4 rounded-2xl border shadow-sm", !canProceedContract ? "bg-amber-50 border-amber-200" : "bg-card border-border")}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Proposta</div>
+                <div className={clsx("mt-1 text-sm font-bold", !canProceedContract ? "text-amber-900" : "text-foreground")}>
+                  {!canProceedContract ? "Aceite pendente" : "Aceite OK"}
+                </div>
+                {!canProceedContract && <div className="text-xs text-amber-800 mt-1">É necessário o aceite das partes primárias.</div>}
+              </div>
+              {!canProceedContract && (
+                <button
+                  type="button"
+                  onClick={() => onGoToTab("proposta")}
+                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                >
+                  Ver
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Contract Generation / Status */}
       {!contract ? (
         /* No contract yet — show generation UI */
@@ -2456,45 +2876,91 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           </div>
         )}
 
-        <div className="p-5">
-          <div className="space-y-4 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 before:to-transparent">
-            {signers.map((signer, i) => (
-              <div key={i} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                <div className={clsx(
-                  "flex items-center justify-center w-10 h-10 rounded-full border-4 border-white shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10",
-                  signer.status === 'SIGNED' ? "bg-emerald-100 text-emerald-600" : "bg-amber-100 text-amber-600"
-                )}>
-                  {signer.status === 'SIGNED' ? <CheckCircle2 className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
-                </div>
-                <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-xl border border-border bg-card shadow-sm">
-                  <div className="flex items-center justify-between space-x-2 mb-1">
-                    <div className="font-bold text-foreground">{signer.role}</div>
-                    <time className={clsx("text-xs font-bold px-2 py-0.5 rounded", signer.status === 'SIGNED' ? "text-emerald-600 bg-emerald-50" : "text-amber-600 bg-amber-50")}>
-                      {signer.status === 'SIGNED' ? 'Assinado' : 'Pendente'}
-                    </time>
-                  </div>
-                  <div className="text-sm text-muted-foreground">{signer.name} ({signer.email})</div>
-                  {signer.status === 'PENDING' && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button className="text-[10px] font-bold text-primary-600 bg-primary-50 px-2 py-1 rounded hover:bg-primary-100 transition-colors">Reenviar link doc</button>
-                      {dealDetails && signer.id && (
-                        <button
-                          onClick={() => inviteSigner(dealDetails.id, signer.id)}
-                          className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded border border-blue-200 hover:bg-blue-100 transition-colors shadow-sm"
-                        >
-                          Convidar para Portal
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-
-            {signers.length === 0 && (
-              <div className="text-center py-4 text-muted-foreground text-sm">Nenhum assinante adicionado.</div>
-            )}
+        <div className="p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="text-xs text-muted-foreground">
+              {signersCount > 0 ? `Progresso: ${signedCount}/${signersCount} assinados` : "Nenhum assinante ainda."}
+            </div>
           </div>
+
+          {signersCount === 0 ? (
+            <div className="p-4 border border-border rounded-2xl bg-muted text-sm text-muted-foreground">
+              Adicione os assinantes (partes e representantes) para habilitar convites e assinatura.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {roleOrder.map((r) => {
+                const items = signersByRole[r] ?? [];
+                if (items.length === 0) return null;
+                return (
+                  <div key={r} className="border border-border rounded-2xl bg-card overflow-hidden">
+                    <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                      <div className="text-sm font-bold text-foreground">{signerRoleLabel[r] ?? r}</div>
+                      <div className="text-xs text-muted-foreground">{items.length}</div>
+                    </div>
+                    <div className="divide-y divide-border">
+                      {items.map((signer) => {
+                        const status = (signer.status ?? "").toUpperCase();
+                        const isSigned = status === "SIGNED";
+                        const canInvite = !isSigned && !!signer.email && !!dealDetails?.id && !!signer.id;
+                        return (
+                          <div key={signer.id} className="px-4 py-3 flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <div className={clsx(
+                                  "w-9 h-9 rounded-full flex items-center justify-center border",
+                                  isSigned ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-amber-50 border-amber-200 text-amber-700"
+                                )}>
+                                  {isSigned ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold text-foreground truncate">{signer.name || signer.email || signer.id}</div>
+                                  <div className="text-xs text-muted-foreground truncate">{signer.email}</div>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-2 shrink-0">
+                              <span className={clsx(
+                                "text-[10px] font-bold px-2 py-1 rounded-lg border",
+                                isSigned ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"
+                              )}>
+                                {isSigned ? "Assinado" : "Pendente"}
+                              </span>
+                              <div className="flex gap-2">
+                                {signer.signature_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() => window.open(signer.signature_url, "_blank")}
+                                    className="text-xs font-bold text-foreground bg-muted px-3 py-1.5 rounded-lg hover:bg-muted transition-colors"
+                                  >
+                                    Abrir
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={!canInvite}
+                                  onClick={() => inviteSigner(dealDetails!.id, signer.id)}
+                                  className={clsx(
+                                    "text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors",
+                                    canInvite
+                                      ? "text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100"
+                                      : "text-muted-foreground bg-muted border-border opacity-50 cursor-not-allowed"
+                                  )}
+                                >
+                                  Convidar portal
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
