@@ -1437,6 +1437,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  if (updates.name) dto.name = updates.name;
  if (updates.email) dto.email = updates.email;
  if (updates.phone) dto.phone = updates.phone;
+ if (updates.source) dto.source = (sourceMap[updates.source] || 'MANUAL') as any;
  if (updates.status) dto.status = (statusMap[updates.status as string] || 'NEW') as any;
  if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
 

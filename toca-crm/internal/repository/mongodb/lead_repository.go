@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -212,12 +213,32 @@ func (r *LeadRepository) List(ctx context.Context, tenantID string, limit, offse
 		filter["status"] = status
 	}
 
-	// Add search filter (name or email)
+	// Add search filter (name, email, phone, display_id)
 	if search != "" {
-		filter["$or"] = []bson.M{
+		or := []bson.M{
 			{"name": bson.M{"$regex": search, "$options": "i"}},
 			{"email": bson.M{"$regex": search, "$options": "i"}},
+			{"display_id": bson.M{"$regex": search, "$options": "i"}},
 		}
+		digits := make([]rune, 0, len(search))
+		for _, r := range search {
+			if r >= '0' && r <= '9' {
+				digits = append(digits, r)
+			}
+		}
+		if len(digits) >= 6 {
+			var b strings.Builder
+			for i, r := range digits {
+				if i > 0 {
+					b.WriteString("\\D*")
+				}
+				b.WriteRune(r)
+			}
+			or = append(or, bson.M{"phone": bson.M{"$regex": b.String()}})
+		} else {
+			or = append(or, bson.M{"phone": bson.M{"$regex": search, "$options": "i"}})
+		}
+		filter["$or"] = or
 	}
 
 	if role != "" {
