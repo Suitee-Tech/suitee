@@ -29,7 +29,6 @@ import {
   Maximize2,
   Minimize2,
   UserPlus,
-  Mail,
   ChevronsUpDown,
   Check,
   User
@@ -40,7 +39,6 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../data";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
-import { ClientContextDrawer } from "./ClientContextDrawer";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
 import { flags } from "../config/flags";
 import { PartiesPanel } from "./PartiesPanel";
@@ -65,7 +63,6 @@ import { useRef } from "react";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { DocumentViewerDialog } from "./DocumentViewerDialog";
 import { getImgproxyUrl } from "../services/imgproxy";
-import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -91,30 +88,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
   const [loading, setLoading] = useState(false);
-  const [isClientDrawerOpen, setIsClientDrawerOpen] = useState(false);
-  const [isInviting, setIsInviting] = useState(false);
-  const [lastInviteAt, setLastInviteAt] = useState<number | null>(null);
-  const { inviteClient, dealChecklists } = useCRM();
-  const { can } = usePermissionsContext();
-
-  const handleSendPortalInvite = async () => {
-    if (!dealDetails?.customer_id) {
-      toast.error("Associe um cliente/lead ao negócio antes de enviar o convite.");
-      return;
-    }
-    if (lastInviteAt) {
-      toast.error("Aguarde 1 minuto antes de reenviar o convite.");
-      return;
-    }
-    setIsInviting(true);
-    setLastInviteAt(Date.now());
-    window.setTimeout(() => setLastInviteAt(null), 60000);
-    try {
-      await inviteClient(dealDetails.customer_id);
-    } finally {
-      setIsInviting(false);
-    }
-  };
+  const { dealChecklists } = useCRM();
 
   useEffect(() => {
     const fetchDetails = async () => {
@@ -210,22 +184,6 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             </div>
             <div className="flex items-center gap-2">
               {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-              {dealDetails?.customer_id && (
-                <button
-                  onClick={handleSendPortalInvite}
-                  disabled={isInviting || !!lastInviteAt}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  <Mail className="w-3.5 h-3.5" /> {isInviting ? "Enviando..." : "Enviar Convite por E-mail"}
-                </button>
-              )}
-              {dealDetails?.customer_id && (
-                can('customers:read') && (
-                  <button onClick={() => setIsClientDrawerOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm">
-                    <User className="w-3.5 h-3.5" /> Perfil 360°
-                  </button>
-                )
-              )}
               {expandButton}
               {closeButton}
             </div>
@@ -298,13 +256,6 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
           </motion.div>
         </AnimatePresence>
       </div>
-      {isClientDrawerOpen && dealDetails?.customer_id && (
-        <ClientContextDrawer
-          open={isClientDrawerOpen}
-          onClose={() => setIsClientDrawerOpen(false)}
-          clientId={dealDetails.customer_account_id || dealDetails.customer_id}
-        />
-      )}
     </ExpandableSidePanel>
   );
 }
