@@ -35,6 +35,7 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
 
  // Imóvel
  { key: 'property_title', label: 'Título do Imóvel', category: 'Imóvel' },
+ { key: 'property_display_id', label: 'Código do Imóvel', category: 'Imóvel' },
  { key: 'property_address', label: 'Endereço Completo do Imóvel', category: 'Imóvel' },
  { key: 'property_street', label: 'Rua do Imóvel', category: 'Imóvel' },
  { key: 'property_number', label: 'Número do Imóvel', category: 'Imóvel' },
@@ -52,6 +53,11 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'property_rent_price', label: 'Preço de Locação do Imóvel', category: 'Imóvel' },
  { key: 'property_condominium_fee', label: 'Condomínio (Referência)', category: 'Imóvel' },
  { key: 'property_property_tax', label: 'IPTU (Referência)', category: 'Imóvel' },
+ { key: 'property_owners_count', label: 'Quantidade de Proprietários', category: 'Imóvel' },
+ { key: 'property_owner_ids', label: 'IDs dos Proprietários', category: 'Imóvel' },
+ { key: 'property_owner_names', label: 'Nomes dos Proprietários', category: 'Imóvel' },
+ { key: 'property_capturing_brokers_count', label: 'Quantidade de Corretores (Captação)', category: 'Imóvel' },
+ { key: 'property_capturing_brokers_summary', label: 'Corretores de Captação (Resumo)', category: 'Imóvel' },
 
  // Negócio
  { key: 'deal_value', label: 'Valor da Negociação', category: 'Negócio' },
@@ -74,6 +80,25 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'proposal_installments', label: 'Parcelas (Proposta)', category: 'Negociação' },
  { key: 'proposal_down_payment', label: 'Entrada (Proposta)', category: 'Negociação' },
  { key: 'signers_count', label: 'Quantidade de Signatários', category: 'Negociação' },
+ { key: 'signers_list', label: 'Signatários (Lista)', category: 'Negociação' },
+ { key: 'broker_primary_id', label: 'Corretor Responsável (ID)', category: 'Negociação' },
+ { key: 'broker_primary_name', label: 'Corretor Responsável (Nome)', category: 'Negociação' },
+ { key: 'broker_primary_email', label: 'Corretor Responsável (Email)', category: 'Negociação' },
+ { key: 'broker_participations_count', label: 'Participações de Corretores (Qtd)', category: 'Negociação' },
+ { key: 'broker_participations_summary', label: 'Participações de Corretores (Resumo)', category: 'Negociação' },
+ { key: 'broker_captador_name', label: 'Corretor Captador (Nome)', category: 'Negociação' },
+ { key: 'broker_visitador_name', label: 'Corretor Visitador (Nome)', category: 'Negociação' },
+ { key: 'broker_fechamento_name', label: 'Corretor Fechamento (Nome)', category: 'Negociação' },
+ { key: 'due_diligence_status', label: 'Análise (Status)', category: 'Negociação' },
+ { key: 'due_diligence_score_serasa', label: 'Análise (Score Serasa)', category: 'Negociação' },
+ { key: 'due_diligence_cnd_status', label: 'Certidões (Status)', category: 'Negociação' },
+ { key: 'due_diligence_legal_opinion', label: 'Parecer Jurídico', category: 'Negociação' },
+ { key: 'due_diligence_updated_at', label: 'Análise (Atualizada em)', category: 'Negociação' },
+ { key: 'checklist_total', label: 'Checklist (Total)', category: 'Negociação' },
+ { key: 'checklist_pending', label: 'Checklist (Pendentes)', category: 'Negociação' },
+ { key: 'checklist_approved', label: 'Checklist (Aprovados)', category: 'Negociação' },
+ { key: 'checklist_rejected', label: 'Checklist (Rejeitados)', category: 'Negociação' },
+ { key: 'checklist_pending_required', label: 'Checklist (Pendentes Obrigatórios)', category: 'Negociação' },
 
  // Financeiro
  { key: 'financed_value', label: 'Valor Financiado', category: 'Financeiro' },
@@ -87,6 +112,14 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'rent_standard_due_date', label: 'Próximo Vencimento Padrão (Data)', category: 'Financeiro' },
 
  // Contrato
+ { key: 'contract_id', label: 'ID do Contrato', category: 'Contrato' },
+ { key: 'contract_display_id', label: 'Código do Contrato', category: 'Contrato' },
+ { key: 'contract_status', label: 'Status do Contrato', category: 'Contrato' },
+ { key: 'contract_value', label: 'Valor do Contrato', category: 'Contrato' },
+ { key: 'contract_commission_pct', label: 'Comissão do Contrato (%)', category: 'Contrato' },
+ { key: 'contract_adjust_index', label: 'Índice de Reajuste', category: 'Contrato' },
+ { key: 'contract_auto_adjust', label: 'Reajuste Automático', category: 'Contrato' },
+ { key: 'contract_next_adjustment', label: 'Próximo Reajuste', category: 'Contrato' },
  { key: 'contract_start_date', label: 'Data de Início do Contrato', category: 'Contrato' },
  { key: 'contract_end_date', label: 'Data de Término do Contrato', category: 'Contrato' },
  { key: 'contract_start_date_iso', label: 'Data Início (ISO)', category: 'Contrato' },

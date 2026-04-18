@@ -53,6 +53,7 @@ import { documentService, DocumentDTO } from "../services/document.service";
 import { contractService } from "../services/contract.service";
 import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
+import { brokerService, BrokerDTO } from "../services/broker.service";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { Contract, ContractStatus, CreateContractRequest, FirstChargeType } from "../types";
 import { unwrapApiData, toGatewayUrl, getAccessToken } from "../services/api";
@@ -913,8 +914,11 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
 
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
+  const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
+  const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
 
   const [contract, setContract] = useState<Contract | null>(null);
+  const [property, setProperty] = useState<PropertyDTO | null>(null);
   const todayDate = new Date().toISOString().split('T')[0];
   const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
   const [rentalEndDate, setRentalEndDate] = useState<string>("");
@@ -950,6 +954,47 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     }
   }, [dealDetails]);
 
+  useEffect(() => {
+    const ownerIds = property?.owners?.map(o => o.id).filter(Boolean) || [];
+    if (ownerIds.length === 0) {
+      setOwnerLeadsById({});
+      return;
+    }
+
+    const uniqueOwnerIds = Array.from(new Set(ownerIds));
+    Promise.all(uniqueOwnerIds.map(id => leadService.getById(id).then(data => ({ id, data })).catch(() => null)))
+      .then(results => {
+        const next: Record<string, ApiLead> = {};
+        for (const r of results) {
+          if (!r?.data) continue;
+          next[r.id] = r.data;
+        }
+        setOwnerLeadsById(next);
+      });
+  }, [property?.id, property?.owners?.length]);
+
+  useEffect(() => {
+    const ids = new Set<string>();
+    if (dealDetails?.broker_id) ids.add(dealDetails.broker_id);
+    for (const p of dealDetails?.broker_participations || []) ids.add(p.broker_id);
+    for (const b of property?.capturing_brokers || []) ids.add(b.id);
+
+    const missing = Array.from(ids).filter(id => id && !brokersById[id]);
+    if (missing.length === 0) return;
+
+    Promise.all(missing.map(id => brokerService.getById(id).then(res => ({ id, data: unwrapApiData<BrokerDTO>(res) })).catch(() => null)))
+      .then(results => {
+        const next = { ...brokersById };
+        let changed = false;
+        for (const r of results) {
+          if (!r?.data) continue;
+          next[r.id] = r.data;
+          changed = true;
+        }
+        if (changed) setBrokersById(next);
+      });
+  }, [dealDetails?.id, property?.id, property?.capturing_brokers?.length, dealDetails?.broker_participations?.length, brokersById]);
+
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
@@ -983,8 +1028,6 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       .catch(() => setContract(null))
       .finally(() => setLoadingContract(false));
   }, [dealDetails?.id]);
-
-  const [property, setProperty] = useState<PropertyDTO | null>(null);
 
   // Fetch Property Details
   useEffect(() => {
@@ -1080,6 +1123,49 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     const propertyCondoFee = property?.pricing?.condominium_fee?.current_amount ?? null;
     const propertyPropertyTax = property?.pricing?.property_tax?.current_amount ?? null;
 
+    const dd = dealDetails.due_diligence;
+    const checklist = dealDetails.checklist || [];
+    const checklistPending = checklist.filter(i => i.status === 'PENDING' || i.status === 'UPLOADED').length;
+    const checklistApproved = checklist.filter(i => i.status === 'APPROVED').length;
+    const checklistRejected = checklist.filter(i => i.status === 'REJECTED').length;
+    const checklistPendingRequired = checklist.filter(i => i.required && (i.status === 'PENDING' || i.status === 'UPLOADED')).length;
+
+    const primaryBroker = dealDetails.broker_id ? brokersById[dealDetails.broker_id] : undefined;
+    const participations = dealDetails.broker_participations || [];
+    const captador = participations.find(p => p.role === 'captador');
+    const visitador = participations.find(p => p.role === 'visitador');
+    const fechamento = participations.find(p => p.role === 'fechamento');
+
+    const participationToText = (p: typeof captador) => {
+      if (!p) return '';
+      const b = brokersById[p.broker_id];
+      const name = b?.name || p.broker_id;
+      const pct = typeof p.percentage === 'number' ? `${p.percentage}%` : (typeof p.commission === 'number' ? `${p.commission}%` : '');
+      return pct ? `${name} (${pct})` : name;
+    };
+
+    const brokerParticipationsSummary = [
+      captador ? `captador: ${participationToText(captador)}` : '',
+      visitador ? `visitador: ${participationToText(visitador)}` : '',
+      fechamento ? `fechamento: ${participationToText(fechamento)}` : '',
+    ].filter(Boolean).join(' | ') || PLACEHOLDER;
+
+    const propertyOwners = property?.owners || [];
+    const propertyOwnerIds = propertyOwners.map(o => o.id).filter(Boolean);
+    const propertyOwnerNames = propertyOwners.map(o => {
+      const lead = ownerLeadsById[o.id];
+      const name = lead?.name || o.id;
+      const pct = typeof o.percentage === 'number' ? ` (${o.percentage}%)` : '';
+      return `${name}${pct}`;
+    }).filter(Boolean).join('; ') || PLACEHOLDER;
+
+    const capturing = property?.capturing_brokers || [];
+    const capturingSummary = capturing.map(c => {
+      const b = brokersById[c.id];
+      const name = b?.name || c.id;
+      return `${c.role}: ${name}`;
+    }).join(' | ') || PLACEHOLDER;
+
     return {
       buyer_name: buyerName,
       buyer_email: buyerEmail,
@@ -1106,6 +1192,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       landlord_address: PLACEHOLDER,
 
       property_title: property?.title || '',
+      property_display_id: property?.display_id || '',
       property_address: formattedAddress,
       property_street: property?.address?.street || '',
       property_number: property?.address?.number || '',
@@ -1123,6 +1210,11 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       property_rent_price: propertyRentPrice !== null ? formatCurrencyBRL(propertyRentPrice) : PLACEHOLDER,
       property_condominium_fee: propertyCondoFee !== null ? formatCurrencyBRL(propertyCondoFee) : PLACEHOLDER,
       property_property_tax: propertyPropertyTax !== null ? formatCurrencyBRL(propertyPropertyTax) : PLACEHOLDER,
+      property_owners_count: String(propertyOwnerIds.length),
+      property_owner_ids: propertyOwnerIds.join(', ') || PLACEHOLDER,
+      property_owner_names: propertyOwnerNames,
+      property_capturing_brokers_count: String(capturing.length),
+      property_capturing_brokers_summary: capturingSummary,
 
       deal_value: formatCurrencyBRL(dealValue),
       deal_value_written: currencyToWordsBRL(dealValue),
@@ -1145,6 +1237,25 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       proposal_installments: proposal?.installments ? String(proposal.installments) : '',
       proposal_down_payment: formatCurrencyBRL(proposal?.down_payment || 0),
       signers_count: String(signers.length),
+      signers_list: signers.map(s => `${s.name} (${s.role})`).join('; ') || PLACEHOLDER,
+      broker_primary_id: dealDetails.broker_id || PLACEHOLDER,
+      broker_primary_name: primaryBroker?.name || PLACEHOLDER,
+      broker_primary_email: primaryBroker?.email || PLACEHOLDER,
+      broker_participations_count: String(participations.length),
+      broker_participations_summary: brokerParticipationsSummary,
+      broker_captador_name: captador ? (brokersById[captador.broker_id]?.name || captador.broker_id) : PLACEHOLDER,
+      broker_visitador_name: visitador ? (brokersById[visitador.broker_id]?.name || visitador.broker_id) : PLACEHOLDER,
+      broker_fechamento_name: fechamento ? (brokersById[fechamento.broker_id]?.name || fechamento.broker_id) : PLACEHOLDER,
+      due_diligence_status: dd?.status || PLACEHOLDER,
+      due_diligence_score_serasa: typeof dd?.score_serasa === 'number' ? String(dd.score_serasa) : PLACEHOLDER,
+      due_diligence_cnd_status: dd?.cnd_status || PLACEHOLDER,
+      due_diligence_legal_opinion: dd?.legal_opinion || PLACEHOLDER,
+      due_diligence_updated_at: dd?.updated_at ? formatISODateBR(dd.updated_at) : PLACEHOLDER,
+      checklist_total: String(checklist.length),
+      checklist_pending: String(checklistPending),
+      checklist_approved: String(checklistApproved),
+      checklist_rejected: String(checklistRejected),
+      checklist_pending_required: String(checklistPendingRequired),
 
       rent_monthly_amount: isRentalDeal ? formatCurrencyBRL(dealValue) : PLACEHOLDER,
       rent_monthly_amount_written: isRentalDeal ? currencyToWordsBRL(dealValue) : PLACEHOLDER,
@@ -1154,6 +1265,14 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       rent_first_charge_type_label: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
       rent_standard_due_date: isRentalDeal ? formatISODateBR(standardDueIso) : PLACEHOLDER,
 
+      contract_id: contract?.id || PLACEHOLDER,
+      contract_display_id: contract?.display_id || PLACEHOLDER,
+      contract_status: contract?.status || PLACEHOLDER,
+      contract_value: contract?.value !== undefined ? formatCurrencyBRL(contract.value) : PLACEHOLDER,
+      contract_commission_pct: contract?.commission_pct !== undefined ? String(contract.commission_pct) : PLACEHOLDER,
+      contract_adjust_index: contract?.index || PLACEHOLDER,
+      contract_auto_adjust: contract?.autoIndex !== undefined ? (contract.autoIndex ? 'Sim' : 'Não') : PLACEHOLDER,
+      contract_next_adjustment: contract?.nextAdjustment ? formatISODateBR(contract.nextAdjustment) : PLACEHOLDER,
       contract_start_date: formatISODateBR(contractStartIso),
       contract_end_date: contractEndIso ? formatISODateBR(contractEndIso) : PLACEHOLDER,
       contract_start_date_iso: contractStartIso,
