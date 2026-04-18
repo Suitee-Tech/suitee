@@ -2,7 +2,7 @@
 export interface ContractVariable {
  key: string;
  label: string;
- category: 'Pessoas' | 'Imóvel' | 'Negócio' | 'Data';
+ category: 'Pessoas' | 'Imóvel' | 'Negócio' | 'Negociação' | 'Financeiro' | 'Contrato' | 'Data';
  description?: string;
 }
 
@@ -13,6 +13,12 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'buyer_email', label: 'Email do Comprador', category: 'Pessoas' },
  { key: 'buyer_phone', label: 'Telefone do Comprador', category: 'Pessoas' },
  { key: 'buyer_address', label: 'Endereço do Comprador', category: 'Pessoas' },
+
+ { key: 'tenant_name', label: 'Nome do Inquilino', category: 'Pessoas' },
+ { key: 'tenant_document', label: 'CPF/CNPJ do Inquilino', category: 'Pessoas' },
+ { key: 'tenant_email', label: 'Email do Inquilino', category: 'Pessoas' },
+ { key: 'tenant_phone', label: 'Telefone do Inquilino', category: 'Pessoas' },
+ { key: 'tenant_address', label: 'Endereço do Inquilino', category: 'Pessoas' },
  
  // Pessoas - Vendedor
  { key: 'seller_name', label: 'Nome do Vendedor', category: 'Pessoas' },
@@ -21,7 +27,14 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'seller_phone', label: 'Telefone do Vendedor', category: 'Pessoas' },
  { key: 'seller_address', label: 'Endereço do Vendedor', category: 'Pessoas' },
 
+ { key: 'landlord_name', label: 'Nome do Proprietário (Locador)', category: 'Pessoas' },
+ { key: 'landlord_document', label: 'CPF/CNPJ do Proprietário (Locador)', category: 'Pessoas' },
+ { key: 'landlord_email', label: 'Email do Proprietário (Locador)', category: 'Pessoas' },
+ { key: 'landlord_phone', label: 'Telefone do Proprietário (Locador)', category: 'Pessoas' },
+ { key: 'landlord_address', label: 'Endereço do Proprietário (Locador)', category: 'Pessoas' },
+
  // Imóvel
+ { key: 'property_title', label: 'Título do Imóvel', category: 'Imóvel' },
  { key: 'property_address', label: 'Endereço Completo do Imóvel', category: 'Imóvel' },
  { key: 'property_street', label: 'Rua do Imóvel', category: 'Imóvel' },
  { key: 'property_number', label: 'Número do Imóvel', category: 'Imóvel' },
@@ -33,6 +46,12 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'property_registration', label: 'Matrícula do Imóvel', category: 'Imóvel' },
  { key: 'property_area', label: 'Área Total', category: 'Imóvel' },
  { key: 'property_rooms', label: 'Número de Quartos', category: 'Imóvel' },
+ { key: 'property_type', label: 'Tipo do Imóvel', category: 'Imóvel' },
+ { key: 'property_listing_type', label: 'Tipo de Anúncio (Venda/Locação)', category: 'Imóvel' },
+ { key: 'property_sale_price', label: 'Preço de Venda do Imóvel', category: 'Imóvel' },
+ { key: 'property_rent_price', label: 'Preço de Locação do Imóvel', category: 'Imóvel' },
+ { key: 'property_condominium_fee', label: 'Condomínio (Referência)', category: 'Imóvel' },
+ { key: 'property_property_tax', label: 'IPTU (Referência)', category: 'Imóvel' },
 
  // Negócio
  { key: 'deal_value', label: 'Valor da Negociação', category: 'Negócio' },
@@ -43,6 +62,36 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'commission_value', label: 'Valor da Comissão', category: 'Negócio' },
  { key: 'commission_pct', label: 'Porcentagem da Comissão', category: 'Negócio' },
  { key: 'payment_method', label: 'Forma de Pagamento', category: 'Negócio' },
+
+ // Negociação
+ { key: 'deal_id', label: 'ID da Negociação', category: 'Negociação' },
+ { key: 'deal_display_id', label: 'Código da Negociação', category: 'Negociação' },
+ { key: 'deal_type', label: 'Tipo da Negociação (SALE/RENT)', category: 'Negociação' },
+ { key: 'deal_type_label', label: 'Tipo do Negócio (Venda/Locação)', category: 'Negociação' },
+ { key: 'deal_status', label: 'Status da Negociação', category: 'Negociação' },
+ { key: 'proposal_value', label: 'Valor da Proposta', category: 'Negociação' },
+ { key: 'proposal_payment_method', label: 'Forma de Pagamento (Proposta)', category: 'Negociação' },
+ { key: 'proposal_installments', label: 'Parcelas (Proposta)', category: 'Negociação' },
+ { key: 'proposal_down_payment', label: 'Entrada (Proposta)', category: 'Negociação' },
+ { key: 'signers_count', label: 'Quantidade de Signatários', category: 'Negociação' },
+
+ // Financeiro
+ { key: 'financed_value', label: 'Valor Financiado', category: 'Financeiro' },
+ { key: 'financed_value_written', label: 'Valor Financiado por Extenso', category: 'Financeiro' },
+ { key: 'rent_monthly_amount', label: 'Aluguel Mensal', category: 'Financeiro' },
+ { key: 'rent_monthly_amount_written', label: 'Aluguel Mensal por Extenso', category: 'Financeiro' },
+ { key: 'rent_default_due_day', label: 'Vencimento Padrão (Dia)', category: 'Financeiro' },
+ { key: 'rent_first_charge_date', label: 'Data do Primeiro Aluguel', category: 'Financeiro' },
+ { key: 'rent_first_charge_type', label: 'Tipo do Primeiro Aluguel', category: 'Financeiro' },
+ { key: 'rent_first_charge_type_label', label: 'Tipo do Primeiro Aluguel (Texto)', category: 'Financeiro' },
+ { key: 'rent_standard_due_date', label: 'Próximo Vencimento Padrão (Data)', category: 'Financeiro' },
+
+ // Contrato
+ { key: 'contract_start_date', label: 'Data de Início do Contrato', category: 'Contrato' },
+ { key: 'contract_end_date', label: 'Data de Término do Contrato', category: 'Contrato' },
+ { key: 'contract_start_date_iso', label: 'Data Início (ISO)', category: 'Contrato' },
+ { key: 'contract_end_date_iso', label: 'Data Término (ISO)', category: 'Contrato' },
+ { key: 'contract_term_months', label: 'Prazo do Contrato (Meses)', category: 'Contrato' },
 
  // Datas
  { key: 'current_date', label: 'Data Atual (DD/MM/AAAA)', category: 'Data' },

@@ -59,6 +59,7 @@ import { unwrapApiData, toGatewayUrl, getAccessToken } from "../services/api";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { toast } from "sonner";
 import { fillDocxTemplate, base64ToFile } from "../utils/docx";
+import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { useRef } from "react";
@@ -911,6 +912,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [isFullScreen, setIsFullScreen] = useState(false);
 
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
+  const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
 
   const [contract, setContract] = useState<Contract | null>(null);
   const todayDate = new Date().toISOString().split('T')[0];
@@ -936,6 +938,15 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       leadService.getById(dealDetails.customer_id)
         .then(data => setBuyerLead(data))
         .catch(() => console.log("Could not fetch buyer lead details"));
+    }
+  }, [dealDetails]);
+
+  useEffect(() => {
+    if (!dealDetails) return;
+    if (dealDetails.owner_id) {
+      leadService.getById(dealDetails.owner_id)
+        .then(data => setSellerLead(data))
+        .catch(() => console.log("Could not fetch seller lead details"));
     }
   }, [dealDetails]);
 
@@ -986,6 +997,9 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const buildVariableData = (): Record<string, string> => {
     if (!dealDetails) return {};
 
+    const PLACEHOLDER = '______________________';
+    const isRentalDeal = dealDetails.type === 'RENT';
+
     let formattedAddress = 'N/A';
     if (property?.address) {
       const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
@@ -995,17 +1009,103 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     const buyerSigner = signers.find(s => s.role.toLowerCase() === 'comprador' || s.role.toLowerCase() === 'inquilino');
     const sellerSigner = signers.find(s => s.role.toLowerCase() === 'vendedor' || s.role.toLowerCase() === 'proprietario');
 
+    const buyerName = buyerSigner?.name || buyerLead?.name || PLACEHOLDER;
+    const buyerEmail = buyerSigner?.email || buyerLead?.email || PLACEHOLDER;
+    const buyerPhone = buyerLead?.phone || PLACEHOLDER;
+
+    const sellerName = sellerSigner?.name || sellerLead?.name || PLACEHOLDER;
+    const sellerEmail = sellerSigner?.email || sellerLead?.email || PLACEHOLDER;
+    const sellerPhone = sellerLead?.phone || PLACEHOLDER;
+
+    const proposal: Proposal | undefined = dealDetails.proposals?.[0];
+    const dealValue = dealDetails.value || 0;
+    const downPayment = proposal?.down_payment || 0;
+    const installments = proposal?.installments || 1;
+    const financedValue = Math.max(dealValue - downPayment, 0);
+    const installmentValue = installments > 0 ? financedValue / installments : 0;
+
+    const commissionPct = dealDetails.commission || 0;
+    const commissionValue = (dealValue * commissionPct) / 100;
+
+    const firstChargeTypeLabel =
+      firstChargeType === 'same_month_pro_rata'
+        ? 'Mesmo mês (pro rata)'
+        : 'Próximo mês (acumulado)';
+
+    const rentalEndBase = rentalEndDate || computedEndDate;
+    const contractStartIso = isRentalDeal
+      ? new Date(`${rentalStartDate}T00:00:00Z`).toISOString()
+      : new Date().toISOString();
+    const contractEndIso = isRentalDeal && rentalEndBase
+      ? new Date(`${rentalEndBase}T00:00:00Z`).toISOString()
+      : '';
+
+    const firstChargeIso = isRentalDeal
+      ? new Date(`${firstChargeDate}T00:00:00Z`).toISOString()
+      : '';
+
+    const computeNextDueDate = (baseDate: string, dueDay: number): string => {
+      const base = new Date(baseDate);
+      if (Number.isNaN(base.getTime())) return '';
+      const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1));
+      d.setUTCDate(dueDay);
+      if (d <= base) d.setUTCMonth(d.getUTCMonth() + 1);
+      return d.toISOString();
+    };
+
+    const standardDueIso = isRentalDeal && firstChargeIso ? computeNextDueDate(firstChargeIso, defaultDueDay) : '';
+
+    const propertyTypeLabel =
+      property?.property_type === 'apartment'
+        ? 'Apartamento'
+        : property?.property_type === 'house'
+          ? 'Casa'
+          : property?.property_type === 'commercial'
+            ? 'Comercial'
+            : property?.property_type === 'land'
+              ? 'Terreno'
+              : '';
+
+    const listingTypeLabel =
+      property?.listing_type === 'sale'
+        ? 'Venda'
+        : property?.listing_type === 'rent'
+          ? 'Locação'
+          : property?.listing_type === 'exchange'
+            ? 'Permuta'
+            : '';
+
+    const propertySalePrice = property?.pricing?.sale_price?.current_amount ?? null;
+    const propertyRentPrice = property?.pricing?.rent_price?.current_amount ?? null;
+    const propertyCondoFee = property?.pricing?.condominium_fee?.current_amount ?? null;
+    const propertyPropertyTax = property?.pricing?.property_tax?.current_amount ?? null;
+
     return {
-      buyer_name: buyerSigner?.name || buyerLead?.name || '______________________',
-      buyer_email: buyerSigner?.email || buyerLead?.email || '______________________',
-      buyer_document: '______________________',
-      buyer_phone: buyerLead?.phone || '______________________',
-      buyer_address: '______________________',
-      seller_name: sellerSigner?.name || '______________________',
-      seller_email: sellerSigner?.email || '______________________',
-      seller_document: '______________________',
-      seller_phone: '______________________',
-      seller_address: '______________________',
+      buyer_name: buyerName,
+      buyer_email: buyerEmail,
+      buyer_document: PLACEHOLDER,
+      buyer_phone: buyerPhone,
+      buyer_address: PLACEHOLDER,
+
+      tenant_name: isRentalDeal ? buyerName : PLACEHOLDER,
+      tenant_email: isRentalDeal ? buyerEmail : PLACEHOLDER,
+      tenant_document: PLACEHOLDER,
+      tenant_phone: isRentalDeal ? buyerPhone : PLACEHOLDER,
+      tenant_address: PLACEHOLDER,
+
+      seller_name: sellerName,
+      seller_email: sellerEmail,
+      seller_document: PLACEHOLDER,
+      seller_phone: sellerPhone,
+      seller_address: PLACEHOLDER,
+
+      landlord_name: isRentalDeal ? sellerName : PLACEHOLDER,
+      landlord_email: isRentalDeal ? sellerEmail : PLACEHOLDER,
+      landlord_document: PLACEHOLDER,
+      landlord_phone: isRentalDeal ? sellerPhone : PLACEHOLDER,
+      landlord_address: PLACEHOLDER,
+
+      property_title: property?.title || '',
       property_address: formattedAddress,
       property_street: property?.address?.street || '',
       property_number: property?.address?.number || '',
@@ -1014,20 +1114,55 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       property_city: property?.address?.city || '',
       property_state: property?.address?.state || '',
       property_zip: property?.address?.postal_code || '',
-      property_registration: '______________________',
+      property_registration: PLACEHOLDER,
       property_area: property?.areas?.total_area_m2?.toString() || '',
       property_rooms: property?.features?.bedrooms?.toString() || '',
-      deal_value: (dealDetails.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      deal_value_written: '______________________',
-      down_payment: (dealDetails.proposals?.[0]?.down_payment || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      installments: dealDetails.proposals?.[0]?.installments?.toString() || '1',
-      installment_value: '______________________',
-      commission_value: ((dealDetails.value || 0) * (dealDetails.commission || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-      commission_pct: dealDetails.commission?.toString() || '0',
-      payment_method: dealDetails.proposals?.[0]?.payment_method || 'À Vista',
+      property_type: propertyTypeLabel,
+      property_listing_type: listingTypeLabel,
+      property_sale_price: propertySalePrice !== null ? formatCurrencyBRL(propertySalePrice) : PLACEHOLDER,
+      property_rent_price: propertyRentPrice !== null ? formatCurrencyBRL(propertyRentPrice) : PLACEHOLDER,
+      property_condominium_fee: propertyCondoFee !== null ? formatCurrencyBRL(propertyCondoFee) : PLACEHOLDER,
+      property_property_tax: propertyPropertyTax !== null ? formatCurrencyBRL(propertyPropertyTax) : PLACEHOLDER,
+
+      deal_value: formatCurrencyBRL(dealValue),
+      deal_value_written: currencyToWordsBRL(dealValue),
+      down_payment: formatCurrencyBRL(downPayment),
+      installments: String(installments),
+      installment_value: formatCurrencyBRL(installmentValue),
+      financed_value: formatCurrencyBRL(financedValue),
+      financed_value_written: currencyToWordsBRL(financedValue),
+      commission_value: formatCurrencyBRL(commissionValue),
+      commission_pct: String(commissionPct),
+      payment_method: proposal?.payment_method || 'À Vista',
+
+      deal_id: dealDetails.id,
+      deal_display_id: dealDetails.display_id || '',
+      deal_type: dealDetails.type,
+      deal_type_label: dealDetails.type === 'SALE' ? 'Venda' : 'Locação',
+      deal_status: dealDetails.status,
+      proposal_value: formatCurrencyBRL(proposal?.value || dealValue),
+      proposal_payment_method: proposal?.payment_method || '',
+      proposal_installments: proposal?.installments ? String(proposal.installments) : '',
+      proposal_down_payment: formatCurrencyBRL(proposal?.down_payment || 0),
+      signers_count: String(signers.length),
+
+      rent_monthly_amount: isRentalDeal ? formatCurrencyBRL(dealValue) : PLACEHOLDER,
+      rent_monthly_amount_written: isRentalDeal ? currencyToWordsBRL(dealValue) : PLACEHOLDER,
+      rent_default_due_day: isRentalDeal ? String(defaultDueDay) : PLACEHOLDER,
+      rent_first_charge_date: isRentalDeal ? formatISODateBR(firstChargeIso) : PLACEHOLDER,
+      rent_first_charge_type: isRentalDeal ? firstChargeType : PLACEHOLDER,
+      rent_first_charge_type_label: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
+      rent_standard_due_date: isRentalDeal ? formatISODateBR(standardDueIso) : PLACEHOLDER,
+
+      contract_start_date: formatISODateBR(contractStartIso),
+      contract_end_date: contractEndIso ? formatISODateBR(contractEndIso) : PLACEHOLDER,
+      contract_start_date_iso: contractStartIso,
+      contract_end_date_iso: contractEndIso || PLACEHOLDER,
+      contract_term_months: isRentalDeal ? '30' : '',
+
       current_date: new Date().toLocaleDateString('pt-BR'),
       current_day: new Date().getDate().toString(),
-      current_month: new Date().toLocaleString('pt-BR', { month: 'long' }),
+      current_month: capitalizeFirst(new Date().toLocaleString('pt-BR', { month: 'long' })),
       current_year: new Date().getFullYear().toString(),
       city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString('pt-BR')}` : new Date().toLocaleDateString('pt-BR'),
     };
