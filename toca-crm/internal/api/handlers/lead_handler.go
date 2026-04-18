@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -210,7 +211,11 @@ func (h *LeadHandler) Update(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /leads [get]
 func (h *LeadHandler) List(c *gin.Context) {
+	scope := c.DefaultQuery("scope", "broker")
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	if scope == "tenant" && limit > 10 {
+		limit = 10
+	}
 
 	// Handle pagination: use offset if provided, otherwise calculate from page
 	var offset int64
@@ -227,6 +232,10 @@ func (h *LeadHandler) List(c *gin.Context) {
 	status := c.Query("status")
 	search := c.Query("search")
 	role := c.Query("role")
+	if scope == "tenant" && len(strings.TrimSpace(search)) < 2 {
+		response.ValidationError(c, "search required for tenant scope")
+		return
+	}
 
 	var isClient *bool
 	if isClientStr := c.Query("is_client"); isClientStr != "" {
@@ -256,7 +265,9 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	var brokerID string
 	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
-		brokerID = accountID
+		if scope != "tenant" {
+			brokerID = accountID
+		}
 	}
 
 	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient, brokerID)
