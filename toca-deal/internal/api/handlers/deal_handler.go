@@ -1992,6 +1992,10 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
+		if strings.Contains(err.Error(), "calendar service returned status: 409") {
+			response.Error(c, http.StatusConflict, "horário indisponível")
+			return
+		}
 		if strings.Contains(err.Error(), "INTERNAL_API_KEY") ||
 			strings.Contains(err.Error(), "CALENDAR_SERVICE_URL") ||
 			strings.Contains(err.Error(), "calendar service returned status") {
