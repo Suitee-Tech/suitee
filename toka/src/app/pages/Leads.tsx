@@ -549,6 +549,7 @@ function NewLeadPanel({
  const [dismissedDuplicateQueryKey, setDismissedDuplicateQueryKey] = useState("");
  const [brokerComboOpen, setBrokerComboOpen] = useState(false);
  const [propertyComboOpen, setPropertyComboOpen] = useState(false);
+ const [leadTypeComboOpen, setLeadTypeComboOpen] = useState(false);
  const hasPreSelected = useRef(false);
 
  const displayAgents = useMemo(() => {
@@ -939,16 +940,61 @@ function NewLeadPanel({
  ) : (
  <form onSubmit={handleSubmit(onSubmit as any)} className="flex flex-col flex-1 overflow-hidden">
  <div className="flex-1 overflow-y-auto p-6 space-y-4">
- {/* Lead type badge */}
- <div className="flex items-center gap-2 mb-2">
+ <div className="flex items-center justify-between gap-3 mb-2">
+ <div className="flex items-center gap-3 min-w-0">
+ <p className="text-sm font-semibold text-foreground whitespace-nowrap">Tipo do lead</p>
+ <Popover open={leadTypeComboOpen} onOpenChange={setLeadTypeComboOpen}>
+ <PopoverTrigger asChild>
+ <button
+ type="button"
+ className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card border border-border hover:bg-muted transition-colors min-w-0"
+ >
+ {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5 shrink-0" />; })()}
+ <span className="truncate">{leadTypeOptions.find(o => o.value === selectedLeadType)?.label}</span>
+ <ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground opacity-70 shrink-0" />
+ </button>
+ </PopoverTrigger>
+ <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+ <Command>
+ <CommandInput placeholder="Trocar tipo..." />
+ <CommandList>
+ <CommandEmpty>Nenhum tipo encontrado.</CommandEmpty>
+ <CommandGroup>
+ {leadTypeOptions.map((opt) => {
+ const OptIcon = opt.icon;
+ return (
+ <CommandItem
+ key={opt.value}
+ value={opt.label}
+ onSelect={() => {
+ setSelectedLeadType(opt.value);
+ setLeadTypeComboOpen(false);
+ }}
+ className="cursor-pointer"
+ >
+ <Check className={clsx("w-4 h-4 mr-2", selectedLeadType === opt.value ? "opacity-100" : "opacity-0")} />
+ <div className="flex items-center gap-2">
+ <OptIcon className="w-4 h-4 text-muted-foreground" />
+ <div className="flex flex-col">
+ <span className="text-sm font-semibold text-foreground">{opt.label}</span>
+ <span className="text-xs text-muted-foreground">{opt.description}</span>
+ </div>
+ </div>
+ </CommandItem>
+ );
+ })}
+ </CommandGroup>
+ </CommandList>
+ </Command>
+ </PopoverContent>
+ </Popover>
+ </div>
  <button
  type="button"
  onClick={() => setSelectedLeadType(null)}
- className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-primary-100 text-primary-700 hover:bg-primary-200 transition-colors"
+ className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
  >
- {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5" />; })()}
- {leadTypeOptions.find(o => o.value === selectedLeadType)?.label}
- <X className="w-3 h-3 ml-1" />
+ Voltar
  </button>
  </div>
 
