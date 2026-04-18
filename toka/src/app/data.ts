@@ -167,6 +167,7 @@ export interface DocumentChecklistItem {
  id: string;
  name: string;
  category: ChecklistItemCategory;
+ partyId?: string;
  status: ChecklistItemStatus;
  required: boolean;
  description?: string;

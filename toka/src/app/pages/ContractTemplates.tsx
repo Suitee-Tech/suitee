@@ -123,8 +123,9 @@ const createVariableHighlightPlugin = (): PluginType => {
  const end = found[0].to;
  const text = view.state.doc.textBetween(start, end);
  
- if (/^\{\{[a-zA-Z0-9_]+\}\}$/.test(text.trim())) {
- const key = text.trim().replace(/[{}]/g, "");
+ if (/^\{\{[#\/^]?[a-zA-Z0-9_.]+\}\}$/.test(text.trim())) {
+ const rawKey = text.trim().replace(/[{}]/g, "");
+ const key = rawKey.replace(/^[#\/^]\s*/, "");
  
  try {
  // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -146,7 +147,7 @@ const createVariableHighlightPlugin = (): PluginType => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function decorateVariables(doc: any, Decoration: any, DecorationSet: any) {
  const decorations: DecorationType[] = [];
- const regex = /\{\{([a-zA-Z0-9_]+)\}\}/g;
+ const regex = /\{\{([#\/^]?[a-zA-Z0-9_.]+)\}\}/g;
 
  // eslint-disable-next-line @typescript-eslint/no-explicit-any
  doc.descendants((node: any, pos: number) => {

@@ -25,6 +25,15 @@ func (m *mockDealRepo) Delete(ctx context.Context, tenantID, id string) error { 
 func (m *mockDealRepo) List(ctx context.Context, tenantID string, skip, limit int64) ([]*deal.Deal, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockDealRepo) FindByPartyAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (m *mockDealRepo) FindByPartyEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (m *mockDealRepo) FindByPartyLeadID(ctx context.Context, leadID string) ([]*deal.Deal, error) {
+	return nil, nil
+}
 
 type mockContractRepo struct {
 	c *contract.Contract

@@ -148,6 +148,13 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 		deals.POST("/:id/checklist/:itemId/solicit", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SolicitChecklistItem)
 		deals.GET("/:id/checklist/:itemId/download", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.DownloadChecklistItem)
 
+		deals.GET("/:id/parties", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.ListDealParties)
+		deals.POST("/:id/parties", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddParty)
+		deals.PATCH("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyRole)
+		deals.PATCH("/:id/parties/:partyId/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligence)
+		deals.DELETE("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveParty)
+		deals.POST("/:id/parties/:partyId/set-primary", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetPrimaryParty)
+
 		// Contracts within Deals context
 		deals.GET("/:id/contracts", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.ListByDeal)
 	}
