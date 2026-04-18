@@ -2,6 +2,7 @@ package deal
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-playground/validator/v10"
@@ -45,6 +46,43 @@ type BrokerParticipation struct {
 	Percentage float64                 `json:"percentage,omitempty" bson:"percentage,omitempty"` // commission split %
 }
 
+type PartyKind string
+
+const (
+	PartyKindPerson  PartyKind = "person"
+	PartyKindCompany PartyKind = "company"
+)
+
+type PartyRole string
+
+const (
+	PartyRoleTenant    PartyRole = "tenant"
+	PartyRoleBuyer     PartyRole = "buyer"
+	PartyRoleOwner     PartyRole = "owner"
+	PartyRoleGuarantor PartyRole = "guarantor"
+	PartyRoleWitness   PartyRole = "witness"
+)
+
+type Party struct {
+	ID           string        `json:"id" bson:"_id"`
+	LeadID       string        `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
+	AccountID    string        `json:"account_id,omitempty" bson:"account_id,omitempty"`
+	Name         string        `json:"name" bson:"name"`
+	Email        string        `json:"email" bson:"email"`
+	Phone        string        `json:"phone,omitempty" bson:"phone,omitempty"`
+	Document     string        `json:"document,omitempty" bson:"document,omitempty"`
+	Kind         PartyKind     `json:"kind,omitempty" bson:"kind,omitempty"`
+	Role         PartyRole     `json:"role" bson:"role"`
+	SharePct     float64       `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
+	IsPrimary    bool          `json:"is_primary" bson:"is_primary"`
+	SignStatus   SignerStatus  `json:"sign_status,omitempty" bson:"sign_status,omitempty"`
+	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
+	SignatureURL string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
+	DueDiligence *DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
+	CreatedAt    time.Time     `json:"created_at" bson:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at" bson:"updated_at"`
+}
+
 type Deal struct {
 	ID        string `json:"id" bson:"_id"`
 	DisplayID string `json:"display_id,omitempty" bson:"display_id,omitempty"`
@@ -73,6 +111,7 @@ type Deal struct {
 	History      []History       `json:"history,omitempty" bson:"history,omitempty"`
 	Proposals    []Proposal      `json:"proposals,omitempty" bson:"proposals,omitempty"`
 	DueDiligence *DueDiligence   `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
+	Parties      []Party         `json:"parties,omitempty" bson:"parties,omitempty"`
 	Signers      []Signer        `json:"signers,omitempty" bson:"signers,omitempty"`
 	Checklist    []ChecklistItem `json:"checklist,omitempty" bson:"checklist,omitempty"`
 	Favorites    []Favorite      `json:"favorites,omitempty" bson:"favorites,omitempty"`
@@ -115,6 +154,12 @@ const (
 	ProposalStatusCounter  ProposalStatus = "COUNTER_OFFER"
 )
 
+type ProposalAcceptance struct {
+	PartyID    string    `json:"party_id" bson:"party_id"`
+	Role       PartyRole `json:"role" bson:"role"`
+	AcceptedAt time.Time `json:"accepted_at" bson:"accepted_at"`
+}
+
 type Proposal struct {
 	ID            string         `json:"id" bson:"_id"`
 	Value         float64        `json:"value" bson:"value"`
@@ -126,6 +171,7 @@ type Proposal struct {
 	CreatedAt     time.Time      `json:"created_at" bson:"created_at"`
 	CreatedBy     string         `json:"created_by" bson:"created_by"`
 	Notes         string         `json:"notes,omitempty" bson:"notes,omitempty"`
+	AcceptedBy    []ProposalAcceptance `json:"accepted_by,omitempty" bson:"accepted_by,omitempty"`
 }
 
 type DueDiligence struct {
@@ -225,7 +271,190 @@ func (d *Deal) RemoveSigner(signerID string) {
 		}
 	}
 	d.Signers = updated
+	_ = d.removePartyByID(signerID, false)
 	d.UpdatedAt = time.Now()
+}
+
+func (d *Deal) AddParty(p Party) error {
+	if err := d.validatePartyRole(p.Role); err != nil {
+		return err
+	}
+	now := time.Now()
+	if p.ID == "" {
+		p.ID = uuid.New().String()
+	}
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = now
+	}
+	p.UpdatedAt = now
+	if p.SignStatus == "" {
+		p.SignStatus = SignerStatusPending
+	}
+	if idx := d.findPartyIndexByID(p.ID); idx != -1 {
+		p.CreatedAt = d.Parties[idx].CreatedAt
+		d.Parties[idx] = p
+		d.ensureSinglePrimaryForRole(p.Role, p.ID, p.IsPrimary)
+		d.UpdatedAt = now
+		return nil
+	}
+	d.Parties = append(d.Parties, p)
+	d.ensureSinglePrimaryForRole(p.Role, p.ID, p.IsPrimary)
+	d.UpdatedAt = now
+	return nil
+}
+
+func (d *Deal) RemoveParty(partyID string) error {
+	return d.removePartyByID(partyID, true)
+}
+
+func (d *Deal) SetPrimaryParty(partyID string) error {
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return fmt.Errorf("party not found")
+	}
+	role := d.Parties[idx].Role
+	now := time.Now()
+	for i := range d.Parties {
+		if d.Parties[i].Role != role {
+			continue
+		}
+		d.Parties[i].IsPrimary = d.Parties[i].ID == partyID
+		d.Parties[i].UpdatedAt = now
+	}
+	d.UpdatedAt = now
+	return nil
+}
+
+func (d *Deal) UpdatePartyRole(partyID string, role PartyRole) error {
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return fmt.Errorf("party not found")
+	}
+	if err := d.validatePartyRole(role); err != nil {
+		return err
+	}
+
+	oldRole := d.Parties[idx].Role
+	wasPrimary := d.Parties[idx].IsPrimary
+	now := time.Now()
+
+	d.Parties[idx].Role = role
+	d.Parties[idx].UpdatedAt = now
+
+	d.ensureSinglePrimaryForRole(role, partyID, wasPrimary)
+	if wasPrimary && d.PrimaryByRole(oldRole) == nil {
+		for i := range d.Parties {
+			if d.Parties[i].Role == oldRole {
+				d.Parties[i].IsPrimary = true
+				d.Parties[i].UpdatedAt = now
+				break
+			}
+		}
+	}
+
+	d.UpdatedAt = now
+	return nil
+}
+
+func (d *Deal) PartiesByRole(role PartyRole) []Party {
+	out := make([]Party, 0)
+	for _, p := range d.Parties {
+		if p.Role == role {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (d *Deal) PrimaryByRole(role PartyRole) *Party {
+	for i := range d.Parties {
+		if d.Parties[i].Role == role && d.Parties[i].IsPrimary {
+			return &d.Parties[i]
+		}
+	}
+	return nil
+}
+
+func (d *Deal) EnsurePartiesFromLegacy() {
+	if len(d.Parties) > 0 {
+		d.SyncLegacyIDsFromParties()
+		return
+	}
+
+	now := time.Now()
+
+	if d.OwnerID != "" {
+		_ = d.AddParty(Party{
+			ID:        uuid.New().String(),
+			LeadID:    d.OwnerID,
+			Role:      PartyRoleOwner,
+			IsPrimary: true,
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+	}
+
+	customerRole := PartyRoleTenant
+	if d.Type == TypeSale {
+		customerRole = PartyRoleBuyer
+	}
+	customerLeadID := d.LeadID
+	if customerLeadID == "" {
+		customerLeadID = d.CustomerID
+	}
+	if d.CustomerID != "" || customerLeadID != "" {
+		_ = d.AddParty(Party{
+			ID:        uuid.New().String(),
+			LeadID:    customerLeadID,
+			Role:      customerRole,
+			IsPrimary: true,
+			DueDiligence: d.DueDiligence,
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+	}
+
+	for _, s := range d.Signers {
+		pr, ok := partyRoleFromSignatoryRole(s.Role)
+		if !ok {
+			continue
+		}
+		p := Party{
+			ID:           s.ID,
+			AccountID:    s.AccountID,
+			Name:         s.Name,
+			Email:        s.Email,
+			Role:         pr,
+			IsPrimary:    false,
+			SignStatus:   s.Status,
+			SignedAt:     s.SignedAt,
+			SignatureURL: s.SignatureURL,
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		}
+		_ = d.AddParty(p)
+	}
+
+	d.SyncLegacyIDsFromParties()
+}
+
+func (d *Deal) SyncLegacyIDsFromParties() {
+	if len(d.Parties) == 0 {
+		return
+	}
+
+	if p := d.PrimaryByRole(PartyRoleOwner); p != nil && p.LeadID != "" {
+		d.OwnerID = p.LeadID
+	}
+
+	customerRole := PartyRoleTenant
+	if d.Type == TypeSale {
+		customerRole = PartyRoleBuyer
+	}
+	if p := d.PrimaryByRole(customerRole); p != nil && p.LeadID != "" {
+		d.CustomerID = p.LeadID
+		d.LeadID = p.LeadID
+	}
 }
 
 // AddBrokerParticipation adds a broker with a specific role to the deal (idempotent by broker+role).
@@ -313,40 +542,162 @@ func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status st
 	}
 }
 
-func (d *Deal) AddSigner(name, email string, role SignatoryRole) error {
-	// Validate role based on deal type
-	switch d.Type {
-	case TypeSale:
-		if role != SignatoryRoleComprador && role != SignatoryRoleVendedor && role != SignatoryRoleAvalista && role != SignatoryRoleTestemunha && role != SignatoryRoleProprietario {
-			return fmt.Errorf("invalid signatory role '%s' for sale deal", role)
+func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, legalOpinion, status string) (string, string, error) {
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return "", "", fmt.Errorf("party not found")
+	}
+
+	if d.Parties[idx].DueDiligence == nil {
+		d.Parties[idx].DueDiligence = &DueDiligence{}
+	}
+	oldStatus := d.Parties[idx].DueDiligence.Status
+
+	d.Parties[idx].DueDiligence.UpdatedAt = time.Now()
+	if score != nil {
+		d.Parties[idx].DueDiligence.ScoreSerasa = score
+	}
+	if cndStatus != "" {
+		d.Parties[idx].DueDiligence.CNDStatus = cndStatus
+	}
+	if legalOpinion != "" {
+		d.Parties[idx].DueDiligence.LegalOpinion = legalOpinion
+	}
+	if status != "" {
+		d.Parties[idx].DueDiligence.Status = status
+	}
+	d.Parties[idx].UpdatedAt = time.Now()
+	return oldStatus, d.Parties[idx].DueDiligence.Status, nil
+}
+
+func (d *Deal) AggregatedDueDiligence() *DueDiligence {
+	if len(d.Parties) == 0 {
+		return nil
+	}
+	any := false
+	derivedStatus := "PENDING"
+	hasPending := false
+
+	for i := range d.Parties {
+		dd := d.Parties[i].DueDiligence
+		if dd == nil {
+			continue
 		}
-	case TypeRent:
-		if role != SignatoryRoleInquilino && role != SignatoryRoleProprietario && role != SignatoryRoleFiador && role != SignatoryRoleTestemunha && role != SignatoryRoleLocador && role != SignatoryRoleLocatario {
-			return fmt.Errorf("invalid signatory role '%s' for rental deal", role)
+		any = true
+		st := strings.ToUpper(strings.TrimSpace(dd.Status))
+		if st == "" || st == "PENDING" {
+			hasPending = true
+			continue
+		}
+		if st == "REJECTED" {
+			derivedStatus = "REJECTED"
+			break
 		}
 	}
 
+	if !any {
+		return nil
+	}
+	if derivedStatus != "REJECTED" {
+		if hasPending {
+			derivedStatus = "PENDING"
+		} else {
+			derivedStatus = "APPROVED"
+		}
+	}
+
+	return &DueDiligence{
+		Status:    derivedStatus,
+		UpdatedAt: time.Now(),
+	}
+}
+
+func (d *Deal) AddSigner(name, email string, role SignatoryRole) error {
+	pr, ok := partyRoleFromSignatoryRole(role)
+	if !ok {
+		return fmt.Errorf("invalid signatory role '%s'", role)
+	}
+	if err := d.validatePartyRole(pr); err != nil {
+		return err
+	}
+
+	now := time.Now()
+	partyID := ""
+	if idx := d.findPartyIndexByRoleAndEmail(pr, email); idx != -1 {
+		partyID = d.Parties[idx].ID
+		if name != "" {
+			d.Parties[idx].Name = name
+		}
+		if email != "" {
+			d.Parties[idx].Email = email
+		}
+		if d.Parties[idx].SignStatus == "" {
+			d.Parties[idx].SignStatus = SignerStatusPending
+		}
+		d.Parties[idx].UpdatedAt = now
+	} else {
+		partyID = uuid.New().String()
+		_ = d.AddParty(Party{
+			ID:         partyID,
+			Name:       name,
+			Email:      email,
+			Role:       pr,
+			SignStatus: SignerStatusPending,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		})
+	}
+
 	s := Signer{
-		ID:     uuid.New().String(),
+		ID:     partyID,
 		Name:   name,
 		Email:  email,
 		Role:   role,
 		Status: SignerStatusPending,
 	}
 	d.Signers = append(d.Signers, s)
+	d.UpdatedAt = now
 	return nil
 }
 
 func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatureURL string) {
+	var role SignatoryRole
+	var signerEmail string
 	for i, s := range d.Signers {
 		if s.ID == signerID {
+			role = s.Role
+			signerEmail = s.Email
 			d.Signers[i].Status = status
 			if status == SignerStatusSigned {
 				now := time.Now()
 				d.Signers[i].SignedAt = &now
 				d.Signers[i].SignatureURL = signatureURL
 			}
-			return
+			break
+		}
+	}
+	if idx := d.findPartyIndexByID(signerID); idx != -1 {
+		d.Parties[idx].SignStatus = status
+		d.Parties[idx].SignatureURL = signatureURL
+		if status == SignerStatusSigned {
+			now := time.Now()
+			d.Parties[idx].SignedAt = &now
+		}
+		d.Parties[idx].UpdatedAt = time.Now()
+		d.UpdatedAt = time.Now()
+		return
+	}
+	pr, ok := partyRoleFromSignatoryRole(role)
+	if ok {
+		if idx := d.findPartyIndexByRoleAndEmail(pr, signerEmail); idx != -1 {
+			d.Parties[idx].SignStatus = status
+			d.Parties[idx].SignatureURL = signatureURL
+			if status == SignerStatusSigned {
+				now := time.Now()
+				d.Parties[idx].SignedAt = &now
+			}
+			d.Parties[idx].UpdatedAt = time.Now()
+			d.UpdatedAt = time.Now()
 		}
 	}
 }
@@ -376,6 +727,7 @@ type ChecklistItem struct {
 	ID              string                `json:"id" bson:"_id"`
 	Name            string                `json:"name" bson:"name"`
 	Category        ChecklistItemCategory `json:"category" bson:"category"`
+	PartyID         string                `json:"party_id,omitempty" bson:"party_id,omitempty"`
 	Status          ChecklistItemStatus   `json:"status" bson:"status"`
 	Required        bool                  `json:"required" bson:"required"`
 	Description     string                `json:"description,omitempty" bson:"description,omitempty"`
@@ -455,13 +807,127 @@ func (d *Deal) UpdateChecklistItemStatus(itemID string, status ChecklistItemStat
 
 // SolicitChecklistItem marks an item as solicited (requested from client).
 func (d *Deal) SolicitChecklistItem(itemID string) {
+	d.SolicitChecklistItemScoped(itemID, "")
+}
+
+func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string) {
 	now := time.Now()
 	for i, item := range d.Checklist {
 		if item.ID == itemID {
+			if partyID != "" {
+				d.Checklist[i].PartyID = partyID
+			}
 			d.Checklist[i].Solicited = true
 			d.Checklist[i].SolicitedAt = &now
 			d.UpdatedAt = now
 			return
 		}
 	}
+}
+
+func (d *Deal) validatePartyRole(role PartyRole) error {
+	switch d.Type {
+	case TypeSale:
+		if role != PartyRoleBuyer && role != PartyRoleOwner && role != PartyRoleGuarantor && role != PartyRoleWitness {
+			return fmt.Errorf("invalid party role '%s' for sale deal", role)
+		}
+	case TypeRent:
+		if role != PartyRoleTenant && role != PartyRoleOwner && role != PartyRoleGuarantor && role != PartyRoleWitness {
+			return fmt.Errorf("invalid party role '%s' for rental deal", role)
+		}
+	}
+	return nil
+}
+
+func partyRoleFromSignatoryRole(role SignatoryRole) (PartyRole, bool) {
+	switch role {
+	case SignatoryRoleInquilino, SignatoryRoleLocatario:
+		return PartyRoleTenant, true
+	case SignatoryRoleComprador:
+		return PartyRoleBuyer, true
+	case SignatoryRoleProprietario, SignatoryRoleLocador, SignatoryRoleVendedor:
+		return PartyRoleOwner, true
+	case SignatoryRoleFiador, SignatoryRoleAvalista:
+		return PartyRoleGuarantor, true
+	case SignatoryRoleTestemunha:
+		return PartyRoleWitness, true
+	default:
+		return "", false
+	}
+}
+
+func (d *Deal) findPartyIndexByID(partyID string) int {
+	for i := range d.Parties {
+		if d.Parties[i].ID == partyID {
+			return i
+		}
+	}
+	return -1
+}
+
+func (d *Deal) findPartyIndexByRoleAndEmail(role PartyRole, email string) int {
+	for i := range d.Parties {
+		if d.Parties[i].Role == role && d.Parties[i].Email != "" && d.Parties[i].Email == email {
+			return i
+		}
+	}
+	return -1
+}
+
+func (d *Deal) ensureSinglePrimaryForRole(role PartyRole, primaryID string, wantsPrimary bool) {
+	if !wantsPrimary {
+		if d.PrimaryByRole(role) != nil {
+			return
+		}
+		for i := range d.Parties {
+			if d.Parties[i].Role == role {
+				d.Parties[i].IsPrimary = d.Parties[i].ID == primaryID
+				break
+			}
+		}
+		return
+	}
+	for i := range d.Parties {
+		if d.Parties[i].Role != role {
+			continue
+		}
+		d.Parties[i].IsPrimary = d.Parties[i].ID == primaryID
+	}
+}
+
+func (d *Deal) removePartyByID(partyID string, enforcePrimary bool) error {
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return nil
+	}
+	role := d.Parties[idx].Role
+	isPrimary := d.Parties[idx].IsPrimary
+
+	if enforcePrimary && isPrimary {
+		others := 0
+		for i := range d.Parties {
+			if i == idx {
+				continue
+			}
+			if d.Parties[i].Role == role {
+				others++
+			}
+		}
+		if others == 0 {
+			return fmt.Errorf("cannot remove the only primary party for role '%s'", role)
+		}
+	}
+
+	d.Parties = append(d.Parties[:idx], d.Parties[idx+1:]...)
+
+	if enforcePrimary && isPrimary && d.PrimaryByRole(role) == nil {
+		for i := range d.Parties {
+			if d.Parties[i].Role == role {
+				d.Parties[i].IsPrimary = true
+				break
+			}
+		}
+	}
+	d.UpdatedAt = time.Now()
+	return nil
 }

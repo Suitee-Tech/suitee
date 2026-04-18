@@ -9,7 +9,7 @@ import { brokerService, BrokerDTO } from "../services/broker.service";
 import settingsService from "../services/settings.service";
 import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
-import { dealService, CreateDealDTO, DealStatus, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO } from "../services/deal.service";
+import { dealService, DealDTO, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO, PartyDTO, CreatePartyDTO, PartyRole } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -146,17 +146,22 @@ interface CRMContextType {
 
  // Esteira Digital
  deals: EsteiraDeal[];
- addDeal: (deal: Omit<EsteiraDeal, 'id' | 'date'>) => void;
- updateDeal: (id: string, updates: Partial<EsteiraDeal>) => void;
- deleteDeal: (id: string) => void;
- moveDeal: (id: string, toStage: DealStage) => void;
+ addDeal: (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => Promise<void>;
+ updateDeal: (id: string, updates: Partial<EsteiraDeal>) => Promise<void>;
+ deleteDeal: (id: string) => Promise<void>;
+ moveDeal: (id: string, toStage: DealStage) => Promise<void>;
 
  // Deal Details
  addProposal: (dealId: string, proposal: AddProposalDTO) => Promise<void>;
  updateDueDiligence: (dealId: string, data: UpdateDueDiligenceDTO) => Promise<void>;
+ updatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<void>;
  addSigner: (dealId: string, signer: AddSignerDTO) => Promise<void>;
  updateSignerStatus: (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => Promise<void>;
  inviteSigner: (dealId: string, signerId: string) => Promise<void>;
+ addPartyToDeal: (dealId: string, party: CreatePartyDTO) => Promise<void>;
+ removePartyFromDeal: (dealId: string, partyId: string) => Promise<void>;
+ setPartyPrimary: (dealId: string, partyId: string) => Promise<void>;
+ updatePartyRole: (dealId: string, partyId: string, role: PartyRole) => Promise<void>;
 
  // Manutenções & Vistorias
  tickets: MaintenanceTicket[];
@@ -217,10 +222,10 @@ interface CRMContextType {
  // Document Checklists (per deal, backed by API)
  dealChecklists: Record<string, DocumentChecklistItem[]>;
  initDealChecklist: (dealId: string, templateId: ChecklistTemplateId) => void;
- addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => void;
+ addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string; partyId?: string }) => void;
  removeChecklistItem: (dealId: string, itemId: string) => void;
  updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
- solicitChecklistItem: (dealId: string, itemId: string) => void;
+ solicitChecklistItem: (dealId: string, itemId: string, partyId?: string) => void;
  solicitAllPending: (dealId: string) => void;
  updateChecklistFromDeal: (dealId: string, dealData: any) => void;
 }
@@ -254,15 +259,19 @@ const defaultContextValue: CRMContextType = {
  updateLeadStatus: noop,
  inviteClient: async () => { },
  deals: [],
- addDeal: noop,
- updateDeal: noop,
- deleteDeal: noop,
- moveDeal: noop,
- addProposal: async () => { },
+ addDeal: async () => { },
+ updateDeal: async () => { },
+ deleteDeal: async () => { },
+ moveDeal: async () => { },
  updateDueDiligence: async () => { },
+ updatePartyDueDiligence: async () => { },
  addSigner: async () => { },
  updateSignerStatus: async () => { },
  inviteSigner: async () => { },
+ addPartyToDeal: async () => { },
+ removePartyFromDeal: async () => { },
+ setPartyPrimary: async () => { },
+ updatePartyRole: async () => { },
  tickets: [],
  isTicketsLoading: false,
  ticketsError: null,
@@ -609,6 +618,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  id: dto.id,
  name: dto.name,
  category: dto.category as DocumentChecklistItem['category'],
+ partyId: dto.party_id,
  status: dto.status.toLowerCase() as ChecklistItemStatus,
  required: dto.required,
  description: dto.description,
@@ -660,11 +670,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string }) => {
+ const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string; partyId?: string }) => {
  try {
  const response = await dealService.addChecklistItem(dealId, {
  name: item.name,
  category: item.category,
+ party_id: item.partyId,
  required: item.required,
  description: item.description,
  });
@@ -678,6 +689,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  id: `chk-${dealId}-${Date.now()}`,
  name: item.name,
  category: item.category,
+ partyId: item.partyId,
  status: 'pending',
  required: item.required,
  description: item.description,
@@ -730,9 +742,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const solicitChecklistItem = async (dealId: string, itemId: string) => {
+ const solicitChecklistItem = async (dealId: string, itemId: string, partyId?: string) => {
  try {
- const response = await dealService.solicitChecklistItem(dealId, itemId);
+ const response = await dealService.solicitChecklistItem(dealId, itemId, partyId);
  const deal = unwrapApiData<any>(response);
  updateChecklistFromDeal(dealId, deal);
  toast.success("Solicitação enviada ao cliente via Portal.");
@@ -741,7 +753,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  setDealChecklists(prev => ({
  ...prev,
  [dealId]: (prev[dealId] || []).map(i =>
- i.id === itemId ? { ...i, solicited: true, solicitedAt: new Date().toISOString() } : i
+ i.id === itemId ? { ...i, partyId: partyId ?? i.partyId, solicited: true, solicitedAt: new Date().toISOString() } : i
  ),
  }));
  toast.success("Solicitação registrada localmente.");
@@ -754,7 +766,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  let successCount = 0;
  for (const item of pendingItems) {
  try {
- await dealService.solicitChecklistItem(dealId, item.id);
+    await dealService.solicitChecklistItem(dealId, item.id, item.partyId);
  successCount++;
  } catch {
  // continue with next
@@ -1945,7 +1957,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const addDeal = async (deal: Omit<EsteiraDeal, 'id' | 'date'>) => {
+ const addDeal = async (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => {
  // Find IDs (try by ID first, then by Name/Title for backward compatibility)
  const property = properties.find(p => p.id === deal.property || p.title === deal.property);
  const client = leads.find(l => l.id === deal.client || l.name === deal.client);
@@ -1968,6 +1980,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       customer_account_id: client.accountId,
       customer_role: client.role === 'buyer' ? 'comprador' : (client.role === 'tenant' ? 'locatario' : undefined)
     };
+
+    if (deal.parties && deal.parties.length > 0) {
+      dto.parties = deal.parties;
+    }
 
  await dealService.create(dto);
  fetchDeals();
@@ -2033,6 +2049,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
+ const updatePartyDueDiligence = async (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => {
+  try {
+   await dealService.updatePartyDueDiligence(dealId, partyId, data);
+   toast.success("Due Diligence atualizada!");
+  } catch (error) {
+   console.error("Erro ao atualizar Due Diligence:", error);
+   toast.error("Erro ao atualizar Due Diligence.");
+  }
+ };
+
  const addSigner = async (dealId: string, signer: AddSignerDTO) => {
  try {
  await dealService.addSigner(dealId, signer);
@@ -2066,6 +2092,63 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   "Erro ao enviar convite.";
  toast.error(message);
  }
+ };
+
+ const addPartyToDeal = async (dealId: string, party: CreatePartyDTO) => {
+  try {
+   await dealService.addParty(dealId, party);
+   toast.success("Parte adicionada!");
+  } catch (error) {
+   console.error("Erro ao adicionar parte:", error);
+   toast.error("Erro ao adicionar parte.");
+  }
+ };
+
+ const removePartyFromDeal = async (dealId: string, partyId: string) => {
+  try {
+   await dealService.removeParty(dealId, partyId);
+   toast.success("Parte removida!");
+  } catch (error: any) {
+   console.error("Erro ao remover parte:", error);
+   const raw =
+    error.response?.data?.message ||
+    error.response?.data?.error ||
+    error.message ||
+    "Erro ao remover parte.";
+   if (typeof raw === "string" && raw.includes("cannot remove the only primary party for role")) {
+    const role = raw.split("'")[1] || "";
+    const roleLabel =
+     role === "tenant" ? "Inquilino" :
+     role === "buyer" ? "Comprador" :
+     role === "owner" ? "Proprietário" :
+     role === "guarantor" ? "Fiador/Avalista" :
+     role === "witness" ? "Testemunha" :
+     role || "parte";
+    toast.error(`Não é possível remover o único primário de ${roleLabel}. Defina outra parte como primária antes de remover.`);
+    return;
+   }
+   toast.error(raw);
+  }
+ };
+
+ const setPartyPrimary = async (dealId: string, partyId: string) => {
+  try {
+   await dealService.setPartyPrimary(dealId, partyId);
+   toast.success("Parte primária atualizada!");
+  } catch (error) {
+   console.error("Erro ao atualizar parte primária:", error);
+   toast.error("Erro ao atualizar parte primária.");
+  }
+ };
+
+ const updatePartyRole = async (dealId: string, partyId: string, role: PartyRole) => {
+  try {
+   await dealService.updatePartyRole(dealId, partyId, { role });
+   toast.success("Role atualizada!");
+  } catch (error) {
+   console.error("Erro ao atualizar role:", error);
+   toast.error("Erro ao atualizar role.");
+  }
  };
 
  const addTicket = async (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => {
@@ -2617,7 +2700,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  activeRouletteAgents, setActiveRouletteAgents,
  addLead, updateLead, updateLeadStatus, inviteClient,
  deals, addDeal, updateDeal, deleteDeal, moveDeal,
- addProposal, updateDueDiligence, addSigner, updateSignerStatus, inviteSigner,
+ addProposal, updateDueDiligence, updatePartyDueDiligence, addSigner, updateSignerStatus, inviteSigner,
+ addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole,
  tickets, isTicketsLoading, ticketsError, reloadTickets: fetchTickets, addTicket, updateTicket,
  documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
  auditLog, getAuditLog,

@@ -47,6 +47,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	// Em RabbitMQ, usamos fila nomeada para ser durável e permitir múltiplas instâncias.
 	if eventBus != nil {
 		_ = eventBus.SubscribeWithQueue("toca-crm.lead.created.assign", "lead.created", rouletteService.HandleLeadCreatedAssign)
+		_ = eventBus.SubscribeWithQueue("toca-crm.deal.contract.signed.convert", "deal.contract.signed", leadService.HandleDealContractSignedConvert)
 	}
 
 	// Worker de SLA (redirecionamentos automáticos)

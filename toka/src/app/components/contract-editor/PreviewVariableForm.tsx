@@ -6,8 +6,8 @@ const PLACEHOLDER = "______________________";
 
 interface PreviewVariableFormProps {
  templateVariables: string[];
- autoFilledData: Record<string, string>;
- onConfirm: (finalData: Record<string, string>) => void;
+ autoFilledData: Record<string, any>;
+ onConfirm: (finalData: Record<string, any>) => void;
  onCancel: () => void;
 }
 
@@ -20,7 +20,7 @@ export function PreviewVariableForm({
  const [formData, setFormData] = useState<Record<string, string>>(() => {
  const initial: Record<string, string> = {};
  for (const key of templateVariables) {
- initial[key] = autoFilledData[key] || "";
+ initial[key] = typeof autoFilledData[key] === "string" ? autoFilledData[key] : "";
  }
  return initial;
  });
@@ -34,7 +34,7 @@ export function PreviewVariableForm({
  const systemVar = getVariableByKey(key);
  const category = systemVar?.category || "Outros";
  const value = autoFilledData[key];
- const isFilled = !!value && value !== PLACEHOLDER;
+  const isFilled = Array.isArray(value) ? value.length > 0 : (value && value !== PLACEHOLDER);
 
  if (isFilled) filled++;
  else missing++;
@@ -55,10 +55,15 @@ export function PreviewVariableForm({
  };
 
  const handleSubmit = () => {
- const finalData: Record<string, string> = {};
+ const finalData: Record<string, any> = {};
  for (const key of templateVariables) {
- const val = formData[key]?.trim();
- finalData[key] = val || autoFilledData[key] || PLACEHOLDER;
+  const autoValue = autoFilledData[key];
+  if (Array.isArray(autoValue) || (autoValue && typeof autoValue === "object")) {
+   finalData[key] = autoValue;
+   continue;
+  }
+  const val = formData[key]?.trim();
+  finalData[key] = val || autoValue || PLACEHOLDER;
  }
  onConfirm(finalData);
  };
@@ -104,7 +109,8 @@ export function PreviewVariableForm({
  {vars.map(({ key, label, isFilled }) => {
  const currentValue = formData[key] || "";
  const autoValue = autoFilledData[key] || "";
- const isPlaceholder = autoValue === PLACEHOLDER || !autoValue;
+  const isNonScalar = Array.isArray(autoValue) || (autoValue && typeof autoValue === "object");
+  const isPlaceholder = !isNonScalar && (autoValue === PLACEHOLDER || !autoValue);
 
  return (
  <div key={key} className="space-y-1">
@@ -112,24 +118,35 @@ export function PreviewVariableForm({
  <label className="text-xs font-medium text-foreground">{label}</label>
  <code className="text-[10px] font-mono text-muted-foreground">{`{{${key}}}`}</code>
  </div>
- <div className="relative">
- <input
- type="text"
- value={currentValue}
- onChange={(e) => handleChange(key, e.target.value)}
- placeholder={isPlaceholder ? "Preencher valor..." : undefined}
- className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
- isPlaceholder
- ? "border-amber-200 bg-amber-50 placeholder:text-amber-400 text-amber-900"
- : "border-border bg-card text-foreground"
- }`}
- />
- {!isPlaceholder && !currentValue && (
- <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
- Auto
- </span>
- )}
- </div>
+    {isNonScalar ? (
+     <div className="w-full px-3 py-2 text-sm border rounded-lg border-border bg-muted text-foreground flex items-center justify-between">
+      <span className="text-xs font-semibold text-muted-foreground">
+       {Array.isArray(autoValue) ? `Lista (${autoValue.length})` : "Objeto"}
+      </span>
+      <span className="text-[10px] font-semibold text-muted-foreground bg-card px-1.5 py-0.5 rounded border border-border">
+       Auto
+      </span>
+     </div>
+    ) : (
+     <div className="relative">
+      <input
+       type="text"
+       value={currentValue}
+       onChange={(e) => handleChange(key, e.target.value)}
+       placeholder={isPlaceholder ? "Preencher valor..." : undefined}
+       className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
+        isPlaceholder
+         ? "border-amber-200 bg-amber-50 placeholder:text-amber-400 text-amber-900"
+         : "border-border bg-card text-foreground"
+       }`}
+      />
+      {!isPlaceholder && !currentValue && (
+       <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+        Auto
+       </span>
+      )}
+     </div>
+    )}
  </div>
  );
  })}

@@ -40,6 +40,14 @@ const STAGE_ORDER: DealStatus[] = [
   "CONVERTED",
 ];
 
+const ROLE_LABELS: Record<string, string> = {
+  tenant: "Inquilino",
+  buyer: "Comprador",
+  owner: "Proprietário",
+  guarantor: "Fiador/Avalista",
+  witness: "Testemunha",
+};
+
 function getStageProgress(status: DealStatus) {
   const idx = STAGE_ORDER.indexOf(status);
   if (idx < 0) return { current: 0, total: STAGE_ORDER.length, pct: 0 };
@@ -226,9 +234,16 @@ export function PortalDashboard() {
 
             <div className="bg-slate-50 rounded-2xl p-4 mb-5">
               <p className="text-[11px] text-slate-500 font-medium mb-1">Etapa atual</p>
-              <p className="text-sm font-bold text-slate-800">
-                {STAGE_LABELS[activeDeal.status] || activeDeal.status}
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-800">
+                  {STAGE_LABELS[activeDeal.status] || activeDeal.status}
+                </p>
+                {(activeDeal as any).my_role && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200">
+                    {ROLE_LABELS[(activeDeal as any).my_role] ?? (activeDeal as any).my_role}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="mb-6">

@@ -49,6 +49,10 @@ import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFA
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { ClientContextDrawer } from "./ClientContextDrawer";
 import { dealService, DealDTO, Proposal } from "../services/deal.service";
+import { flags } from "../config/flags";
+import { PartiesPanel } from "./PartiesPanel";
+import { PartyDueDiligenceCard } from "./PartyDueDiligenceCard";
+import { PartyChecklistSection } from "./PartyChecklistSection";
 import { documentService, DocumentDTO } from "../services/document.service";
 import { contractService } from "../services/contract.service";
 import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
@@ -74,7 +78,7 @@ interface EsteiraDealDetailsProps {
   onClose: () => void;
 }
 
-type TabType = 'proposta' | 'documentacao' | 'analise' | 'contrato';
+type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato';
 
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
@@ -209,6 +213,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
           <div className="flex gap-1 mt-6 bg-muted/50 p-1 rounded-xl">
             {[
               { id: 'proposta', label: 'Gestao de Propostas', icon: FileCheck },
+              ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus }] : []),
               { id: 'documentacao', label: 'Checklist / Docs', icon: UploadCloud },
               { id: 'analise', label: 'Due Diligence', icon: ShieldCheck },
               { id: 'contrato', label: 'Assinatura', icon: PenTool }
@@ -243,6 +248,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             className="h-full"
           >
             {activeTab === 'proposta' && <TabProposta contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} />}
+            {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
             {activeTab === 'documentacao' && <TabDocumentacao dealDetails={dealDetails} />}
             {activeTab === 'analise' && <TabAnalise dealDetails={dealDetails} onRefresh={refreshDetails} />}
             {activeTab === 'contrato' && <TabContrato dealDetails={dealDetails} onRefresh={refreshDetails} />}
@@ -304,6 +310,14 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
 
   const proposals = dealDetails?.proposals || [];
   const latestProposal = proposals.length > 0 ? proposals[proposals.length - 1] : null;
+  const parties = dealDetails?.parties ?? [];
+  const customerRole = dealDetails?.type === 'RENT' ? 'tenant' : 'buyer';
+  const primaryCustomer = parties.find(p => p.role === customerRole && p.is_primary);
+  const primaryOwner = parties.find(p => p.role === 'owner' && p.is_primary);
+  const acceptedBy = latestProposal?.accepted_by ?? [];
+  const isAcceptedBy = (partyId?: string) => !!partyId && acceptedBy.some(a => a.party_id === partyId);
+  const requiredParties = [primaryCustomer, primaryOwner].filter(Boolean) as any[];
+  const allRequiredAccepted = requiredParties.length > 0 && requiredParties.every(p => isAcceptedBy(p.id));
 
   return (
     <div className="space-y-6">
@@ -354,6 +368,39 @@ function TabProposta({ contract, dealDetails, onRefresh }: { contract: EsteiraDe
           ) : (
             <div className="text-center py-4 text-muted-foreground text-sm">
               Nenhuma proposta registrada.
+            </div>
+          )}
+
+          {flags.multiPartyUI && latestProposal && requiredParties.length > 0 && (
+            <div className="mt-4 p-4 bg-muted rounded-xl border border-border">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-bold text-foreground">Aceite das partes primárias</p>
+                <span className={clsx(
+                  "text-[10px] font-bold px-2 py-1 rounded-lg border",
+                  allRequiredAccepted ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"
+                )}>
+                  {allRequiredAccepted ? "Unânime" : "Pendente"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {requiredParties.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-card border border-border">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
+                      <div className="text-[10px] text-muted-foreground truncate">{p.role}</div>
+                    </div>
+                    {isAcceptedBy(p.id) ? (
+                      <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Aceitou
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200">
+                        Aguardando
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -481,11 +528,17 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
   const [newItemName, setNewItemName] = useState('');
   const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>('pessoal');
   const [newItemRequired, setNewItemRequired] = useState(true);
+  const [selectedPartyId, setSelectedPartyId] = useState<string>('');
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
 
   const dealId = dealDetails?.id || '';
+  const parties = dealDetails?.parties ?? [];
+  const partyNameById = parties.reduce<Record<string, string>>((acc, p) => {
+    acc[p.id] = p.name || p.email || p.lead_id || p.id;
+    return acc;
+  }, {});
   const checklist = dealChecklists[dealId] || [];
   const approvedCount = checklist.filter(i => i.status === 'approved').length;
 
@@ -523,7 +576,7 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
 
   const handleAddItem = () => {
     if (!newItemName.trim() || !dealId) return;
-    addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired });
+    addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired, partyId: selectedPartyId || undefined });
     setNewItemName('');
     setNewItemCategory('pessoal');
     setNewItemRequired(true);
@@ -545,6 +598,86 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
     { icon: ScrollText, label: "Aceite de termos" },
     { icon: UserCheck2, label: "KYC - Verificacao de identidade" },
   ];
+
+  const renderChecklistItem = (item: DocumentChecklistItem, keyPrefix: string) => (
+    <div key={`${keyPrefix}${item.id}`} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
+      <div className="flex items-center gap-3">
+        {item.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
+        {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+        {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
+        {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
+        <div>
+          <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-foreground")}>{item.name}</p>
+          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+            <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
+            {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
+            {flags.multiPartyUI && item.partyId && (
+              <span className="text-[10px] bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded font-bold border border-primary-100">
+                {partyNameById[item.partyId] ?? item.partyId}
+              </span>
+            )}
+            {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
+            {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
+            {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
+            {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
+            {item.fileUrl && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  const fileUrl = item.fileUrl;
+                  if (!fileUrl) return;
+                  setViewer({
+                    url: `${toGatewayUrl(fileUrl)}${fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`,
+                    title: item.name,
+                  });
+                }}
+                className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"
+              >
+                Ver Arquivo
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-1">
+        {(item.status === 'uploaded' || item.status === 'pending') && (
+          <button
+            onClick={() => updateChecklistItemStatus(dealId, item.id, 'approved')}
+            className="p-1.5 text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+            title="Aprovar"
+          >
+            <CheckCircle className="w-4 h-4" />
+          </button>
+        )}
+        {(item.status === 'uploaded' || item.status === 'pending') && (
+          <button
+            onClick={() => { setRejectingId(item.id); setRejectReason(''); }}
+            className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+            title="Rejeitar"
+          >
+            <XCircle className="w-4 h-4" />
+          </button>
+        )}
+        {(item.status === 'pending' || item.status === 'rejected') && (
+          <button
+            onClick={() => solicitChecklistItem(dealId, item.id, item.partyId || selectedPartyId || undefined)}
+            className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+            title="Solicitar ao cliente"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        )}
+        <button
+          onClick={() => removeChecklistItem(dealId, item.id)}
+          className="p-1.5 text-muted-foreground hover:text-rose-500 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+          title="Remover"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -629,6 +762,20 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
                 <p className="text-xs text-muted-foreground">Gerencie os documentos exigidos para este negócio.</p>
               </div>
               <div className="flex items-center gap-2">
+                {flags.multiPartyUI && parties.length > 0 && (
+                  <select
+                    value={selectedPartyId}
+                    onChange={(e) => setSelectedPartyId(e.target.value)}
+                    className="text-xs bg-card text-foreground px-2 py-1.5 rounded-lg font-bold border border-border hover:bg-muted transition-colors"
+                  >
+                    <option value="">Geral</option>
+                    {parties.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {partyNameById[p.id] ?? p.id}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <span className="text-sm font-bold text-foreground">
                   <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
                 </span>
@@ -682,86 +829,22 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
             )}
 
             {/* Checklist items */}
-            <div className="space-y-2">
-              {checklist.map(item => (
-                <div key={item.id} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
-                  <div className="flex items-center gap-3">
-                    {item.status === 'approved' && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
-                    {item.status === 'pending' && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
-                    {item.status === 'rejected' && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
-                    {item.status === 'uploaded' && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
-                    <div>
-                      <p className={clsx("text-sm font-bold", item.status === 'rejected' ? "text-rose-900" : "text-foreground")}>{item.name}</p>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
-                        {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
-                        {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
-                        {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString('pt-BR') : ''}</span>}
-                        {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
-                        {item.status === 'uploaded' && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
-                        {item.fileUrl && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              const fileUrl = item.fileUrl;
-                              if (!fileUrl) return;
-                              setViewer({
-                                url: `${toGatewayUrl(fileUrl)}${fileUrl.includes('?') ? '&' : '?'}token=${getAccessToken()}`,
-                                title: item.name,
-                              });
-                            }}
-                            className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"
-                          >
-                            Ver Arquivo
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {/* Approve */}
-                    {(item.status === 'uploaded' || item.status === 'pending') && (
-                      <button
-                        onClick={() => updateChecklistItemStatus(dealId, item.id, 'approved')}
-                        className="p-1.5 text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Aprovar"
-                      >
-                        <CheckCircle className="w-4 h-4" />
-                      </button>
-                    )}
-                    {/* Reject */}
-                    {(item.status === 'uploaded' || item.status === 'pending') && (
-                      <button
-                        onClick={() => { setRejectingId(item.id); setRejectReason(''); }}
-                        className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Rejeitar"
-                      >
-                        <XCircle className="w-4 h-4" />
-                      </button>
-                    )}
-                    {/* Solicit */}
-                    {(item.status === 'pending' || item.status === 'rejected') && (
-                      <button
-                        onClick={() => solicitChecklistItem(dealId, item.id)}
-                        className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                        title="Solicitar ao cliente"
-                      >
-                        <Send className="w-4 h-4" />
-                      </button>
-                    )}
-                    {/* Remove */}
-                    <button
-                      onClick={() => removeChecklistItem(dealId, item.id)}
-                      className="p-1.5 text-muted-foreground hover:text-rose-500 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
-                      title="Remover"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            {flags.multiPartyUI && parties.length > 0 ? (
+              <div className="space-y-3">
+                <PartyChecklistSection title="Geral">
+                  {checklist.filter((i) => !i.partyId).map((i) => renderChecklistItem(i, 'general-'))}
+                </PartyChecklistSection>
+                {parties.map((p) => (
+                  <PartyChecklistSection key={p.id} title={partyNameById[p.id] ?? p.id} defaultOpen={false}>
+                    {checklist.filter((i) => i.partyId === p.id || !i.partyId).map((i) => renderChecklistItem(i, `${p.id}-`))}
+                  </PartyChecklistSection>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {checklist.map((i) => renderChecklistItem(i, 'all-'))}
+              </div>
+            )}
 
             {/* Reject reason modal inline */}
             {rejectingId && (
@@ -799,24 +882,37 @@ function TabDocumentacao({ dealDetails }: { dealDetails: DealDTO | null }) {
 
 function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, onRefresh: () => void }) {
   const dd = dealDetails?.due_diligence;
+  const parties = dealDetails?.parties ?? [];
 
-  const handleUpdateDD = async () => {
-    if (!dealDetails) return;
-    try {
-      // Simulate an update/check
-      await dealService.updateDueDiligence(dealDetails.id, {
-        score_serasa: 850,
-        cnd_status: 'OK',
-        legal_opinion: 'Documentação OK. Aprovado.',
-        status: 'APPROVED'
-      });
-      toast.success("Análise atualizada!");
-      onRefresh();
-    } catch (error) {
-      console.error(error);
-      toast.error("Erro ao atualizar análise.");
-    }
-  };
+  if (dealDetails && flags.multiPartyUI && parties.length > 0) {
+    const relevant = parties.filter((p) => p.role !== 'witness');
+    return (
+      <div className="space-y-4">
+        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-foreground">Due Diligence (Agregado)</h3>
+              <p className="text-xs text-muted-foreground">Status derivado das análises por parte.</p>
+            </div>
+            <span className="text-xs px-2 py-1 rounded font-bold bg-muted text-foreground border border-border">
+              {(dd?.status ?? 'PENDING').toUpperCase()}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {relevant.map((p) => (
+            <PartyDueDiligenceCard key={p.id} dealId={dealDetails.id} dealType={dealDetails.type} party={p} onRefresh={onRefresh} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  const [editing, setEditing] = useState(false);
+  const [scoreSerasa, setScoreSerasa] = useState(dd?.score_serasa != null ? String(dd.score_serasa) : '');
+  const [cndStatus, setCndStatus] = useState(dd?.cnd_status ?? '');
+  const [legalOpinion, setLegalOpinion] = useState(dd?.legal_opinion ?? '');
+  const [status, setStatus] = useState((dd?.status ?? 'PENDING').toUpperCase());
 
   return (
     <div className="space-y-6">
@@ -829,10 +925,10 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
               Consulta CPF/CNPJ
             </h3>
             <button
-              onClick={handleUpdateDD}
+              onClick={() => setEditing((v) => !v)}
               className="text-xs text-primary-600 font-bold bg-primary-50 px-2 py-1 rounded hover:bg-primary-100"
             >
-              {dd ? 'Revalidar' : 'Executar Análise'}
+              {editing ? 'Fechar' : 'Editar'}
             </button>
           </div>
 
@@ -847,6 +943,83 @@ function TabAnalise({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, o
           ) : (
             <div className="p-4 bg-muted border border-border rounded-xl mb-3 text-center">
               <p className="text-sm text-muted-foreground">Nenhuma análise realizada.</p>
+            </div>
+          )}
+
+          {editing && dealDetails && (
+            <div className="space-y-3 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Status</div>
+                  <select
+                    value={status}
+                    onChange={e => setStatus(e.target.value)}
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  >
+                    <option value="PENDING">Pendente</option>
+                    <option value="APPROVED">Aprovado</option>
+                    <option value="REJECTED">Reprovado</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Score Serasa</div>
+                  <input
+                    value={scoreSerasa}
+                    onChange={e => setScoreSerasa(e.target.value)}
+                    placeholder="Ex: 750"
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">CND</div>
+                <input
+                  value={cndStatus}
+                  onChange={e => setCndStatus(e.target.value)}
+                  placeholder="Ex: OK / PENDENTE"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">Parecer jurídico</div>
+                <textarea
+                  value={legalOpinion}
+                  onChange={e => setLegalOpinion(e.target.value)}
+                  rows={3}
+                  placeholder="Descreva o parecer..."
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  onClick={() => setEditing(false)}
+                  className="px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+                      await dealService.updateDueDiligence(dealDetails.id, {
+                        score_serasa: Number.isFinite(n as any) ? (n as number) : undefined,
+                        cnd_status: cndStatus.trim() || undefined,
+                        legal_opinion: legalOpinion.trim() || undefined,
+                        status,
+                      });
+                      toast.success("Análise atualizada!");
+                      setEditing(false);
+                      onRefresh();
+                    } catch (error) {
+                      console.error(error);
+                      toast.error("Erro ao atualizar análise.");
+                    }
+                  }}
+                  className="px-3 py-2 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg"
+                >
+                  Salvar
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1002,10 +1175,21 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
   const [showPreview, setShowPreview] = useState(false);
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [showVariableForm, setShowVariableForm] = useState(false);
-  const [autoFilledData, setAutoFilledData] = useState<Record<string, string>>({});
+  const [autoFilledData, setAutoFilledData] = useState<Record<string, any>>({});
   const editorRef = useRef<SuperDocRef>(null);
 
   const signers = dealDetails?.signers || [];
+  const proposals = dealDetails?.proposals || [];
+  const latestProposal = proposals.length > 0 ? proposals[proposals.length - 1] : null;
+  const parties = dealDetails?.parties ?? [];
+  const customerRole = dealDetails?.type === 'RENT' ? 'tenant' : 'buyer';
+  const primaryCustomer = parties.find(p => p.role === customerRole && p.is_primary);
+  const primaryOwner = parties.find(p => p.role === 'owner' && p.is_primary);
+  const acceptedBy = latestProposal?.accepted_by ?? [];
+  const isAcceptedBy = (partyId?: string) => !!partyId && acceptedBy.some(a => a.party_id === partyId);
+  const requiredPartyIDs = [primaryCustomer?.id, primaryOwner?.id].filter(Boolean) as string[];
+  const requiredAccepted = requiredPartyIDs.length > 0 && requiredPartyIDs.every((id) => isAcceptedBy(id));
+  const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === 'ACCEPTED' || requiredAccepted;
 
   useEffect(() => {
     // Load available templates
@@ -1037,7 +1221,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       .catch(err => console.error("Error loading property", err));
   }, [dealDetails?.property_id]);
 
-  const buildVariableData = (): Record<string, string> => {
+  const buildVariableData = (): Record<string, any> => {
     if (!dealDetails) return {};
 
     const PLACEHOLDER = '______________________';
@@ -1049,16 +1233,30 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       formattedAddress = `${street}, ${number}${complement ? ' - ' + complement : ''}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
     }
 
+    const parties = dealDetails.parties || [];
+    const tenants = parties.filter(p => p.role === 'tenant');
+    const buyers = parties.filter(p => p.role === 'buyer');
+    const owners = parties.filter(p => p.role === 'owner');
+    const guarantors = parties.filter(p => p.role === 'guarantor');
+    const witnesses = parties.filter(p => p.role === 'witness');
+
+    const primaryTenant = tenants.find(p => p.is_primary) || tenants[0];
+    const primaryBuyer = buyers.find(p => p.is_primary) || buyers[0];
+    const primaryOwner = owners.find(p => p.is_primary) || owners[0];
+
     const buyerSigner = signers.find(s => s.role.toLowerCase() === 'comprador' || s.role.toLowerCase() === 'inquilino');
     const sellerSigner = signers.find(s => s.role.toLowerCase() === 'vendedor' || s.role.toLowerCase() === 'proprietario');
 
-    const buyerName = buyerSigner?.name || buyerLead?.name || PLACEHOLDER;
-    const buyerEmail = buyerSigner?.email || buyerLead?.email || PLACEHOLDER;
-    const buyerPhone = buyerLead?.phone || PLACEHOLDER;
+    const buyerParty = isRentalDeal ? primaryTenant : primaryBuyer;
+    const sellerParty = primaryOwner;
 
-    const sellerName = sellerSigner?.name || sellerLead?.name || PLACEHOLDER;
-    const sellerEmail = sellerSigner?.email || sellerLead?.email || PLACEHOLDER;
-    const sellerPhone = sellerLead?.phone || PLACEHOLDER;
+    const buyerName = buyerParty?.name || buyerSigner?.name || buyerLead?.name || PLACEHOLDER;
+    const buyerEmail = buyerParty?.email || buyerSigner?.email || buyerLead?.email || PLACEHOLDER;
+    const buyerPhone = buyerParty?.phone || buyerLead?.phone || PLACEHOLDER;
+
+    const sellerName = sellerParty?.name || sellerSigner?.name || sellerLead?.name || PLACEHOLDER;
+    const sellerEmail = sellerParty?.email || sellerSigner?.email || sellerLead?.email || PLACEHOLDER;
+    const sellerPhone = sellerParty?.phone || sellerLead?.phone || PLACEHOLDER;
 
     const proposal: Proposal | undefined = dealDetails.proposals?.[0];
     const dealValue = dealDetails.value || 0;
@@ -1166,6 +1364,74 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       return `${c.role}: ${name}`;
     }).join(' | ') || PLACEHOLDER;
 
+    const buyerObj = {
+      id: buyerParty?.id || '',
+      name: buyerName,
+      email: buyerEmail,
+      phone: buyerPhone,
+      document: PLACEHOLDER,
+      address: PLACEHOLDER,
+    };
+
+    const sellerObj = {
+      id: sellerParty?.id || '',
+      name: sellerName,
+      email: sellerEmail,
+      phone: sellerPhone,
+      document: PLACEHOLDER,
+      address: PLACEHOLDER,
+    };
+
+    const tenantObj = isRentalDeal ? buyerObj : { id: '', name: PLACEHOLDER, email: PLACEHOLDER, phone: PLACEHOLDER, document: PLACEHOLDER, address: PLACEHOLDER };
+    const landlordObj = isRentalDeal ? sellerObj : { id: '', name: PLACEHOLDER, email: PLACEHOLDER, phone: PLACEHOLDER, document: PLACEHOLDER, address: PLACEHOLDER };
+
+    const partiesArray = parties.map(p => ({
+      id: p.id,
+      lead_id: p.lead_id,
+      account_id: p.account_id,
+      name: p.name,
+      email: p.email,
+      phone: p.phone,
+      document: p.document,
+      role: p.role,
+      is_primary: p.is_primary,
+      share_pct: p.share_pct,
+    }));
+
+    const toPartyLoopItem = (p: any) => ({
+      id: p.id,
+      name: p.name || PLACEHOLDER,
+      email: p.email || PLACEHOLDER,
+      phone: p.phone || PLACEHOLDER,
+      document: p.document || PLACEHOLDER,
+      is_primary: !!p.is_primary,
+      share_pct: typeof p.share_pct === 'number' ? p.share_pct : undefined,
+    });
+
+    const buildRoleLegacy = (singular: string, plural: string, arr: any[], primary: any) => {
+      const out: Record<string, any> = {};
+      out[`${plural}_count`] = String(arr.length);
+      out[`${plural}_primary_name`] = primary?.name || PLACEHOLDER;
+      out[`${plural}_names_list`] = arr.map(p => p.name || PLACEHOLDER).join('; ') || PLACEHOLDER;
+      out[`${plural}_documents_list`] = arr.map(p => p.document || PLACEHOLDER).join('; ') || PLACEHOLDER;
+
+      const fields: Array<'name' | 'document' | 'email' | 'phone'> = ['name', 'document', 'email', 'phone'];
+      for (let i = 0; i < 5; i++) {
+        const idx = i;
+        const p = arr[idx];
+        const suffix = i === 0 ? '' : `_${i + 1}`;
+        for (const f of fields) {
+          out[`${singular}${suffix}_${f}`] = p?.[f] || PLACEHOLDER;
+        }
+      }
+      return out;
+    };
+
+    const tenantsLegacy = buildRoleLegacy('tenant', 'tenants', tenants, primaryTenant);
+    const buyersLegacy = buildRoleLegacy('buyer', 'buyers', buyers, primaryBuyer);
+    const ownersLegacy = buildRoleLegacy('owner', 'owners', owners, primaryOwner);
+    const guarantorsLegacy = buildRoleLegacy('guarantor', 'guarantors', guarantors, guarantors.find(p => p.is_primary) || guarantors[0]);
+
     return {
       buyer_name: buyerName,
       buyer_email: buyerEmail,
@@ -1190,6 +1456,22 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
       landlord_document: PLACEHOLDER,
       landlord_phone: isRentalDeal ? sellerPhone : PLACEHOLDER,
       landlord_address: PLACEHOLDER,
+
+      buyer: buyerObj,
+      seller: sellerObj,
+      tenant: tenantObj,
+      landlord: landlordObj,
+      parties: partiesArray,
+      buyers: buyers.map(toPartyLoopItem),
+      tenants: tenants.map(toPartyLoopItem),
+      owners: owners.map(toPartyLoopItem),
+      guarantors: guarantors.map(toPartyLoopItem),
+      witnesses: witnesses.map(toPartyLoopItem),
+
+      ...tenantsLegacy,
+      ...buyersLegacy,
+      ...ownersLegacy,
+      ...guarantorsLegacy,
 
       property_title: property?.title || '',
       property_display_id: property?.display_id || '',
@@ -1300,7 +1582,7 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
     setShowVariableForm(true);
   };
 
-  const handleVariableFormConfirm = (finalData: Record<string, string>) => {
+  const handleVariableFormConfirm = (finalData: Record<string, any>) => {
     const template = templates.find(t => t.id === selectedTemplateId);
     if (!template) return;
 
@@ -1750,11 +2032,16 @@ function TabContrato({ dealDetails, onRefresh }: { dealDetails: DealDTO | null, 
           )}
 
           {/* Action Buttons */}
+          {flags.multiPartyUI && latestProposal && !canProceedContract && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
+              É necessário o aceite das partes primárias para gerar o contrato.
+            </div>
+          )}
           <div className="flex gap-3">
             {!showPreview ? (
               <button
                 onClick={handlePreviewContract}
-                disabled={templates.length === 0 || signers.length === 0}
+                disabled={templates.length === 0 || signers.length === 0 || !canProceedContract}
                 className="flex-1 py-3 rounded-xl font-bold text-primary-600 bg-primary-50 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary-100 transition-all disabled:opacity-50"
               >
                 <Eye className="w-4 h-4" /> Pré-visualizar Contrato

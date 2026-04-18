@@ -32,6 +32,11 @@ export interface Proposal {
  created_at: string;
  created_by: string;
  notes?: string;
+ accepted_by?: Array<{
+  party_id: string;
+  role: PartyRole;
+  accepted_at: string;
+ }>;
 }
 
 export interface DueDiligence {
@@ -39,6 +44,29 @@ export interface DueDiligence {
  cnd_status: string;
  legal_opinion?: string;
  status: string;
+ updated_at: string;
+}
+
+export type PartyKind = 'person' | 'company';
+export type PartyRole = 'tenant' | 'buyer' | 'owner' | 'guarantor' | 'witness';
+
+export interface PartyDTO {
+ id: string;
+ lead_id?: string;
+ account_id?: string;
+ name: string;
+ email: string;
+ phone?: string;
+ document?: string;
+ kind?: PartyKind;
+ role: PartyRole;
+ share_pct?: number;
+ is_primary: boolean;
+ sign_status?: 'PENDING' | 'SIGNED' | 'REJECTED';
+ signed_at?: string;
+ signature_url?: string;
+ due_diligence?: DueDiligence;
+ created_at: string;
  updated_at: string;
 }
 
@@ -59,6 +87,7 @@ export interface ChecklistItemDTO {
  id: string;
  name: string;
  category: ChecklistItemCategoryDTO;
+ party_id?: string;
  status: ChecklistItemStatusDTO;
  required: boolean;
  description?: string;
@@ -86,6 +115,7 @@ export interface InitChecklistDTO {
 export interface AddChecklistItemDTO {
  name: string;
  category: ChecklistItemCategoryDTO;
+ party_id?: string;
  required: boolean;
  description?: string;
 }
@@ -125,9 +155,25 @@ export interface DealDTO {
  tenant_id: string;
  proposals?: Proposal[];
  due_diligence?: DueDiligence;
+ parties?: PartyDTO[];
  signers?: Signer[];
  checklist?: ChecklistItemDTO[];
  history?: DealHistory[];
+ my_party_id?: string;
+ my_role?: PartyRole;
+}
+
+export interface CreatePartyDTO {
+ lead_id?: string;
+ account_id?: string;
+ name?: string;
+ email?: string;
+ phone?: string;
+ document?: string;
+ kind?: PartyKind;
+ role: PartyRole;
+ share_pct?: number;
+ is_primary?: boolean;
 }
 
 export interface CreateDealDTO {
@@ -144,6 +190,7 @@ export interface CreateDealDTO {
   customer_email?: string;
   customer_account_id?: string;
   customer_role?: string;
+  parties?: CreatePartyDTO[];
 }
 
 export interface UpdateDealStatusDTO {
@@ -164,6 +211,10 @@ export interface UpdateDueDiligenceDTO {
  cnd_status?: string;
  legal_opinion?: string;
  status?: string;
+}
+
+export interface UpdatePartyRoleDTO {
+ role: PartyRole;
 }
 
 export interface AddSignerDTO {
@@ -224,6 +275,30 @@ class DealService {
  return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/due-diligence`, data);
  }
 
+ async listParties(id: string) {
+ return api.get<{ data: PartyDTO[] }>(`${this.baseUrl}/${id}/parties`);
+ }
+
+ async addParty(id: string, data: CreatePartyDTO) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties`, data);
+ }
+
+ async updatePartyRole(id: string, partyId: string, data: UpdatePartyRoleDTO) {
+ return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}`, data);
+ }
+
+ async setPartyPrimary(id: string, partyId: string) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/set-primary`, {});
+ }
+
+ async removeParty(id: string, partyId: string) {
+ return api.delete<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}`);
+ }
+
+ async updatePartyDueDiligence(id: string, partyId: string, data: UpdateDueDiligenceDTO) {
+ return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/due-diligence`, data);
+ }
+
  async addSigner(id: string, data: AddSignerDTO) {
  return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers`, data);
  }
@@ -266,8 +341,8 @@ class DealService {
  return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
  }
 
- async solicitChecklistItem(id: string, itemId: string) {
- return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, {});
+ async solicitChecklistItem(id: string, itemId: string, partyId?: string) {
+ return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, partyId ? { party_id: partyId } : {});
  }
 
  // ── Portal (public, no auth) ──

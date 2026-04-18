@@ -283,6 +283,14 @@ export function PortalDealDetail() {
     return null;
   }
 
+  const roleLabel: Record<string, string> = {
+    tenant: "Inquilino",
+    buyer: "Comprador",
+    owner: "Proprietário",
+    guarantor: "Fiador/Avalista",
+    witness: "Testemunha",
+  };
+
   const displayTitle = property?.address || property?.title || "Minha transação";
   const cityLine = property
     ? `${property.neighborhood || ""}${property.neighborhood ? ", " : ""}${property.city || ""}${property.city ? ", " : ""}${property.state || ""}`
@@ -301,7 +309,14 @@ export function PortalDealDetail() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="min-w-0">
-            <h1 className="text-[22px] font-bold text-slate-800 leading-tight tracking-tight truncate">Minha transação</h1>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-[22px] font-bold text-slate-800 leading-tight tracking-tight truncate">Minha transação</h1>
+              {(deal as any).my_role && (
+                <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+                  {roleLabel[(deal as any).my_role] ?? (deal as any).my_role}
+                </span>
+              )}
+            </div>
             <p className="text-[14px] text-slate-500 mt-0.5 truncate">{displayTitle}</p>
           </div>
         </div>

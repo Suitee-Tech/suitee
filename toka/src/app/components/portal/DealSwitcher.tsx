@@ -36,6 +36,14 @@ export function DealSwitcher({
     return `Transação ${id}`;
   }, [activeDeal]);
 
+  const roleLabel: Record<string, string> = {
+    tenant: "Inquilino",
+    buyer: "Comprador",
+    owner: "Proprietário",
+    guarantor: "Fiador/Avalista",
+    witness: "Testemunha",
+  };
+
   return (
     <>
       <button
@@ -43,6 +51,11 @@ export function DealSwitcher({
         className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-white border border-slate-100 text-slate-700 text-sm font-semibold shadow-sm"
       >
         <span className="truncate max-w-[220px]">{label}</span>
+        {(activeDeal as any)?.my_role && (
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+            {roleLabel[(activeDeal as any).my_role] ?? (activeDeal as any).my_role}
+          </span>
+        )}
         <ChevronDown className="w-4 h-4 text-slate-400" />
       </button>
 
@@ -69,7 +82,14 @@ export function DealSwitcher({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-[14px] font-bold text-slate-800 truncate">Transação {id}</div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="text-[14px] font-bold text-slate-800 truncate">Transação {id}</div>
+                        {(d as any).my_role && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+                            {roleLabel[(d as any).my_role] ?? (d as any).my_role}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[12px] text-slate-500 mt-0.5">{stage}</div>
                     </div>
                     {selected && <Check className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />}
@@ -83,4 +103,3 @@ export function DealSwitcher({
     </>
   );
 }
-
