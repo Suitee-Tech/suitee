@@ -16,6 +16,8 @@ export function PortalNotifications() {
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
   const limit = 20;
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.is_read).length, [notifications]);
+  const hasMore = total === 0 ? notifications.length > 0 && notifications.length % limit === 0 : notifications.length < total;
 
   const fetchNotifications = async () => {
     setLoading(true);
@@ -87,9 +89,6 @@ export function PortalNotifications() {
       </div>
     );
   }
-
-  const unreadCount = useMemo(() => notifications.filter((n) => !n.is_read).length, [notifications]);
-  const hasMore = total === 0 ? notifications.length > 0 && notifications.length % limit === 0 : notifications.length < total;
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
