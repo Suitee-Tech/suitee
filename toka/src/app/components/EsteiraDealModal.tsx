@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { X } from "lucide-react";
 import { useCRM } from "../context/CRMContext";
 import { EsteiraDeal, DealStage } from "../context/CRMContext";
 import { flags } from "../config/flags";
+import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 
 interface EsteiraDealModalProps {
+ open: boolean;
  onClose: () => void;
  onSuccess?: (data: FormData) => void | Promise<void>;
  dealToEdit?: EsteiraDeal | null;
@@ -22,7 +28,7 @@ interface FormData {
  avatarUrl: string;
 }
 
-export function EsteiraDealModal({ onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
+export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
  const { addDeal, updateDeal, leads, properties } = useCRM();
 
  // Try to find the property ID if initialPropertyTitle is provided
@@ -56,6 +62,14 @@ export function EsteiraDealModal({ onClose, onSuccess, dealToEdit, initialLeadId
 
  const defaultCustomerRole = watchType === 'Venda' ? 'buyer' : 'tenant';
  const [selectedParties, setSelectedParties] = useState<Array<{ leadId: string; role: typeof partyRoleOptions[number]; isPrimary: boolean }>>([]);
+
+ const roleLabel: Record<string, string> = {
+  tenant: "Inquilino",
+  buyer: "Comprador",
+  owner: "Proprietário",
+  guarantor: "Fiador/Avalista",
+  witness: "Testemunha",
+ };
 
  useEffect(() => {
   if (!flags.multiPartyUI || dealToEdit) return;
@@ -101,207 +115,218 @@ export function EsteiraDealModal({ onClose, onSuccess, dealToEdit, initialLeadId
   onClose();
  };
 
+ if (!open) return null;
+
  return (
- <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
- <div className="bg-card rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
- <div className="flex items-center justify-between p-6 border-b border-border">
- <h2 className="text-xl font-bold text-foreground font-sans tracking-tight">
- {dealToEdit ? 'Editar Negócio' : 'Nova Proposta'}
- </h2>
- <button onClick={onClose} className="p-2 text-muted-foreground hover:bg-muted hover:text-muted-foreground rounded-lg transition-colors">
- <X className="w-5 h-5" />
- </button>
- </div>
+  <ExpandableSidePanel
+   open={open}
+   onClose={onClose}
+   defaultSize="lg"
+   expandedSize="2xl"
+   zIndex={60}
+   renderHeader={({ expandButton, closeButton }) => (
+    <div className="flex-none px-6 py-5 border-b border-border bg-card">
+     <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+       <h2 className="text-lg font-bold text-foreground">{dealToEdit ? "Editar negócio" : "Nova proposta"}</h2>
+       <p className="text-sm text-muted-foreground mt-0.5">
+        {dealToEdit ? "Atualize os dados do negócio." : "Crie um negócio e configure as partes e papéis."}
+       </p>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+       {expandButton}
+       {closeButton}
+      </div>
+     </div>
+    </div>
+   )}
+  >
+   <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col flex-1 overflow-hidden">
+    <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+     <div className="space-y-2">
+      <Label>{flags.multiPartyUI && !dealToEdit ? "Partes" : "Cliente / Lead"}</Label>
+      {flags.multiPartyUI && !dealToEdit ? (
+       <>
+        <input type="hidden" {...register("client", { required: "Cliente é obrigatório" })} />
+        <div className="border border-border rounded-xl overflow-hidden bg-card">
+         <Command>
+          <CommandInput placeholder="Buscar pessoa por nome ou email..." />
+          <CommandList className="max-h-64">
+           <CommandEmpty>Nenhum lead encontrado</CommandEmpty>
+           {leads.map((lead) => (
+            <CommandItem
+             key={lead.id}
+             value={`${lead.name ?? ""} ${lead.email ?? ""}`.trim()}
+             onSelect={() => {
+              setSelectedParties((prev) => {
+               if (prev.some((p) => p.leadId === lead.id)) return prev;
+               const next = [...prev, { leadId: lead.id, role: defaultCustomerRole as any, isPrimary: false }];
+               if (!next.some((p) => p.role === defaultCustomerRole && p.isPrimary)) {
+                const idx = next.findIndex((p) => p.role === defaultCustomerRole);
+                if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
+               }
+               return next;
+              });
+             }}
+            >
+             <div className="flex flex-col min-w-0">
+              <span className="text-sm font-medium truncate">
+               {lead.name} {lead.isClient ? "(Cliente)" : "(Lead)"}
+              </span>
+              <span className="text-xs text-muted-foreground truncate">{lead.email}</span>
+             </div>
+            </CommandItem>
+           ))}
+          </CommandList>
+         </Command>
+        </div>
 
- <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col flex-1 overflow-hidden">
- <div className="flex-1 overflow-y-auto p-6 space-y-4">
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Cliente / Lead</label>
- {flags.multiPartyUI && !dealToEdit ? (
- <>
- <input type="hidden" {...register("client", { required: "Nome do cliente é obrigatório" })} />
- <select
- multiple
- value={selectedParties.map((p) => p.leadId)}
- onChange={(e) => {
- const ids = Array.from(e.target.selectedOptions).map((o) => o.value).filter(Boolean);
- setSelectedParties((prev) => {
- const byId = new Map(prev.map((p) => [p.leadId, p]));
- const next = ids.map((id) => byId.get(id) ?? { leadId: id, role: defaultCustomerRole as any, isPrimary: false });
- const roles = new Set(next.map((p) => p.role));
- for (const r of roles) {
- const primaries = next.filter((p) => p.role === r && p.isPrimary);
- if (primaries.length > 1) {
- let kept = false;
- for (let i = 0; i < next.length; i++) {
- if (next[i].role !== r) continue;
- if (!next[i].isPrimary) continue;
- if (!kept) {
- kept = true;
- continue;
- }
- next[i] = { ...next[i], isPrimary: false };
- }
- }
- }
- if (!next.some((p) => p.role === defaultCustomerRole && p.isPrimary)) {
- const idx = next.findIndex((p) => p.role === defaultCustomerRole);
- if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
- }
- return next;
- });
- }}
- className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm min-h-[120px]"
- >
- {leads.map((lead) => (
- <option key={lead.id} value={lead.id}>
- {lead.name} {lead.isClient ? '(Cliente)' : '(Lead)'}
- </option>
- ))}
- </select>
- {selectedParties.length > 0 && (
- <div className="mt-3 space-y-2">
- {selectedParties.map((p) => {
- const lead = leads.find((l) => l.id === p.leadId);
- return (
- <div key={p.leadId} className="flex items-center gap-2 p-2 rounded-lg border border-border bg-muted">
- <div className="flex-1 min-w-0">
- <div className="text-sm font-semibold text-foreground truncate">{lead?.name ?? p.leadId}</div>
- <div className="text-xs text-muted-foreground truncate">{lead?.email}</div>
- </div>
- <select
- value={p.role}
- onChange={(ev) => {
- const role = ev.target.value as any;
- setSelectedParties((prev) => {
- const next = prev.map((x) => x.leadId === p.leadId ? { ...x, role } : x);
- if (!next.some((x) => x.role === defaultCustomerRole && x.isPrimary)) {
- const idx = next.findIndex((x) => x.role === defaultCustomerRole);
- if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
- }
- return next;
- });
- }}
- className="px-2 py-1 border border-border rounded-md text-xs bg-card"
- >
- {partyRoleOptions.map((r) => (
- <option key={r} value={r}>{r}</option>
- ))}
- </select>
- <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
- <input
- type="checkbox"
- checked={p.isPrimary}
- onChange={(ev) => {
- const checked = ev.target.checked;
- setSelectedParties((prev) =>
- prev.map((x) =>
- x.role === p.role ? { ...x, isPrimary: x.leadId === p.leadId ? checked : false } : x
- )
- );
- }}
- />
- Primário
- </label>
- <button
- type="button"
- onClick={() => setSelectedParties((prev) => prev.filter((x) => x.leadId !== p.leadId))}
- className="px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-md"
- >
- Remover
- </button>
- </div>
- );
- })}
- </div>
- )}
- </>
- ) : (
- <select
- {...register("client", { required: "Nome do cliente é obrigatório" })}
- className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
- >
- <option value="">Selecione um cliente</option>
- {leads.map((lead) => (
- <option key={lead.id} value={lead.id}>
- {lead.name} {lead.isClient ? '(Cliente)' : '(Lead)'}
- </option>
- ))}
- </select>
- )}
- {errors.client && <span className="text-xs text-rose-500 mt-1">{errors.client.message}</span>}
- </div>
+        {selectedParties.length > 0 ? (
+         <div className="space-y-2">
+          {selectedParties.map((p) => {
+           const lead = leads.find((l) => l.id === p.leadId);
+           return (
+            <div key={p.leadId} className="p-3 rounded-xl border border-border bg-muted space-y-2">
+             <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+               <div className="text-sm font-semibold text-foreground truncate">{lead?.name ?? p.leadId}</div>
+               <div className="text-xs text-muted-foreground truncate">{lead?.email}</div>
+              </div>
+              <Button
+               type="button"
+               variant="ghost"
+               size="sm"
+               className="text-destructive hover:text-destructive"
+               onClick={() => setSelectedParties((prev) => prev.filter((x) => x.leadId !== p.leadId))}
+              >
+               Remover
+              </Button>
+             </div>
 
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Imóvel</label>
- <select
- {...register("property", { required: "Imóvel é obrigatório" })}
- className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
- >
- <option value="">Selecione um imóvel</option>
- {properties.map((property) => (
- <option key={property.id} value={property.id}>
- {property.title}
- </option>
- ))}
- </select>
- {errors.property && <span className="text-xs text-rose-500 mt-1">{errors.property.message}</span>}
- </div>
+             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+               <div className="text-xs font-semibold text-muted-foreground">Tipo de parte</div>
+               <select
+                value={p.role}
+                onChange={(ev) => {
+                 const role = ev.target.value as any;
+                 setSelectedParties((prev) => {
+                  const next = prev.map((x) => (x.leadId === p.leadId ? { ...x, role } : x));
+                  if (!next.some((x) => x.role === defaultCustomerRole && x.isPrimary)) {
+                   const idx = next.findIndex((x) => x.role === defaultCustomerRole);
+                   if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
+                  }
+                  return next;
+                 });
+                }}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+               >
+                {partyRoleOptions.map((r) => (
+                 <option key={r} value={r}>
+                  {roleLabel[r] ?? r}
+                 </option>
+                ))}
+               </select>
+              </div>
 
- <div className="grid grid-cols-2 gap-4">
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Tipo</label>
- <select
- {...register("type")}
- className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
- >
- <option value="Venda">Venda</option>
- <option value="Locação">Locação</option>
- </select>
- </div>
+              <div className="space-y-1 sm:col-span-2">
+               <div className="text-xs font-semibold text-muted-foreground">Primário</div>
+               <div className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm flex items-center gap-2">
+                <Checkbox
+                 checked={p.isPrimary}
+                 onCheckedChange={(v) => {
+                  const checked = Boolean(v);
+                  setSelectedParties((prev) =>
+                   prev.map((x) =>
+                    x.role === p.role ? { ...x, isPrimary: x.leadId === p.leadId ? checked : false } : x
+                   )
+                  );
+                 }}
+                />
+                <span>Definir como primário para este papel</span>
+               </div>
+              </div>
+             </div>
+            </div>
+           );
+          })}
+         </div>
+        ) : (
+         <div className="p-4 border border-border rounded-2xl bg-card text-sm text-muted-foreground">
+          Adicione pelo menos uma parte para criar o negócio.
+         </div>
+        )}
+       </>
+      ) : (
+       <select
+        {...register("client", { required: "Cliente é obrigatório" })}
+        className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+       >
+        <option value="">Selecione um cliente</option>
+        {leads.map((lead) => (
+         <option key={lead.id} value={lead.id}>
+          {lead.name} {lead.isClient ? "(Cliente)" : "(Lead)"}
+         </option>
+        ))}
+       </select>
+      )}
+      {errors.client && <div className="text-xs text-destructive">{errors.client.message}</div>}
+     </div>
 
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Valor (R$)</label>
- <input
- type="number"
- {...register("value", { required: true, valueAsNumber: true, min: 0 })}
- className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
- />
- </div>
- </div>
+     <div className="space-y-1">
+      <Label>Imóvel</Label>
+      <select
+       {...register("property", { required: "Imóvel é obrigatório" })}
+       className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+      >
+       <option value="">Selecione um imóvel</option>
+       {properties.map((property) => (
+        <option key={property.id} value={property.id}>
+         {property.title}
+        </option>
+       ))}
+      </select>
+      {errors.property && <div className="text-xs text-destructive">{errors.property.message}</div>}
+     </div>
 
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Estágio</label>
- <select
- {...register("stage")}
- className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600 focus:border-transparent text-sm"
- >
- <option value="Em Negociação">Em Negociação</option>
- <option value="Proposta">Proposta</option>
- <option value="Análise">Análise (Doc)</option>
- <option value="Contrato">Contrato</option>
- <option value="Concluído">Concluído</option>
- </select>
- </div>
- </div>
+     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="space-y-1">
+       <Label>Tipo</Label>
+       <select {...register("type")} className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+        <option value="Venda">Venda</option>
+        <option value="Locação">Locação</option>
+       </select>
+      </div>
 
- <div className="p-6 border-t border-border flex justify-end gap-3 bg-muted">
- <button
- type="button"
- onClick={onClose}
- className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
- >
- Cancelar
- </button>
- <button
- type="submit"
- className="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
- >
- {dealToEdit ? 'Salvar Alterações' : 'Criar Negócio'}
- </button>
- </div>
- </form>
- </div>
- </div>
+      <div className="space-y-1">
+       <Label>Valor (R$)</Label>
+       <Input type="number" {...register("value", { required: true, valueAsNumber: true, min: 0 })} />
+      </div>
+     </div>
+
+     <div className="space-y-1">
+      <Label>Estágio</Label>
+      <select {...register("stage")} className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+       <option value="Em Negociação">Em Negociação</option>
+       <option value="Proposta">Proposta</option>
+       <option value="Análise">Análise (Doc)</option>
+       <option value="Contrato">Contrato</option>
+       <option value="Concluído">Concluído</option>
+      </select>
+     </div>
+    </div>
+
+    <div className="flex-none px-6 py-4 border-t border-border bg-card">
+     <div className="flex justify-end gap-2">
+      <Button type="button" variant="outline" onClick={onClose}>
+       Cancelar
+      </Button>
+      <Button type="submit" disabled={flags.multiPartyUI && !dealToEdit && selectedParties.length === 0}>
+       {dealToEdit ? "Salvar alterações" : "Criar negócio"}
+      </Button>
+     </div>
+    </div>
+   </form>
+  </ExpandableSidePanel>
  );
 }
