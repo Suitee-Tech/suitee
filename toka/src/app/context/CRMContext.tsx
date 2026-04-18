@@ -1990,9 +1990,22 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  await dealService.create(dto);
  fetchDeals();
  toast.success("Negócio criado com sucesso!");
- } catch (error) {
+ } catch (error: any) {
  console.error("Erro ao criar negócio:", error);
- toast.error("Erro ao criar negócio.");
+ const raw =
+  error.response?.data?.message ||
+  error.response?.data?.error ||
+  error.message ||
+  "Erro ao criar negócio.";
+ if (typeof raw === "string" && raw.includes("CreateDealRequest.Value") && raw.includes("required")) {
+  toast.error("Informe o valor do negócio para criar a proposta.");
+  return;
+ }
+ if (typeof raw === "string" && raw.includes("CreateDealRequest.Value") && raw.includes("gt=0")) {
+  toast.error("O valor do negócio precisa ser maior que zero.");
+  return;
+ }
+ toast.error(raw);
  }
  };
 
