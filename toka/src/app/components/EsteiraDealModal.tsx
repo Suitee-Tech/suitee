@@ -301,6 +301,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       <div className="space-y-1">
        <Label>Valor (R$)</Label>
        <Input type="number" {...register("value", { required: true, valueAsNumber: true, min: 0 })} />
+       {errors.value && <div className="text-xs text-destructive">Informe um valor maior que zero.</div>}
       </div>
      </div>
 
