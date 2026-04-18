@@ -9,8 +9,8 @@ import type { Lead } from "../data";
 import type { CreatePartyDTO, PartyRole, DealType } from "../services/deal.service";
 
 const roleOptionsByDealType: Record<DealType, PartyRole[]> = {
-  RENT: ["tenant", "owner", "guarantor", "witness"],
-  SALE: ["buyer", "owner", "guarantor", "witness"],
+  RENT: ["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"],
+  SALE: ["buyer", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"],
 };
 
 const roleLabel: Record<PartyRole, string> = {
@@ -19,6 +19,11 @@ const roleLabel: Record<PartyRole, string> = {
   owner: "Proprietário",
   guarantor: "Fiador/Avalista",
   witness: "Testemunha",
+  spouse: "Cônjuge",
+  attorney: "Procurador",
+  legal_representative: "Representante legal",
+  guardian: "Tutor",
+  curator: "Curador",
 };
 
 export function AddPartyDialog({
@@ -27,12 +32,22 @@ export function AddPartyDialog({
   dealType,
   leads,
   onAdd,
+  title,
+  description,
+  defaultRole,
+  lockRole,
+  spouseOfPartyId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dealType: DealType;
   leads: Lead[];
   onAdd: (party: CreatePartyDTO) => void;
+  title?: string;
+  description?: string;
+  defaultRole?: PartyRole;
+  lockRole?: boolean;
+  spouseOfPartyId?: string;
 }) {
   const roles = roleOptionsByDealType[dealType] ?? ["tenant", "owner", "guarantor", "witness"];
   const leadById = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
@@ -41,7 +56,7 @@ export function AddPartyDialog({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [role, setRole] = useState<PartyRole>(roles[0]);
+  const [role, setRole] = useState<PartyRole>(defaultRole ?? roles[0]);
   const [isPrimary, setIsPrimary] = useState(false);
 
   const loadFromLead = (leadId: string) => {
@@ -58,7 +73,7 @@ export function AddPartyDialog({
     setName("");
     setEmail("");
     setPhone("");
-    setRole(roles[0]);
+    setRole(defaultRole ?? roles[0]);
     setIsPrimary(false);
   };
 
@@ -80,9 +95,9 @@ export function AddPartyDialog({
         <div className="flex-none px-6 py-5 border-b border-border bg-card">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-foreground">Adicionar parte</h2>
+              <h2 className="text-lg font-bold text-foreground">{title ?? "Adicionar parte"}</h2>
               <p className="text-sm text-muted-foreground mt-0.5">
-                Inclua uma nova pessoa no negócio e defina o papel dela na transação.
+                {description ?? "Inclua uma nova pessoa no negócio e defina o papel dela na transação."}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -138,17 +153,23 @@ export function AddPartyDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Papel na transação</Label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as PartyRole)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              >
-                {roles.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabel[r]}
-                  </option>
-                ))}
-              </select>
+              {lockRole ? (
+                <div className="h-10 w-full rounded-md border border-input bg-muted px-3 py-2 text-sm flex items-center font-semibold text-foreground">
+                  {roleLabel[role]}
+                </div>
+              ) : (
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as PartyRole)}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  {roles.map((r) => (
+                    <option key={r} value={r}>
+                      {roleLabel[r]}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -176,6 +197,7 @@ export function AddPartyDialog({
                 email: email.trim() || undefined,
                 phone: phone.trim() || undefined,
                 role,
+                spouse_of_party_id: spouseOfPartyId,
                 is_primary: isPrimary,
               });
               onOpenChange(false);

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { DealDTO, PartyDTO } from "../services/deal.service";
 import { useCRM } from "../context/CRMContext";
 import { AddPartyDialog } from "./AddPartyDialog";
+import { PartyRepresentationPanel } from "./PartyRepresentationPanel";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Trash2, UserPlus } from "lucide-react";
@@ -12,6 +13,11 @@ const roleLabel: Record<string, string> = {
   owner: "Proprietários",
   guarantor: "Fiadores/Avalistas",
   witness: "Testemunhas",
+  spouse: "Cônjuges",
+  attorney: "Procuradores",
+  legal_representative: "Representantes legais",
+  guardian: "Tutores",
+  curator: "Curadores",
 };
 
 const roleOptionLabel: Record<string, string> = {
@@ -20,6 +26,11 @@ const roleOptionLabel: Record<string, string> = {
   owner: "Proprietário",
   guarantor: "Fiador/Avalista",
   witness: "Testemunha",
+  spouse: "Cônjuge",
+  attorney: "Procurador",
+  legal_representative: "Representante legal",
+  guardian: "Tutor",
+  curator: "Curador",
 };
 
 const ddStatusLabel: Record<string, string> = {
@@ -41,9 +52,12 @@ export function PartiesPanel({
   deal: DealDTO;
   onRefresh: () => Promise<void> | void;
 }) {
-  const { leads, addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole, inviteSigner } = useCRM();
+  const { leads, addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole, updateParty, inviteSigner, addChecklistItem } = useCRM();
   const [openAdd, setOpenAdd] = useState(false);
+  const [spouseFor, setSpouseFor] = useState<{ partyId: string; label: string } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
+  const [repFor, setRepFor] = useState<PartyDTO | null>(null);
+  const [openRep, setOpenRep] = useState(false);
 
   const parties = deal.parties ?? [];
 
@@ -59,6 +73,25 @@ export function PartiesPanel({
   const partyNameById = useMemo(() => {
     const out: Record<string, string> = {};
     for (const p of parties) out[p.id] = p.name || p.email || p.lead_id || p.id;
+    return out;
+  }, [parties]);
+
+  const spouseByPrincipalId = useMemo(() => {
+    const out: Record<string, PartyDTO[]> = {};
+    for (const p of parties) {
+      if (p.role !== "spouse" || !p.spouse_of_party_id) continue;
+      out[p.spouse_of_party_id] = [...(out[p.spouse_of_party_id] ?? []), p];
+    }
+    return out;
+  }, [parties]);
+
+  const principalsByRepresentativeId = useMemo(() => {
+    const out: Record<string, PartyDTO[]> = {};
+    for (const p of parties) {
+      const rep = p.representation;
+      if (!rep?.representative_party_id) continue;
+      out[rep.representative_party_id] = [...(out[rep.representative_party_id] ?? []), p];
+    }
     return out;
   }, [parties]);
 
@@ -82,6 +115,52 @@ export function PartiesPanel({
         leads={leads}
         onAdd={async (party) => {
           await addPartyToDeal(deal.id, party);
+          await onRefresh();
+        }}
+      />
+
+      <AddPartyDialog
+        open={!!spouseFor}
+        onOpenChange={(v) => !v && setSpouseFor(null)}
+        dealType={deal.type}
+        leads={leads}
+        title="Adicionar cônjuge"
+        description={spouseFor ? `Cônjuge vinculado a ${spouseFor.label}.` : undefined}
+        defaultRole="spouse"
+        lockRole
+        spouseOfPartyId={spouseFor?.partyId}
+        onAdd={async (party) => {
+          if (!spouseFor) return;
+          await addPartyToDeal(deal.id, party);
+          await updateParty(deal.id, spouseFor.partyId, { no_spouse_declared: false });
+          await onRefresh();
+          setSpouseFor(null);
+        }}
+      />
+
+      <PartyRepresentationPanel
+        open={openRep}
+        onOpenChange={(v) => {
+          setOpenRep(v);
+          if (!v) setRepFor(null);
+        }}
+        party={repFor}
+        parties={parties}
+        onSave={async (representation) => {
+          if (!repFor) return;
+          await updateParty(deal.id, repFor.id, { representation });
+          if (representation) {
+            const exists = (deal.checklist ?? []).some((i) => i.party_id === repFor.id && i.name.toLowerCase().includes("procuração"));
+            if (!exists) {
+              await addChecklistItem(deal.id, {
+                name: "Procuração",
+                category: "juridico",
+                required: true,
+                description: "Documento de procuração para representação legal.",
+                partyId: repFor.id,
+              } as any);
+            }
+          }
           await onRefresh();
         }}
       />
@@ -124,6 +203,22 @@ export function PartiesPanel({
                 const ddStatus = ddStatusLabel[ddStatusRaw] ?? (p.due_diligence?.status ?? "—");
                 const signStatusRaw = ((p.sign_status ?? signer?.status ?? "") as string).toUpperCase();
                 const signStatus = signatureStatusLabel[signStatusRaw] ?? (p.sign_status ?? signer?.status ?? "—");
+                const spouseList = spouseByPrincipalId[p.id] ?? [];
+                const spouse = spouseList[0];
+                const isCustomerPrimary =
+                  (deal.type === "SALE" && p.role === "buyer" && p.is_primary) ||
+                  (deal.type !== "SALE" && p.role === "tenant" && p.is_primary);
+                const isOwnerPrimary = p.role === "owner" && p.is_primary;
+                const needsSpouse = isCustomerPrimary || isOwnerPrimary;
+                const isRepresented = !!p.representation?.representative_party_id;
+                const representedBy = isRepresented ? partyNameById[p.representation!.representative_party_id] : null;
+                const represents = principalsByRepresentativeId[p.id] ?? [];
+                const canInvite = !!p.email && signStatusRaw !== "SIGNED" && !!signer;
+                const inviteDisabledByRep =
+                  (p.role === "buyer" || p.role === "tenant" || p.role === "owner") &&
+                  p.representation &&
+                  p.representation.representative_party_id &&
+                  p.representation.requires_principal_signature === false;
 
                 return (
                   <div key={p.id} className="px-4 py-3 flex flex-col gap-2">
@@ -138,9 +233,73 @@ export function PartiesPanel({
                           )}
                         </div>
                         <div className="text-xs text-muted-foreground truncate">{p.email}</div>
+                        {needsSpouse && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {spouse ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                                Cônjuge: {partyNameById[spouse.id]}
+                              </span>
+                            ) : p.no_spouse_declared ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                Sem cônjuge
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                                Cônjuge pendente
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {isRepresented && representedBy && (
+                          <div className="mt-2">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                              Representado por: {representedBy}
+                            </span>
+                          </div>
+                        )}
+                        {represents.length > 0 && (
+                          <div className="mt-2">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                              Representa: {represents.map((x) => partyNameById[x.id]).join(", ")}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        {needsSpouse && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setSpouseFor({ partyId: p.id, label })}
+                              disabled={!!spouse}
+                            >
+                              Adicionar cônjuge
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={async () => {
+                                await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
+                                await onRefresh();
+                              }}
+                            >
+                              {p.no_spouse_declared ? "Desfazer" : "Sem cônjuge"}
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setRepFor(p);
+                            setOpenRep(true);
+                          }}
+                          disabled={p.role === "spouse"}
+                        >
+                          Representação
+                        </Button>
                         <Button
                           variant="outline"
                           size="sm"
@@ -160,7 +319,7 @@ export function PartiesPanel({
                               await onRefresh();
                             }
                           }}
-                          disabled={!p.email || signStatusRaw === "SIGNED" || !signer}
+                          disabled={!canInvite || inviteDisabledByRep}
                         >
                           Convidar portal
                         </Button>
@@ -196,8 +355,8 @@ export function PartiesPanel({
                           className="bg-transparent text-foreground font-semibold outline-none"
                         >
                           {(deal.type === "SALE"
-                            ? (["buyer", "owner", "guarantor", "witness"] as const)
-                            : (["tenant", "owner", "guarantor", "witness"] as const)
+                            ? (["buyer", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
+                            : (["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
                           ).map((r) => (
                             <option key={r} value={r}>
                               {roleOptionLabel[r] ?? r}

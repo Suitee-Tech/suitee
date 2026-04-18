@@ -159,6 +159,9 @@ type CreatePartyRequest struct {
 	Document  string       `json:"document,omitempty"`
 	Kind      deal.PartyKind `json:"kind,omitempty"`
 	Role      deal.PartyRole `json:"role" binding:"required"`
+	SpouseOfPartyID  string                 `json:"spouse_of_party_id,omitempty"`
+	NoSpouseDeclared bool                   `json:"no_spouse_declared,omitempty"`
+	Representation   *deal.PartyRepresentation `json:"representation,omitempty"`
 	SharePct  float64      `json:"share_pct,omitempty"`
 	IsPrimary bool         `json:"is_primary,omitempty"`
 }
@@ -427,7 +430,7 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 
 	d, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes)
 	if err != nil {
-		if err.Error() == "proposal must be accepted before advancing" || err.Error() == "invalid status transition" {
+		if err.Error() == "proposal must be accepted before advancing" || err.Error() == "invalid status transition" || err.Error() == "spouse required before advancing" {
 			response.ValidationError(c, err.Error())
 			return
 		}
@@ -747,8 +750,10 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 	response.Success(c, "Signer invited successfully", nil)
 }
 
-type UpdatePartyRoleRequest struct {
-	Role deal.PartyRole `json:"role" binding:"required"`
+type UpdatePartyRequest struct {
+	Role            *deal.PartyRole         `json:"role,omitempty"`
+	NoSpouseDeclared *bool                  `json:"no_spouse_declared,omitempty"`
+	Representation  *deal.PartyRepresentation `json:"representation,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -797,6 +802,9 @@ func (h *DealHandler) AddParty(c *gin.Context) {
 		Document:  req.Document,
 		Kind:      req.Kind,
 		Role:      req.Role,
+		SpouseOfPartyID:  req.SpouseOfPartyID,
+		NoSpouseDeclared: req.NoSpouseDeclared,
+		Representation:   req.Representation,
 		SharePct:  req.SharePct,
 		IsPrimary: req.IsPrimary,
 	}, userID)
@@ -853,7 +861,7 @@ func (h *DealHandler) RemoveParty(c *gin.Context) {
 func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 	id := c.Param("id")
 	partyID := c.Param("partyId")
-	var req UpdatePartyRoleRequest
+	var req UpdatePartyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -868,7 +876,7 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.UpdatePartyRole(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, userID)
+	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
