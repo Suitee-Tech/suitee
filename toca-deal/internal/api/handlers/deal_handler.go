@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -30,6 +31,98 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 	return &DealHandler{service: service}
 }
 
+type ClientPortalDealDTO struct {
+	*deal.Deal
+	MyPartyID string        `json:"my_party_id,omitempty"`
+	MyRole    deal.PartyRole `json:"my_role,omitempty"`
+}
+
+func findMyParty(d *deal.Deal, accountID, email string) *deal.Party {
+	if d == nil {
+		return nil
+	}
+
+	if accountID != "" {
+		for i := range d.Parties {
+			if d.Parties[i].AccountID == accountID {
+				return &d.Parties[i]
+			}
+		}
+	}
+	if email != "" {
+		for i := range d.Parties {
+			if strings.EqualFold(d.Parties[i].Email, email) {
+				return &d.Parties[i]
+			}
+		}
+	}
+
+	if accountID != "" || email != "" {
+		for _, s := range d.Signers {
+			if accountID != "" && s.AccountID == accountID {
+				for i := range d.Parties {
+					if d.Parties[i].ID == s.ID {
+						return &d.Parties[i]
+					}
+				}
+			}
+			if email != "" && strings.EqualFold(s.Email, email) {
+				for i := range d.Parties {
+					if d.Parties[i].ID == s.ID {
+						return &d.Parties[i]
+					}
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func dealForPortal(d *deal.Deal, my *deal.Party) *deal.Deal {
+	if d == nil {
+		return nil
+	}
+	copyDeal := *d
+	if my == nil {
+		copyDeal.Parties = nil
+		return &copyDeal
+	}
+
+	parties := make([]deal.Party, 0, 3)
+	myCopy := *my
+	parties = append(parties, myCopy)
+
+	customerRole := deal.PartyRoleTenant
+	if copyDeal.Type == deal.TypeSale {
+		customerRole = deal.PartyRoleBuyer
+	}
+
+	addIfNotExists := func(p *deal.Party) {
+		if p == nil {
+			return
+		}
+		for i := range parties {
+			if parties[i].ID == p.ID {
+				return
+			}
+		}
+		parties = append(parties, *p)
+	}
+
+	if my.Role == deal.PartyRoleOwner {
+		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
+	} else if my.Role == deal.PartyRoleTenant || my.Role == deal.PartyRoleBuyer {
+		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
+	} else {
+		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
+		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
+	}
+
+	copyDeal.Parties = parties
+	return &copyDeal
+}
+
 func (h *DealHandler) scopedBrokerID(c *gin.Context) (string, string, error) {
 	userProfile, _ := context.GetUserPermission(c.Request.Context())
 	accountID, err := context.GetAccountID(c.Request.Context())
@@ -54,6 +147,20 @@ type CreateDealRequest struct {
 	CustomerEmail     string    `json:"customer_email,omitempty"`
 	CustomerAccountID string    `json:"customer_account_id,omitempty"`
 	CustomerRole      string    `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
+	Parties           []CreatePartyRequest `json:"parties,omitempty"`
+}
+
+type CreatePartyRequest struct {
+	LeadID    string       `json:"lead_id,omitempty"`
+	AccountID string       `json:"account_id,omitempty"`
+	Name      string       `json:"name,omitempty"`
+	Email     string       `json:"email,omitempty"`
+	Phone     string       `json:"phone,omitempty"`
+	Document  string       `json:"document,omitempty"`
+	Kind      deal.PartyKind `json:"kind,omitempty"`
+	Role      deal.PartyRole `json:"role" binding:"required"`
+	SharePct  float64      `json:"share_pct,omitempty"`
+	IsPrimary bool         `json:"is_primary,omitempty"`
 }
 
 type UpdateStatusRequest struct {
@@ -92,21 +199,52 @@ func (h *DealHandler) Create(c *gin.Context) {
 		leadID = req.CustomerID // default: lead ID = customer ID
 	}
 
-	d, err := h.service.Create(
-		c.Request.Context(),
-		req.Type,
-		req.PropertyID,
-		req.OwnerID,
-		req.CustomerID,
-		req.BrokerID,
-		leadID,
-		req.Value,
-		tenantID,
-		req.CustomerName,
-		req.CustomerEmail,
-		req.CustomerAccountID,
-		req.CustomerRole,
-	)
+	var d *deal.Deal
+	if len(req.Parties) > 0 {
+		parties := make([]deal.Party, 0, len(req.Parties))
+		for _, p := range req.Parties {
+			parties = append(parties, deal.Party{
+				LeadID:    p.LeadID,
+				AccountID: p.AccountID,
+				Name:      p.Name,
+				Email:     p.Email,
+				Phone:     p.Phone,
+				Document:  p.Document,
+				Kind:      p.Kind,
+				Role:      p.Role,
+				SharePct:  p.SharePct,
+				IsPrimary: p.IsPrimary,
+			})
+		}
+		d, err = h.service.CreateWithParties(
+			c.Request.Context(),
+			req.Type,
+			req.PropertyID,
+			req.OwnerID,
+			req.CustomerID,
+			req.BrokerID,
+			leadID,
+			req.Value,
+			tenantID,
+			parties,
+		)
+	} else {
+		d, err = h.service.Create(
+			c.Request.Context(),
+			req.Type,
+			req.PropertyID,
+			req.OwnerID,
+			req.CustomerID,
+			req.BrokerID,
+			leadID,
+			req.Value,
+			tenantID,
+			req.CustomerName,
+			req.CustomerEmail,
+			req.CustomerAccountID,
+			req.CustomerRole,
+		)
+	}
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -289,6 +427,10 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 
 	d, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes)
 	if err != nil {
+		if err.Error() == "proposal must be accepted before advancing" || err.Error() == "invalid status transition" {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -605,6 +747,185 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 	response.Success(c, "Signer invited successfully", nil)
 }
 
+type UpdatePartyRoleRequest struct {
+	Role deal.PartyRole `json:"role" binding:"required"`
+}
+
+func (h *DealHandler) ListDealParties(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	parties, err := h.service.ListDealParties(c.Request.Context(), tenantID, id, brokerID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Deal parties retrieved successfully", parties)
+}
+
+func (h *DealHandler) AddParty(c *gin.Context) {
+	id := c.Param("id")
+	var req CreatePartyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.AddParty(c.Request.Context(), tenantID, id, brokerID, deal.Party{
+		LeadID:    req.LeadID,
+		AccountID: req.AccountID,
+		Name:      req.Name,
+		Email:     req.Email,
+		Phone:     req.Phone,
+		Document:  req.Document,
+		Kind:      req.Kind,
+		Role:      req.Role,
+		SharePct:  req.SharePct,
+		IsPrimary: req.IsPrimary,
+	}, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Party added successfully", d)
+}
+
+func (h *DealHandler) RemoveParty(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.RemoveParty(c.Request.Context(), tenantID, id, brokerID, partyID, userID)
+	if err != nil {
+		if strings.HasPrefix(err.Error(), "cannot remove the only primary party for role") {
+			role := ""
+			parts := strings.Split(err.Error(), "'")
+			if len(parts) >= 2 {
+				role = parts[1]
+			}
+			roleLabel := role
+			switch role {
+			case string(deal.PartyRoleTenant):
+				roleLabel = "inquilino"
+			case string(deal.PartyRoleBuyer):
+				roleLabel = "comprador"
+			case string(deal.PartyRoleOwner):
+				roleLabel = "proprietário"
+			case string(deal.PartyRoleGuarantor):
+				roleLabel = "fiador/avalista"
+			case string(deal.PartyRoleWitness):
+				roleLabel = "testemunha"
+			}
+			response.ValidationError(c, fmt.Sprintf("Não é possível remover a única parte primária do papel %s. Defina outra parte como primária antes de remover.", roleLabel))
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Party removed successfully", d)
+}
+
+func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	var req UpdatePartyRoleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.UpdatePartyRole(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Party role updated successfully", d)
+}
+
+func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	var req UpdateDueDiligenceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.UpdatePartyDueDiligence(c.Request.Context(), tenantID, id, brokerID, partyID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Party due diligence updated successfully", d)
+}
+
+func (h *DealHandler) SetPrimaryParty(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.SetPrimaryParty(c.Request.Context(), tenantID, id, brokerID, partyID, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Primary party updated successfully", d)
+}
+
 // ── Checklist handlers ──
 
 type InitChecklistRequest struct {
@@ -614,6 +935,7 @@ type InitChecklistRequest struct {
 type AddChecklistItemRequest struct {
 	Name        string                     `json:"name" binding:"required"`
 	Category    deal.ChecklistItemCategory `json:"category" binding:"required"`
+	PartyID     string                     `json:"party_id,omitempty"`
 	Required    bool                       `json:"required"`
 	Description string                     `json:"description"`
 }
@@ -691,7 +1013,7 @@ func (h *DealHandler) AddChecklistItem(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Category, req.Required, req.Description, userID)
+	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Category, req.Required, req.Description, req.PartyID, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -787,6 +1109,10 @@ func (h *DealHandler) UpdateChecklistItemStatus(c *gin.Context) {
 func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 	id := c.Param("id")
 	itemID := c.Param("itemId")
+	var req struct {
+		PartyID string `json:"party_id,omitempty"`
+	}
+	_ = c.ShouldBindJSON(&req)
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
@@ -797,7 +1123,7 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, userID)
+	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, req.PartyID, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -1043,7 +1369,23 @@ func (h *DealHandler) GetMyDeals(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Deals retrieved successfully", deals)
+	out := make([]ClientPortalDealDTO, 0, len(deals))
+	for _, d := range deals {
+		my := findMyParty(d, accountID, email)
+		myID := ""
+		myRole := deal.PartyRole("")
+		if my != nil {
+			myID = my.ID
+			myRole = my.Role
+		}
+		out = append(out, ClientPortalDealDTO{
+			Deal:      dealForPortal(d, my),
+			MyPartyID: myID,
+			MyRole:    myRole,
+		})
+	}
+
+	response.Success(c, "Deals retrieved successfully", out)
 }
 
 func (h *DealHandler) ListMyChannels(c *gin.Context) {
@@ -1124,7 +1466,19 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Deal retrieved successfully", foundDeal)
+	my := findMyParty(foundDeal, accountID, email)
+	myID := ""
+	myRole := deal.PartyRole("")
+	if my != nil {
+		myID = my.ID
+		myRole = my.Role
+	}
+
+	response.Success(c, "Deal retrieved successfully", ClientPortalDealDTO{
+		Deal:      dealForPortal(foundDeal, my),
+		MyPartyID: myID,
+		MyRole:    myRole,
+	})
 }
 
 type RejectProposalRequest struct {
@@ -1230,6 +1584,10 @@ func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
 
 	d, err := h.service.AcceptMyDealProposal(c.Request.Context(), accountID, email, id, proposalID)
 	if err != nil {
+		if err.Error() == "party not found" || err.Error() == "only primary parties can accept proposals" || err.Error() == "party role cannot accept proposals" {
+			response.Forbidden(c, err.Error())
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -1345,7 +1703,20 @@ func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Checklist retrieved successfully", checklist)
+	my := findMyParty(foundDeal, accountID, email)
+	myID := ""
+	if my != nil {
+		myID = my.ID
+	}
+
+	filtered := make([]deal.ChecklistItem, 0, len(checklist))
+	for _, item := range checklist {
+		if item.PartyID == "" || (myID != "" && item.PartyID == myID) {
+			filtered = append(filtered, item)
+		}
+	}
+
+	response.Success(c, "Checklist retrieved successfully", filtered)
 }
 
 func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {

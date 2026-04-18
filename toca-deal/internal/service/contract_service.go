@@ -143,6 +143,20 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 				})
 			}
 			event.Data.BrokerParticipations = bps
+
+			var parties []contract.PartyPayload
+			for _, p := range d.Parties {
+				parties = append(parties, contract.PartyPayload{
+					PartyID:   p.ID,
+					LeadID:    p.LeadID,
+					AccountID: p.AccountID,
+					Email:     p.Email,
+					Role:      string(p.Role),
+					IsPrimary: p.IsPrimary,
+					SharePct:  p.SharePct,
+				})
+			}
+			event.Data.Parties = parties
 		}
 
 		// Fire and forget or handle error? For now log error if fails but return success

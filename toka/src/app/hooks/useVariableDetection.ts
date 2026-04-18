@@ -35,12 +35,39 @@ export function useVariableDetection(editorRef: React.RefObject<SuperDocRef | nu
 
  const varRegex = /\{\{([^}]+)\}\}/g;
  const found = new Set<string>();
+ const loopStack: string[] = [];
 
  let match;
  while ((match = varRegex.exec(textContent)) !== null) {
- const varName = match[1].trim();
- if (varName === "" || varName.includes("{") || varName.includes("}")) continue;
- found.add(varName);
+  const token = match[1].trim();
+  if (token === "" || token.includes("{") || token.includes("}")) continue;
+
+  const open = token.match(/^([#^])\s*([a-zA-Z0-9_.]+)$/);
+  if (open) {
+   const name = open[2];
+   loopStack.push(name);
+   found.add(name);
+   continue;
+  }
+
+  const close = token.match(/^\/\s*([a-zA-Z0-9_.]+)$/);
+  if (close) {
+   const name = close[1];
+   if (loopStack.length > 0 && loopStack[loopStack.length - 1] === name) {
+    loopStack.pop();
+   } else {
+    const idx = loopStack.lastIndexOf(name);
+    if (idx !== -1) loopStack.splice(idx, loopStack.length - idx);
+   }
+   continue;
+  }
+
+  if (loopStack.length > 0) {
+   continue;
+  }
+
+  if (!/^[a-zA-Z0-9_.]+$/.test(token)) continue;
+  found.add(token);
  }
 
  const allFoundKeys = Array.from(found);
@@ -48,12 +75,22 @@ export function useVariableDetection(editorRef: React.RefObject<SuperDocRef | nu
  const unidentifiedKeys: string[] = [];
 
  for (const key of allFoundKeys) {
- const systemVar = CONTRACT_VARIABLES.find(v => v.key === key);
- if (systemVar) {
- identifiedVars.push(systemVar);
- } else {
- unidentifiedKeys.push(key);
- }
+  const systemVar = CONTRACT_VARIABLES.find(v => v.key === key);
+  if (systemVar) {
+   identifiedVars.push(systemVar);
+   continue;
+  }
+
+  if (key.includes(".")) {
+   const root = key.split(".")[0];
+   const rootVar = CONTRACT_VARIABLES.find(v => v.key === root);
+   if (rootVar) {
+    identifiedVars.push({ ...rootVar, key, label: `${rootVar.label} · ${key}` });
+    continue;
+   }
+  }
+
+  unidentifiedKeys.push(key);
  }
 
  setState({
