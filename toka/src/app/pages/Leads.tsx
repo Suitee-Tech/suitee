@@ -947,14 +947,16 @@ function NewLeadPanel({
  <PopoverTrigger asChild>
  <button
  type="button"
- className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card border border-border hover:bg-muted transition-colors min-w-0"
+ className="w-full min-w-[220px] max-w-[340px] inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card border border-border hover:bg-muted transition-colors"
  >
+ <span className="flex items-center gap-2 min-w-0">
  {(() => { const Icon = leadTypeOptions.find(o => o.value === selectedLeadType)!.icon; return <Icon className="w-3.5 h-3.5 shrink-0" />; })()}
  <span className="truncate">{leadTypeOptions.find(o => o.value === selectedLeadType)?.label}</span>
+ </span>
  <ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground opacity-70 shrink-0" />
  </button>
  </PopoverTrigger>
- <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+ <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
  <Command>
  <CommandInput placeholder="Trocar tipo..." />
  <CommandList>
