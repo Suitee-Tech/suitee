@@ -48,7 +48,26 @@ export interface DueDiligence {
 }
 
 export type PartyKind = 'person' | 'company';
-export type PartyRole = 'tenant' | 'buyer' | 'owner' | 'guarantor' | 'witness';
+export type PartyRole =
+ | 'tenant'
+ | 'buyer'
+ | 'owner'
+ | 'guarantor'
+ | 'witness'
+ | 'spouse'
+ | 'attorney'
+ | 'legal_representative'
+ | 'guardian'
+ | 'curator';
+
+export type RepresentationType = 'attorney' | 'legal_representative' | 'guardian' | 'curator';
+
+export interface PartyRepresentationDTO {
+ type: RepresentationType;
+ representative_party_id: string;
+ requires_principal_signature: boolean;
+ allow_representative_proposal: boolean;
+}
 
 export interface PartyDTO {
  id: string;
@@ -60,6 +79,9 @@ export interface PartyDTO {
  document?: string;
  kind?: PartyKind;
  role: PartyRole;
+ spouse_of_party_id?: string;
+ no_spouse_declared?: boolean;
+ representation?: PartyRepresentationDTO;
  share_pct?: number;
  is_primary: boolean;
  sign_status?: 'PENDING' | 'SIGNED' | 'REJECTED';
@@ -172,6 +194,9 @@ export interface CreatePartyDTO {
  document?: string;
  kind?: PartyKind;
  role: PartyRole;
+ spouse_of_party_id?: string;
+ no_spouse_declared?: boolean;
+ representation?: PartyRepresentationDTO;
  share_pct?: number;
  is_primary?: boolean;
 }
@@ -213,8 +238,10 @@ export interface UpdateDueDiligenceDTO {
  status?: string;
 }
 
-export interface UpdatePartyRoleDTO {
- role: PartyRole;
+export interface UpdatePartyDTO {
+ role?: PartyRole;
+ no_spouse_declared?: boolean;
+ representation?: PartyRepresentationDTO | null;
 }
 
 export interface AddSignerDTO {
@@ -283,8 +310,12 @@ class DealService {
  return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties`, data);
  }
 
- async updatePartyRole(id: string, partyId: string, data: UpdatePartyRoleDTO) {
+ async updateParty(id: string, partyId: string, data: UpdatePartyDTO) {
  return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}`, data);
+ }
+
+ async updatePartyRole(id: string, partyId: string, data: { role: PartyRole }) {
+  return this.updateParty(id, partyId, data);
  }
 
  async setPartyPrimary(id: string, partyId: string) {

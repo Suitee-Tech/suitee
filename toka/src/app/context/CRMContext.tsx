@@ -162,6 +162,7 @@ interface CRMContextType {
  removePartyFromDeal: (dealId: string, partyId: string) => Promise<void>;
  setPartyPrimary: (dealId: string, partyId: string) => Promise<void>;
  updatePartyRole: (dealId: string, partyId: string, role: PartyRole) => Promise<void>;
+ updateParty: (dealId: string, partyId: string, data: any) => Promise<void>;
 
  // Manutenções & Vistorias
  tickets: MaintenanceTicket[];
@@ -272,6 +273,7 @@ const defaultContextValue: CRMContextType = {
  removePartyFromDeal: async () => { },
  setPartyPrimary: async () => { },
  updatePartyRole: async () => { },
+ updateParty: async () => { },
  tickets: [],
  isTicketsLoading: false,
  ticketsError: null,
@@ -2021,10 +2023,23 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  if (status) {
  await dealService.updateStatus(id, { status });
  }
- } catch (error) {
- console.error("Erro ao mover negócio:", error);
- fetchDeals(); // Revert
- toast.error("Erro ao atualizar etapa.");
+ } catch (error: any) {
+  console.error("Erro ao mover negócio:", error);
+  fetchDeals(); // Revert
+  const raw =
+   error.response?.data?.message ||
+   error.response?.data?.error ||
+   error.message ||
+   "Erro ao atualizar etapa.";
+  if (typeof raw === "string" && raw === "proposal must be accepted before advancing") {
+   toast.error("A proposta precisa estar aprovada pelas partes antes de avançar.");
+   return;
+  }
+  if (typeof raw === "string" && raw === "spouse required before advancing") {
+   toast.error("É necessário cadastrar o cônjuge (ou marcar “Sem cônjuge”) para as partes primárias antes de avançar.");
+   return;
+  }
+  toast.error(raw);
  }
  };
 
@@ -2141,14 +2156,23 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   }
  };
 
- const updatePartyRole = async (dealId: string, partyId: string, role: PartyRole) => {
+ const updateParty = async (dealId: string, partyId: string, data: any) => {
   try {
-   await dealService.updatePartyRole(dealId, partyId, { role });
-   toast.success("Role atualizada!");
-  } catch (error) {
-   console.error("Erro ao atualizar role:", error);
-   toast.error("Erro ao atualizar role.");
+   await dealService.updateParty(dealId, partyId, data);
+   toast.success("Parte atualizada!");
+  } catch (error: any) {
+   console.error("Erro ao atualizar parte:", error);
+   const message =
+    error.response?.data?.message ||
+    error.response?.data?.error ||
+    error.message ||
+    "Erro ao atualizar parte.";
+   toast.error(message);
   }
+ };
+
+ const updatePartyRole = async (dealId: string, partyId: string, role: PartyRole) => {
+  await updateParty(dealId, partyId, { role });
  };
 
  const addTicket = async (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => {
@@ -2701,7 +2725,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  addLead, updateLead, updateLeadStatus, inviteClient,
  deals, addDeal, updateDeal, deleteDeal, moveDeal,
  addProposal, updateDueDiligence, updatePartyDueDiligence, addSigner, updateSignerStatus, inviteSigner,
- addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole,
+ addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole, updateParty,
  tickets, isTicketsLoading, ticketsError, reloadTickets: fetchTickets, addTicket, updateTicket,
  documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
  auditLog, getAuditLog,
