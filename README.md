@@ -79,6 +79,14 @@ make stop
 make clean
 ```
 
+## 🧪 Experimental
+
+O serviço `toca-mcp` é experimental e não sobe por padrão no `docker-compose.yml`.
+
+```bash
+docker compose --profile experimental up -d toca-mcp
+```
+
 ### 3. Rodando o Frontend (Toka)
 
 Para desenvolvimento frontend com Hot Module Replacement (HMR):

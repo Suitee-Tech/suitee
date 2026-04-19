@@ -9,6 +9,9 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/sony/gobreaker"
+	"github.com/oginoino/toca/pkg/metrics"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 )
@@ -17,20 +20,38 @@ import (
 type BaseClient struct {
 	BaseURL    string
 	HTTPClient *http.Client
+	InternalAPIKey string
+	breaker *gobreaker.CircuitBreaker
 }
 
 // NewBaseClient creates a new base client for internal calls
 func NewBaseClient(baseURL string) *BaseClient {
+	internalAPIKey := os.Getenv("INTERNAL_API_KEY")
+	cb := gobreaker.NewCircuitBreaker(gobreaker.Settings{
+		Name:        baseURL,
+		MaxRequests: 3,
+		Interval:    10 * time.Second,
+		Timeout:     30 * time.Second,
+		ReadyToTrip: func(counts gobreaker.Counts) bool {
+			return counts.ConsecutiveFailures >= 5
+		},
+		OnStateChange: func(_ string, _ gobreaker.State, to gobreaker.State) {
+			metrics.SetCircuitBreakerState(baseURL, int64(to))
+		},
+	})
+	metrics.SetCircuitBreakerState(baseURL, int64(cb.State()))
 	return &BaseClient{
 		BaseURL: baseURL,
 		HTTPClient: &http.Client{
 			Timeout: 5 * time.Second, // Timeout of 5s
 		},
+		InternalAPIKey: internalAPIKey,
+		breaker: cb,
 	}
 }
 
 func (c *BaseClient) Do(ctx context.Context, method, path string, body interface{}) (*http.Response, error) {
-	internalKey := os.Getenv("INTERNAL_API_KEY")
+	internalKey := c.InternalAPIKey
 	if internalKey == "" {
 		return nil, fmt.Errorf("INTERNAL_API_KEY is not set")
 	}
@@ -40,56 +61,69 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 	}
 
 	url := c.BaseURL + path
-
-	var reqBody io.Reader
+	var bodyBytes []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal body: %w", err)
 		}
-		reqBody = bytes.NewReader(b)
+		bodyBytes = b
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, url, reqBody)
+	out, err := c.breaker.Execute(func() (interface{}, error) {
+		var resp *http.Response
+		var doErr error
+		maxRetries := 3
+		for attempt := 0; attempt < maxRetries; attempt++ {
+			var reqBody io.Reader
+			if body != nil {
+				reqBody = bytes.NewReader(bodyBytes)
+			}
+
+			req, err := http.NewRequestWithContext(ctx, method, url, reqBody)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create request: %w", err)
+			}
+
+			req.Header.Set("X-Internal-Key", internalKey)
+			if body != nil {
+				req.Header.Set("Content-Type", "application/json")
+			}
+
+			otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+			resp, doErr = c.HTTPClient.Do(req)
+			if doErr == nil && resp.StatusCode < 500 {
+				return resp, nil
+			}
+
+			if attempt == maxRetries-1 {
+				break
+			}
+
+			if resp != nil {
+				resp.Body.Close()
+			}
+
+			backoff := 100 * time.Millisecond
+			for i := 0; i < attempt; i++ {
+				backoff *= 4
+			}
+			time.Sleep(backoff)
+		}
+
+		if doErr != nil {
+			return nil, fmt.Errorf("request failed after retries: %w", doErr)
+		}
+
+		if resp == nil {
+			return nil, fmt.Errorf("request failed with unknown error")
+		}
+		resp.Body.Close()
+		return nil, fmt.Errorf("upstream returned status: %d", resp.StatusCode)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, err
 	}
-
-	req.Header.Set("X-Internal-Key", internalKey)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	// Propagate trace context using OpenTelemetry
-	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
-
-	// Simple retry mechanism
-	var resp *http.Response
-	var doErr error
-	maxRetries := 3
-	for attempt := 0; attempt < maxRetries; attempt++ {
-		resp, doErr = c.HTTPClient.Do(req)
-		if doErr == nil && resp.StatusCode < 500 {
-			return resp, nil
-		}
-		
-		// If it's the last attempt, break
-		if attempt == maxRetries-1 {
-			break
-		}
-
-		// Close response body if it's not nil to prevent leaks
-		if resp != nil {
-			resp.Body.Close()
-		}
-
-		// Backoff before retry
-		time.Sleep(time.Duration(100*attempt) * time.Millisecond)
-	}
-
-	if doErr != nil {
-		return nil, fmt.Errorf("request failed after retries: %w", doErr)
-	}
-
-	return resp, nil
+	return out.(*http.Response), nil
 }
