@@ -7,6 +7,7 @@ import (
 	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-comm/docs"
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
 	swaggerFiles "github.com/swaggo/files"
@@ -14,6 +15,8 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
+	_ = validation.InitGin()
+
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
 	r.Use(gin.Recovery())

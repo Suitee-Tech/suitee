@@ -1,10 +1,10 @@
 package company
 
 import (
-	"github.com/go-playground/validator/v10"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
-var validate = validator.New()
+var validate = validation.New()
 
 type Address struct {
 	Street     string `bson:"street" json:"street" validate:"required"`
@@ -20,7 +20,7 @@ type Company struct {
 	ID        string          `bson:"_id,omitempty"`
 	Name      string          `bson:"name" validate:"required"`
 	LegalName string          `bson:"legal_name" validate:"required"`
-	TaxID     string          `bson:"tax_id" validate:"required"`
+	TaxID     string          `bson:"tax_id" validate:"required,cnpj_valid"`
 	Email     string          `bson:"email" validate:"required,email"`
 	Phone     string          `bson:"phone" validate:"required"`
 	Address   Address         `bson:"address" validate:"required"`

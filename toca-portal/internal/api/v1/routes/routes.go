@@ -7,6 +7,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
 )
 
@@ -18,6 +19,8 @@ func SetupRouter(
 	syncHandler *handlers.SyncHandler,
 	statsHandler *handlers.StatsHandler,
 ) *gin.Engine {
+	_ = validation.InitGin()
+
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())

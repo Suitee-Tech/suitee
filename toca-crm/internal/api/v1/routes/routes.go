@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-crm/docs"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
@@ -19,6 +20,8 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus) *gin.Engine {
+	_ = validation.InitGin()
+
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())

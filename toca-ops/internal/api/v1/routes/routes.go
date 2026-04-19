@@ -6,11 +6,14 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
 func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceService, keyService *service.KeyService, inspectionService *service.InspectionService, ticketService *service.TicketService) *gin.Engine {
+	_ = validation.InitGin()
+
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())

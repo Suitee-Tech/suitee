@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type AuthHandler struct {
@@ -48,13 +49,11 @@ func NewAuthHandler(
 
 func (h *AuthHandler) RequestOTP(c *gin.Context) {
 	var req dto.OTPRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -68,13 +67,11 @@ func (h *AuthHandler) RequestOTP(c *gin.Context) {
 
 func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 	var req dto.OTPVerify
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -89,13 +86,11 @@ func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 
 func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
 	var req dto.EnsureClientRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 

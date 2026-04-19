@@ -5,6 +5,7 @@ import (
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca-core/internal/api/v1/middleware"
 	"github.com/oginoino/toca-core/internal/api/v1/handlers"
 	"github.com/oginoino/toca-core/internal/app"
@@ -25,6 +26,8 @@ func SetupRouter(
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
+
+	_ = validation.InitGin()
 
 	r := gin.New()
 	r.MaxMultipartMemory = 12 << 20 // 12 MB
