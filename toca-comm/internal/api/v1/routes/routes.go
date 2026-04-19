@@ -8,7 +8,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
 	_ "github.com/oginoino/toca/toca-comm/docs"
-	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
+	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )

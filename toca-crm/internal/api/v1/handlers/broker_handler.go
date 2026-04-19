@@ -4,7 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
-	"github.com/oginoino/toca/toca-crm/internal/api/dto"
+	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
 )

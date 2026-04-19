@@ -15,8 +15,8 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
-	"github.com/oginoino/toca/toca-comm/internal/api/routes"
+	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-comm/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )

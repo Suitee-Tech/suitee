@@ -12,7 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	_ "github.com/oginoino/toca/toca-deal/docs"
-	"github.com/oginoino/toca/toca-deal/internal/api/handlers"
+	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 	swaggerFiles "github.com/swaggo/files"
@@ -44,7 +44,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := mongodb.NewContractRepository(db.DB)
-	contractService := service.NewContractService(contractRepo, dealRepo, eventBus)
+	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, db.DB)
 	contractHandler := handlers.NewContractHandler(contractService)
 
 	docRepo := mongodb.NewDocumentRepository(db.DB)

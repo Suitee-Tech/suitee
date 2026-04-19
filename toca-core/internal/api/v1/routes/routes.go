@@ -5,7 +5,7 @@ import (
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca-core/internal/api/middleware"
+	"github.com/oginoino/toca-core/internal/api/v1/middleware"
 	"github.com/oginoino/toca-core/internal/api/v1/handlers"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/service"

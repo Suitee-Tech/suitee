@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
-	"github.com/oginoino/toca-auth/internal/api/middleware"
+	"github.com/oginoino/toca-auth/internal/api/v1/middleware"
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"

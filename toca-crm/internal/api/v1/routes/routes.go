@@ -11,7 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/metrics"
 	_ "github.com/oginoino/toca/toca-crm/docs"
-	"github.com/oginoino/toca/toca-crm/internal/api/handlers"
+	"github.com/oginoino/toca/toca-crm/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-crm/internal/service"
 	swaggerFiles "github.com/swaggo/files"
@@ -36,7 +36,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	rouletteRepo := mongodb.NewRouletteRepository(db.DB)
 	historyRepo := mongodb.NewRouletteHistoryRepository(db.DB)
 	brokerRepo := mongodb.NewBrokerRepository(db.DB)
-	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus)
+	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, db.DB)
 	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus)
 	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, eventBus)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)

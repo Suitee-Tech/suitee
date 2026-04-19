@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca-core/internal/api/routes"
+	"github.com/oginoino/toca-core/internal/api/v1/routes"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/repository"
 	"github.com/oginoino/toca-core/internal/service"
