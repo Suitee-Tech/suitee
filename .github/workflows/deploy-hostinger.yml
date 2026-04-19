@@ -15,10 +15,68 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pkg/go.mod
+          cache: true
+
+      - name: Go tests
+        run: |
+          set -euo pipefail
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp)
+          for m in "${modules[@]}"; do
+            echo "== go test ./${m}"
+            (cd "$m" && go test ./...)
+          done
+
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
+
+      - name: Go lint
+        run: |
+          set -euo pipefail
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp)
+          for m in "${modules[@]}"; do
+            echo "== golangci-lint ./${m}"
+            (cd "$m" && golangci-lint run ./... --timeout=5m)
+          done
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: toka/pnpm-lock.yaml
+
+      - name: Frontend install
+        working-directory: toka
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend lint
+        working-directory: toka
+        run: pnpm lint
+
+      - name: Frontend test
+        working-directory: toka
+        run: pnpm test
+
+      - name: Frontend build
+        working-directory: toka
+        run: pnpm build
+
   # ─────────────────────────────────────────
   # Build and push Docker images to GHCR
   # ─────────────────────────────────────────
   build-and-push:
+    needs: [ci]
     runs-on: ubuntu-latest
     strategy:
       matrix:

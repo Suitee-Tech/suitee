@@ -178,6 +178,10 @@ func Middleware(cfg Config) gin.HandlerFunc {
 }
 
 func isPublicEndpoint(path string) bool {
+	if strings.HasPrefix(path, "/admin/") || path == "/admin" {
+		return true
+	}
+
 	publicEndpoints := []string{
 		"/health",
 		"/metrics",

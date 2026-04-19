@@ -70,6 +70,10 @@ func (c *Client) TTL(ctx context.Context, key string) (time.Duration, error) {
 	return c.rdb.TTL(ctx, key).Result()
 }
 
+func (c *Client) Raw() *redis.Client {
+	return c.rdb
+}
+
 // Close gracefully shuts down the Redis connection.
 func (c *Client) Close() error {
 	return c.rdb.Close()

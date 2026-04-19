@@ -41,8 +41,15 @@ type RabbitMQEventBus struct {
 	db            *mongo.Database
 	mu            sync.Mutex
 	subscriptions []subscription
+	dlqStarted    map[string]struct{}
 	closed        bool
 	closeCh       chan struct{}
+}
+
+func (b *RabbitMQEventBus) Channel() *amqp.Channel {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.channel
 }
 
 // NewRabbitMQEventBus creates a new RabbitMQEventBus
@@ -51,6 +58,7 @@ func NewRabbitMQEventBus(uri string, db *mongo.Database) (*RabbitMQEventBus, err
 		uri:     uri,
 		db:      db,
 		closeCh: make(chan struct{}),
+		dlqStarted: make(map[string]struct{}),
 	}
 
 	if err := bus.connect(); err != nil {
@@ -73,6 +81,15 @@ func NewRabbitMQEventBus(uri string, db *mongo.Database) (*RabbitMQEventBus, err
 		if err != nil {
 			log.Printf("Warning: failed to create processed_events TTL index: %v", err)
 		}
+
+		dlqCollection := db.Collection("dlq_events")
+		_, _ = dlqCollection.Indexes().CreateOne(context.Background(), mongo.IndexModel{
+			Keys: bson.D{{Key: "event", Value: 1}, {Key: "replayed_at", Value: 1}, {Key: "received_at", Value: 1}},
+		})
+		_, _ = dlqCollection.Indexes().CreateOne(context.Background(), mongo.IndexModel{
+			Keys: bson.D{{Key: "dlq", Value: 1}, {Key: "message_id", Value: 1}},
+			Options: options.Index().SetUnique(true),
+		})
 	}
 
 	return bus, nil
@@ -421,7 +438,28 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 		}
 	}()
 
+	if err := b.startDLQConsumer(queueName, eventName); err != nil {
+		log.Printf("Failed to start DLQ consumer for %s: %v", eventName, err)
+	}
+
 	return nil
+}
+
+func (b *RabbitMQEventBus) StartDLQConsumers() {
+	b.mu.Lock()
+	subs := make([]subscription, len(b.subscriptions))
+	copy(subs, b.subscriptions)
+	b.mu.Unlock()
+
+	for _, sub := range subs {
+		b.mu.Lock()
+		connected := b.channel != nil
+		b.mu.Unlock()
+		if !connected {
+			return
+		}
+		_ = b.startDLQConsumer(sub.queueName, sub.eventName)
+	}
 }
 
 // SimpleEvent is a basic implementation of Event interface
