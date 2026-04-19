@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-deal/docs"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
@@ -20,6 +21,8 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
+	_ = validation.InitGin()
+
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
 	r.Use(gin.Recovery())

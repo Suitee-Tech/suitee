@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	_ "github.com/oginoino/toca-auth/docs"
@@ -28,6 +29,8 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
+
+	_ = validation.InitGin()
 
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB

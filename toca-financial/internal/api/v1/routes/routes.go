@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
 	"github.com/oginoino/toca/toca-financial/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
@@ -26,6 +27,8 @@ func SetupRouter(
 	eventBus events.EventBus,
 	delinquencyService *service.DelinquencyService,
 ) *gin.Engine {
+	_ = validation.InitGin()
+
 	r := gin.New()
 	r.Use(gin.Recovery())
 	// Use standard Gin logger for now since we don't have a shared middleware package yet

@@ -3,10 +3,10 @@ package invitation
 import (
 	"time"
 
-	"github.com/go-playground/validator/v10"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
-var validate = validator.New()
+var validate = validation.New()
 
 type Invitation struct {
 	ID        string    `json:"id" bson:"_id,omitempty"`

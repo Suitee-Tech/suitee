@@ -3,16 +3,16 @@ package dto
 import (
 	"time"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/user"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type UpdateCompanyRequest struct {
 	Name      string `json:"name" validate:"required"`
 	LegalName string `json:"legal_name" validate:"required"`
-	TaxID     string `json:"tax_id" validate:"required"`
+	TaxID     string `json:"tax_id" validate:"required,cnpj_valid"`
 	Email     string `json:"email" validate:"required,email"`
 	Phone     string `json:"phone" validate:"required"`
 	Address   struct {
@@ -55,7 +55,7 @@ func (r *EnsureClientRequest) Validate() error {
 	return validate.Struct(r)
 }
 
-var validate = validator.New()
+var validate = validation.New()
 
 func (r *UpdateCompanyRequest) Validate() error {
 	return validate.Struct(r)
