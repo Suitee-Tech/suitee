@@ -15,7 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca/toca-deal/internal/api/routes"
+	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
 )
 
 // @title           Toca Deal API

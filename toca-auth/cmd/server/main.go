@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca-auth/internal/api/routes"
+	"github.com/oginoino/toca-auth/internal/api/v1/routes"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca/pkg/database"

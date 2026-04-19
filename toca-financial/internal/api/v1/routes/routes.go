@@ -12,12 +12,13 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/metrics"
 	_ "github.com/oginoino/toca/toca-financial/docs"
-	"github.com/oginoino/toca/toca-financial/internal/api/handlers"
+	"github.com/oginoino/toca/toca-financial/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
+
 
 func SetupRouter(
 	cfg config.BaseConfig,

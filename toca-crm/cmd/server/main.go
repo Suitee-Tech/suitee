@@ -14,7 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	"github.com/oginoino/toca/toca-crm/internal/api/routes"
+	"github.com/oginoino/toca/toca-crm/internal/api/v1/routes"
 )
 
 // @title           Toca CRM API

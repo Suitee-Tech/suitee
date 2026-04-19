@@ -5,7 +5,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
-	"github.com/oginoino/toca/toca-calendar/internal/api/handlers"
+	"github.com/oginoino/toca/toca-calendar/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-calendar/internal/service"
 )
 

@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // LeadCreatedEvent is published when a new lead is created
@@ -54,6 +55,7 @@ type LeadService struct {
 	historyRepo  lead.RouletteHistoryRepository
 	brokerRepo   broker.Repository
 	eventBus     events.EventBus
+	db           *mongo.Database
 
 	bootstrapMu   sync.Mutex
 	bootstrapping map[string]bool // tenantID -> running
@@ -65,6 +67,7 @@ func NewLeadService(
 	historyRepo lead.RouletteHistoryRepository,
 	brokerRepo broker.Repository,
 	eventBus events.EventBus,
+	db *mongo.Database,
 ) *LeadService {
 	return &LeadService{
 		repo:         repo,
@@ -72,6 +75,7 @@ func NewLeadService(
 		historyRepo:  historyRepo,
 		brokerRepo:   brokerRepo,
 		eventBus:     eventBus,
+		db:           db,
 		bootstrapping: map[string]bool{},
 	}
 }
@@ -152,11 +156,69 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 }
 
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
+	rb, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
+	if useOutbox && s.db != nil {
+		session, err := s.db.Client().StartSession()
+		if err != nil {
+			return err
+		}
+		defer session.EndSession(ctx)
+
+		return mongo.WithSession(ctx, session, func(sc context.Context) error {
+			if err := session.StartTransaction(); err != nil {
+				return err
+			}
+
+			if err := s.repo.Create(sc, l); err != nil {
+				_ = session.AbortTransaction(sc)
+				return err
+			}
+
+			evt := LeadCreatedEvent{
+				LeadID:           l.ID,
+				TenantID:         l.TenantID,
+				LeadName:         l.Name,
+				Email:            l.Email,
+				Phone:            l.Phone,
+				Source:           string(l.Source),
+				AssignedBrokerID: l.AssignedBrokerID,
+				Status:           string(l.Status),
+				Timestamp:        time.Now(),
+			}
+			if _, err := rb.EnqueueOutbox(sc, evt); err != nil {
+				_ = session.AbortTransaction(sc)
+				return err
+			}
+
+			if l.AssignedBrokerID != "" {
+				channels := []string{}
+				if cfg, _ := s.rouletteRepo.GetConfig(sc, l.TenantID); cfg != nil {
+					for _, ch := range cfg.NotifChannels {
+						if ch.Enabled {
+							channels = append(channels, ch.Name)
+						}
+					}
+				}
+
+				if _, err := rb.EnqueueOutbox(sc, LeadAssignedEvent{
+					LeadID:   l.ID,
+					TenantID: l.TenantID,
+					BrokerID: l.AssignedBrokerID,
+					Channels: channels,
+				}); err != nil {
+					_ = session.AbortTransaction(sc)
+					return err
+				}
+			}
+
+			return session.CommitTransaction(sc)
+		})
+	}
+
 	if err := s.repo.Create(ctx, l); err != nil {
 		return err
 	}
 
-	// Publish lead.created event
 	if s.eventBus != nil {
 		evt := LeadCreatedEvent{
 			LeadID:           l.ID,
@@ -171,7 +233,6 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		}
 		_ = s.eventBus.Publish(ctx, evt)
 
-		// Se o lead já nascer com um corretor atribuído (ex: cadastro manual pelo Admin), dispara notificação
 		if l.AssignedBrokerID != "" {
 			channels := []string{}
 			if cfg, _ := s.rouletteRepo.GetConfig(ctx, l.TenantID); cfg != nil {
@@ -181,7 +242,7 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 					}
 				}
 			}
-			
+
 			_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
 				LeadID:   l.ID,
 				TenantID: l.TenantID,

@@ -16,7 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/toca-financial/internal/api/routes"
+	"github.com/oginoino/toca/toca-financial/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )

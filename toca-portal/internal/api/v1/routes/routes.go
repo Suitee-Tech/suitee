@@ -7,7 +7,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
-	"github.com/oginoino/toca/toca-portal/internal/api/handlers"
+	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
 )
 
 func SetupRouter(

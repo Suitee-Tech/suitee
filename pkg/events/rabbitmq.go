@@ -90,7 +90,11 @@ func NewRabbitMQEventBus(uri string, db *mongo.Database) (*RabbitMQEventBus, err
 			Keys: bson.D{{Key: "dlq", Value: 1}, {Key: "message_id", Value: 1}},
 			Options: options.Index().SetUnique(true),
 		})
+
+		bus.ensureOutboxIndexes()
 	}
+
+	bus.startOutboxPublisher()
 
 	return bus, nil
 }
@@ -285,28 +289,27 @@ func (b *RabbitMQEventBus) Subscribe(eventName string, handler EventHandler) err
 // SubscribeWithQueue subscribes using a specific queue name for durability
 func (b *RabbitMQEventBus) SubscribeWithQueue(queueName string, eventName string, handler EventHandler) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	// Always store subscription for reconnect/lazy connect
 	b.subscriptions = append(b.subscriptions, subscription{
 		queueName: queueName,
 		eventName: eventName,
 		handler:   handler,
 	})
+	connected := b.channel != nil
+	b.mu.Unlock()
 
-	if err := b.setupSubscription(queueName, eventName, handler); err != nil {
-		if b.channel == nil {
-			log.Printf("RabbitMQ not connected yet, subscription to %s saved for later", eventName)
-			return nil
-		}
-		return err
+	if !connected {
+		log.Printf("RabbitMQ not connected yet, subscription to %s saved for later", eventName)
+		return nil
 	}
 
-	return nil
+	return b.setupSubscription(queueName, eventName, handler)
 }
 
 func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string, handler EventHandler) error {
-	if b.channel == nil {
+	b.mu.Lock()
+	ch := b.channel
+	b.mu.Unlock()
+	if ch == nil {
 		return fmt.Errorf("rabbitmq channel not initialized")
 	}
 
@@ -316,7 +319,7 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 	}
 
 	// Declare dead-letter queue
-	_, err := b.channel.QueueDeclare(
+	_, err := ch.QueueDeclare(
 		dlqName, // name
 		true,    // durable
 		false,   // delete when unused
@@ -329,7 +332,7 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 	}
 
 	// Bind DLQ to DLX exchange
-	err = b.channel.QueueBind(
+	err = ch.QueueBind(
 		dlqName,         // queue name
 		eventName,       // routing key
 		DLXExchangeName, // exchange
@@ -341,7 +344,7 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 	}
 
 	// Declare main queue with DLX configuration
-	q, err := b.channel.QueueDeclare(
+	q, err := ch.QueueDeclare(
 		queueName, // name (empty means auto-generated, but named is better for durability)
 		true,      // durable
 		false,     // delete when unused
@@ -354,8 +357,7 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 	if err != nil {
 		return fmt.Errorf("failed to declare a queue: %w", err)
 	}
-
-	err = b.channel.QueueBind(
+	err = ch.QueueBind(
 		q.Name,       // queue name
 		eventName,    // routing key
 		ExchangeName, // exchange
@@ -366,13 +368,11 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 		return fmt.Errorf("failed to bind a queue: %w", err)
 	}
 
-	// Set prefetch count to 1 for fair dispatch
-	err = b.channel.Qos(1, 0, false)
+	err = ch.Qos(1, 0, false)
 	if err != nil {
 		return fmt.Errorf("failed to set QoS: %w", err)
 	}
-
-	msgs, err := b.channel.Consume(
+	msgs, err := ch.Consume(
 		q.Name, // queue
 		"",     // consumer
 		false,  // auto-ack (manual ack for reliability)

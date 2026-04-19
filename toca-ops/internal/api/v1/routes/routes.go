@@ -6,7 +6,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/metrics"
-	"github.com/oginoino/toca/toca-ops/internal/api/handlers"
+	"github.com/oginoino/toca/toca-ops/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 

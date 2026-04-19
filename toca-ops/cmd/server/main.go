@@ -14,7 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	"github.com/oginoino/toca/toca-ops/internal/api/routes"
+	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-ops/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
