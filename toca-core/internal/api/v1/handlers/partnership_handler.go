@@ -95,14 +95,22 @@ func (h *PartnershipHandler) List(c *gin.Context) {
 	// I will fetch both and merge.
 	asRequester, err := h.service.ListPartnerships(c.Request.Context(), map[string]interface{}{"requester_id": tenantID})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
+		if isNotImplemented(err) {
+			asRequester = []*partnership.Partnership{}
+		} else {
+			response.InternalServerError(c, err.Error())
+			return
+		}
 	}
 
 	asTarget, err := h.service.ListPartnerships(c.Request.Context(), map[string]interface{}{"target_id": tenantID})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
+		if isNotImplemented(err) {
+			asTarget = []*partnership.Partnership{}
+		} else {
+			response.InternalServerError(c, err.Error())
+			return
+		}
 	}
 
 	// Merge unique

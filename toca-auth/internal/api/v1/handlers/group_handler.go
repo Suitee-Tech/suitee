@@ -91,6 +91,10 @@ func (h *GroupHandler) ListGroups(c *gin.Context) {
 
 	groups, err := h.groupService.ListGroups(c.Request.Context(), userID.(string), companyID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Groups retrieved successfully", []*group.Group{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

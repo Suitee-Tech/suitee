@@ -807,6 +807,10 @@ func (h *AuthHandler) ListInvitations(c *gin.Context) {
 
 	invites, err := h.invitationService.ListInvitations(c.Request.Context(), userID.(string), companyID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Invitations retrieved successfully", []*invitation.Invitation{})
+			return
+		}
 		if err.Error() == "company not found" || err.Error() == "unauthorized" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {

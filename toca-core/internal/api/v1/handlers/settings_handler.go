@@ -184,6 +184,10 @@ func (h *SettingsHandler) ListWebhooks(c *gin.Context) {
 	tenantID := getTenantID(c)
 	res, err := h.settingsService.ListWebhooks(c.Request.Context(), tenantID)
 	if err != nil {
+		if isNotImplemented(err) {
+			c.JSON(http.StatusOK, []settings.WebhookEndpoint{})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -237,6 +241,10 @@ func (h *SettingsHandler) ListAPIKeys(c *gin.Context) {
 	tenantID := getTenantID(c)
 	res, err := h.settingsService.ListAPIKeys(c.Request.Context(), tenantID)
 	if err != nil {
+		if isNotImplemented(err) {
+			c.JSON(http.StatusOK, []settings.APIKey{})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
