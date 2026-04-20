@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
@@ -62,8 +63,7 @@ type AddActionRequest struct {
 // @Router       /collections [post]
 func (h *CollectionHandler) Create(c *gin.Context) {
 	var req CreateCollectionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -167,8 +167,7 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	}
 
 	var req UpdateCollectionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -222,8 +221,7 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 	id := c.Param("id")
 
 	var req AddActionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

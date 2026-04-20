@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
@@ -29,8 +30,7 @@ type PushNotificationRequest struct {
 func (h *InAppNotificationHandler) PushNotification(c *gin.Context) {
 	accountID := c.Param("accountId")
 	var req PushNotificationRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/service"
@@ -61,8 +62,7 @@ type CreateLeadRequest struct {
 // @Router       /leads [post]
 func (h *LeadHandler) Create(c *gin.Context) {
 	var req CreateLeadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -137,8 +137,7 @@ type ConvertToClientRequest struct {
 func (h *LeadHandler) Update(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateLeadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -432,8 +431,7 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 	}
 
 	var req lead.UpdateRouletteConfigDTO
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -477,8 +475,7 @@ func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
 	}
 
 	var req SimulateRouletteRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -512,8 +509,7 @@ type AddNoteRequest struct {
 func (h *LeadHandler) AddNote(c *gin.Context) {
 	id := c.Param("id")
 	var req AddNoteRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -580,8 +576,7 @@ func (h *LeadHandler) InviteClient(c *gin.Context) {
 func (h *LeadHandler) ConvertToClient(c *gin.Context) {
 	id := c.Param("id")
 	var req ConvertToClientRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

@@ -5,6 +5,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type GroupHandler struct {
@@ -26,8 +27,7 @@ func (h *GroupHandler) CreateGroup(c *gin.Context) {
 	}
 
 	var req group.CreateGroupRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -50,8 +50,7 @@ func (h *GroupHandler) UpdateGroup(c *gin.Context) {
 	}
 
 	var req group.UpdateGroupRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -129,8 +128,7 @@ func (h *GroupHandler) AddMember(c *gin.Context) {
 	var req struct {
 		AccountID string `json:"account_id" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -175,8 +173,7 @@ func (h *GroupHandler) MoveMember(c *gin.Context) {
 	var req struct {
 		TargetGroupID string `json:"target_group_id" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

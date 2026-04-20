@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/domain/maintenance"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
@@ -52,8 +53,7 @@ type ChangeStatusRequest struct {
 
 func (h *MaintenanceHandler) Create(c *gin.Context) {
 	var req CreateMaintenanceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -112,8 +112,7 @@ func (h *MaintenanceHandler) Update(c *gin.Context) {
 	}
 
 	var req UpdateMaintenanceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -238,8 +237,7 @@ func (h *MaintenanceHandler) ChangeStatus(c *gin.Context) {
 	}
 
 	var req ChangeStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

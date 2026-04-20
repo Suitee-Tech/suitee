@@ -7,6 +7,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
@@ -52,9 +53,7 @@ func (h *InvoiceHandler) Create(c *gin.Context) {
 	}
 
 	var req CreateInvoiceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Warn("invalid request payload", "error", err)
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

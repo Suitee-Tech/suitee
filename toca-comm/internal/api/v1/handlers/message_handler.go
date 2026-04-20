@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
@@ -59,8 +60,7 @@ type SendMessageRequest struct {
 // @Router       /channels [post]
 func (h *MessageHandler) CreateChannel(c *gin.Context) {
 	var req CreateChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -81,8 +81,7 @@ type EnsureChannelRequest struct {
 
 func (h *MessageHandler) EnsureChannelForDeal(c *gin.Context) {
 	var req EnsureChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -184,8 +183,7 @@ func (h *MessageHandler) UpdateChannel(c *gin.Context) {
 	channelID := c.Param("id")
 
 	var req UpdateChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -241,8 +239,7 @@ func (h *MessageHandler) EditMessage(c *gin.Context) {
 	messageID := c.Param("messageId")
 
 	var req EditMessageRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -314,8 +311,7 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 	channelID := c.Param("id")
 
 	var req SendMessageRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -453,8 +449,7 @@ func (h *MessageHandler) AddReaction(c *gin.Context) {
 	messageID := c.Param("messageId")
 
 	var req AddReactionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -672,8 +667,7 @@ type CreateTemplateRequest struct {
 // @Router       /templates [post]
 func (h *MessageHandler) CreateTemplate(c *gin.Context) {
 	var req CreateTemplateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -769,8 +763,7 @@ func (h *MessageHandler) TogglePinMessage(c *gin.Context) {
 	messageID := c.Param("messageId")
 
 	var req TogglePinMessageRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -801,8 +794,7 @@ func (h *MessageHandler) TogglePinChannel(c *gin.Context) {
 	channelID := c.Param("id")
 
 	var req TogglePinChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -833,8 +825,7 @@ func (h *MessageHandler) ToggleMuteChannel(c *gin.Context) {
 	channelID := c.Param("id")
 
 	var req ToggleMuteChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
