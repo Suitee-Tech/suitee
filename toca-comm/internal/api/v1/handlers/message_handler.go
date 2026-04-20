@@ -126,6 +126,10 @@ func (h *MessageHandler) ListChannels(c *gin.Context) {
 
 	channels, err := h.service.ListChannels(c.Request.Context(), entityID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Channels retrieved successfully", []*message.Channel{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -696,6 +700,10 @@ func (h *MessageHandler) ListTemplates(c *gin.Context) {
 
 	templates, err := h.service.ListTemplates(c.Request.Context(), category)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Templates retrieved successfully", []*message.Template{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -850,6 +858,10 @@ func (h *MessageHandler) ToggleMuteChannel(c *gin.Context) {
 func (h *MessageHandler) GetMetrics(c *gin.Context) {
 	metrics, err := h.service.GetMetrics(c.Request.Context())
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Metrics retrieved successfully", &message.Metrics{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

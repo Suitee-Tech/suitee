@@ -110,6 +110,11 @@ func (h *TicketHandler) List(c *gin.Context) {
 
 	tickets, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Tickets retrieved successfully", []*ticket.Ticket{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
