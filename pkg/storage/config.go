@@ -7,6 +7,20 @@ import (
 // NewFromEnv initializes a storage Service based on environment variables.
 func NewFromEnv() (Service, error) {
 	provider := os.Getenv("STORAGE_PROVIDER")
+	
+	if provider == "supabase" {
+		supabaseURL := os.Getenv("SUPABASE_URL")
+		serviceKey := os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
+
+		if supabaseURL != "" && serviceKey != "" {
+			cfg := SupabaseConfig{
+				URL:            supabaseURL,
+				ServiceRoleKey: serviceKey,
+			}
+			return NewSupabaseStorage(cfg)
+		}
+	}
+
 	if provider == "s3" {
 		accessKey := os.Getenv("S3_ACCESS_KEY")
 		if accessKey == "" {

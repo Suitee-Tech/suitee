@@ -2,12 +2,12 @@ package health
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type Checker interface {
@@ -60,23 +60,25 @@ func (r *ReadinessChecker) IsReady(ctx context.Context) (bool, map[string]string
 	return true, out
 }
 
-type MongoChecker struct {
-	client *mongo.Client
+
+
+type PostgresChecker struct {
+	db *sql.DB
 }
 
-func NewMongoChecker(client *mongo.Client) *MongoChecker {
-	return &MongoChecker{client: client}
+func NewPostgresChecker(db *sql.DB) *PostgresChecker {
+	return &PostgresChecker{db: db}
 }
 
-func (c *MongoChecker) Name() string {
-	return "mongo"
+func (c *PostgresChecker) Name() string {
+	return "postgres"
 }
 
-func (c *MongoChecker) Check(ctx context.Context) error {
-	if c.client == nil {
-		return errors.New("missing client")
+func (c *PostgresChecker) Check(ctx context.Context) error {
+	if c.db == nil {
+		return errors.New("missing db")
 	}
-	return c.client.Ping(ctx, nil)
+	return c.db.PingContext(ctx)
 }
 
 type RedisChecker struct {

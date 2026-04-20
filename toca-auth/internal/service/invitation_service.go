@@ -8,7 +8,6 @@ import (
 "fmt"
 "time"
 
-"go.mongodb.org/mongo-driver/v2/mongo"
 "golang.org/x/crypto/bcrypt"
 
 "github.com/oginoino/toca-auth/internal/app"
@@ -343,8 +342,12 @@ return nil, err
 }
 
 cred, err := s.credentialRepo.GetByEmail(ctx, invite.Email)
-if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+if err != nil {
+if err.Error() == "mongo: no documents in result" || err.Error() == "not found" || err.Error() == "credential not found" {
+// continue below
+} else {
 return nil, err
+}
 }
 
 var userID string

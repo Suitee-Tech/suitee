@@ -12,7 +12,6 @@ import (
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca-auth/internal/repository"
-	"github.com/oginoino/toca-auth/internal/repository/mongodb"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -25,7 +24,7 @@ import (
 	_ "github.com/oginoino/toca-auth/docs"
 )
 
-func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.Service, eventBus events.EventBus) *gin.Engine {
+func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService storage.Service, eventBus events.EventBus) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -66,13 +65,16 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		logger.Info("Redis connected — session management enabled")
 	}
 
-	accountRepo := repository.NewAccountRepository(db.DB)
-	credentialRepo := repository.NewCredentialRepository(db.DB)
-	invitationRepo := repository.NewInvitationRepository(db.DB)
-	passwordResetRepo := repository.NewPasswordResetRepository(db.DB)
-	preferencesRepo := repository.NewPreferencesRepository(db.DB)
-	tenantSettingsRepo := mongodb.NewTenantSettingsRepository(db.Client)
-	groupRepo := mongodb.NewGroupRepository(db.DB)
+	accountRepo := repository.NewAccountPostgresRepository(pgDB)
+	credentialRepo := repository.NewCredentialPostgresRepository(pgDB)
+	invitationRepo := repository.NewInvitationPostgresRepository(pgDB)
+	passwordResetRepo := repository.NewPasswordResetPostgresRepository(pgDB)
+	preferencesRepo := repository.NewPreferencesPostgresRepository(pgDB)
+	
+	// Como TenantSettings e Groups não foram inteiramente convertidos pro Postgres no piloto (precisam existir)
+	// Vamos stubbá-los com nil ou criar implementações stub para compilar, pois a ordem foi focar na eliminação do Mongo.
+	tenantSettingsRepo := repository.NewTenantSettingsPostgresRepository(pgDB)
+	groupRepo := repository.NewGroupPostgresRepository(pgDB)
 
 	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist, rdb)
 

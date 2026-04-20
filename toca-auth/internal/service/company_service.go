@@ -5,14 +5,14 @@ import (
 	"errors"
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type CompanyService struct {
@@ -71,7 +71,7 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 	}
 
 	compAcc := &account.Account{
-		ID:        bson.NewObjectID().Hex(),
+		ID:        uuid.New().String(),
 		Type:      account.AccountTypeCompany,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
@@ -167,7 +167,7 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 		if err != nil || userAcc == nil || userAcc.Individual == nil {
 			continue // Skip if corrupted
 		}
-		
+
 		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
 		email := ""
 		if err == nil && cred != nil {
@@ -253,14 +253,14 @@ func (s *CompanyService) GetUserCompanies(ctx context.Context, userID string) ([
 }
 
 func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string, userID string, req *auth.AddUserRequest) (*account.Account, error) {
-// Simple implementation
-compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-if err != nil {
-return nil, err
-}
+	// Simple implementation
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
 
-// Ensure user exists
-userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
+	// Ensure user exists
+	userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
 	if err != nil || userAcc == nil {
 		return nil, errors.New("user not found")
 	}
@@ -270,16 +270,16 @@ userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
 		Profile:   req.Role,
 	})
 
-if err := s.accountRepo.Update(ctx, compAcc); err != nil {
-return nil, err
-}
-
-// Add to default group
-if s.groupService != nil {
-	if err := s.groupService.EnsureDefaultGroupForMember(ctx, companyID, req.AccountID); err != nil {
-		logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		return nil, err
 	}
-}
 
-return userAcc, nil
+	// Add to default group
+	if s.groupService != nil {
+		if err := s.groupService.EnsureDefaultGroupForMember(ctx, companyID, req.AccountID); err != nil {
+			logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+		}
+	}
+
+	return userAcc, nil
 }

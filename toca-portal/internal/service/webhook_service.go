@@ -16,19 +16,18 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	"github.com/oginoino/toca/toca-portal/internal/domain/lead"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
 )
 
 type WebhookService struct {
-	leadRepo       *mongodb.PortalLeadRepository
-	integRepo      *mongodb.IntegrationRepository
-	eventBus       events.EventBus
-	crmServiceURL  string
-	jwtSecret      string
-	httpClient     *http.Client
+	leadRepo      lead.Repository
+	integRepo     integration.Repository
+	eventBus      events.EventBus
+	crmServiceURL string
+	jwtSecret     string
+	httpClient    *http.Client
 }
 
-func NewWebhookService(leadRepo *mongodb.PortalLeadRepository, integRepo *mongodb.IntegrationRepository, eventBus events.EventBus, crmServiceURL, jwtSecret string) *WebhookService {
+func NewWebhookService(leadRepo lead.Repository, integRepo integration.Repository, eventBus events.EventBus, crmServiceURL, jwtSecret string) *WebhookService {
 	return &WebhookService{
 		leadRepo:      leadRepo,
 		integRepo:     integRepo,
@@ -110,7 +109,7 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 
 	// 5. Check for duplicates
 	if payload.Email != "" {
-		existing, err := s.leadRepo.FindDuplicate(ctx, integ.TenantID, payload.Email)
+		existing, err := s.leadRepo.FindDuplicate(ctx, integ.TenantID, string(integ.Portal), payload.Email, payload.Phone, portalLead.PropertyID)
 		if err == nil && existing != nil && existing.ID != portalLead.ID {
 			portalLead.MarkDuplicate()
 			_ = s.leadRepo.Update(ctx, portalLead)

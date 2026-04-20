@@ -17,7 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-deal/internal/repository"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
 
@@ -2186,7 +2186,7 @@ func (h *DealHandler) SearchMyDealProperties(c *gin.Context) {
 		}
 	}
 
-	params := mongodb.SearchParams{
+	params := repository.SearchParams{
 		Query:       c.Query("q"),
 		ListingType: c.Query("listing_type"),
 		MinBedrooms: minBedrooms,

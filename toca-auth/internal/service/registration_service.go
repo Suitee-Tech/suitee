@@ -7,7 +7,7 @@ import (
 "time"
 
 "golang.org/x/crypto/bcrypt"
-"go.mongodb.org/mongo-driver/v2/bson"
+"github.com/google/uuid"
 
 "github.com/oginoino/toca-auth/internal/app"
 "github.com/oginoino/toca-auth/internal/domain/account"
@@ -64,7 +64,7 @@ return nil, fmt.Errorf("failed to hash password: %w", err)
 
 // 3. Create Account
 acc := &account.Account{
-ID:        bson.NewObjectID().Hex(),
+ID:        uuid.New().String(),
 Type:      account.AccountType(req.Type),
 CreatedAt: time.Now(),
 UpdatedAt: time.Now(),
@@ -80,7 +80,7 @@ credRole = "user"
 switch req.Type {
 case "individual":
 acc.Individual = &user.User{
-ID:        bson.NewObjectID().Hex(),
+ID:        uuid.New().String(),
 FirstName: req.FirstName,
 LastName:  req.LastName,
 FullName:  fmt.Sprintf("%s %s", req.FirstName, req.LastName),
@@ -92,7 +92,7 @@ IsActive:  true,
 }
 case "company":
 acc.Company = &company.Company{
-ID:       bson.NewObjectID().Hex(),
+ID:       uuid.New().String(),
 Name:     req.CompanyName,
 TaxID:    req.TaxID,
 Email:    req.Email,
@@ -107,7 +107,7 @@ return nil, err
 
 // 4. Create Credential
 cred := &auth.Credential{
-ID:           bson.NewObjectID().Hex(),
+ID:           uuid.New().String(),
 AccountID:    acc.ID,
 Email:        req.Email,
 PasswordHash: string(hashedPassword),

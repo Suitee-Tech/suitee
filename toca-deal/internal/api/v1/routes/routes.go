@@ -15,13 +15,13 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-deal/docs"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
-	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-deal/internal/repository"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
@@ -46,21 +46,21 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	r.Static("/uploads", "./uploads")
 
 	// Dependencies
-	dealRepo := mongodb.NewDealRepository(db.DB)
-	propertyRepo := mongodb.NewPropertyRepository(db.Client.Database("toca_core"))
-	leadRepo := mongodb.NewLeadRepository(db.Client.Database("toca_crm"))
-	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, db.Client, storageService)
+	dealRepo := repository.NewDealPostgresRepository(pgDB)
+	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
+	leadRepo := repository.NewLeadPostgresRepository(pgDB)
+	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, storageService)
 	dealHandler := handlers.NewDealHandler(dealService)
 
-	contractRepo := mongodb.NewContractRepository(db.DB)
-	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, db.DB)
+	contractRepo := repository.NewContractPostgresRepository(pgDB)
+	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB)
 	contractHandler := handlers.NewContractHandler(contractService)
 
-	docRepo := mongodb.NewDocumentRepository(db.DB)
+	docRepo := repository.NewDocumentPostgresRepository(pgDB)
 	docService := service.NewDocumentService(docRepo, storageService)
 	docHandler := handlers.NewDocumentHandler(docService)
 
-	templateRepo := mongodb.NewTemplateRepository(db.DB)
+	templateRepo := repository.NewTemplatePostgresRepository(pgDB)
 	templateService := service.NewTemplateService(templateRepo)
 	templateHandler := handlers.NewTemplateHandler(templateService)
 

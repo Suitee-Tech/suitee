@@ -250,6 +250,7 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
 	filename := id + "/" + uuid.NewString() + ext
 
+	// Padrão de bucket: toca-property-images
 	url, err := h.storage.Upload(c.Request.Context(), "toca-property-images", filename, contentType, multiFile)
 	if err != nil {
 		response.InternalServerError(c, err.Error())

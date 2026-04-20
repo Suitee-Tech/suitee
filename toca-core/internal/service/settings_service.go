@@ -51,13 +51,15 @@ func (s *SettingsService) GetCompanySettings(ctx context.Context, tenantID strin
 	}
 	if result == nil {
 		return &settings.CompanySettings{
-			TenantID: tenantID,
-			Currency: "BRL",
-			AutoSave: true,
+			TenantID:      tenantID,
+			Currency:      "BRL",
+			AutoSave:      true,
 			CompactTables: false,
 		}, nil
 	}
-	if result.Currency == "" { result.Currency = "BRL" }
+	if result.Currency == "" {
+		result.Currency = "BRL"
+	}
 	return result, nil
 }
 
@@ -85,7 +87,8 @@ func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string
 		}
 	}
 
-	path, err := s.storageService.Upload(ctx, "logos", filename, "image/*", reader)
+	// Padrão de bucket: toca-logos
+	path, err := s.storageService.Upload(ctx, "toca-logos", filename, "image/*", reader)
 	if err != nil {
 		return "", err
 	}
@@ -107,28 +110,40 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 	}
 	if result == nil {
 		return &settings.AppearanceSettings{
-			TenantID: tenantID,
-			PrimaryColor: "#1C905B",
-			AccentColor: "#00BABC",
-			SidebarStyle: "default",
-			Theme: "auto",
-			FontFamily: "Inter",
-			ShowLogoLogin: false,
+			TenantID:        tenantID,
+			PrimaryColor:    "#1C905B",
+			AccentColor:     "#00BABC",
+			SidebarStyle:    "default",
+			Theme:           "auto",
+			FontFamily:      "Inter",
+			ShowLogoLogin:   false,
 			DarkModeEnabled: true,
-			CustomDomain: "",
-			DomainVerified: false,
-			LoginTagline: "Sua plataforma imobiliária",
-			EmailFooter: "Enviado por Suitee",
+			CustomDomain:    "",
+			DomainVerified:  false,
+			LoginTagline:    "Sua plataforma imobiliária",
+			EmailFooter:     "Enviado por Suitee",
 		}, nil
 	}
 	// Fallbacks para campos vazios se o documento existir mas faltar dados
-	if result.PrimaryColor == "" { result.PrimaryColor = "#1C905B" }
-	if result.AccentColor == "" { result.AccentColor = "#00BABC" }
-	if result.SidebarStyle == "" { result.SidebarStyle = "default" }
-	if result.Theme == "" { result.Theme = "auto" }
-	if result.FontFamily == "" { result.FontFamily = "Inter" }
-	if result.LoginTagline == "" { result.LoginTagline = "Sua plataforma imobiliária" }
-	
+	if result.PrimaryColor == "" {
+		result.PrimaryColor = "#1C905B"
+	}
+	if result.AccentColor == "" {
+		result.AccentColor = "#00BABC"
+	}
+	if result.SidebarStyle == "" {
+		result.SidebarStyle = "default"
+	}
+	if result.Theme == "" {
+		result.Theme = "auto"
+	}
+	if result.FontFamily == "" {
+		result.FontFamily = "Inter"
+	}
+	if result.LoginTagline == "" {
+		result.LoginTagline = "Sua plataforma imobiliária"
+	}
+
 	return result, nil
 }
 

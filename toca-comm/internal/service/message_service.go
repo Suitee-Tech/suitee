@@ -580,7 +580,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 
 	// Upload to storage
-	bucket := "toca-comm-attachments"
+	bucket := "toca-message-attachments"
 	url, err := s.storage.Upload(ctx, bucket, filename, contentType, content)
 	if err != nil {
 		return nil, err

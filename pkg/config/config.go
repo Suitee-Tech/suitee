@@ -123,7 +123,7 @@ func LoadBaseConfig() BaseConfig {
 		Port:    GetEnv("PORT", "8080"),
 		InternalAPIKey: internalAPIKey,
 		Database: DatabaseConfig{
-			URI:         GetEnv("DATABASE_URI", "mongodb://localhost:27017"),
+			URI:         GetEnv("DATABASE_URI", "postgresql://postgres:postgres@localhost:5432/toca?sslmode=disable"),
 			Name:        GetEnv("DATABASE_NAME", "toca"),
 			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 100)),
 			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 10)),

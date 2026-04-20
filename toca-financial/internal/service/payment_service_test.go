@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/service"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type MockPaymentRepo struct {
@@ -24,15 +24,15 @@ func NewMockPaymentRepo() *MockPaymentRepo {
 }
 
 func (m *MockPaymentRepo) Create(ctx context.Context, payment *domain.Payment) error {
-	if payment.ID.IsZero() {
-		payment.ID = bson.NewObjectID()
+	if payment.ID == "" {
+		payment.ID = uuid.New().String()
 	}
-	m.payments[payment.ID.Hex()] = payment
-	m.txIndex[payment.TransactionID] = payment.ID.Hex()
+	m.payments[payment.ID] = payment
+	m.txIndex[payment.TransactionID] = payment.ID
 	return nil
 }
 
-func (m *MockPaymentRepo) GetByID(ctx context.Context, tenantID, id string) (*domain.Payment, error) {
+func (m *MockPaymentRepo) GetByID(ctx context.Context, tenantID string, id string) (*domain.Payment, error) {
 	if p, ok := m.payments[id]; ok {
 		return p, nil
 	}
@@ -40,19 +40,23 @@ func (m *MockPaymentRepo) GetByID(ctx context.Context, tenantID, id string) (*do
 }
 
 func (m *MockPaymentRepo) GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error) {
-	if id, ok := m.txIndex[txID]; ok {
-		return m.GetByID(ctx, tenantID, id)
+	id, ok := m.txIndex[txID]
+	if !ok {
+		return nil, errors.New("payment not found")
 	}
-	return nil, errors.New("payment not found")
+	return m.GetByID(ctx, tenantID, id)
 }
 
 func (m *MockPaymentRepo) FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
-	if id, ok := m.txIndex[txID]; ok {
-		if p, ok := m.payments[id]; ok {
-			return p, nil
-		}
+	id, ok := m.txIndex[txID]
+	if !ok {
+		return nil, errors.New("payment not found")
 	}
-	return nil, errors.New("payment not found")
+	p, ok := m.payments[id]
+	if !ok {
+		return nil, errors.New("payment not found")
+	}
+	return p, nil
 }
 
 func (m *MockPaymentRepo) UpdateStatus(ctx context.Context, tenantID, id string, status domain.PaymentStatus) error {
@@ -153,7 +157,7 @@ func TestPaymentService_GetPaymentStatus_Syncs(t *testing.T) {
 		Status:        domain.PaymentStatusPending,
 	}
 	repo.Create(context.Background(), payment)
-	id := payment.ID.Hex()
+	id := payment.ID
 
 	updated, err := svc.GetPaymentStatus(context.Background(), "tenant_1", id)
 	if err != nil {
@@ -176,7 +180,7 @@ func TestPaymentService_CancelPayment(t *testing.T) {
 		Status:        domain.PaymentStatusPending,
 	}
 	repo.Create(context.Background(), payment)
-	id := payment.ID.Hex()
+	id := payment.ID
 
 	err := svc.CancelPayment(context.Background(), "tenant_1", id)
 	if err != nil {
@@ -200,7 +204,7 @@ func TestPaymentService_ProcessWebhook(t *testing.T) {
 		Status:        domain.PaymentStatusPending,
 	}
 	repo.Create(context.Background(), payment)
-	id := payment.ID.Hex()
+	id := payment.ID
 
 	payload := domain.WebhookPayload{
 		Event: "billing.paid",

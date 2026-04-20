@@ -7,14 +7,13 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
-	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
 )
 
 type BrokerHandler struct {
-	repo *mongodb.BrokerRepository
+	repo broker.Repository
 }
 
-func NewBrokerHandler(repo *mongodb.BrokerRepository) *BrokerHandler {
+func NewBrokerHandler(repo broker.Repository) *BrokerHandler {
 	return &BrokerHandler{repo: repo}
 }
 

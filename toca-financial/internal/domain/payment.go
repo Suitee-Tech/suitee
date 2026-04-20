@@ -2,8 +2,6 @@ package domain
 
 import (
 	"time"
-
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type PaymentStatus string
@@ -32,17 +30,17 @@ type PaymentCustomer struct {
 }
 
 type Payment struct {
-	ID            bson.ObjectID `json:"id" bson:"_id,omitempty"`
-	TenantID      string        `json:"tenant_id" bson:"tenant_id"`
-	TransactionID string        `json:"transaction_id" bson:"transaction_id"` // AbacatePay ID
-	Amount        int64         `json:"amount" bson:"amount"`                 // In cents
-	Method        PaymentMethod   `json:"method" bson:"method"`
-	Status        PaymentStatus   `json:"status" bson:"status"`
-	Description   string          `json:"description" bson:"description"`
-	Customer      PaymentCustomer `json:"customer" bson:"customer"`
-	PaymentURL    string          `json:"payment_url,omitempty" bson:"payment_url,omitempty"`
-	CreatedAt     time.Time       `json:"created_at" bson:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at" bson:"updated_at"`
+	ID            string        `json:"id"`
+	TenantID      string        `json:"tenant_id"`
+	TransactionID string        `json:"transaction_id"` // AbacatePay ID
+	Amount        int64         `json:"amount"`                 // In cents
+	Method        PaymentMethod   `json:"method"`
+	Status        PaymentStatus   `json:"status"`
+	Description   string          `json:"description"`
+	Customer      PaymentCustomer `json:"customer"`
+	PaymentURL    string          `json:"payment_url,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 type CreatePaymentRequest struct {

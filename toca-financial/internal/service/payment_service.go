@@ -137,7 +137,7 @@ func (s *PaymentService) GetPaymentStatus(ctx context.Context, tenantID, id stri
 			}
 
 			if newStatus != payment.Status {
-				err = s.repo.UpdateStatus(ctx, tenantID, payment.ID.Hex(), newStatus)
+				err = s.repo.UpdateStatus(ctx, tenantID, payment.ID, newStatus)
 				if err != nil {
 					slog.Error("Failed to update payment status", "error", err)
 				} else {
@@ -168,7 +168,7 @@ func (s *PaymentService) CancelPayment(ctx context.Context, tenantID, id string)
 		return fmt.Errorf("gateway error: %w", err)
 	}
 
-	err = s.repo.UpdateStatus(ctx, tenantID, payment.ID.Hex(), domain.PaymentStatusCanceled)
+	err = s.repo.UpdateStatus(ctx, tenantID, payment.ID, domain.PaymentStatusCanceled)
 	if err != nil {
 		return fmt.Errorf("failed to update payment status: %w", err)
 	}
@@ -198,12 +198,12 @@ func (s *PaymentService) ProcessWebhook(ctx context.Context, payload domain.Webh
 	}
 
 	if payment.Status != newStatus {
-		err = s.repo.UpdateStatus(ctx, payment.TenantID, payment.ID.Hex(), newStatus)
+		err = s.repo.UpdateStatus(ctx, payment.TenantID, payment.ID, newStatus)
 		if err != nil {
 			slog.Error("Failed to update payment status from webhook", "error", err)
 			return err
 		}
-		slog.Info("Payment status updated via webhook", "payment_id", payment.ID.Hex(), "status", newStatus)
+		slog.Info("Payment status updated via webhook", "payment_id", payment.ID, "status", newStatus)
 	}
 
 	return nil

@@ -56,22 +56,24 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 
 	log.Info("Starting application", "app", "toca-auth-service", "env", cfg.AppEnv)
 
-	// Connect to database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
-	if err != nil {
-		log.Error("Failed to connect to database", "error", err)
+	// ----------------------------------------------------
+	// SUPABASE: Conexão Definitiva com Postgres
+	// ----------------------------------------------------
+	supabaseDBURL := os.Getenv("SUPABASE_DB_URL")
+	if supabaseDBURL == "" {
+		log.Error("SUPABASE_DB_URL is required")
 		os.Exit(1)
 	}
-	defer func() {
-		if err := db.Close(context.Background()); err != nil {
-			log.Error("Failed to close database connection", "error", err)
-		}
-	}()
 
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		log.Error("Failed to run migrations", "error", err)
+	pgCfg := cfg.Database
+	pgCfg.URI = supabaseDBURL
+	pgDB, err := database.ConnectPostgres(context.Background(), pgCfg)
+	if err != nil {
+		log.Error("Failed to connect to Postgres", "error", err)
 		os.Exit(1)
 	}
+	defer pgDB.Close()
+	log.Info("Connected to Postgres database", "db", cfg.Database.Name)
 
 	// Setup router
 	storageService, err := storage.NewFromEnv()
@@ -80,7 +82,7 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 	}
 
 	var bus events.EventBus
-	rmqBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+	rmqBus, err := events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 	if err != nil {
 		logger.Warn("Failed to connect to RabbitMQ", "error", err)
 	} else {
@@ -88,9 +90,9 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 		defer rmqBus.Close()
 	}
 
-	r := routes.SetupRouter(cfg, db, storageService, bus)
+	r := routes.SetupRouter(cfg, pgDB, storageService, bus)
 	r.Use(tracing.Middleware("toca-auth"))
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rmqBus != nil {
 		readiness.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
 	}
