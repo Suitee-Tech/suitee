@@ -1,39 +1,24 @@
 services:
   # Base Infrastructure
-  mongo:
-    image: mongo:latest
-    container_name: toca-mongo
-    command: ["--replSet", "rs0"]
+  postgres:
+    image: postgres:15-alpine
+    container_name: toca-postgres
     ports:
-      - "27017:27017"
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=toca
     volumes:
-      - mongo_data:/data/db
+      - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
     healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      test: ["CMD-SHELL", "pg_isready -U postgres -d toca"]
       interval: 10s
-      timeout: 10s
+      timeout: 5s
       retries: 5
-      start_period: 5s
     networks:
       - toca-network
-
-  mongo-init:
-    image: mongo:latest
-    container_name: toca-mongo-init
-    depends_on:
-      mongo:
-        condition: service_healthy
-    networks:
-      - toca-network
-    command: >
-      sh -c "sleep 2 && mongosh --host mongo:27017 --eval '
-      try {
-        rs.status();
-      } catch (e) {
-        rs.initiate({_id: \"rs0\", members: [{_id: 0, host: \"mongo:27017\"}]});
-      }
-      '"
 
   redis:
     image: redis:alpine
@@ -204,7 +189,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8081
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_auth
       - JWT_SECRET=${JWT_SECRET}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -212,7 +197,7 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - REDIS_URI=${REDIS_URI}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -237,7 +222,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8082
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_core
       - JWT_SECRET=${JWT_SECRET}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -250,7 +235,7 @@ services:
       - S3_REGION=${S3_REGION:-us-east-1}
       - S3_USE_SSL=${S3_USE_SSL:-false}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -277,7 +262,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8083
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_financial
       - JWT_SECRET=${JWT_SECRET}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -286,7 +271,7 @@ services:
       - CORE_SERVICE_URL=http://toca-core:8082
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -309,7 +294,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8084
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_crm
       - JWT_SECRET=${JWT_SECRET}
       - AUTH_SERVICE_URL=http://toca-auth:8081
@@ -318,7 +303,7 @@ services:
       - CORE_SERVICE_URL=http://toca-core:8082
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -341,7 +326,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8085
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_deal
       - JWT_SECRET=${JWT_SECRET}
       - AUTH_SERVICE_URL=http://toca-auth:8081
@@ -362,7 +347,7 @@ services:
       - CORE_SERVICE_URL=http://toca-core:8082
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -390,7 +375,7 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8086
       - JWT_SECRET=${JWT_SECRET}
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_comm
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -409,7 +394,7 @@ services:
       # URL pública usada para gerar links (ex.: anexos em /uploads)
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -436,13 +421,13 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8087
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_ops
       - JWT_SECRET=${JWT_SECRET}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -465,13 +450,13 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8088
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_calendar
       - JWT_SECRET=${JWT_SECRET}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -494,7 +479,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8089
-      - DATABASE_URI=${DATABASE_URI}
+      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_portal
       - JWT_SECRET=${JWT_SECRET}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -503,7 +488,7 @@ services:
       - CRM_SERVICE_URL=http://toca-crm:8084
       - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -618,7 +603,7 @@ services:
       - toca-network
 
 volumes:
-  mongo_data:
+  postgres_data:
   redis_data:
   rabbitmq_data:
   uploads_data:
