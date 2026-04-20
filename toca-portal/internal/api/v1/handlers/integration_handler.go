@@ -18,21 +18,21 @@ func NewIntegrationHandler(service *service.IntegrationService) *IntegrationHand
 }
 
 type CreateIntegrationRequest struct {
-	Portal          integration.PortalType       `json:"portal" binding:"required,oneof=zap_imoveis olx_grupo_zap vivareal"`
-	ContactName     string                       `json:"contact_name" binding:"required"`
-	ContactEmail    string                       `json:"contact_email" binding:"required,email"`
-	ContactPhone    string                       `json:"contact_phone" binding:"required"`
-	SyncFrequency   string                       `json:"sync_frequency" binding:"required,oneof=6h 12h 24h"`
-	PublicationType string                       `json:"publication_type" binding:"required,oneof=STANDARD PREMIUM SUPER_PREMIUM"`
+	Portal          integration.PortalType         `json:"portal" binding:"required,oneof=zap_imoveis olx_grupo_zap vivareal"`
+	ContactName     string                         `json:"contact_name" binding:"required"`
+	ContactEmail    string                         `json:"contact_email" binding:"required,email"`
+	ContactPhone    string                         `json:"contact_phone" binding:"required"`
+	SyncFrequency   string                         `json:"sync_frequency" binding:"required,oneof=6h 12h 24h"`
+	PublicationType string                         `json:"publication_type" binding:"required,oneof=STANDARD PREMIUM SUPER_PREMIUM"`
 	PropertyFilter  integration.FeedPropertyFilter `json:"property_filter"`
 }
 
 type UpdateIntegrationRequest struct {
-	ContactName     *string                        `json:"contact_name"`
-	ContactEmail    *string                        `json:"contact_email"`
-	ContactPhone    *string                        `json:"contact_phone"`
-	SyncFrequency   *string                        `json:"sync_frequency"`
-	PublicationType *string                        `json:"publication_type"`
+	ContactName     *string                         `json:"contact_name"`
+	ContactEmail    *string                         `json:"contact_email"`
+	ContactPhone    *string                         `json:"contact_phone"`
+	SyncFrequency   *string                         `json:"sync_frequency"`
+	PublicationType *string                         `json:"publication_type"`
 	PropertyFilter  *integration.FeedPropertyFilter `json:"property_filter"`
 	Status          *integration.IntegrationStatus  `json:"status"`
 }

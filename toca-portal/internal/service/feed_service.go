@@ -16,15 +16,15 @@ import (
 type FeedService struct {
 	cacheRepo      integration.FeedCacheRepository
 	coreServiceURL string
-	jwtSecret      string
+	internalKey    string
 	httpClient     *http.Client
 }
 
-func NewFeedService(cacheRepo integration.FeedCacheRepository, coreServiceURL, jwtSecret string) *FeedService {
+func NewFeedService(cacheRepo integration.FeedCacheRepository, coreServiceURL, internalKey string) *FeedService {
 	return &FeedService{
 		cacheRepo:      cacheRepo,
 		coreServiceURL: coreServiceURL,
-		jwtSecret:      jwtSecret,
+		internalKey:    internalKey,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -103,12 +103,8 @@ func (s *FeedService) fetchProperties(ctx context.Context, integ *integration.Po
 		return nil, err
 	}
 
-	// Generate internal service JWT for auth
-	serviceToken, err := generateServiceJWT(integ.TenantID, s.jwtSecret)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate service token: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+serviceToken)
+	req.Header.Set("X-Internal-Key", s.internalKey)
+	req.Header.Set("X-Tenant-Id", integ.TenantID)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := s.httpClient.Do(req)

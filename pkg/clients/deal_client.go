@@ -48,4 +48,3 @@ func (c *DealClient) GetContract(ctx context.Context, tenantID, contractID strin
 
 	return &response.Data, nil
 }
-

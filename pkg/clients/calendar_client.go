@@ -34,20 +34,20 @@ func NewCalendarClient() *CalendarClient {
 
 // CreateAppointmentRequest is the payload to create an appointment
 type CreateAppointmentRequest struct {
-	TenantID    string `json:"tenant_id"`
-	Title       string `json:"title"`
-	Date        string `json:"date"`
-	Time        string `json:"time"`
-	EndTime     string `json:"end_time"`
-	Type        string `json:"type"`
-	Priority    string `json:"priority"`
-	Client      string `json:"client"`
+	TenantID          string `json:"tenant_id"`
+	Title             string `json:"title"`
+	Date              string `json:"date"`
+	Time              string `json:"time"`
+	EndTime           string `json:"end_time"`
+	Type              string `json:"type"`
+	Priority          string `json:"priority"`
+	Client            string `json:"client"`
 	CustomerAccountID string `json:"customer_account_id,omitempty"`
-	DealID      string `json:"deal_id"`
-	PropertyID  string `json:"property_id"`
-	Agent       string `json:"agent"`
-	Status      string `json:"status"`
-	Description string `json:"description"`
+	DealID            string `json:"deal_id"`
+	PropertyID        string `json:"property_id"`
+	Agent             string `json:"agent"`
+	Status            string `json:"status"`
+	Description       string `json:"description"`
 }
 
 // CreateAppointment creates an appointment in calendar service

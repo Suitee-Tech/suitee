@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jmoiron/sqlx"
 	_ "github.com/jackc/pgx/v5/stdlib" // Load pgx driver for sql/database
+	"github.com/jmoiron/sqlx"
 
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
@@ -37,7 +37,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	} else {
 		poolConfig.MaxConns = 25
 	}
-	
+
 	if cfg.MinPoolSize > 0 {
 		poolConfig.MinConns = int32(cfg.MinPoolSize)
 	} else {

@@ -20,4 +20,3 @@ func (e ValidationError) Error() string {
 	}
 	return fmt.Sprintf("validation error: %s", e.Fields[0].Field)
 }
-

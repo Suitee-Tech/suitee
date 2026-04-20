@@ -53,14 +53,14 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 	portalStats := make([]gin.H, 0)
 	for _, integ := range integrations {
 		portalStats = append(portalStats, gin.H{
-			"id":              integ.ID,
-			"portal":          integ.Portal,
-			"status":          integ.Status,
-			"last_sync_at":    integ.LastSyncAt,
+			"id":               integ.ID,
+			"portal":           integ.Portal,
+			"status":           integ.Status,
+			"last_sync_at":     integ.LastSyncAt,
 			"last_sync_status": integ.LastSyncStatus,
-			"sync_frequency":  integ.SyncFrequency,
-			"leads_count":     leadStats[string(integ.Portal)],
-			"error_message":   integ.ErrorMessage,
+			"sync_frequency":   integ.SyncFrequency,
+			"leads_count":      leadStats[string(integ.Portal)],
+			"error_message":    integ.ErrorMessage,
 		})
 	}
 
@@ -73,10 +73,10 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 	}
 
 	response.Success(c, "Dashboard retrieved successfully", gin.H{
-		"integrations":     portalStats,
+		"integrations":       portalStats,
 		"total_integrations": len(integrations),
-		"total_leads":      totalLeads,
-		"leads_by_portal":  leadStats,
+		"total_leads":        totalLeads,
+		"leads_by_portal":    leadStats,
 	})
 }
 

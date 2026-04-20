@@ -43,15 +43,15 @@ type Claims struct {
 	Email            string   `json:"email"`
 	Name             string   `json:"name,omitempty"`
 	AvatarURL        string   `json:"avatar_url,omitempty"`
-	Role             string   `json:"role"`       // functional role
-	Permission       string   `json:"permission"` // company access profile
+	Role             string   `json:"role"`            // functional role
+	Permission       string   `json:"permission"`      // company access profile
 	FunctionalRole   string   `json:"functional_role"` // the new functional role from company member
-	Type             string   `json:"type"`       // individual or company
+	Type             string   `json:"type"`            // individual or company
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
-	TokenType        string   `json:"token_type,omitempty"`  // "access" or "refresh"
-	SessionID        string   `json:"session_id,omitempty"`  // links token to server-side session
-	FamilyID         string   `json:"family_id,omitempty"`   // refresh token rotation family
+	TokenType        string   `json:"token_type,omitempty"` // "access" or "refresh"
+	SessionID        string   `json:"session_id,omitempty"` // links token to server-side session
+	FamilyID         string   `json:"family_id,omitempty"`  // refresh token rotation family
 }
 
 type RegisterRequest struct {

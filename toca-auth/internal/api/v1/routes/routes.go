@@ -5,14 +5,16 @@ import (
 	"os"
 
 	"github.com/gin-gonic/gin"
-	pkgAuth "github.com/oginoino/toca/pkg/auth"
-	"github.com/oginoino/toca-auth/internal/api/v1/middleware"
+	_ "github.com/oginoino/toca-auth/docs"
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
+	"github.com/oginoino/toca-auth/internal/api/v1/middleware"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
+	"github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -21,7 +23,6 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
-	_ "github.com/oginoino/toca-auth/docs"
 )
 
 func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService storage.Service, eventBus events.EventBus) *gin.Engine {
@@ -70,18 +71,23 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	invitationRepo := repository.NewInvitationPostgresRepository(pgDB)
 	passwordResetRepo := repository.NewPasswordResetPostgresRepository(pgDB)
 	preferencesRepo := repository.NewPreferencesPostgresRepository(pgDB)
-	
+
 	// Como TenantSettings e Groups não foram inteiramente convertidos pro Postgres no piloto (precisam existir)
 	// Vamos stubbá-los com nil ou criar implementações stub para compilar, pois a ordem foi focar na eliminação do Mongo.
 	tenantSettingsRepo := repository.NewTenantSettingsPostgresRepository(pgDB)
 	groupRepo := repository.NewGroupPostgresRepository(pgDB)
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist, rdb)
+	supabaseClient, err := supabase.NewAuthClientFromEnv()
+	if err != nil {
+		logger.Error("Failed to initialize Supabase Auth client", map[string]interface{}{"error": err.Error()})
+		panic(err)
+	}
+
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist, rdb, supabaseClient)
 
 	regService := service.NewRegistrationService(
 		accountRepo,
-		credentialRepo,
-		authService,
+		supabaseClient,
 		eventBus,
 		cfg,
 	)
@@ -143,10 +149,10 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
 			auth.POST("/otp/request", authHandler.RequestOTP)
 			auth.POST("/otp/verify", authHandler.VerifyOTP)
-			
+
 			// Portal isolated endpoints
 			auth.POST("/portal/refresh", authHandler.PortalRefreshToken)
-			
+
 			// Internal endpoints
 			auth.POST("/internal/accounts/ensure-client", func(c *gin.Context) {
 				internalKey := os.Getenv("INTERNAL_API_KEY")
@@ -156,9 +162,9 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 				}
 				c.Next()
 			}, authHandler.EnsureClientAccount)
-			
+
 			// Protected routes
-			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 			{
 				auth.GET("/me", authHandler.Me)
 				auth.PATCH("/me", authHandler.UpdateMe)
@@ -171,7 +177,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		companies := v1.Group("/companies")
-		companies.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			companies.POST("", authHandler.CreateCompany)
 			companies.GET("/:id", authHandler.GetCompany)
@@ -196,7 +202,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		settings := v1.Group("/settings")
-		settings.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL})) // Protected settings routes
+		settings.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL})) // Protected settings routes
 		{
 			settings.PUT("/profile", settingsHandler.UpdateProfile)
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)
@@ -206,7 +212,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		customers := v1.Group("/customers")
-		customers.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		customers.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			customers.GET("/:accountId/summary", customerHandler.GetSummary)
 		}

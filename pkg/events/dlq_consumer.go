@@ -13,19 +13,6 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-type dlqEventDoc struct {
-	DLQ        string     `json:"dlq"`
-	Queue      string     `json:"queue"`
-	Event      string     `json:"event"`
-	MessageID  string     `json:"message_id"`
-	TenantID   string     `json:"tenant_id,omitempty"`
-	Payload    string     `json:"payload"`
-	Reason     string     `json:"reason,omitempty"`
-	DeathCount int64      `json:"death_count"`
-	ReceivedAt time.Time  `json:"received_at"`
-	ReplayedAt *time.Time `json:"replayed_at,omitempty"`
-}
-
 func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
 	dlqName := queueName + ".dlq"
 	msgs, err := b.channel.Consume(
@@ -71,9 +58,9 @@ func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
 					DO UPDATE SET death_count = events.dlq_events.death_count + EXCLUDED.death_count, reason = EXCLUDED.reason
 				`
 
-				_, err := b.pgDB.ExecContext(context.Background(), query, 
+				_, err := b.pgDB.ExecContext(context.Background(), query,
 					msgID, dlqName, queueName, eventName, tid, d.Body, reason, deathCount)
-				
+
 				if err != nil {
 					log.Printf("DLQ: Failed to save message %s to Postgres: %v", msgID, err)
 					_ = d.Nack(false, true)

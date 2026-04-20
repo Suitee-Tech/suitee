@@ -24,6 +24,9 @@ const (
 type AppMetadata struct {
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
+	Permission       string   `json:"permission,omitempty"`
+	FunctionalRole   string   `json:"functional_role,omitempty"`
+	Type             string   `json:"type,omitempty"`
 }
 
 // Claims defines the JWT claims structure
@@ -119,31 +122,18 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		var token *jwt.Token
 		var err error
 
-		// Se a configuração tem URL do JWKS ou jwks já foi inicializado e o token tem 3 partes
-		if jwks != nil {
-			// Usa o JWKS para validar token RS256 (Supabase)
-			token, err = jwt.ParseWithClaims(tokenString, &Claims{}, jwks.Keyfunc)
-			if err != nil {
-				// Se falhar e tivermos um token fallback configurado, tentamos o HS256 legado
-				if cfg.JWTSecret != "" {
-					logger.Warn("RS256 validation failed, attempting fallback to HS256", map[string]interface{}{"error": err.Error()})
-					token, err = jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-						if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-							return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-						}
-						return []byte(cfg.JWTSecret), nil
-					})
-				}
-			}
-		} else {
-			// HS256 Legado
-			token, err = jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-				if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-					return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-				}
-				return []byte(cfg.JWTSecret), nil
-			})
+		if jwks == nil {
+			response.Unauthorized(c, "auth jwks not initialized")
+			c.Abort()
+			return
 		}
+
+		token, err = jwt.ParseWithClaims(tokenString, &Claims{}, func(t *jwt.Token) (interface{}, error) {
+			if t.Method == nil || t.Method.Alg() != jwt.SigningMethodRS256.Alg() {
+				return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
+			}
+			return jwks.Keyfunc(t)
+		})
 
 		if err != nil {
 			logger.Warn("Unauthorized access attempt: invalid token", map[string]interface{}{
@@ -205,6 +195,15 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				}
 				if len(claims.AppMetadata.PartnerTenantIDs) > 0 {
 					partnerTenantIDs = claims.AppMetadata.PartnerTenantIDs
+				}
+				if claims.AppMetadata.Permission != "" {
+					claims.Permission = claims.AppMetadata.Permission
+				}
+				if claims.AppMetadata.FunctionalRole != "" {
+					claims.FunctionalRole = claims.AppMetadata.FunctionalRole
+				}
+				if claims.AppMetadata.Type != "" {
+					claims.Type = claims.AppMetadata.Type
 				}
 			}
 
@@ -284,6 +283,47 @@ func RequireInternalKey() gin.HandlerFunc {
 			return
 		}
 		c.Next()
+	}
+}
+
+func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		internalKey := os.Getenv("INTERNAL_API_KEY")
+		if internalKey != "" && c.GetHeader("X-Internal-Key") == internalKey {
+			tenantID := strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
+			if tenantID == "" {
+				response.Unauthorized(c, "missing X-Tenant-Id")
+				c.Abort()
+				return
+			}
+
+			c.Set("user_id", "internal")
+			c.Set("email", "internal@toca")
+			c.Set("name", "Internal Service")
+			c.Set("role", "service")
+			c.Set("permission", "admin")
+			c.Set("functional_role", "service")
+			c.Set("type", "service")
+			c.Set("tenant_id", tenantID)
+			c.Set("partner_tenant_ids", []string{})
+
+			reqCtx := c.Request.Context()
+			reqCtx = appCtx.WithAccountID(reqCtx, "internal")
+			reqCtx = appCtx.WithUserEmail(reqCtx, "internal@toca")
+			reqCtx = appCtx.WithUserName(reqCtx, "Internal Service")
+			reqCtx = appCtx.WithUserRole(reqCtx, "service")
+			reqCtx = appCtx.WithUserPermission(reqCtx, "admin")
+			reqCtx = appCtx.WithFunctionalRole(reqCtx, "service")
+			reqCtx = appCtx.WithUserType(reqCtx, "service")
+			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
+			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, []string{})
+			c.Request = c.Request.WithContext(reqCtx)
+
+			c.Next()
+			return
+		}
+
+		Middleware(cfg)(c)
 	}
 }
 

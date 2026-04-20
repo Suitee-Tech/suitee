@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	"github.com/oginoino/toca/toca-portal/internal/domain/lead"
 	"github.com/oginoino/toca/toca-portal/internal/domain/sync"
-	"github.com/oginoino/toca/pkg/database"
 )
 
 type integrationPostgresRepository struct {
@@ -66,7 +66,6 @@ func (r *integrationPostgresRepository) GetByTenantAndPortal(ctx context.Context
 	return nil, fmt.Errorf("not implemented in postgres pilot")
 }
 
-
 type syncPostgresRepository struct {
 	db *database.PostgresDB
 }
@@ -95,7 +94,6 @@ func (r *syncPostgresRepository) GetLatestByIntegrationID(ctx context.Context, i
 func (r *syncPostgresRepository) ListByIntegrationID(ctx context.Context, integrationID string, limit, offset int64) ([]*sync.PortalSync, int64, error) {
 	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
 }
-
 
 type portalLeadPostgresRepository struct {
 	db *database.PostgresDB
@@ -141,7 +139,6 @@ func (r *portalLeadPostgresRepository) FindDuplicate(ctx context.Context, tenant
 func (r *portalLeadPostgresRepository) GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, error) {
 	return 0, nil, fmt.Errorf("not implemented in postgres pilot")
 }
-
 
 type feedCachePostgresRepository struct {
 	db *database.PostgresDB

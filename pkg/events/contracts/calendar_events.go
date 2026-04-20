@@ -12,7 +12,7 @@ type AppointmentUpdatedEventPayload struct {
 }
 
 type AppointmentUpdatedEvent struct {
-	EventIDVal string                      `json:"event_id"`
+	EventIDVal string                         `json:"event_id"`
 	Data       AppointmentUpdatedEventPayload `json:"payload"`
 }
 
@@ -36,7 +36,7 @@ type AppointmentCancelledEventPayload struct {
 }
 
 type AppointmentCancelledEvent struct {
-	EventIDVal string                        `json:"event_id"`
+	EventIDVal string                           `json:"event_id"`
 	Data       AppointmentCancelledEventPayload `json:"payload"`
 }
 

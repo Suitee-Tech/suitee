@@ -146,4 +146,3 @@ func (c *HTTPClient) Do(ctx context.Context, method, path string, body interface
 
 	return out.(*http.Response), nil
 }
-

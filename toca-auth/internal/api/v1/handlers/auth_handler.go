@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
@@ -114,12 +113,12 @@ func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string,
 	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
 	secure := h.config.AppEnv != "development"
 	c.SetSameSite(http.SameSiteLaxMode)
-	
+
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
-	
+
 	c.SetCookie(cookieName, refreshToken, maxAge, refreshTokenCookiePath, "", secure, true)
 }
 
@@ -127,12 +126,12 @@ func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string,
 func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
 	secure := h.config.AppEnv != "development"
 	c.SetSameSite(http.SameSiteLaxMode)
-	
+
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
-	
+
 	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, "", secure, true)
 }
 
@@ -142,7 +141,7 @@ func getRefreshToken(c *gin.Context, isPortal bool) (string, bool) {
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
-	
+
 	// Try cookie first
 	if token, err := c.Cookie(cookieName); err == nil && token != "" {
 		return token, true
@@ -164,7 +163,7 @@ func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth
 	if len(isPortal) > 0 {
 		portal = isPortal[0]
 	}
-	
+
 	h.setRefreshTokenCookie(c, tokens.RefreshToken, portal)
 
 	body := gin.H{"access_token": tokens.AccessToken}
@@ -380,11 +379,11 @@ func (h *AuthHandler) Me(c *gin.Context) {
 }
 
 type UpdateMeRequest struct {
-	FirstName     string               `json:"firstname"`
-	LastName      string               `json:"lastname"`
-	Phone         string               `json:"phone"`
-	Address       *user.Address        `json:"address,omitempty"`
-	Notifications *user.Notifications  `json:"notifications,omitempty"`
+	FirstName     string              `json:"firstname"`
+	LastName      string              `json:"lastname"`
+	Phone         string              `json:"phone"`
+	Address       *user.Address       `json:"address,omitempty"`
+	Notifications *user.Notifications `json:"notifications,omitempty"`
 }
 
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
@@ -656,7 +655,13 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.SwitchContext(c.Request.Context(), userID.(string), req.CompanyID)
+	refreshToken, ok := getRefreshToken(c, false)
+	if !ok || refreshToken == "" {
+		response.Unauthorized(c, "refresh token is required")
+		return
+	}
+
+	tokens, err := h.authService.SwitchContext(c.Request.Context(), userID.(string), req.CompanyID, refreshToken)
 	if err != nil {
 		response.Unauthorized(c, err.Error())
 		return
@@ -1052,18 +1057,13 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/logout [post]
 func (h *AuthHandler) Logout(c *gin.Context) {
-	sessionID, _ := c.Get("session_id")
-	accessJTI, _ := c.Get("jti")
 	functionalRole, _ := c.Get("functional_role")
-
-	sid, _ := sessionID.(string)
-	jti, _ := accessJTI.(string)
 	roleStr, _ := functionalRole.(string)
 
-	// Best-effort logout even if claims are from legacy tokens (no session_id)
-	if sid != "" {
-		accessExp := time.Now().Add(h.config.JWT.AccessTokenExpiration)
-		_ = h.authService.Logout(c.Request.Context(), sid, jti, accessExp)
+	accessToken, _ := c.Get("auth_token")
+	tokenStr, _ := accessToken.(string)
+	if tokenStr != "" {
+		_ = h.authService.Logout(c.Request.Context(), tokenStr)
 	}
 
 	if roleStr == "cliente" {
@@ -1084,16 +1084,13 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/logout-all [post]
 func (h *AuthHandler) LogoutAll(c *gin.Context) {
-	userID, exists := c.Get("user_id")
-	if !exists {
-		response.Unauthorized(c, "User not found in context")
-		return
-	}
-
 	functionalRole, _ := c.Get("functional_role")
 	roleStr, _ := functionalRole.(string)
-
-	_ = h.authService.LogoutAll(c.Request.Context(), userID.(string))
+	accessToken, _ := c.Get("auth_token")
+	tokenStr, _ := accessToken.(string)
+	if tokenStr != "" {
+		_ = h.authService.LogoutAll(c.Request.Context(), tokenStr)
+	}
 
 	if roleStr == "cliente" {
 		h.clearRefreshTokenCookie(c, true)

@@ -5,9 +5,15 @@ Este documento centraliza as diretrizes, comandos e validações para a migraç�
 ## 1. Visão Geral e Arquitetura
 - **Objetivo**: Migrar a autenticação (JWT HS256), o banco de dados (MongoDB) e o armazenamento de arquivos para o ecossistema Supabase.
 - **Componentes Afetados**:
-  - **Auth**: Substituição do emissor interno JWT HS256 em `pkg/auth/middleware.go` por JWT RS256 nativo do Supabase Auth (via JWKS).
+  - **Auth**: Substituição progressiva do fluxo legado (JWT HS256 emitido internamente) por validação RS256 do Supabase Auth (via JWKS) no Middleware.
   - **Banco de Dados**: Migração do MongoDB para PostgreSQL no Supabase, adotando um modelo Multi-Tenant com isolamento estrito via RLS (Row Level Security).
   - **Storage**: Substituição de storage genérico por Supabase Storage com upload multipart pelo backend (Go).
+
+### 1.1. Estado atual no repositório (importante)
+- O Middleware já valida tokens RS256 via JWKS (Supabase) quando o JWKS está configurado e mantém fallback HS256 quando `JWT_SECRET` está presente.
+- Ainda existem pontos do sistema que emitem tokens HS256 (modo legado). A migração completa exige descomissionar a emissão interna e migrar os clientes para autenticar diretamente via Supabase Auth.
+- A aplicação lê conexão do banco via `DATABASE_URI` (Postgres) e não via `SUPABASE_DB_URL` (esta variável pode existir apenas como convenção/alias em infra).
+- Já existe implementação de Supabase Storage no backend e ela é ativada via `STORAGE_PROVIDER=supabase`.
 
 ---
 
@@ -41,13 +47,29 @@ go get github.com/golang-jwt/jwt/v5
 Adicione as seguintes variáveis aos arquivos `.env` e gerenciadores de secrets da nuvem:
 
 ```env
+# Obrigatórias no backend
+INTERNAL_API_KEY=...
+
+# Auth
 SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 SUPABASE_JWKS_URL=${SUPABASE_URL}/auth/v1/.well-known/jwks.json
-SUPABASE_DB_URL=postgres://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true
+
+# Legado (somente durante fase de transição; remover ao finalizar migração)
+JWT_SECRET=...
+
+# Banco de dados (usado pela aplicação)
+DATABASE_URI=postgres://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true
+
+# Storage
+STORAGE_PROVIDER=supabase
+
+# Cliente (Web/Mobile)
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 **Atenção (Segurança)**: A `SUPABASE_SERVICE_ROLE_KEY` possui privilégios para ignorar o RLS. Ela deve ser mantida estritamente no backend e nunca exposta em aplicações clientes (Web/Mobile).
+
+Observação: se sua infra ainda usa `SUPABASE_DB_URL`, alinhe com o runtime exportando `DATABASE_URI=${SUPABASE_DB_URL}`.
 
 ---
 
@@ -139,6 +161,7 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES 
   ('toca-avatars', 'toca-avatars', true),
   ('toca-logos', 'toca-logos', true),
+  ('toca-property-images', 'toca-property-images', true),
   ('toca-documents', 'toca-documents', false),
   ('toca-message-attachments', 'toca-message-attachments', false);
 

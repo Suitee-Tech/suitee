@@ -23,17 +23,17 @@ type WebhookService struct {
 	integRepo     integration.Repository
 	eventBus      events.EventBus
 	crmServiceURL string
-	jwtSecret     string
+	internalKey   string
 	httpClient    *http.Client
 }
 
-func NewWebhookService(leadRepo lead.Repository, integRepo integration.Repository, eventBus events.EventBus, crmServiceURL, jwtSecret string) *WebhookService {
+func NewWebhookService(leadRepo lead.Repository, integRepo integration.Repository, eventBus events.EventBus, crmServiceURL, internalKey string) *WebhookService {
 	return &WebhookService{
 		leadRepo:      leadRepo,
 		integRepo:     integRepo,
 		eventBus:      eventBus,
 		crmServiceURL: crmServiceURL,
-		jwtSecret:     jwtSecret,
+		internalKey:   internalKey,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
@@ -175,12 +175,8 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 		return "", err
 	}
 
-	// Generate service JWT
-	serviceToken, err := generateServiceJWT(integ.TenantID, s.jwtSecret)
-	if err != nil {
-		return "", fmt.Errorf("failed to generate service token: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+serviceToken)
+	req.Header.Set("X-Internal-Key", s.internalKey)
+	req.Header.Set("X-Tenant-Id", integ.TenantID)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := s.httpClient.Do(req)

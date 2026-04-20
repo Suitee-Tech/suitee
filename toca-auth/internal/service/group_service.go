@@ -276,7 +276,7 @@ func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID st
 			Name      string
 			AvatarURL string
 		})
-		
+
 		for _, m := range compAcc.Company.Members {
 			if acc, err := s.accountRepo.GetByID(ctx, m.AccountID); err == nil && acc != nil && acc.Individual != nil {
 				userDetails[m.AccountID] = struct {

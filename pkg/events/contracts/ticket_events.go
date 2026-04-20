@@ -13,7 +13,7 @@ type TicketCreatedEventPayload struct {
 }
 
 type TicketCreatedEvent struct {
-	EventIDVal string                  `json:"event_id"`
+	EventIDVal string                    `json:"event_id"`
 	Data       TicketCreatedEventPayload `json:"payload"`
 }
 
@@ -39,7 +39,7 @@ type TicketStatusChangedEventPayload struct {
 }
 
 type TicketStatusChangedEvent struct {
-	EventIDVal string                      `json:"event_id"`
+	EventIDVal string                          `json:"event_id"`
 	Data       TicketStatusChangedEventPayload `json:"payload"`
 }
 
@@ -55,14 +55,14 @@ func (e TicketStatusChangedEvent) Name() string { return "ticket.status_changed"
 func (e TicketStatusChangedEvent) Payload() interface{} { return e.Data }
 
 type TicketCommentAddedEventPayload struct {
-	TicketID    string `json:"ticket_id"`
-	DealID      string `json:"deal_id"`
-	TenantID    string `json:"tenant_id"`
-	CommentID   string `json:"comment_id"`
-	AuthorID    string `json:"author_id"`
-	AuthorType  string `json:"author_type"`
+	TicketID          string `json:"ticket_id"`
+	DealID            string `json:"deal_id"`
+	TenantID          string `json:"tenant_id"`
+	CommentID         string `json:"comment_id"`
+	AuthorID          string `json:"author_id"`
+	AuthorType        string `json:"author_type"`
 	CustomerAccountID string `json:"customer_account_id"`
-	AssignedToID string `json:"assigned_to_id"`
+	AssignedToID      string `json:"assigned_to_id"`
 }
 
 type TicketCommentAddedEvent struct {
