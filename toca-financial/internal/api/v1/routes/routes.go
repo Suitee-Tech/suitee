@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
@@ -27,6 +28,11 @@ func SetupRouter(
 	eventBus events.EventBus,
 	delinquencyService *service.DelinquencyService,
 ) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -88,7 +94,7 @@ func SetupRouter(
 	v1 := r.Group("/api/v1")
 
 	// Swagger
-	v1.GET("/swagger/*any", auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
+	v1.GET("/swagger/*any", auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	internalFinancial := v1.Group("/financial/internal")
 	internalFinancial.Use(auth.RequireInternalKey())
@@ -97,7 +103,7 @@ func SetupRouter(
 	}
 
 	secured := v1.Group("")
-	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	commissions := secured.Group("/commissions")
 	{

@@ -51,6 +51,7 @@ type CORSConfig struct {
 
 type JWTConfig struct {
 	Secret                 string
+	SupabaseJWKSURL        string // NOVO: URL do JWKS do Supabase
 	Issuer                 string
 	Audience               string
 	Expiration             time.Duration
@@ -71,12 +72,21 @@ func LoadBaseConfig() BaseConfig {
 	jwtSecret, _ := os.LookupEnv("JWT_SECRET")
 	jwtSecret = strings.TrimSpace(jwtSecret)
 
-	if jwtSecret == "" {
-		logger.Error("missing required env var", "key", "JWT_SECRET")
+	// Supabase URL e Configurações
+	supabaseJWKSURL := GetEnv("SUPABASE_JWKS_URL", "")
+	if supabaseJWKSURL == "" {
+		supabaseURL := GetEnv("SUPABASE_URL", "")
+		if supabaseURL != "" {
+			supabaseJWKSURL = strings.TrimRight(supabaseURL, "/") + "/auth/v1/.well-known/jwks.json"
+		}
+	}
+
+	if jwtSecret == "" && supabaseJWKSURL == "" {
+		logger.Error("missing required env var: either JWT_SECRET or SUPABASE_JWKS_URL must be provided")
 		os.Exit(1)
 	}
 
-	if isRelease(appEnv, appMode) {
+	if isRelease(appEnv, appMode) && jwtSecret != "" {
 		secretLower := strings.ToLower(jwtSecret)
 		if len(jwtSecret) < 32 || secretLower == "secret" || secretLower == "changeme" || secretLower == "change-me" {
 			logger.Error("invalid JWT secret", "reason", "weak_secret")
@@ -130,6 +140,7 @@ func LoadBaseConfig() BaseConfig {
 		},
 		JWT: JWTConfig{
 			Secret:                 jwtSecret,
+			SupabaseJWKSURL:        supabaseJWKSURL,
 			Issuer:                 GetEnv("JWT_ISSUER", "toca-api"),
 			Audience:               GetEnv("JWT_AUDIENCE", "toca-audience"),
 			Expiration:             GetEnvDuration("JWT_EXPIRATION", 24*time.Hour),

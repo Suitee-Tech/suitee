@@ -5,6 +5,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/handlers"
@@ -12,6 +13,11 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceService, keyService *service.KeyService, inspectionService *service.InspectionService, ticketService *service.TicketService) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -51,7 +57,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	}
 
 	secured := v1.Group("")
-	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	// Maintenance Routes
 	maintenanceGroup := secured.Group("/maintenance")

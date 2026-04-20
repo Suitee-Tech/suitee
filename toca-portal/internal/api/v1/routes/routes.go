@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
@@ -19,6 +20,11 @@ func SetupRouter(
 	syncHandler *handlers.SyncHandler,
 	statsHandler *handlers.StatsHandler,
 ) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -46,7 +52,7 @@ func SetupRouter(
 
 	// ===== AUTHENTICATED ROUTES (JWT required) =====
 	v1 := r.Group("/api/v1")
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	// Integration management
 	integrations := v1.Group("/integrations")

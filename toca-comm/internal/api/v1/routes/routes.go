@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-comm/docs"
@@ -15,6 +16,11 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -32,7 +38,8 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 
 	// Auth middleware (shared across services)
 	authMiddleware := pkgauth.Middleware(pkgauth.Config{
-		JWTSecret: cfg.JWT.Secret,
+		JWTSecret:       cfg.JWT.Secret,
+		SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL,
 	})
 
 	// API V1

@@ -32,6 +32,11 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 
 	_ = validation.InitGin()
 
+	// Initialize JWKS for Supabase JWT validation
+	if err := pkgAuth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+	}
+
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
 
@@ -151,7 +156,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 			}, authHandler.EnsureClientAccount)
 			
 			// Protected routes
-			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
+			auth.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 			{
 				auth.GET("/me", authHandler.Me)
 				auth.PATCH("/me", authHandler.UpdateMe)
@@ -164,7 +169,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		}
 
 		companies := v1.Group("/companies")
-		companies.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
+		companies.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			companies.POST("", authHandler.CreateCompany)
 			companies.GET("/:id", authHandler.GetCompany)
@@ -189,7 +194,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		}
 
 		settings := v1.Group("/settings")
-		settings.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret})) // Protected settings routes
+		settings.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL})) // Protected settings routes
 		{
 			settings.PUT("/profile", settingsHandler.UpdateProfile)
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)
@@ -199,7 +204,7 @@ func SetupRouter(cfg *app.Config, db *database.MongoDB, storageService storage.S
 		}
 
 		customers := v1.Group("/customers")
-		customers.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}))
+		customers.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			customers.GET("/:accountId/summary", customerHandler.GetSummary)
 		}
