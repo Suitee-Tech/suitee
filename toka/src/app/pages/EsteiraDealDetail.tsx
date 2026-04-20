@@ -3,11 +3,12 @@ import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { useCRM, DealStage, EsteiraDeal } from "../context/CRMContext";
-import { DealDTO, dealService } from "../services/deal.service";
-import { leadService } from "../services/lead.service";
+import { DealDTO } from "../services/deal.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
 import { unwrapApiData } from "../services/api";
 import { Loader2 } from "lucide-react";
+import { useDealQuery } from "../hooks/useDealQuery";
+import { useLeadQuery } from "../hooks/useLeadQuery";
 
 const dealStatusToStage: Record<string, DealStage> = {
   NEGOTIATION: "Em Negociação",
@@ -23,48 +24,24 @@ export function EsteiraDealDetail() {
   const navigate = useNavigate();
   const { deals } = useCRM();
 
-  const [dealDto, setDealDto] = useState<DealDTO | null>(null);
   const [property, setProperty] = useState<PropertyDTO | null>(null);
-  const [lead, setLead] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [leadId, setLeadId] = useState<string | undefined>(undefined);
+
+  const { data: dealDto, isLoading: dealLoading } = useDealQuery(id);
+  const { data: lead } = useLeadQuery(leadId);
 
   const dealFromContext = useMemo(() => deals.find((d) => d.id === id) ?? null, [deals, id]);
 
   useEffect(() => {
-    if (!id) return;
-
-    let cancelled = false;
-
-    const run = async () => {
-      setLoading(true);
-      try {
-        const dealRes = await dealService.getById(id);
-        const deal = unwrapApiData<DealDTO>(dealRes);
-        if (cancelled) return;
-        setDealDto(deal);
-
-        const [propertyRes, leadRes] = await Promise.all([
-          propertyService.getById(deal.property_id),
-          leadService.getById(deal.customer_id),
-        ]);
-        if (cancelled) return;
-        setProperty(unwrapApiData<PropertyDTO>(propertyRes));
-        setLead(leadRes);
-      } catch (e) {
-        if (!cancelled) {
-          toast.error("Não foi possível carregar o negócio.");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+    if (!dealDto) return;
+    setLeadId(dealDto.customer_id);
+    propertyService
+      .getById(dealDto.property_id)
+      .then((res) => setProperty(unwrapApiData<PropertyDTO>(res)))
+      .catch(() => {
+        toast.error("Não foi possível carregar o imóvel do negócio.");
+      });
+  }, [dealDto]);
 
   const contract = useMemo<EsteiraDeal | null>(() => {
     if (dealFromContext) return dealFromContext;
@@ -91,7 +68,7 @@ export function EsteiraDealDetail() {
     };
   }, [dealFromContext, dealDto, lead, property]);
 
-  if (loading && !contract) {
+  if (dealLoading && !contract) {
     return (
       <div className="p-8 flex items-center justify-center text-muted-foreground">
         <Loader2 className="w-4 h-4 animate-spin mr-2" />
@@ -116,4 +93,3 @@ export function EsteiraDealDetail() {
     </div>
   );
 }
-

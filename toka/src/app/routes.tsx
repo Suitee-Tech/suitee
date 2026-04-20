@@ -2,6 +2,7 @@ import { createBrowserRouter } from "react-router";
 import { lazy, Suspense, type ComponentType } from "react";
 import { Layout } from "./components/Layout";
 import { RouteErrorFallback } from "./components/RouteErrorFallback";
+import { RouteLoading } from "./components/RouteLoading";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PortalProtectedRoute } from "./components/PortalProtectedRoute";
 import { PortalRoot } from "./components/portal/PortalRoot";
@@ -10,10 +11,10 @@ import { RequirePermission } from "./components/RequirePermission";
 
 const routeError = <RouteErrorFallback />;
 
-const withSuspense = (Component: ComponentType<any>) => {
-	return function SuspenseWrapper(props: any) {
+const withSuspense = <P,>(Component: ComponentType<P>) => {
+	return function SuspenseWrapper(props: P) {
 		return (
-			<Suspense fallback={null}>
+			<Suspense fallback={<RouteLoading />}>
 				<Component {...props} />
 			</Suspense>
 		);
