@@ -3,6 +3,7 @@ module github.com/oginoino/toca/pkg
 go 1.25.2
 
 require (
+	github.com/MicahParks/keyfunc/v2 v2.1.0
 	github.com/gabriel-vasile/mimetype v1.4.13
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-playground/validator/v10 v10.30.2

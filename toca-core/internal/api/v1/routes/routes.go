@@ -3,6 +3,7 @@ package routes
 import (
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -29,6 +30,11 @@ func SetupRouter(
 
 	_ = validation.InitGin()
 
+	// Initialize JWKS for Supabase JWT validation
+	if err := pkgAuth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+	}
+
 	r := gin.New()
 	r.MaxMultipartMemory = 12 << 20 // 12 MB
 
@@ -42,7 +48,7 @@ func SetupRouter(
 	// Authentication Middleware
 	// Applied globally but skips public endpoints via whitelist check inside the middleware
 	// Alternatively, we can apply it to specific groups. Here we apply globally for simplicity and security by default.
-	r.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret}), pkgAuth.RejectFunctionalRole("cliente"))
+	r.Use(pkgAuth.Middleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
 
 	// Dependencies
 	propertyHandler := handlers.NewPropertyHandler(propertyService, storageSvc)
