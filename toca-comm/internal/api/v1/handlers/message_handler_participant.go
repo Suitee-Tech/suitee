@@ -105,7 +105,7 @@ func (h *MessageHandler) UpdateStatus(c *gin.Context) {
 	// Casting string to channel status type from message package (need to import message domain or keep it decoupled)
 	// Since we are not importing message here directly to avoid clutter, we use string in handler and convert in service if needed.
 	// Oh wait, UpdateChannelStatus accepts message.ChannelStatus. We should import it.
-	
+
 	if err := h.service.UpdateChannelStatus(c.Request.Context(), channelID, message.ChannelStatus(req.Status)); err != nil {
 		if err.Error() == "channel not found" {
 			response.NotFound(c, err.Error())

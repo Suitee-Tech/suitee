@@ -24,21 +24,21 @@ func NewRentalChargeConfigHandler(service *service.RentalChargeConfigService) *R
 }
 
 type CreateRentalChargeConfigRequest struct {
-	ContractID      string `json:"contract_id" binding:"required"`
-	TenantPartyID   string `json:"tenant_party_id" binding:"required"`
-	OwnerID         string `json:"owner_id" binding:"required"`
-	PropertyID      string `json:"property_id" binding:"required"`
+	ContractID      string    `json:"contract_id" binding:"required"`
+	TenantPartyID   string    `json:"tenant_party_id" binding:"required"`
+	OwnerID         string    `json:"owner_id" binding:"required"`
+	PropertyID      string    `json:"property_id" binding:"required"`
 	StartDate       time.Time `json:"start_date" binding:"required"`
 	EndDate         time.Time `json:"end_date" binding:"required"`
 	FirstChargeDate time.Time `json:"first_charge_date" binding:"required"`
-	FirstChargeType string `json:"first_charge_type" binding:"required"`
-	DefaultDueDay   int `json:"default_due_day" binding:"required,min=1,max=31"`
-	MonthlyAmount   float64 `json:"monthly_amount" binding:"required,gt=0"`
+	FirstChargeType string    `json:"first_charge_type" binding:"required"`
+	DefaultDueDay   int       `json:"default_due_day" binding:"required,min=1,max=31"`
+	MonthlyAmount   float64   `json:"monthly_amount" binding:"required,gt=0"`
 }
 
 type UpdateRentalChargeConfigRequest struct {
 	FirstChargeDate time.Time `json:"first_charge_date" binding:"required"`
-	DefaultDueDay   int `json:"default_due_day" binding:"required,min=1,max=31"`
+	DefaultDueDay   int       `json:"default_due_day" binding:"required,min=1,max=31"`
 }
 
 type CreateRentalChargeConfigResponse struct {

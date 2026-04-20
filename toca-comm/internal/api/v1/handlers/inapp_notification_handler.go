@@ -83,6 +83,11 @@ func (h *InAppNotificationHandler) List(c *gin.Context) {
 
 	notifications, total, err := h.service.List(c.Request.Context(), tenantID, userID, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := (offset / limit) + 1
+			response.Paginated(c, "Notifications retrieved", []*notification.InAppNotification{}, page, limit, 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -104,6 +109,10 @@ func (h *InAppNotificationHandler) GetUnreadCount(c *gin.Context) {
 
 	count, err := h.service.GetUnreadCount(c.Request.Context(), tenantID, userID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Unread count retrieved", map[string]int{"count": 0})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

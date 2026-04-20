@@ -55,7 +55,7 @@ func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 
 func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	tenantID := getTenantID(c)
-	
+
 	file, err := c.FormFile("logo")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "logo file is required"})
@@ -220,13 +220,13 @@ func (h *SettingsHandler) CreateAPIKey(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	
+
 	rawKey, err := h.settingsService.GenerateAPIKey(c.Request.Context(), tenantID, &req)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	
+
 	c.JSON(http.StatusCreated, gin.H{
 		"api_key": req,
 		"raw_key": rawKey, // only returned once

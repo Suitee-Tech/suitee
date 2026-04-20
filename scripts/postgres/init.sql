@@ -1,6 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE SCHEMA IF NOT EXISTS auth;
+CREATE SCHEMA IF NOT EXISTS crm;
 CREATE SCHEMA IF NOT EXISTS events;
 
 CREATE TABLE IF NOT EXISTS auth.accounts (
@@ -39,6 +40,15 @@ CREATE TABLE IF NOT EXISTS auth.user_preferences (
   account_id UUID PRIMARY KEY,
   metadata JSONB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS crm.brokers (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_crm_brokers_tenant_id ON crm.brokers(tenant_id);
 
 CREATE TABLE IF NOT EXISTS events.outbox_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

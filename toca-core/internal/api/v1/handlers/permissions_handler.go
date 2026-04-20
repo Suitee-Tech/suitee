@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-core/internal/service"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
-	"github.com/oginoino/toca-core/internal/service"
 )
 
 type PermissionsHandler struct {
@@ -29,7 +29,7 @@ func (h *PermissionsHandler) GetMyPermissions(c *gin.Context) {
 	if functionalRole == "" {
 		functionalRole = "corretor" // default fallback
 	}
-	
+
 	profile, _ := appCtx.GetUserPermission(ctx) // Profile
 
 	permissions, err := h.settingsService.GetEffectivePermissions(ctx, tenantID, functionalRole)

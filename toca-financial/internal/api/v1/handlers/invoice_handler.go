@@ -107,6 +107,10 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 	invoices, err := h.service.List(ctx, tenantID, status, refIDPtr)
 	if err != nil {
 		log.Error("failed to list invoices", "error", err)
+		if isNotImplemented(err) {
+			response.Success(c, "Invoices retrieved successfully", []*invoice.Invoice{})
+			return
+		}
 		response.InternalServerError(c, "failed to list invoices")
 		return
 	}
