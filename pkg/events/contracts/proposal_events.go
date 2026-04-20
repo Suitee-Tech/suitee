@@ -11,7 +11,7 @@ type ProposalSentEventPayload struct {
 }
 
 type ProposalSentEvent struct {
-	EventIDVal string                 `json:"event_id"`
+	EventIDVal string                   `json:"event_id"`
 	Data       ProposalSentEventPayload `json:"payload"`
 }
 
@@ -35,7 +35,7 @@ type ProposalRespondedEventPayload struct {
 }
 
 type ProposalRespondedEvent struct {
-	EventIDVal string                      `json:"event_id"`
+	EventIDVal string                        `json:"event_id"`
 	Data       ProposalRespondedEventPayload `json:"payload"`
 }
 

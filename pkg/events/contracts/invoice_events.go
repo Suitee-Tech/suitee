@@ -7,17 +7,17 @@ import (
 )
 
 type InvoicePaidEventPayload struct {
-	InvoiceID    string  `json:"invoice_id"`
-	TenantID     string  `json:"tenant_id"`
-	ReferenceID  string  `json:"reference_id"`
-	Type         string  `json:"type"`
-	Amount       float64 `json:"amount"`
-	Currency     string  `json:"currency"`
-	PaidAt       string  `json:"paid_at"`
+	InvoiceID   string  `json:"invoice_id"`
+	TenantID    string  `json:"tenant_id"`
+	ReferenceID string  `json:"reference_id"`
+	Type        string  `json:"type"`
+	Amount      float64 `json:"amount"`
+	Currency    string  `json:"currency"`
+	PaidAt      string  `json:"paid_at"`
 }
 
 type InvoicePaidEvent struct {
-	EventIDVal string                `json:"event_id"`
+	EventIDVal string                  `json:"event_id"`
 	Data       InvoicePaidEventPayload `json:"payload"`
 }
 

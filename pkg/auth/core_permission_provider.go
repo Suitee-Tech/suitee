@@ -41,4 +41,3 @@ func (p *CorePermissionProvider) GetRolesMap(ctx context.Context, tenantID, requ
 
 	return map[string]bool{functionalRole: true}, nil
 }
-

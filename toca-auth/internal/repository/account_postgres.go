@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/oginoino/toca-auth/internal/domain/account"
@@ -47,15 +46,67 @@ func (r *accountPostgresRepository) Update(ctx context.Context, acc *account.Acc
 }
 
 func (r *accountPostgresRepository) GetCompaniesByMemberID(ctx context.Context, memberID string) ([]*account.Account, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM auth.accounts a
+		WHERE a.metadata->>'Type' = 'company'
+		  AND EXISTS (
+				SELECT 1
+				FROM jsonb_array_elements(a.metadata->'Company'->'Members') m
+				WHERE m->>'account_id' = $1
+		  )
+	`, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*account.Account
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var acc account.Account
+		_ = json.Unmarshal(metadata, &acc)
+		out = append(out, &acc)
+	}
+	return out, rows.Err()
 }
 
 func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, email string) (*account.Account, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM auth.accounts
+		WHERE metadata->>'Type' = 'company'
+		  AND (
+				(metadata->'Company'->>'TaxID') = $1
+				OR lower(metadata->'Company'->>'Email') = lower($2)
+		  )
+		LIMIT 1
+	`, taxID, email).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var acc account.Account
+	_ = json.Unmarshal(metadata, &acc)
+	return &acc, nil
 }
 
 func (r *accountPostgresRepository) GetByIndividualPhone(ctx context.Context, phone string) (*account.Account, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM auth.accounts
+		WHERE metadata->>'Type' = 'individual'
+		  AND (metadata->'Individual'->>'Phone') = $1
+		LIMIT 1
+	`, phone).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var acc account.Account
+	_ = json.Unmarshal(metadata, &acc)
+	return &acc, nil
 }
-
-

@@ -12,7 +12,6 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type CompanyService struct {
@@ -76,7 +75,7 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 		Company: &company.Company{
-			ID:        bson.NewObjectID().Hex(),
+			ID:        uuid.NewString(),
 			Name:      req.Name,
 			LegalName: req.LegalName,
 			TaxID:     req.TaxID,

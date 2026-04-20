@@ -37,7 +37,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	})
 
 	// Auth middleware (shared across services)
-	authMiddleware := pkgauth.Middleware(pkgauth.Config{
+	authMiddleware := pkgauth.InternalOrMiddleware(pkgauth.Config{
 		JWTSecret:       cfg.JWT.Secret,
 		SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL,
 	})

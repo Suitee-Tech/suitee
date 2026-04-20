@@ -22,7 +22,7 @@ func SetupRouter(
 ) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()
@@ -52,7 +52,7 @@ func SetupRouter(
 
 	// ===== AUTHENTICATED ROUTES (JWT required) =====
 	v1 := r.Group("/api/v1")
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+	v1.Use(auth.InternalOrMiddleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	// Integration management
 	integrations := v1.Group("/integrations")

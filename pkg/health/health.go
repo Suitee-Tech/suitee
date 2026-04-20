@@ -60,8 +60,6 @@ func (r *ReadinessChecker) IsReady(ctx context.Context) (bool, map[string]string
 	return true, out
 }
 
-
-
 type PostgresChecker struct {
 	db *sql.DB
 }
@@ -122,4 +120,3 @@ func (c *RabbitMQChecker) Check(ctx context.Context) error {
 	}
 	return nil
 }
-

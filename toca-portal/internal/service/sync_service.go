@@ -12,10 +12,10 @@ import (
 )
 
 type SyncService struct {
-	syncRepo     psync.Repository
-	integRepo    integration.Repository
-	feedService  *FeedService
-	eventBus     events.EventBus
+	syncRepo    psync.Repository
+	integRepo   integration.Repository
+	feedService *FeedService
+	eventBus    events.EventBus
 }
 
 func NewSyncService(syncRepo psync.Repository, integRepo integration.Repository, feedService *FeedService, eventBus events.EventBus) *SyncService {

@@ -11,17 +11,17 @@ import (
 
 // BaseConfig holds common configuration for all services
 type BaseConfig struct {
-	AppEnv    string
-	AppMode   string
-	Port      string
+	AppEnv         string
+	AppMode        string
+	Port           string
 	InternalAPIKey string
-	Database  DatabaseConfig
-	Logger    logger.Config
-	CORS      CORSConfig
-	JWT       JWTConfig
-	RateLimit RateLimitConfig
-	RabbitMQ  RabbitMQConfig
-	Email     EmailConfig
+	Database       DatabaseConfig
+	Logger         logger.Config
+	CORS           CORSConfig
+	JWT            JWTConfig
+	RateLimit      RateLimitConfig
+	RabbitMQ       RabbitMQConfig
+	Email          EmailConfig
 }
 
 type EmailConfig struct {
@@ -81,17 +81,15 @@ func LoadBaseConfig() BaseConfig {
 		}
 	}
 
-	if jwtSecret == "" && supabaseJWKSURL == "" {
-		logger.Error("missing required env var: either JWT_SECRET or SUPABASE_JWKS_URL must be provided")
+	if supabaseJWKSURL == "" {
+		logger.Error("missing required env var: SUPABASE_JWKS_URL (or SUPABASE_URL) must be provided")
 		os.Exit(1)
 	}
 
-	if isRelease(appEnv, appMode) && jwtSecret != "" {
-		secretLower := strings.ToLower(jwtSecret)
-		if len(jwtSecret) < 32 || secretLower == "secret" || secretLower == "changeme" || secretLower == "change-me" {
-			logger.Error("invalid JWT secret", "reason", "weak_secret")
-			os.Exit(1)
-		}
+	dbURI, _ := os.LookupEnv("DATABASE_URI")
+	dbURI = strings.TrimSpace(dbURI)
+	if dbURI == "" {
+		dbURI = GetEnv("SUPABASE_DB_URL", "postgresql://postgres:postgres@localhost:5432/toca?sslmode=disable")
 	}
 
 	corsAllowedOrigins := splitAndTrim(GetEnv("CORS_ALLOWED_ORIGINS", "*"))
@@ -118,12 +116,12 @@ func LoadBaseConfig() BaseConfig {
 	}
 
 	return BaseConfig{
-		AppEnv:  appEnv,
-		AppMode: appMode,
-		Port:    GetEnv("PORT", "8080"),
+		AppEnv:         appEnv,
+		AppMode:        appMode,
+		Port:           GetEnv("PORT", "8080"),
 		InternalAPIKey: internalAPIKey,
 		Database: DatabaseConfig{
-			URI:         GetEnv("DATABASE_URI", "postgresql://postgres:postgres@localhost:5432/toca?sslmode=disable"),
+			URI:         dbURI,
 			Name:        GetEnv("DATABASE_NAME", "toca"),
 			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 100)),
 			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 10)),

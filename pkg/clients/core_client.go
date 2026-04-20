@@ -96,4 +96,3 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 
 	return &out, nil
 }
-

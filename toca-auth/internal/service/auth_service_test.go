@@ -3,36 +3,14 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
-	domainEvents "github.com/oginoino/toca-auth/internal/domain/events"
-	"github.com/oginoino/toca-auth/internal/domain/user"
-	pkgconfig "github.com/oginoino/toca/pkg/config"
-	pkgevents "github.com/oginoino/toca/pkg/events"
+	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 )
-
-type fakeEventBus struct {
-	published []pkgevents.Event
-}
-
-func (b *fakeEventBus) Publish(ctx context.Context, event pkgevents.Event) error {
-	b.published = append(b.published, event)
-	return nil
-}
-
-func (b *fakeEventBus) Subscribe(eventName string, handler pkgevents.EventHandler) error {
-	return nil
-}
-
-func (b *fakeEventBus) SubscribeWithQueue(queueName string, eventName string, handler pkgevents.EventHandler) error {
-	return nil
-}
 
 type fakeCredentialRepo struct {
 	byEmail map[string]*auth.Credential
@@ -62,15 +40,24 @@ func (r *fakeCredentialRepo) VerifyEmail(ctx context.Context, email string) erro
 }
 
 type fakeAccountRepo struct {
+	mu          sync.Mutex
 	byID        map[string]*account.Account
 	byPhoneNorm map[string]*account.Account
 }
 
 func (r *fakeAccountRepo) Create(ctx context.Context, acc *account.Account) error {
-	panic("unexpected Create")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID == nil {
+		r.byID = map[string]*account.Account{}
+	}
+	r.byID[acc.ID] = acc
+	return nil
 }
 
 func (r *fakeAccountRepo) GetByID(ctx context.Context, id string) (*account.Account, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.byID == nil {
 		return nil, nil
 	}
@@ -96,262 +83,150 @@ func (r *fakeAccountRepo) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, e
 	return nil, nil
 }
 
-type redisItem struct {
-	value     string
-	expiresAt time.Time
+type fakeSupabase struct {
+	mu           sync.Mutex
+	sent         []struct{ email, phone, channel string }
+	verifyErr    error
+	verifyEmail  string
+	verifyPhone  string
+	verifyType   string
+	verifyToken  string
+	updateUserID string
+	updateMeta   map[string]interface{}
+	refreshIn    string
 }
 
-type fakeRedis struct {
-	mu    sync.Mutex
-	items map[string]redisItem
+func (f *fakeSupabase) SignUp(ctx context.Context, email, password string) (*supabaseauth.Session, error) {
+	return nil, errors.New("unexpected SignUp")
 }
 
-func newFakeRedis() *fakeRedis {
-	return &fakeRedis{items: map[string]redisItem{}}
+func (f *fakeSupabase) SignInWithPassword(ctx context.Context, email, password string) (*supabaseauth.Session, error) {
+	return nil, errors.New("unexpected SignInWithPassword")
 }
 
-func (r *fakeRedis) Set(ctx context.Context, key string, value interface{}, ttl time.Duration) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (f *fakeSupabase) RefreshToken(ctx context.Context, refreshToken string) (*supabaseauth.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refreshIn = refreshToken
+	return &supabaseauth.Session{
+		AccessToken:  "access-refreshed",
+		RefreshToken: "refresh-refreshed",
+		UserID:       "acc1",
+		Email:        "client@example.com",
+	}, nil
+}
 
-	var exp time.Time
-	if ttl > 0 {
-		exp = time.Now().Add(ttl)
-	}
-	r.items[key] = redisItem{value: fmt.Sprint(value), expiresAt: exp}
+func (f *fakeSupabase) Logout(ctx context.Context, accessToken string) error {
+	return errors.New("unexpected Logout")
+}
+
+func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, struct{ email, phone, channel string }{email: email, phone: phone, channel: channel})
 	return nil
 }
 
-func (r *fakeRedis) Get(ctx context.Context, key string) (string, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	item, ok := r.items[key]
-	if !ok {
-		return "", errors.New("key not found")
+func (f *fakeSupabase) VerifyOTP(ctx context.Context, typ, email, phone, token string) (*supabaseauth.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.verifyType = typ
+	f.verifyEmail = email
+	f.verifyPhone = phone
+	f.verifyToken = token
+	if f.verifyErr != nil {
+		return nil, f.verifyErr
 	}
-	if !item.expiresAt.IsZero() && time.Now().After(item.expiresAt) {
-		delete(r.items, key)
-		return "", errors.New("key expired")
-	}
-	return item.value, nil
+	return &supabaseauth.Session{
+		AccessToken:  "access",
+		RefreshToken: "refresh",
+		UserID:       "acc1",
+		Email:        "client@example.com",
+	}, nil
 }
 
-func (r *fakeRedis) Delete(ctx context.Context, keys ...string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, k := range keys {
-		delete(r.items, k)
-	}
+func (f *fakeSupabase) UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updateUserID = userID
+	f.updateMeta = appMetadata
 	return nil
 }
 
-func (r *fakeRedis) Exists(ctx context.Context, key string) (bool, error) {
-	_, err := r.Get(ctx, key)
-	if err != nil {
-		return false, nil
-	}
-	return true, nil
-}
-
-func newTestAuthService(t *testing.T, accRepo account.Repository, credRepo auth.Repository, bus pkgevents.EventBus) (*AuthService, *fakeRedis) {
-	t.Helper()
-
-	redis := newFakeRedis()
-
-	cfg := &app.Config{
-		BaseConfig: pkgconfig.BaseConfig{
-			JWT: pkgconfig.JWTConfig{
-				Secret:                 "test-secret",
-				Issuer:                 "toca-auth-test",
-				Audience:               "toca-auth-test-aud",
-				AccessTokenExpiration:  15 * time.Minute,
-				RefreshTokenExpiration: 24 * time.Hour,
-			},
-		},
-	}
-
-	svc := &AuthService{
+func newTestAuthService(accRepo account.Repository, credRepo auth.Repository, sb supabaseauth.Client) *AuthService {
+	return &AuthService{
 		accountRepo:    accRepo,
 		credentialRepo: credRepo,
-		redis:          redis,
-		eventBus:       bus,
-		config:         cfg,
+		supabaseAuth:   sb,
+		config:         &app.Config{},
 	}
-
-	return svc, redis
 }
 
-func TestRequestOTP_RegisteredEmail_StoresCodeAndPublishesEvent(t *testing.T) {
+func TestRequestOTP_Email_CallsSupabase(t *testing.T) {
 	ctx := context.Background()
-	bus := &fakeEventBus{}
-
-	acc := &account.Account{
-		ID:   "acc1",
-		Type: account.AccountTypeIndividual,
-		Individual: &user.User{
-			FullName:  "Cliente Teste",
-			AvatarURL: "",
-		},
-	}
-	accRepo := &fakeAccountRepo{byID: map[string]*account.Account{"acc1": acc}}
-	credRepo := &fakeCredentialRepo{byEmail: map[string]*auth.Credential{
-		"client@example.com": {AccountID: "acc1", Email: "client@example.com", Role: "user"},
-	}}
-
-	svc, redis := newTestAuthService(t, accRepo, credRepo, bus)
+	sb := &fakeSupabase{}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
 
 	if err := svc.RequestOTP(ctx, "client@example.com", "email"); err != nil {
 		t.Fatalf("RequestOTP error: %v", err)
 	}
 
-	code, err := redis.Get(ctx, "otp:client:client@example.com")
-	if err != nil || len(code) != 6 {
-		t.Fatalf("expected 6-digit code in redis, got %q (err=%v)", code, err)
-	}
-
-	if len(bus.published) != 1 {
-		t.Fatalf("expected 1 event published, got %d", len(bus.published))
-	}
-	if _, ok := bus.published[0].(domainEvents.OTPRequestedEvent); !ok {
-		t.Fatalf("expected OTPRequestedEvent, got %T", bus.published[0])
+	if len(sb.sent) != 1 || sb.sent[0].email != "client@example.com" {
+		t.Fatalf("expected email OTP to be sent")
 	}
 }
 
-func TestRequestOTP_UnregisteredEmail_SilentSuccess_NoCode_NoEvent(t *testing.T) {
+func TestRequestOTP_WhatsApp_CallsSupabaseWithChannel(t *testing.T) {
 	ctx := context.Background()
-	bus := &fakeEventBus{}
-
-	svc, redis := newTestAuthService(t, &fakeAccountRepo{}, &fakeCredentialRepo{}, bus)
-
-	if err := svc.RequestOTP(ctx, "unknown@example.com", "email"); err != nil {
-		t.Fatalf("RequestOTP error: %v", err)
-	}
-
-	exists, _ := redis.Exists(ctx, "otp:client:unknown@example.com")
-	if exists {
-		t.Fatalf("expected no otp key for unregistered contact")
-	}
-	if len(bus.published) != 0 {
-		t.Fatalf("expected no events published, got %d", len(bus.published))
-	}
-}
-
-func TestRequestOTP_RateLimit_AppliesToUnregisteredContact(t *testing.T) {
-	ctx := context.Background()
-	bus := &fakeEventBus{}
-
-	svc, _ := newTestAuthService(t, &fakeAccountRepo{}, &fakeCredentialRepo{}, bus)
-
-	if err := svc.RequestOTP(ctx, "unknown@example.com", "email"); err != nil {
-		t.Fatalf("RequestOTP error: %v", err)
-	}
-	if err := svc.RequestOTP(ctx, "unknown@example.com", "email"); err == nil {
-		t.Fatalf("expected rate limit error, got nil")
-	}
-}
-
-func TestRequestOTP_RegisteredPhone_UsesPhoneLookup(t *testing.T) {
-	ctx := context.Background()
-	bus := &fakeEventBus{}
-
-	acc := &account.Account{
-		ID:   "acc1",
-		Type: account.AccountTypeIndividual,
-		Individual: &user.User{
-			FullName:  "Cliente Teste",
-			AvatarURL: "",
-			Phone:     "11987654321",
-		},
-	}
-	accRepo := &fakeAccountRepo{
-		byID:        map[string]*account.Account{"acc1": acc},
-		byPhoneNorm: map[string]*account.Account{normalizePhone("11987654321"): acc},
-	}
-
-	svc, redis := newTestAuthService(t, accRepo, &fakeCredentialRepo{}, bus)
+	sb := &fakeSupabase{}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
 
 	contact := "(11) 98765-4321"
 	if err := svc.RequestOTP(ctx, contact, "whatsapp"); err != nil {
 		t.Fatalf("RequestOTP error: %v", err)
 	}
 
-	code, err := redis.Get(ctx, "otp:client:"+contact)
-	if err != nil || len(code) != 6 {
-		t.Fatalf("expected 6-digit code in redis, got %q (err=%v)", code, err)
+	if len(sb.sent) != 1 || sb.sent[0].phone != normalizePhone(contact) || sb.sent[0].channel != "whatsapp" {
+		t.Fatalf("expected whatsapp OTP to be sent with normalized phone")
 	}
 }
 
-func TestVerifyOTP_ValidCode_ReturnsTokenPair_DeletesOTP(t *testing.T) {
+func TestVerifyOTP_Email_ReturnsRefreshedTokensAndSetsMetadata(t *testing.T) {
 	ctx := context.Background()
-	bus := &fakeEventBus{}
 
-	acc := &account.Account{
-		ID:   "acc1",
-		Type: account.AccountTypeIndividual,
-		Individual: &user.User{
-			FullName:  "Cliente Teste",
-			AvatarURL: "",
-		},
-	}
-	accRepo := &fakeAccountRepo{byID: map[string]*account.Account{"acc1": acc}}
-	credRepo := &fakeCredentialRepo{byEmail: map[string]*auth.Credential{
-		"client@example.com": {AccountID: "acc1", Email: "client@example.com", Role: "user"},
-	}}
+	sb := &fakeSupabase{}
+	accRepo := &fakeAccountRepo{}
+	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, sb)
 
-	svc, redis := newTestAuthService(t, accRepo, credRepo, bus)
-
-	if err := svc.RequestOTP(ctx, "client@example.com", "email"); err != nil {
-		t.Fatalf("RequestOTP error: %v", err)
-	}
-	code, _ := redis.Get(ctx, "otp:client:client@example.com")
-
-	tokens, err := svc.VerifyOTP(ctx, "client@example.com", code)
+	tokens, err := svc.VerifyOTP(ctx, "client@example.com", "123456")
 	if err != nil {
 		t.Fatalf("VerifyOTP error: %v", err)
 	}
-	if tokens == nil || tokens.AccessToken == "" || tokens.RefreshToken == "" {
-		t.Fatalf("expected token pair")
-	}
-	exists, _ := redis.Exists(ctx, "otp:client:client@example.com")
-	if exists {
-		t.Fatalf("expected otp to be deleted after verification")
-	}
-}
-
-func TestVerifyOTP_ValidCodeButAccountMissing_ReturnsNeutralError(t *testing.T) {
-	ctx := context.Background()
-	bus := &fakeEventBus{}
-
-	svc, redis := newTestAuthService(t, &fakeAccountRepo{}, &fakeCredentialRepo{}, bus)
-
-	if err := redis.Set(ctx, "otp:client:missing@example.com", "123456", 10*time.Minute); err != nil {
-		t.Fatalf("redis set: %v", err)
+	if tokens.AccessToken != "access-refreshed" || tokens.RefreshToken != "refresh-refreshed" {
+		t.Fatalf("unexpected token pair")
 	}
 
-	_, err := svc.VerifyOTP(ctx, "missing@example.com", "123456")
-	if err == nil || err.Error() != "invalid or expired code" {
-		t.Fatalf("expected neutral error, got %v", err)
+	if sb.updateUserID != "acc1" {
+		t.Fatalf("expected UpdateAppMetadata to be called")
+	}
+	if sb.updateMeta["tenant_id"] != "acc1" || sb.updateMeta["functional_role"] != "cliente" {
+		t.Fatalf("unexpected app metadata: %#v", sb.updateMeta)
+	}
+
+	acc, _ := accRepo.GetByID(ctx, "acc1")
+	if acc == nil || acc.Individual == nil || acc.Individual.Email != "client@example.com" {
+		t.Fatalf("expected account to be created")
 	}
 }
 
-func TestVerifyOTP_WrongCode_DoesNotConsumeOTP(t *testing.T) {
+func TestVerifyOTP_InvalidCode_ReturnsNeutralError(t *testing.T) {
 	ctx := context.Background()
-	bus := &fakeEventBus{}
+	sb := &fakeSupabase{verifyErr: errors.New("invalid")}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
 
-	svc, redis := newTestAuthService(t, &fakeAccountRepo{}, &fakeCredentialRepo{}, bus)
-
-	if err := redis.Set(ctx, "otp:client:test@example.com", "123456", 10*time.Minute); err != nil {
-		t.Fatalf("redis set: %v", err)
-	}
-
-	_, err := svc.VerifyOTP(ctx, "test@example.com", "000000")
+	_, err := svc.VerifyOTP(ctx, "client@example.com", "000000")
 	if err == nil || err.Error() != "invalid or expired code" {
 		t.Fatalf("expected neutral error, got %v", err)
-	}
-	exists, _ := redis.Exists(ctx, "otp:client:test@example.com")
-	if !exists {
-		t.Fatalf("expected otp to remain in redis after wrong code")
 	}
 }
 

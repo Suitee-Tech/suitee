@@ -11,18 +11,16 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
-	domainEvents "github.com/oginoino/toca-auth/internal/domain/events"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
+	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -44,6 +42,7 @@ type AuthService struct {
 	sessionStore       *session.Store
 	blacklist          *session.Blacklist
 	redis              otpStore
+	supabaseAuth       supabaseauth.Client
 }
 
 type otpStore interface {
@@ -66,6 +65,7 @@ func NewAuthService(
 	sessionStore *session.Store,
 	blacklist *session.Blacklist,
 	redis otpStore,
+	supabaseClient supabaseauth.Client,
 ) *AuthService {
 	return &AuthService{
 		accountRepo:        accRepo,
@@ -80,6 +80,7 @@ func NewAuthService(
 		sessionStore:       sessionStore,
 		blacklist:          blacklist,
 		redis:              redis,
+		supabaseAuth:       supabaseClient,
 	}
 }
 
@@ -123,37 +124,54 @@ func (s *AuthService) UpdateUserInfo(ctx context.Context, userID string, updates
 }
 
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
-	cred, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	if s.supabaseAuth == nil {
+		return nil, errors.New("supabase auth not configured")
+	}
+
+	session, err := s.supabaseAuth.SignInWithPassword(ctx, req.Email, req.Password)
 	if err != nil {
-		return nil, err
-	}
-	if cred == nil {
 		return nil, errors.New("invalid credentials")
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(req.Password)); err != nil {
-		return nil, errors.New("invalid credentials")
-	}
-
-	// Get Account to get Type
-	acc, err := s.accountRepo.GetByID(ctx, cred.AccountID)
+	acc, err := s.accountRepo.GetByID(ctx, session.UserID)
 	if err != nil {
 		return nil, err
 	}
 	if acc == nil {
-		return nil, errors.New("account not found")
+		acc = &account.Account{
+			ID:        session.UserID,
+			Type:      account.AccountTypeIndividual,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			Individual: &user.User{
+				ID:       session.UserID,
+				Email:    session.Email,
+				Role:     "user",
+				IsActive: true,
+			},
+		}
+		if err := s.accountRepo.Create(ctx, acc); err != nil {
+			return nil, err
+		}
 	}
 
-	name := ""
-	avatarURL := ""
-	if acc.Individual != nil {
-		name = acc.Individual.FullName
-		avatarURL = acc.Individual.AvatarURL
-	} else if acc.Company != nil {
-		name = acc.Company.Name
+	appMeta := map[string]interface{}{
+		"tenant_id": acc.ID,
+		"type":      string(acc.Type),
 	}
-	// Pass empty string for permission and functionalRole since context is not switched yet
-	return s.GenerateTokenPair(cred.AccountID, cred.Email, name, avatarURL, cred.Role, "", "", string(acc.Type), "")
+	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
+		return nil, err
+	}
+
+	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
+	if err != nil {
+		return nil, err
+	}
+
+	return &auth.TokenPair{
+		AccessToken:  refreshed.AccessToken,
+		RefreshToken: refreshed.RefreshToken,
+	}, nil
 }
 
 // generateJTI creates a random JWT ID.
@@ -222,17 +240,17 @@ func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountI
 			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
 			Subject:   accountID,
 		},
-		AccountID:  accountID,
-		Email:      email,
-		Name:       name,
-		AvatarURL:  avatarURL,
-		Role:       role,
-		Permission: permission,
+		AccountID:      accountID,
+		Email:          email,
+		Name:           name,
+		AvatarURL:      avatarURL,
+		Role:           role,
+		Permission:     permission,
 		FunctionalRole: functionalRole,
-		Type:       accType,
-		TenantID:   tenantID,
-		TokenType:  auth.TokenTypeAccess,
-		SessionID:  sessionID,
+		Type:           accType,
+		TenantID:       tenantID,
+		TokenType:      auth.TokenTypeAccess,
+		SessionID:      sessionID,
 	}
 
 	accessTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
@@ -251,16 +269,16 @@ func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountI
 			Issuer:    s.config.JWT.Issuer,
 			Subject:   accountID,
 		},
-		AccountID:  accountID,
-		Email:      email,
-		Role:       role,
-		Permission: permission,
+		AccountID:      accountID,
+		Email:          email,
+		Role:           role,
+		Permission:     permission,
 		FunctionalRole: functionalRole,
-		Type:       accType,
-		TenantID:   tenantID,
-		TokenType:  auth.TokenTypeRefresh,
-		SessionID:  sessionID,
-		FamilyID:   familyID,
+		Type:           accType,
+		TenantID:       tenantID,
+		TokenType:      auth.TokenTypeRefresh,
+		SessionID:      sessionID,
+		FamilyID:       familyID,
 	}
 
 	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
@@ -284,164 +302,26 @@ func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role,
 // RefreshToken generates a new token pair from a valid refresh token.
 // isPortal specifies if the request is coming from the portal endpoint.
 func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, isPortal ...bool) (*auth.TokenPair, error) {
-	portal := false
-	if len(isPortal) > 0 {
-		portal = isPortal[0]
+	if s.supabaseAuth == nil {
+		return nil, errors.New("supabase auth not configured")
 	}
 
-	token, err := jwt.ParseWithClaims(refreshTokenStr, &auth.Claims{}, func(token *jwt.Token) (interface{}, error) {
-		if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return []byte(s.config.JWT.Secret), nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("invalid refresh token: %w", err)
-	}
-
-	claims, ok := token.Claims.(*auth.Claims)
-	if !ok || !token.Valid {
-		return nil, errors.New("invalid refresh token claims")
-	}
-
-	// Reject access tokens being used as refresh tokens
-	if claims.TokenType == auth.TokenTypeAccess {
-		return nil, errors.New("access token cannot be used as refresh token")
-	}
-
-	// Strict separation: admin refresh endpoint cannot refresh portal tokens, and vice versa.
-	if portal && claims.FunctionalRole != "cliente" {
-		return nil, errors.New("portal refresh endpoint can only refresh portal tokens")
-	}
-	if !portal && claims.FunctionalRole == "cliente" {
-		return nil, errors.New("admin refresh endpoint cannot refresh portal tokens")
-	}
-
-	jti := claims.ID // RegisteredClaims.ID = JTI
-
-	// Check blacklist (if Redis available)
-	if s.blacklist != nil && jti != "" {
-		blacklisted, err := s.blacklist.IsBlacklisted(ctx, jti)
-		if err != nil {
-			logger.Error("blacklist check failed", "error", err)
-		}
-		if blacklisted {
-			// Token was already rotated — possible theft. Revoke entire family.
-			if claims.FamilyID != "" && s.sessionStore != nil {
-				_ = s.sessionStore.DeleteFamily(ctx, claims.FamilyID)
-				if claims.SessionID != "" {
-					_ = s.sessionStore.Delete(ctx, claims.SessionID)
-				}
-			}
-			return nil, errors.New("refresh token has been revoked (possible token theft detected)")
-		}
-	}
-
-	// Token family reuse detection (if Redis available)
-	if s.sessionStore != nil && claims.FamilyID != "" && jti != "" {
-		latestJTI, err := s.sessionStore.GetFamilyLatestJTI(ctx, claims.FamilyID)
-		if err == nil && latestJTI != jti {
-			// JTI mismatch — this refresh token was already rotated. Revoke entire family.
-			logger.Warn("refresh token reuse detected, revoking family",
-				"family_id", claims.FamilyID, "account_id", claims.AccountID)
-			_ = s.sessionStore.DeleteFamily(ctx, claims.FamilyID)
-			if claims.SessionID != "" {
-				_ = s.sessionStore.Delete(ctx, claims.SessionID)
-			}
-			return nil, errors.New("refresh token reuse detected — session revoked")
-		}
-	}
-
-	// Verify user still exists/active
-	cred, err := s.credentialRepo.GetByAccountID(ctx, claims.AccountID)
-	if err != nil || cred == nil {
-		return nil, errors.New("user not found")
-	}
-
-	// Blacklist old refresh token JTI
-	if s.blacklist != nil && jti != "" && claims.ExpiresAt != nil {
-		_ = s.blacklist.Add(ctx, jti, claims.ExpiresAt.Time)
-	}
-
-	// Generate new token pair reusing the same session and family
-	now := time.Now()
-	accessExp := s.config.JWT.AccessTokenExpiration
-	refreshExp := s.config.JWT.RefreshTokenExpiration
-
-	newAccessJTI, _ := generateJTI()
-	newRefreshJTI, _ := generateJTI()
-
-	// Update family latest JTI
-	if s.sessionStore != nil && claims.FamilyID != "" {
-		_ = s.sessionStore.SetFamilyLatestJTI(ctx, claims.FamilyID, newRefreshJTI, refreshExp)
-		if claims.SessionID != "" {
-			_ = s.sessionStore.UpdateLastActive(ctx, claims.SessionID)
-		}
-	}
-
-	accessClaims := auth.Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        newAccessJTI,
-			ExpiresAt: jwt.NewNumericDate(now.Add(accessExp)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			Issuer:    s.config.JWT.Issuer,
-			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
-			Subject:   claims.AccountID,
-		},
-		AccountID:  claims.AccountID,
-		Email:      claims.Email,
-		Name:       claims.Name,
-		AvatarURL:  claims.AvatarURL,
-		Role:       claims.Role,
-		Permission: claims.Permission,
-		FunctionalRole: claims.FunctionalRole,
-		Type:       claims.Type,
-		TenantID:   claims.TenantID,
-		TokenType:  auth.TokenTypeAccess,
-		SessionID:  claims.SessionID,
-	}
-
-	refreshClaims := auth.Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        newRefreshJTI,
-			ExpiresAt: jwt.NewNumericDate(now.Add(refreshExp)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			Issuer:    s.config.JWT.Issuer,
-			Subject:   claims.AccountID,
-		},
-		AccountID:  claims.AccountID,
-		Email:      claims.Email,
-		Role:       claims.Role,
-		Permission: claims.Permission,
-		FunctionalRole: claims.FunctionalRole,
-		Type:       claims.Type,
-		TenantID:   claims.TenantID,
-		TokenType:  auth.TokenTypeRefresh,
-		SessionID:  claims.SessionID,
-		FamilyID:   claims.FamilyID,
-	}
-
-	accessTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
-	accessToken, err := accessTokenObj.SignedString([]byte(s.config.JWT.Secret))
-	if err != nil {
-		return nil, err
-	}
-
-	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
-	refreshToken, err := refreshTokenObj.SignedString([]byte(s.config.JWT.Secret))
+	session, err := s.supabaseAuth.RefreshToken(ctx, refreshTokenStr)
 	if err != nil {
 		return nil, err
 	}
 
 	return &auth.TokenPair{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
+		AccessToken:  session.AccessToken,
+		RefreshToken: session.RefreshToken,
 	}, nil
 }
 
-func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID string) (*auth.TokenPair, error) {
+func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refreshToken string) (*auth.TokenPair, error) {
+	if s.supabaseAuth == nil {
+		return nil, errors.New("supabase auth not configured")
+	}
+
 	// 1. Verify User
 	userAcc, err := s.accountRepo.GetByID(ctx, userID)
 	if err != nil {
@@ -472,14 +352,7 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 		return nil, errors.New("user is not a member of this company")
 	}
 
-	// 3. Get Credentials to reuse email/role (or fetch specific role in company if implemented)
-	cred, err := s.credentialRepo.GetByAccountID(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	// 4. Generate Token with TenantID
-	// Get role in the specific company
+	// 3. Determine role/profile in the specific company
 	permission := "member" // default
 	functionalRole := ""
 	memberIndex := -1
@@ -527,7 +400,29 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID strin
 		name = userAcc.Individual.FullName
 		avatarURL = userAcc.Individual.AvatarURL
 	}
-	return s.GenerateTokenPair(userID, cred.Email, name, avatarURL, cred.Role, permission, functionalRole, string(userAcc.Type), companyID)
+
+	appMeta := map[string]interface{}{
+		"tenant_id":          companyID,
+		"permission":         permission,
+		"functional_role":    functionalRole,
+		"type":               string(userAcc.Type),
+		"partner_tenant_ids": []string{},
+		"name":               name,
+		"avatar_url":         avatarURL,
+	}
+	if err := s.supabaseAuth.UpdateAppMetadata(ctx, userID, appMeta); err != nil {
+		return nil, err
+	}
+
+	refreshed, err := s.supabaseAuth.RefreshToken(ctx, refreshToken)
+	if err != nil {
+		return nil, err
+	}
+
+	return &auth.TokenPair{
+		AccessToken:  refreshed.AccessToken,
+		RefreshToken: refreshed.RefreshToken,
+	}, nil
 }
 
 // UpdateProfile updates the individual user profile
@@ -588,86 +483,83 @@ func (s *AuthService) lookupClientByContact(ctx context.Context, contact string)
 
 // RequestOTP generates a 6-digit OTP, stores it in Redis, and emits an event.
 func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) error {
-	if s.redis == nil {
-		return errors.New("redis is not available, cannot process OTP")
+	if s.supabaseAuth == nil {
+		return errors.New("supabase auth not configured")
 	}
 
-	// Simple anti-abuse rate limit
-	rlKey := fmt.Sprintf("otp:rate_limit:%s", contact)
-	exists, err := s.redis.Exists(ctx, rlKey)
-	if err == nil && exists {
-		return errors.New("please wait before requesting another code")
+	if method == "email" {
+		return s.supabaseAuth.SendOTP(ctx, contact, "", "")
 	}
-	_ = s.redis.Set(ctx, rlKey, "1", 1*time.Minute)
-
-	acc, err := s.lookupClientByContact(ctx, contact)
-	if err != nil {
-		logger.Error("failed to look up contact for OTP", "error", err)
-		return errors.New("failed to process request")
+	if method == "whatsapp" {
+		phone := normalizePhone(contact)
+		return s.supabaseAuth.SendOTP(ctx, "", phone, "whatsapp")
 	}
-	if acc == nil {
-		logger.Info("OTP requested for unregistered contact, silently dropped", "method", method)
-		return nil
-	}
-
-	// Generate 6-digit code
-	codeBytes := make([]byte, 3)
-	_, _ = rand.Read(codeBytes)
-	code := fmt.Sprintf("%06d", int(codeBytes[0])<<16|int(codeBytes[1])<<8|int(codeBytes[2]))
-	code = code[len(code)-6:]
-
-	otpKey := fmt.Sprintf("otp:client:%s", contact)
-	if err := s.redis.Set(ctx, otpKey, code, 10*time.Minute); err != nil {
-		return fmt.Errorf("failed to store OTP: %w", err)
-	}
-
-	event := domainEvents.OTPRequestedEvent{
-		Contact: contact,
-		Method:  method,
-		Code:    code,
-	}
-
-	if s.eventBus == nil {
-		return errors.New("event bus unavailable, cannot deliver OTP")
-	}
-
-	return s.eventBus.Publish(ctx, event)
+	return errors.New("unsupported otp method")
 }
 
 // VerifyOTP validates the code and returns a token.
 func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*auth.TokenPair, error) {
-	if s.redis == nil {
-		return nil, errors.New("redis is not available")
+	if s.supabaseAuth == nil {
+		return nil, errors.New("supabase auth not configured")
 	}
 
-	otpKey := fmt.Sprintf("otp:client:%s", contact)
-	storedCode, err := s.redis.Get(ctx, otpKey)
-	if err != nil || storedCode == "" || storedCode != code {
+	var sess *supabaseauth.Session
+	var err error
+
+	if strings.Contains(contact, "@") {
+		sess, err = s.supabaseAuth.VerifyOTP(ctx, "email", contact, "", code)
+	} else {
+		phone := normalizePhone(contact)
+		sess, err = s.supabaseAuth.VerifyOTP(ctx, "whatsapp", "", phone, code)
+		if err != nil {
+			sess, err = s.supabaseAuth.VerifyOTP(ctx, "sms", "", phone, code)
+		}
+	}
+	if err != nil {
 		return nil, errors.New("invalid or expired code")
 	}
 
-	// Delete the OTP once verified
-	_ = s.redis.Delete(ctx, otpKey)
-
-	acc, err := s.lookupClientByContact(ctx, contact)
-	if err != nil || acc == nil || acc.Individual == nil {
-		logger.Warn("OTP verified but account not found")
-		return nil, errors.New("invalid or expired code")
+	acc, err := s.accountRepo.GetByID(ctx, sess.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		acc = &account.Account{
+			ID:        sess.UserID,
+			Type:      account.AccountTypeIndividual,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			Individual: &user.User{
+				ID:       sess.UserID,
+				Email:    sess.Email,
+				Role:     "user",
+				IsActive: true,
+			},
+		}
+		if err := s.accountRepo.Create(ctx, acc); err != nil {
+			return nil, err
+		}
 	}
 
-	// For clients, we don't have a specific TenantID in this context.
-	// FunctionalRole is "cliente".
-	return s.GenerateTokenPair(
-		acc.ID,
-		contact,
-		acc.Individual.FullName,
-		acc.Individual.AvatarURL,
-		"user", // base role
-		"",     // permission
-		"cliente", // functionalRole
-		string(acc.Type),
-		"", // tenantID empty for portal access
-	)
+	appMeta := map[string]interface{}{
+		"tenant_id":       acc.ID,
+		"permission":      "",
+		"functional_role": "cliente",
+		"type":            string(acc.Type),
+	}
+	if err := s.supabaseAuth.UpdateAppMetadata(ctx, sess.UserID, appMeta); err != nil {
+		return nil, err
+	}
+
+	refreshed, err := s.supabaseAuth.RefreshToken(ctx, sess.RefreshToken)
+	if err != nil {
+		return nil, err
+	}
+
+	return &auth.TokenPair{
+		AccessToken:  refreshed.AccessToken,
+		RefreshToken: refreshed.RefreshToken,
+	}, nil
 }
 
 // EnsureClientAccount checks if an account exists for the email/phone. If not, creates it.
@@ -715,49 +607,18 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 	return acc.ID, nil
 }
 
-// Logout invalidates a single session and blacklists its tokens.
-func (s *AuthService) Logout(ctx context.Context, sessionID, accessJTI string, accessExp time.Time) error {
-	if s.sessionStore == nil {
-		return nil // no-op if Redis not available
-	}
-
-	sess, err := s.sessionStore.Get(ctx, sessionID)
-	if err != nil {
-		// Session may already be gone
+func (s *AuthService) Logout(ctx context.Context, accessToken string) error {
+	if s.supabaseAuth == nil {
 		return nil
 	}
-
-	// Blacklist current access token
-	if s.blacklist != nil && accessJTI != "" {
-		_ = s.blacklist.Add(ctx, accessJTI, accessExp)
-	}
-
-	// Delete token family
-	if sess.TokenFamily != "" {
-		_ = s.sessionStore.DeleteFamily(ctx, sess.TokenFamily)
-	}
-
-	return s.sessionStore.Delete(ctx, sessionID)
+	return s.supabaseAuth.Logout(ctx, accessToken)
 }
 
-// LogoutAll invalidates all sessions for an account.
-func (s *AuthService) LogoutAll(ctx context.Context, accountID string) error {
-	if s.sessionStore == nil {
+func (s *AuthService) LogoutAll(ctx context.Context, accessToken string) error {
+	if s.supabaseAuth == nil {
 		return nil
 	}
-
-	sessionIDs, err := s.sessionStore.DeleteAllByAccountID(ctx, accountID)
-	if err != nil {
-		return err
-	}
-
-	// Best-effort: delete token families for each session
-	for _, sid := range sessionIDs {
-		// Sessions are already deleted, but we stored family IDs in them
-		// The family keys are cleaned up by TTL eventually
-		_ = sid
-	}
-	return nil
+	return s.supabaseAuth.Logout(ctx, accessToken)
 }
 
 func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filename string, reader io.Reader) (string, error) {

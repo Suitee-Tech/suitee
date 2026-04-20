@@ -26,4 +26,3 @@ func RegisterGin(r *gin.Engine, serviceName string, readiness *ReadinessChecker)
 		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": serviceName, "checks": details})
 	})
 }
-

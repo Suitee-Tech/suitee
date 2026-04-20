@@ -27,4 +27,3 @@ func LoadAppConfig() *Config {
 		BcryptCost:  config.GetEnvInt("BCRYPT_COST", 12),
 	}
 }
-

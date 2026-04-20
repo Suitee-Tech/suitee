@@ -71,7 +71,7 @@ func RateLimitMiddleware(rps float64, burst int) gin.HandlerFunc {
 		if !limiter.GetLimiter(ip).Allow() {
 			logger.Warn("Rate limit exceeded", "ip", ip)
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-				"error": "Too Many Requests",
+				"error":   "Too Many Requests",
 				"message": "You have exceeded the rate limit. Please try again later.",
 			})
 			return

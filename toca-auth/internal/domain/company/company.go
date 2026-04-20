@@ -32,7 +32,7 @@ type Company struct {
 
 type CompanyMember struct {
 	AccountID      string `bson:"account_id" json:"account_id"`
-	Profile        string `bson:"profile" json:"profile"`         // e.g. admin, manager, member, viewer
+	Profile        string `bson:"profile" json:"profile"`                 // e.g. admin, manager, member, viewer
 	FunctionalRole string `bson:"functional_role" json:"functional_role"` // novo: 9 valores funcionais
 }
 

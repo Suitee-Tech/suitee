@@ -95,7 +95,7 @@ func SetupRouter(
 	v1 := r.Group("/api/v1")
 
 	// Swagger
-	v1.GET("/swagger/*any", auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
+	v1.GET("/swagger/*any", auth.InternalOrMiddleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	internalFinancial := v1.Group("/financial/internal")
 	internalFinancial.Use(auth.RequireInternalKey())
@@ -104,7 +104,7 @@ func SetupRouter(
 	}
 
 	secured := v1.Group("")
-	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+	secured.Use(auth.InternalOrMiddleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	commissions := secured.Group("/commissions")
 	{
