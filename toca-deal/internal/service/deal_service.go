@@ -20,17 +20,24 @@ import (
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
-
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/oginoino/toca/toca-deal/internal/repository"
 )
 
+type LeadRepository interface {
+	GetInterest(ctx context.Context, tenantID, id string) (interface{}, error)
+}
+
+type PropertyRepository interface {
+	GetSummaryByID(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error)
+	ListRecommendations(ctx context.Context, tenantID string, dealType deal.Type, excludePropertyID string, interest interface{}, limit int64) ([]*portal.PropertySummary, error)
+	Search(ctx context.Context, tenantID string, dealType deal.Type, params repository.SearchParams) ([]*portal.PropertySummary, error)
+}
+
 type DealService struct {
-	repo            *mongodb.DealRepository
-	propertyRepo    *mongodb.PropertyRepository
-	leadRepo        *mongodb.LeadRepository
+	repo            deal.Repository
+	propertyRepo    PropertyRepository
+	leadRepo        LeadRepository
 	eventBus        events.EventBus
-	mongoClient     *mongo.Client
 	storage         storage.Service
 	financialClient *clients.FinancialClient
 	opsClient       *clients.OpsClient
@@ -38,13 +45,12 @@ type DealService struct {
 	commClient      *clients.CommClient
 }
 
-func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.PropertyRepository, leadRepo *mongodb.LeadRepository, eventBus events.EventBus, mongoClient *mongo.Client, storageService storage.Service) *DealService {
+func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadRepo LeadRepository, eventBus events.EventBus, storageService storage.Service) *DealService {
 	return &DealService{
 		repo:            repo,
 		propertyRepo:    propertyRepo,
 		leadRepo:        leadRepo,
 		eventBus:        eventBus,
-		mongoClient:     mongoClient,
 		storage:         storageService,
 		financialClient: clients.NewFinancialClient(),
 		opsClient:       clients.NewOpsClient(),
@@ -53,11 +59,11 @@ func NewDealService(repo *mongodb.DealRepository, propertyRepo *mongodb.Property
 	}
 }
 
-func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]mongodb.ClientLeadResponse, error) {
-	if s.leadRepo == nil {
-		return nil, errors.New("lead repository not configured")
-	}
-	return s.leadRepo.ListByAccountID(ctx, accountID)
+// ClientLeadResponse dummy para o Postgres pilot compilar
+type ClientLeadResponse struct{}
+
+func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]ClientLeadResponse, error) {
+	return nil, errors.New("not implemented in pg pilot")
 }
 
 func (s *DealService) Create(
@@ -441,7 +447,7 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, e
 		return nil, errors.New("property repository not configured")
 	}
 
-	var interest *mongodb.LeadInterest
+	var interest interface{}
 	if s.leadRepo != nil {
 		leadID := found.LeadID
 		if leadID == "" {
@@ -587,7 +593,7 @@ func (s *DealService) RemoveMyDealFavorite(ctx context.Context, accountID, email
 	return d, nil
 }
 
-func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, email, dealID string, params mongodb.SearchParams) ([]*portal.PropertySummary, error) {
+func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, email, dealID string, params repository.SearchParams) ([]*portal.PropertySummary, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err

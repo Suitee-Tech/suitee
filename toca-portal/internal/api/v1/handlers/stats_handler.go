@@ -6,16 +6,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-portal/internal/domain/lead"
 	"github.com/oginoino/toca/toca-portal/internal/service"
 )
 
 type StatsHandler struct {
 	integService *service.IntegrationService
-	leadRepo     *mongodb.PortalLeadRepository
+	leadRepo     lead.Repository
 }
 
-func NewStatsHandler(integService *service.IntegrationService, leadRepo *mongodb.PortalLeadRepository) *StatsHandler {
+func NewStatsHandler(integService *service.IntegrationService, leadRepo lead.Repository) *StatsHandler {
 	return &StatsHandler{
 		integService: integService,
 		leadRepo:     leadRepo,
@@ -42,7 +42,8 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 	}
 
 	// Get lead stats by portal
-	leadStats, err := h.leadRepo.GetStats(c.Request.Context(), tenantID)
+	ctx := c.Request.Context()
+	totalLeadsCount, leadStats, err := h.leadRepo.GetStats(ctx, tenantID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -66,6 +67,9 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 	totalLeads := int64(0)
 	for _, count := range leadStats {
 		totalLeads += count
+	}
+	if totalLeadsCount > totalLeads {
+		totalLeads = totalLeadsCount
 	}
 
 	response.Success(c, "Dashboard retrieved successfully", gin.H{
@@ -103,11 +107,21 @@ func (h *StatsHandler) PortalLeads(c *gin.Context) {
 
 // LeadsByIntegration returns leads for a specific integration
 func (h *StatsHandler) LeadsByIntegration(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
 	id := c.Param("id")
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
 
-	leads, total, err := h.leadRepo.ListByIntegration(c.Request.Context(), id, limit, offset)
+	leads, total, err := h.leadRepo.ListByIntegration(c.Request.Context(), tenantID, id, limit, offset)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

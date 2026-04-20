@@ -5,15 +5,14 @@ import (
 	"fmt"
 
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
 )
 
 type IntegrationService struct {
-	repo        *mongodb.IntegrationRepository
+	repo        integration.Repository
 	feedBaseURL string
 }
 
-func NewIntegrationService(repo *mongodb.IntegrationRepository, feedBaseURL string) *IntegrationService {
+func NewIntegrationService(repo integration.Repository, feedBaseURL string) *IntegrationService {
 	return &IntegrationService{
 		repo:        repo,
 		feedBaseURL: feedBaseURL,

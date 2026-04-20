@@ -49,22 +49,28 @@ func main() {
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
-	// Connect to Database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
-	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+	// ----------------------------------------------------
+	// SUPABASE: Conexão Definitiva com Postgres
+	// ----------------------------------------------------
+	supabaseDBURL := os.Getenv("SUPABASE_DB_URL")
+	if supabaseDBURL == "" {
+		log.Fatal("SUPABASE_DB_URL is required")
 	}
-	defer db.Close(context.Background())
 
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
+	pgCfg := cfg.Database
+	pgCfg.URI = supabaseDBURL
+	pgDB, err := database.ConnectPostgres(context.Background(), pgCfg)
+	if err != nil {
+		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
+	defer pgDB.Close()
+	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Setup EventBus
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v. Using InMemory fallback.", err)
 			eventBus = events.NewInMemoryEventBus()
@@ -85,9 +91,10 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, db, eventBus, storageService)
+	r := routes.SetupRouter(cfg, pgDB, eventBus, storageService)
 	r.Use(tracing.Middleware("toca-deal"))
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}

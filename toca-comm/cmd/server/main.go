@@ -52,20 +52,22 @@ func main() {
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
-	// Connect to MongoDB
-	mongoDB, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
-	if err != nil {
-		log.Fatalf("Failed to connect to MongoDB: %v", err)
+	// ----------------------------------------------------
+	// SUPABASE: Conexão Definitiva com Postgres
+	// ----------------------------------------------------
+	supabaseDBURL := os.Getenv("SUPABASE_DB_URL")
+	if supabaseDBURL == "" {
+		log.Fatal("SUPABASE_DB_URL is required")
 	}
-	defer func() {
-		if err := mongoDB.Close(context.Background()); err != nil {
-			log.Printf("Error closing MongoDB connection: %v", err)
-		}
-	}()
 
-	if err := database.RunMigrations(mongoDB.DB, "migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
+	pgCfg := cfg.Database
+	pgCfg.URI = supabaseDBURL
+	pgDB, err := database.ConnectPostgres(context.Background(), pgCfg)
+	if err != nil {
+		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
+	defer pgDB.Close()
+	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Dependencies
 	notifService := service.NewNotificationService()
@@ -82,11 +84,11 @@ func main() {
 		log.Fatalf("Failed to initialize storage: %v", err)
 	}
 
-	inAppRepo := repository.NewMongoInAppNotificationRepository(mongoDB.DB)
+	inAppRepo := repository.NewInAppNotificationPostgresRepository(pgDB)
 	inAppService := service.NewInAppNotificationService(inAppRepo, hub)
 	inAppHandler := handlers.NewInAppNotificationHandler(inAppService)
 
-	msgRepo := repository.NewMongoMessageRepository(mongoDB.DB)
+	msgRepo := repository.NewMessagePostgresRepository(pgDB)
 	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
 	msgHandler := handlers.NewMessageHandler(msgService)
 
@@ -94,7 +96,7 @@ func main() {
 	var rb *events.RabbitMQEventBus
 	var eventBus events.EventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, mongoDB.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
 		} else {
@@ -133,7 +135,7 @@ func main() {
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(mongoDB.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}

@@ -21,11 +21,15 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/infrastructure/session"
-	"github.com/oginoino/toca-auth/internal/repository/mongodb"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 )
+
+type TenantSettingsRepository interface {
+	GetByTenantID(ctx context.Context, tenantID string) (map[string]interface{}, error)
+	GetDefaultRole(ctx context.Context, tenantID string) (string, error)
+}
 
 type AuthService struct {
 	accountRepo        account.Repository
@@ -33,7 +37,7 @@ type AuthService struct {
 	invitationRepo     invitation.Repository
 	passwordResetRepo  auth.PasswordResetRepository
 	preferencesRepo    preferences.Repository
-	tenantSettingsRepo mongodb.TenantSettingsRepository
+	tenantSettingsRepo TenantSettingsRepository
 	storage            storage.Service
 	eventBus           events.EventBus
 	config             *app.Config
@@ -55,7 +59,7 @@ func NewAuthService(
 	inviteRepo invitation.Repository,
 	pwdResetRepo auth.PasswordResetRepository,
 	prefsRepo preferences.Repository,
-	tenantSettingsRepo mongodb.TenantSettingsRepository,
+	tenantSettingsRepo TenantSettingsRepository,
 	storageService storage.Service,
 	eventBus events.EventBus,
 	cfg *app.Config,
@@ -769,7 +773,7 @@ func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filena
 		return "", errors.New("account not found")
 	}
 
-	path, err := s.storage.Upload(ctx, "avatars", filename, "image/*", reader)
+	path, err := s.storage.Upload(ctx, "toca-avatars", filename, "image/*", reader)
 	if err != nil {
 		return "", err
 	}

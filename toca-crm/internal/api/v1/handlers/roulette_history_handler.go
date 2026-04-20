@@ -7,14 +7,14 @@ import (
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
-	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type RouletteHistoryHandler struct {
-	repo *mongodb.RouletteHistoryRepository
+	repo lead.RouletteHistoryRepository
 }
 
-func NewRouletteHistoryHandler(repo *mongodb.RouletteHistoryRepository) *RouletteHistoryHandler {
+func NewRouletteHistoryHandler(repo lead.RouletteHistoryRepository) *RouletteHistoryHandler {
 	return &RouletteHistoryHandler{repo: repo}
 }
 

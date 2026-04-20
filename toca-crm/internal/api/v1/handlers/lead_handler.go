@@ -331,7 +331,7 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 		brokerID = accountID
 	}
 
-	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID)
+	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID) // fetch stats
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
