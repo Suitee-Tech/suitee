@@ -141,63 +141,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate required secrets
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USERNAME: ${{ secrets.VPS_USERNAME }}
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          GHCR_PAT: ${{ secrets.GHCR_PAT }}
-          JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS }}
-          INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
-          RABBITMQ_PASS: ${{ secrets.RABBITMQ_PASS }}
-          PAYMENT_GATEWAY_API_KEY: ${{ secrets.PAYMENT_GATEWAY_API_KEY }}
-          EMAIL_API_KEY: ${{ secrets.EMAIL_API_KEY }}
-          ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
-          MINIO_ROOT_USER: ${{ secrets.MINIO_ROOT_USER }}
-          MINIO_ROOT_PASSWORD: ${{ secrets.MINIO_ROOT_PASSWORD }}
-          MINIO_ACCESS_KEY: ${{ secrets.MINIO_ACCESS_KEY }}
-          MINIO_SECRET_KEY: ${{ secrets.MINIO_SECRET_KEY }}
-          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
-          GRAFANA_BASIC_AUTH_USERS: ${{ secrets.GRAFANA_BASIC_AUTH_USERS }}
-          GRAFANA_ALLOWED_IPS: ${{ secrets.GRAFANA_ALLOWED_IPS }}
-          GATEWAY_METRICS_BASIC_AUTH_USERS: ${{ secrets.GATEWAY_METRICS_BASIC_AUTH_USERS }}
-          GATEWAY_METRICS_ALLOWED_IPS: ${{ secrets.GATEWAY_METRICS_ALLOWED_IPS }}
-        run: |
-          required_secrets=(
-            "VPS_HOST"
-            "VPS_USERNAME"
-            "VPS_SSH_PRIVATE_KEY"
-            "GHCR_PAT"
-            "JWT_SECRET"
-            "CORS_ALLOWED_ORIGINS"
-            "INTERNAL_API_KEY"
-            "RABBITMQ_PASS"
-            "PAYMENT_GATEWAY_API_KEY"
-            "EMAIL_API_KEY"
-            "ACME_EMAIL"
-            "MINIO_ROOT_USER"
-            "MINIO_ROOT_PASSWORD"
-            "MINIO_ACCESS_KEY"
-            "MINIO_SECRET_KEY"
-            "GRAFANA_ADMIN_PASSWORD"
-            "GRAFANA_BASIC_AUTH_USERS"
-            "GRAFANA_ALLOWED_IPS"
-            "GATEWAY_METRICS_BASIC_AUTH_USERS"
-            "GATEWAY_METRICS_ALLOWED_IPS"
-          )
-          missing=0
-          for name in "${required_secrets[@]}"; do
-            value="${!name}"
-            if [ -z "$value" ]; then
-              echo "Missing secret: $name"
-              missing=1
-            fi
-          done
-          if [ "$missing" -ne 0 ]; then
-            exit 1
-          fi
-
       - name: Copy docker-compose.prod.yml to VPS
         uses: appleboy/scp-action@master
         with:
@@ -216,34 +159,46 @@ jobs:
           script: |
             cd ~/toca
             
+            export GITHUB_REPOSITORY="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+            
             # Login to GitHub Container Registry using a Personal Access Token
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             
-            # Create/Update .env file (secrets should be set in GitHub repository settings)
-            cat <<EOF > .env
-            GITHUB_REPOSITORY=$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')
-            JWT_SECRET=${{ secrets.JWT_SECRET }}
-            CORS_ALLOWED_ORIGINS=${{ secrets.CORS_ALLOWED_ORIGINS }}
-            INTERNAL_API_KEY=${{ secrets.INTERNAL_API_KEY }}
-            RABBITMQ_DEFAULT_PASS=${{ secrets.RABBITMQ_PASS }}
-            PAYMENT_GATEWAY_API_KEY=${{ secrets.PAYMENT_GATEWAY_API_KEY }}
-            EMAIL_API_KEY=${{ secrets.EMAIL_API_KEY }}
-            ACME_EMAIL=${{ secrets.ACME_EMAIL }}
-            MINIO_ROOT_USER=${{ secrets.MINIO_ROOT_USER }}
-            MINIO_ROOT_PASSWORD=${{ secrets.MINIO_ROOT_PASSWORD }}
-            MINIO_ACCESS_KEY=${{ secrets.MINIO_ACCESS_KEY }}
-            MINIO_SECRET_KEY=${{ secrets.MINIO_SECRET_KEY }}
-            GRAFANA_ADMIN_USER=${{ secrets.GRAFANA_ADMIN_USER }}
-            GRAFANA_ADMIN_PASSWORD=${{ secrets.GRAFANA_ADMIN_PASSWORD }}
-            GRAFANA_BASIC_AUTH_USERS=${{ secrets.GRAFANA_BASIC_AUTH_USERS }}
-            GRAFANA_ALLOWED_IPS=${{ secrets.GRAFANA_ALLOWED_IPS }}
-            GATEWAY_METRICS_BASIC_AUTH_USERS=${{ secrets.GATEWAY_METRICS_BASIC_AUTH_USERS }}
-            GATEWAY_METRICS_ALLOWED_IPS=${{ secrets.GATEWAY_METRICS_ALLOWED_IPS }}
-            EOF
+            # Fail-fast: aborta se .env não existe na VPS
+            if [ ! -f ~/toca/.env ]; then
+              echo "ERRO: ~/toca/.env não encontrado na VPS. Provisionamento manual necessário."
+              echo "Veja docs/deployment/secrets-management.md § 'Primeira configuração'."
+              exit 1
+            fi
+            
+            # Garante permissão restrita idempotentemente
+            chmod 600 ~/toca/.env
+            chown root:root ~/toca/.env
+            
+            # Valida que chaves obrigatórias existem (sem imprimir valores)
+            for key in JWT_SECRET INTERNAL_API_KEY CORS_ALLOWED_ORIGINS RABBITMQ_DEFAULT_PASS MINIO_ROOT_PASSWORD GRAFANA_ADMIN_PASSWORD GRAFANA_BASIC_AUTH_USERS GRAFANA_ALLOWED_IPS GATEWAY_METRICS_BASIC_AUTH_USERS GATEWAY_METRICS_ALLOWED_IPS ACME_EMAIL; do
+              if ! grep -q "^$key=" ~/toca/.env; then
+                echo "ERRO: chave obrigatória '$key' ausente em ~/toca/.env"
+                exit 1
+              fi
+            done
 
             # Pull latest images and restart containers
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            
+            docker compose -f docker-compose.prod.yml ps --format "table {{.Name}}\t{{.Status}}"
+            
+            if docker compose -f docker-compose.prod.yml ps --format "{{.Name}} {{.Status}}" | grep -E "(Exited|Restarting|unhealthy|Dead)"; then
+              echo "ERRO: um ou mais serviços não subiram corretamente."
+              docker compose -f docker-compose.prod.yml logs --tail=50
+              exit 1
+            fi
+            
+            if docker compose -f docker-compose.prod.yml logs --tail=50 2>&1 | grep -Ei "(panic|fatal|required)"; then
+              echo "ERRO: padrões críticos detectados nos logs."
+              exit 1
+            fi
             
             # Clean up old unused images
             docker image prune -af
