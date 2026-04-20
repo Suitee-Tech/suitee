@@ -1,6 +1,7 @@
 -- Initial Schema Setup for Postgres JSONB Pilot
 
 -- 1. Create schemas for each domain/microservice
+CREATE SCHEMA IF NOT EXISTS events;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS crm;
@@ -362,4 +363,41 @@ CREATE TABLE IF NOT EXISTS calendar.appointments (
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 11. Events schema (Outbox, DLQ, Deduplication)
+CREATE TABLE IF NOT EXISTS events.outbox_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID,
+    event_name TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    attempts INT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    published_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_outbox_events_status_created_at ON events.outbox_events(status, created_at);
+
+CREATE TABLE IF NOT EXISTS events.dlq_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    message_id TEXT NOT NULL,
+    dlq_name TEXT NOT NULL,
+    queue_name TEXT NOT NULL,
+    event_name TEXT NOT NULL,
+    tenant_id UUID,
+    payload JSONB NOT NULL,
+    reason TEXT,
+    death_count INT NOT NULL DEFAULT 0,
+    replayed_at TIMESTAMPTZ,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(message_id, dlq_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dlq_events_event_received_at ON events.dlq_events(event_name, received_at);
+
+CREATE TABLE IF NOT EXISTS events.processed_events (
+    message_id TEXT PRIMARY KEY,
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

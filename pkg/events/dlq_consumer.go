@@ -50,9 +50,35 @@ func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
 				continue
 			}
 
-			// NOVO: Integração com Postgres
 			if b.pgDB != nil {
-				// To be implemented na migration do pg
+				tenantID, _ := d.Headers["tenant_id"].(string)
+				reason, deathCount := parseXDeath(d.Headers["x-death"])
+				msgID := d.MessageId
+				if msgID == "" {
+					msgID = fmt.Sprintf("delivery-%d", d.DeliveryTag)
+				}
+
+				var tid interface{} = nil
+				if tenantID != "" {
+					tid = tenantID
+				}
+
+				query := `
+					INSERT INTO events.dlq_events 
+					(message_id, dlq_name, queue_name, event_name, tenant_id, payload, reason, death_count)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+					ON CONFLICT (message_id, dlq_name) 
+					DO UPDATE SET death_count = events.dlq_events.death_count + EXCLUDED.death_count, reason = EXCLUDED.reason
+				`
+
+				_, err := b.pgDB.ExecContext(context.Background(), query, 
+					msgID, dlqName, queueName, eventName, tid, d.Body, reason, deathCount)
+				
+				if err != nil {
+					log.Printf("DLQ: Failed to save message %s to Postgres: %v", msgID, err)
+					_ = d.Nack(false, true)
+					continue
+				}
 			}
 
 			log.Printf("DLQ: Logged message %s from %s", d.MessageId, dlqName)
@@ -63,26 +89,20 @@ func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
 	return nil
 }
 
-func parseXDeath(v interface{}) (string, int64) {
-	arr, ok := v.([]interface{})
-	if !ok || len(arr) == 0 {
-		return "", 0
+func parseXDeath(xDeath interface{}) (reason string, count int64) {
+	if deaths, ok := xDeath.([]interface{}); ok && len(deaths) > 0 {
+		if death, ok := deaths[0].(amqp.Table); ok {
+			if r, ok := death["reason"].(string); ok {
+				reason = r
+			}
+			if c, ok := death["count"].(int64); ok {
+				count = c
+			} else if c2, ok := death["count"].(int32); ok {
+				count = int64(c2)
+			}
+		}
 	}
-	table, ok := arr[0].(amqp.Table)
-	if !ok {
-		return "", 0
-	}
-	reason, _ := table["reason"].(string)
-	var count int64
-	switch c := table["count"].(type) {
-	case int64:
-		count = c
-	case int32:
-		count = int64(c)
-	case int:
-		count = int64(c)
-	}
-	return reason, count
+	return
 }
 
 func (b *RabbitMQEventBus) publishRaw(ctx context.Context, routingKey string, body []byte, tenantID string, msgID string) error {
