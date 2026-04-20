@@ -84,9 +84,9 @@ export function AddPartyDialog({
   const canSubmit = role && (selectedLeadId || (name.trim() && email.trim()));
 
   useEffect(() => {
-    if (open) return;
+    if (!open) return;
     reset();
-  }, [open]);
+  }, [open, dealType, defaultRole, defaultIsPrimary]);
 
   return (
     <ExpandableSidePanel

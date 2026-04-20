@@ -154,7 +154,6 @@ export function PartiesPanel({
         title={addingRole?.title}
         description={addingRole?.description}
         defaultRole={addingRole?.role}
-        lockRole
         defaultIsPrimary={addingRole?.isPrimary}
         lockPrimary={addingRole?.isPrimary}
         onAdd={async (party) => {
