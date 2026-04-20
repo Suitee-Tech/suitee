@@ -53,6 +53,7 @@ export interface ApiLead {
  name: string;
  email: string;
  phone: string;
+ document?: string;
  source: LeadSource;
  status: LeadStatus;
  created_at: string;

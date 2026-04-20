@@ -63,6 +63,7 @@ import { useRef } from "react";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { DocumentViewerDialog } from "./DocumentViewerDialog";
 import { getImgproxyUrl } from "../services/imgproxy";
+import { logger } from "../../lib/logger";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -1492,7 +1493,7 @@ function TabContrato({
     if (dealDetails.customer_id) {
       leadService.getById(dealDetails.customer_id)
         .then(data => setBuyerLead(data))
-        .catch(() => console.log("Could not fetch buyer lead details"));
+        .catch(() => logger.debug("Could not fetch buyer lead details"));
     }
   }, [dealDetails]);
 
@@ -1501,7 +1502,7 @@ function TabContrato({
     if (dealDetails.owner_id) {
       leadService.getById(dealDetails.owner_id)
         .then(data => setSellerLead(data))
-        .catch(() => console.log("Could not fetch seller lead details"));
+        .catch(() => logger.debug("Could not fetch seller lead details"));
     }
   }, [dealDetails]);
 
