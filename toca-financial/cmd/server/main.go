@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
@@ -63,17 +63,7 @@ func main() {
 	_, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// ----------------------------------------------------
-	// SUPABASE: Conexão Definitiva com Postgres
-	// ----------------------------------------------------
-	supabaseDBURL := os.Getenv("SUPABASE_DB_URL")
-	if supabaseDBURL == "" {
-		log.Fatal("SUPABASE_DB_URL is required")
-	}
-
-	pgCfg := cfg.Database
-	pgCfg.URI = supabaseDBURL
-	pgDB, err := database.ConnectPostgres(context.Background(), pgCfg)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
 		logger.Error("Failed to connect to Postgres", "error", err)
 		os.Exit(1)

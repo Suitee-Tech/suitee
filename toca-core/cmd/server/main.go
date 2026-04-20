@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -15,9 +15,9 @@ import (
 	"github.com/oginoino/toca-core/internal/repository"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/database"
-	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -54,18 +54,7 @@ func main() {
 	logger.Setup(cfg.Logger)
 	logger.Info("Starting application", "app", "toca-core-api", "env", cfg.AppEnv)
 
-	// ----------------------------------------------------
-	// SUPABASE: Conexão Definitiva com Postgres
-	// ----------------------------------------------------
-	supabaseDBURL := os.Getenv("SUPABASE_DB_URL")
-	if supabaseDBURL == "" {
-		logger.Error("SUPABASE_DB_URL is required", nil)
-		os.Exit(1)
-	}
-
-	pgCfg := cfg.Database
-	pgCfg.URI = supabaseDBURL
-	pgDB, err := database.ConnectPostgres(context.Background(), pgCfg)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
 		logger.Error("Failed to connect to Postgres", map[string]interface{}{"error": err.Error()})
 		os.Exit(1)
@@ -92,7 +81,7 @@ func main() {
 	notificationsRepo := repository.NewNotificationSettingsPostgresRepository(pgDB)
 	webhookRepo := repository.NewWebhookPostgresRepository(pgDB)
 	apiKeyRepo := repository.NewAPIKeyPostgresRepository(pgDB)
-	
+
 	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo, storageService)
 
 	// RabbitMQ & Events

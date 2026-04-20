@@ -56,18 +56,7 @@ func main() {
 
 	log.Info("Starting application", "app", "toca-auth-service", "env", cfg.AppEnv)
 
-	// ----------------------------------------------------
-	// SUPABASE: Conexão Definitiva com Postgres
-	// ----------------------------------------------------
-	supabaseDBURL := os.Getenv("SUPABASE_DB_URL")
-	if supabaseDBURL == "" {
-		log.Error("SUPABASE_DB_URL is required")
-		os.Exit(1)
-	}
-
-	pgCfg := cfg.Database
-	pgCfg.URI = supabaseDBURL
-	pgDB, err := database.ConnectPostgres(context.Background(), pgCfg)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
 		log.Error("Failed to connect to Postgres", "error", err)
 		os.Exit(1)
