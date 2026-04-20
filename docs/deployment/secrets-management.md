@@ -1,110 +1,123 @@
-# 🔐 Plano de Gestão Segura de Segredos (ENV e GitHub Secrets)
+# Plano: Gestão segura de segredos (VPS, GitHub Actions, Repositório)
 
-Este documento descreve o plano e as melhores práticas para armazenar, gerenciar e rotacionar credenciais, senhas e chaves de API (`.env` e GitHub Secrets) de forma segura na **Suitee Platform**.
+Este documento descreve como gerenciar segredos de forma segura na Suitee/TOCA, garantindo que segredos de aplicação não transitem pelo CI e que o `.env` de produção exista apenas na VPS.
 
----
+## 1. Desenvolvimento local
 
-## 🎯 Fase 1: Gestão Local (Desenvolvimento)
+### 1.1 `.env.example`
+- `.env.example` deve conter todas as chaves usadas no projeto, sem valores reais.
+- Sempre que uma variável nova for necessária, atualizar o `.env.example` no mesmo PR.
 
-O objetivo é garantir que desenvolvedores tenham acesso às variáveis sem risco de vazar dados reais de produção no repositório.
+### 1.2 `.gitignore`
+- O repositório deve ignorar `.env` e variações (`.env.*`, `*.env`, `*.pem`, `*.key`, etc.).
+- Nunca commitar `.env` real (mesmo para “debug rápido”).
 
-### 1.1. O Arquivo `.env.example`
-- **Regra de Ouro**: O arquivo `.env.example` deve conter **todas** as chaves usadas no projeto, mas **nenhum valor real** ou sensível.
-- Deve conter valores dummy (ex: `DB_PASS=senha_local_aqui`) ou vazios.
-- Sempre que um novo serviço exigir uma variável, atualize o `.env.example` imediatamente.
+### 1.3 Compartilhamento seguro
+- O `.env` canônico da equipe deve ficar em um cofre compartilhado (Bitwarden/1Password).
+- Nunca enviar `.env` com valores reais por chat/e-mail.
 
-### 1.2. Prevenção no `.gitignore`
-- O arquivo `.env`, `.env.local`, `.env.production` **deve estar** no `.gitignore`.
-- Nunca commite o `.env` real (isso já é respeitado no projeto, mas a vigilância deve ser contínua).
+## 2. GitHub Actions
 
-### 1.3. Compartilhamento Seguro na Equipe
-- **NÃO** envie arquivos `.env` com senhas de produção via WhatsApp, Slack, Discord ou e-mail.
-- **Ferramenta Recomendada**: Utilize um cofre de senhas compartilhado (ex: **Bitwarden**, **1Password**) ou uma ferramenta dedicada a segredos de dev (ex: **Doppler**, **Infisical**) para armazenar o `.env` base da equipe.
+O GitHub Actions deve seguir o princípio do menor privilégio: ele só guarda segredos de infraestrutura para executar o deploy. Segredos de aplicação não ficam no GitHub.
 
----
+### 2.1 Segredos permitidos (apenas estes)
+- `VPS_HOST`
+- `VPS_USERNAME`
+- `VPS_SSH_PRIVATE_KEY`
+- `GHCR_PAT` (pull/login no GHCR)
 
-## 🤖 Fase 2: Integração Contínua (GitHub Secrets)
+### 2.2 Segredos proibidos (não armazenar no GitHub)
+- Qualquer segredo de aplicação: `JWT_SECRET`, `INTERNAL_API_KEY`, `RABBITMQ_DEFAULT_PASS`, `MINIO_*`, `GRAFANA_*`, etc.
+- Motivo: o deploy executa `docker compose ...` na VPS, que lê o `.env` local; não há necessidade de transportar segredos pelo Actions.
 
-Os segredos no GitHub Actions devem seguir o **Princípio do Menor Privilégio**: o GitHub só deve saber o que é estritamente necessário para rodar o pipeline (CI/CD).
+### 2.3 Auditoria (deve listar exatamente 4 secrets)
 
-### 2.1. O que armazenar no GitHub Secrets?
-Apenas as credenciais necessárias para fazer o build, rodar testes e conectar-se ao servidor (Hostinger):
-- `SSH_HOST`: IP do servidor de produção.
-- `SSH_USERNAME`: Usuário do servidor (ex: `root` ou `deploy`).
-- `SSH_PRIVATE_KEY`: Chave privada SSH (Ed25519 ou RSA) para acessar o servidor.
-- `DOCKER_REGISTRY_PAT`: (Se aplicável) Token para puxar imagens privadas.
+```bash
+gh secret list
+# saída esperada: somente VPS_HOST, VPS_USERNAME, VPS_SSH_PRIVATE_KEY, GHCR_PAT
+```
 
-### 2.2. O que NÃO armazenar no GitHub Secrets?
-- `DATABASE_URI`, `RABBITMQ_PASS`, `JWT_SECRET`, tokens da AbacatePay ou Resend. 
-- *Motivo*: O GitHub Actions da Suitee faz deploy via SSH e executa `docker-compose up` no servidor. O servidor já possui o `.env` local, não sendo necessário passá-lo via GitHub Actions.
+## 3. VPS (produção)
 
-### 2.3. Uso de GitHub Environments
-- Acesse as configurações do repositório: `Settings > Environments`.
-- Crie ambientes como `Production` e `Staging`.
-- Defina **regras de proteção** (ex: "Exigir aprovação manual" antes de fazer deploy para `Production`).
-- Associe os Secrets específicos a cada ambiente.
+O `.env` de produção vive exclusivamente em `~/toca/.env` (para o usuário de deploy) e é gerenciado manualmente. O workflow de deploy não sobrescreve esse arquivo: apenas valida existência, aplica `chmod 600` e faz `docker compose pull && up -d`.
 
----
+### 3.1 Primeira configuração (bootstrap do `.env`)
 
-## 🌍 Fase 3: Servidor de Produção (Hostinger VPS)
+1. Exportar o `.env` canônico do cofre compartilhado (Bitwarden Secure Note / 1Password).
+2. Validar chaves localmente contra o template:
 
-O servidor é o destino final dos segredos, devendo estar fortemente blindado.
+```bash
+diff <(cut -d= -f1 .env | sort) <(cut -d= -f1 .env.example | sort)
+```
 
-### 3.1. Transferência Segura do `.env`
-- Como enviar o `.env` de produção para a VPS pela primeira vez?
-  - **Via SCP/SSH**: Use o terminal para copiar o arquivo criptografado de ponta a ponta.
-    ```bash
-    scp .env root@seu-ip-hostinger:/caminho/do/projeto/.env
-    ```
-  - **NUNCA** faça upload do `.env` usando conexões FTP sem criptografia ou painéis web inseguros.
+3. Enviar o arquivo para a VPS via SSH (sem logs adicionais, criptografado):
 
-### 3.2. Permissões de Arquivo (chmod)
-- No servidor, restrinja o acesso ao `.env` apenas ao usuário proprietário:
-  ```bash
-  chmod 600 /caminho/do/projeto/.env
-  ```
-  Isso impede que outros usuários na mesma máquina consigam ler as senhas.
+```bash
+scp .env root@$VPS_HOST:~/toca/.env
+```
 
-### 3.3. Uso do Docker Compose
-- O `docker-compose.yml` da Suitee injeta o arquivo `.env` via instrução `env_file: - .env`.
-- Isso garante que os contêineres acessem as variáveis em tempo de execução sem precisarem persistir no build da imagem.
+4. Aplicar permissões e ownership:
 
----
+```bash
+ssh root@$VPS_HOST 'chmod 600 ~/toca/.env && chown root:root ~/toca/.env'
+```
 
-## 🛡️ Fase 4: Prevenção Ativa de Vazamentos
+5. Apagar a cópia local após o envio:
+- Linux:
 
-Para garantir que nenhum desenvolvedor cometa o erro de dar "git commit" em um `.env` acidentalmente:
+```bash
+shred -u .env
+```
 
-### 4.1. Escaneamento Automático (Gitleaks)
-- Adicione a ferramenta **Gitleaks** no GitHub Actions para analisar cada Pull Request em busca de senhas, chaves de API e tokens expostos.
-- Exemplo de Workflow (`.github/workflows/gitleaks.yml`):
-  ```yaml
-  name: gitleaks
-  on: [pull_request, push]
-  jobs:
-    scan:
-      runs-on: ubuntu-latest
-      steps:
-        - uses: actions/checkout@v3
-          with:
-            fetch-depth: 0
-        - uses: gitleaks/gitleaks-action@v2
-          env:
-            GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  ```
+- macOS:
 
-### 4.2. Rotação de Segredos
-- **JWT_SECRET**: Deve ser longo (gerado com `openssl rand -base64 32`) e rotacionado a cada 6 meses.
-- **APIs Externas** (Resend, AbacatePay): Crie chaves com escopo restrito (apenas permissão de envio, não de deleção de conta). Se houver suspeita de vazamento, revogue a chave imediatamente no painel do fornecedor e atualize o `.env` do servidor.
+```bash
+rm -P .env
+```
 
----
+### 3.2 Atualizar um segredo em produção
 
-## ✅ Resumo do Plano de Ação Imediato
+1. Atualizar o valor no cofre compartilhado (fonte da verdade).
+2. Editar diretamente na VPS:
 
-1. [ ] Garantir que o `.gitignore` na raiz ignora todos os `*.env`.
-2. [ ] Validar que `.env.example` está atualizado, mas com valores falsos.
-3. [ ] Escolher e adotar um cofre de senhas (ex: Bitwarden) para a equipe de desenvolvimento.
-4. [ ] Revisar os GitHub Secrets (`Settings > Secrets and variables > Actions`) e apagar variáveis não usadas pelo pipeline de CI/CD.
-5. [ ] Configurar GitHub Environments para proteger o deploy em Produção.
-6. [ ] Entrar no servidor (Hostinger), rodar `chmod 600 .env` no diretório do projeto.
-7. [ ] (Opcional) Adicionar o workflow do Gitleaks no GitHub.
+```bash
+ssh root@$VPS_HOST 'nano ~/toca/.env'
+```
+
+3. Reiniciar apenas o serviço afetado:
+
+```bash
+ssh root@$VPS_HOST 'cd ~/toca && docker compose -f docker-compose.prod.yml restart <servico>'
+```
+
+### 3.3 Rotação de emergência (vazamento suspeito)
+
+1. Revogar a credencial no provedor (Resend, AbacatePay, etc.).
+2. Gerar novos valores para chaves internas quando aplicável:
+
+```bash
+openssl rand -base64 32
+```
+
+3. Atualizar `~/toca/.env` na VPS conforme § 3.2.
+4. Atualizar o cofre compartilhado (fonte da verdade).
+5. Se `JWT_SECRET` foi trocado, forçar logout limpando sessões/token store (avisar a equipe antes):
+
+```bash
+ssh root@$VPS_HOST 'cd ~/toca && docker compose exec redis redis-cli FLUSHDB'
+```
+
+## 4. Prevenção de vazamentos
+
+- Manter `.env.example` atualizado e sem valores reais.
+- Garantir que `.env*` e chaves estejam cobertos no `.gitignore`.
+- Evitar copiar segredos em issues/PRs/logs; preferir referências (“segredo X rotacionado”) sem valores.
+
+## 5. Checklist de ação imediata
+
+- [ ] Rodar `gh secret list` e remover os 15 secrets de aplicação do GitHub
+- [ ] Consolidar valores atuais de produção em Secure Note do cofre (fonte única)
+- [ ] Validar que `~/toca/.env` na VPS está com `chmod 600` e `chown root:root`
+- [ ] Mergear a mudança do workflow e rodar um deploy de teste (só pull/restart)
+- [ ] Confirmar que os containers subiram com os valores corretos (`docker compose ps` + logs)
+- [ ] Atualizar links cruzados para a nova pasta `operations/` (quando aplicável)
