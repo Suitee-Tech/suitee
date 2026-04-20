@@ -2,6 +2,7 @@ import { RouterProvider } from "react-router";
 import { router } from "./routes";
 import { CRMProvider } from "./context/CRMContext";
 import { LeadsProvider } from "./context/LeadsContext";
+import { PropertiesProvider } from "./context/PropertiesContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { FocusModeProvider } from "./context/FocusModeContext";
 import { AuthProvider } from "./context/AuthContext";
@@ -18,9 +19,11 @@ export default function App() {
  <ThemeProvider>
  <FocusModeProvider>
  <LeadsProvider>
+ <PropertiesProvider>
  <CRMProvider>
  <RouterProvider router={router} />
  </CRMProvider>
+ </PropertiesProvider>
  </LeadsProvider>
  </FocusModeProvider>
  </ThemeProvider>
