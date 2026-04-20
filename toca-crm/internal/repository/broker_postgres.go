@@ -20,7 +20,14 @@ func NewBrokerPostgresRepository(db *database.PostgresDB) *brokerPostgresReposit
 
 func (r *brokerPostgresRepository) Create(ctx context.Context, b *broker.Broker) error {
 	metadata, _ := json.Marshal(b)
-	query := `INSERT INTO crm.brokers (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
+	query := `
+		INSERT INTO crm.brokers (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (id) DO UPDATE
+		SET tenant_id = EXCLUDED.tenant_id,
+			metadata = EXCLUDED.metadata
+		RETURNING created_at
+	`
 	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, metadata).Scan(&b.CreatedAt)
 }
 
