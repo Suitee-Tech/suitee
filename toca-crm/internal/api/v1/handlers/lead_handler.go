@@ -412,6 +412,10 @@ func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
 
 	count, err := h.rouletteService.CountUnassignedLeads(c.Request.Context(), tenantID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Unassigned leads status retrieved successfully", gin.H{"has_unassigned": false, "count": int64(0)})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
