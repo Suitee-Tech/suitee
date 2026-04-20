@@ -1,68 +1,16 @@
 import { useState, useEffect } from "react";
 import { getMediaUrl } from "./Layout";
 import { motion, AnimatePresence } from "motion/react";
-import {
-  X,
-  FileText,
-  UploadCloud,
-  ShieldCheck,
-  PenTool,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  FileCheck,
-  Send,
-  MessageSquare,
-  History,
-  Lock,
-  Download,
-  Eye,
-  CheckCircle,
-  XCircle,
-  UserCheck,
-  Building,
-  Briefcase,
-  FileSignature,
-  Plus,
-  Loader2,
-  Trash2,
-  Maximize2,
-  Minimize2,
-  UserPlus,
-  ChevronsUpDown,
-  Check,
-  User
-} from "lucide-react";
+import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus } from "lucide-react";
 import { clsx } from "clsx";
-import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
-import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "./ui/command";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
-import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../data";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
-import { dealService, DealDTO, Proposal } from "../services/deal.service";
+import { dealService, DealDTO } from "../services/deal.service";
 import { flags } from "../config/flags";
 import { PartiesPanel } from "./PartiesPanel";
-import { PartyDueDiligenceCard } from "./PartyDueDiligenceCard";
-import { PartyChecklistSection } from "./PartyChecklistSection";
-import { ConfirmDialog } from "./ConfirmDialog";
-import { documentService, DocumentDTO } from "../services/document.service";
-import { contractService } from "../services/contract.service";
-import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
-import { propertyService, PropertyDTO } from "../services/property.service";
-import { brokerService, BrokerDTO } from "../services/broker.service";
-import { templateService, ContractTemplate } from "../services/template.service";
-import { Contract, ContractStatus, CreateContractRequest, FirstChargeType } from "../types";
-import { unwrapApiData, toGatewayUrl, getAccessToken } from "../services/api";
+import { unwrapApiData } from "../services/api";
 import { toast } from "sonner";
-import { fillDocxTemplate, base64ToFile } from "../utils/docx";
-import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../utils/format";
-import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
-import "@superdoc-dev/react/style.css";
-import { useRef } from "react";
-import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
-import { DocumentViewerDialog } from "./DocumentViewerDialog";
 import { getImgproxyUrl } from "../services/imgproxy";
-import { logger } from "../../lib/logger";
 import { ProposalTab } from "./esteira/ProposalTab";
 import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
@@ -74,19 +22,6 @@ interface EsteiraDealDetailsProps {
 }
 
 type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato';
-
-const ROLE_LABEL: Record<string, string> = {
-  tenant: "Inquilino",
-  buyer: "Comprador",
-  owner: "Proprietário",
-  guarantor: "Fiador/Avalista",
-  witness: "Testemunha",
-  spouse: "Cônjuge",
-  attorney: "Procurador",
-  legal_representative: "Representante legal",
-  guardian: "Tutor",
-  curator: "Curador",
-};
 
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
