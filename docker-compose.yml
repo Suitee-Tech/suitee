@@ -58,8 +58,8 @@ services:
       - "5672:5672"
       - "15672:15672"
     environment:
-      - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:-guest}
-      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER_required}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS_required}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -67,6 +67,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - toca-network
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    restart: unless-stopped
     networks:
       - toca-network
 
@@ -78,8 +90,8 @@ services:
       - "9000:9000"
       - "9001:9001"
     environment:
-      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
-      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?MINIO_ROOT_USER_required}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD_required}
     volumes:
       - minio_data:/data
     healthcheck:
@@ -99,10 +111,10 @@ services:
       - IMGPROXY_BIND=:8080
       - IMGPROXY_USE_S3=true
       - IMGPROXY_S3_ENDPOINT=http://minio:9000
-      - IMGPROXY_S3_REGION=${S3_REGION:-us-east-1}
+      - IMGPROXY_S3_REGION=${S3_REGION:?S3_REGION_required}
       - IMGPROXY_S3_FORCE_PATH_STYLE=true
-      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:-minioadmin}
-      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:-minioadmin}
+      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:?S3_ACCESS_KEY_required}
+      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:?S3_SECRET_KEY_required}
       - IMGPROXY_ALLOWED_SOURCES=s3://
       - IMGPROXY_CONCURRENCY=4
       - IMGPROXY_MAX_SRC_RESOLUTION=25
@@ -190,12 +202,13 @@ services:
     ports:
       - "${AUTH_PORT}:8081"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8081
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_auth
       - JWT_SECRET=${JWT_SECRET}
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - REDIS_URI=${REDIS_URI}
     depends_on:
@@ -227,7 +240,8 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_core
       - JWT_SECRET=${JWT_SECRET}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - STORAGE_PROVIDER=s3
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
       - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
@@ -261,13 +275,14 @@ services:
     ports:
       - "${FINANCIAL_PORT}:8083"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8083
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_financial
       - JWT_SECRET=${JWT_SECRET}
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
@@ -292,13 +307,14 @@ services:
     ports:
       - "${CRM_PORT}:8084"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8084
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_crm
       - JWT_SECRET=${JWT_SECRET}
       - AUTH_SERVICE_URL=http://toca-auth:8081
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
@@ -329,8 +345,8 @@ services:
       - DATABASE_NAME=toca_deal
       - JWT_SECRET=${JWT_SECRET}
       - AUTH_SERVICE_URL=http://toca-auth:8081
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - STORAGE_PROVIDER=s3
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
       - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
@@ -376,8 +392,8 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_comm
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - STORAGE_PROVIDER=s3
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
       - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
@@ -418,12 +434,13 @@ services:
     ports:
       - "${OPS_PORT}:8087"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8087
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_ops
       - JWT_SECRET=${JWT_SECRET}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
       mongo:
         condition: service_healthy
@@ -446,12 +463,13 @@ services:
     ports:
       - "${CALENDAR_PORT}:8088"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8088
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_calendar
       - JWT_SECRET=${JWT_SECRET}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
       mongo:
         condition: service_healthy
@@ -479,7 +497,8 @@ services:
       - DATABASE_URI=${DATABASE_URI}
       - DATABASE_NAME=toca_portal
       - JWT_SECRET=${JWT_SECRET}
-      - RABBITMQ_URI=${RABBITMQ_URI:-amqp://guest:guest@rabbitmq:5672/}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - CRM_SERVICE_URL=http://toca-crm:8084
       - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
@@ -510,9 +529,11 @@ services:
     ports:
       - "${GATEWAY_PORT}:8080"
     environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8080
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - CORE_SERVICE_URL=http://toca-core:8082
       - FINANCIAL_SERVICE_URL=http://toca-financial:8083
@@ -553,6 +574,7 @@ services:
 
   # MCP Server for AI Integration
   toca-mcp:
+    profiles: ["experimental"]
     build:
       context: .
       dockerfile: toca-mcp/Dockerfile

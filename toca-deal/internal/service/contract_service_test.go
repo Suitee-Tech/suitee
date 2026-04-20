@@ -69,7 +69,7 @@ func TestCreateContract_Validation(t *testing.T) {
 
 	dealRepo := &mockDealRepo{d: d}
 	contractRepo := &mockContractRepo{}
-	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{})
+	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil)
 
 	// Try to create contract with invalid signatory
 	req := &contract.CreateContractRequest{

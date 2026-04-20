@@ -1,8 +1,8 @@
 package address
 
-import "github.com/go-playground/validator/v10"
+import "github.com/oginoino/toca/pkg/validation"
 
-var validate = validator.New()
+var validate = validation.New()
 
 type Address struct {
 	Street           string `json:"street" validate:"required"`            // nome da rua

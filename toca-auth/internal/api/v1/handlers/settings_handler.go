@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type SettingsHandler struct {
@@ -36,22 +37,21 @@ func NewSettingsHandler(
 func (h *SettingsHandler) UpdateProfile(c *gin.Context) {
 	accountID := c.GetString("user_id")
 	if accountID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
 	var req user.User
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
 	if err := h.authService.UpdateProfile(c.Request.Context(), accountID, &req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "profile updated successfully"})
+	response.Success(c, "profile updated successfully", nil)
 }
 
 type changePasswordReq struct {
@@ -62,22 +62,21 @@ type changePasswordReq struct {
 func (h *SettingsHandler) ChangePassword(c *gin.Context) {
 	accountID := c.GetString("user_id")
 	if accountID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
 	var req changePasswordReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
 	if err := h.passwordService.ChangePassword(c.Request.Context(), accountID, req.CurrentPassword, req.NewPassword); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "password updated successfully"})
+	response.Success(c, "password updated successfully", nil)
 }
 
 func (h *SettingsHandler) GetPreferences(c *gin.Context) {
@@ -99,22 +98,21 @@ func (h *SettingsHandler) GetPreferences(c *gin.Context) {
 func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
 	accountID := c.GetString("user_id")
 	if accountID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		response.Unauthorized(c, "unauthorized")
 		return
 	}
 
 	var req preferences.UserPreferences
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
 	if err := h.prefsService.UpdatePreferences(c.Request.Context(), accountID, &req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "preferences updated successfully"})
+	response.Success(c, "preferences updated successfully", nil)
 }
 
 func (h *SettingsHandler) UploadAvatar(c *gin.Context) {

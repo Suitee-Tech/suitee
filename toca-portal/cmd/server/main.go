@@ -13,12 +13,12 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/toca-portal/internal/api/handlers"
-	"github.com/oginoino/toca/toca-portal/internal/api/routes"
+	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-portal/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-portal/internal/app"
 	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-portal/internal/service"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca Portal API
@@ -70,29 +70,15 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
-	// Ensure MongoDB indexes
-	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
-		// integrations
-		{Collection: "integrations", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "integrations", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "portal", Value: 1}}, Unique: true},
-		{Collection: "integrations", Keys: bson.D{{Key: "feed_token", Value: 1}}, Unique: true},
-		// syncs
-		{Collection: "syncs", Keys: bson.D{{Key: "integration_id", Value: 1}, {Key: "started_at", Value: -1}}},
-		{Collection: "syncs", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		// portal_leads
-		{Collection: "portal_leads", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "received_at", Value: -1}}},
-		{Collection: "portal_leads", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "email", Value: 1}}},
-		{Collection: "portal_leads", Keys: bson.D{{Key: "integration_id", Value: 1}}},
-		// feed_cache
-		{Collection: "feed_cache", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "portal", Value: 1}}, Unique: true},
-	}); err != nil {
-		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
+		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
 	// Setup EventBus
 	var eventBus events.EventBus
+	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v. Using InMemory fallback.", err)
 			eventBus = events.NewInMemoryEventBus()
@@ -128,6 +114,11 @@ func main() {
 	// Setup Router
 	r := routes.SetupRouter(cfg, integHandler, feedHandler, webhookHandler, syncHandler, statsHandler)
 	r.Use(tracing.Middleware("toca-portal"))
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	if rb != nil {
+		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterGin(r, "toca-portal", readiness)
 
 	// Start Scheduler for periodic syncs
 	scheduler := app.NewScheduler(integRepo, syncService)

@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type SettingsHandler struct {
@@ -42,8 +43,7 @@ func (h *SettingsHandler) GetCompanySettings(c *gin.Context) {
 func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.CompanySettings
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	if err := h.settingsService.UpdateCompanySettings(c.Request.Context(), tenantID, &req); err != nil {
@@ -108,8 +108,7 @@ func (h *SettingsHandler) GetAppearance(c *gin.Context) {
 func (h *SettingsHandler) UpdateAppearance(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.AppearanceSettings
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	if err := h.settingsService.UpdateAppearance(c.Request.Context(), tenantID, &req); err != nil {
@@ -133,8 +132,7 @@ func (h *SettingsHandler) GetPermissions(c *gin.Context) {
 func (h *SettingsHandler) UpdatePermissions(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.RolePermissions
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	if err := h.settingsService.UpdatePermissions(c.Request.Context(), tenantID, &req); err != nil {
@@ -158,8 +156,7 @@ func (h *SettingsHandler) GetNotifications(c *gin.Context) {
 func (h *SettingsHandler) UpdateNotifications(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.NotificationSettings
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	if err := h.settingsService.UpdateNotificationSettings(c.Request.Context(), tenantID, &req); err != nil {
@@ -173,8 +170,7 @@ func (h *SettingsHandler) UpdateNotifications(c *gin.Context) {
 func (h *SettingsHandler) CreateWebhook(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.WebhookEndpoint
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	if err := h.settingsService.CreateWebhook(c.Request.Context(), tenantID, &req); err != nil {
@@ -197,8 +193,7 @@ func (h *SettingsHandler) ListWebhooks(c *gin.Context) {
 func (h *SettingsHandler) UpdateWebhook(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.WebhookEndpoint
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	req.ID = c.Param("id")
@@ -222,8 +217,7 @@ func (h *SettingsHandler) DeleteWebhook(c *gin.Context) {
 func (h *SettingsHandler) CreateAPIKey(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.APIKey
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	

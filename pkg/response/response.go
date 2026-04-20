@@ -23,6 +23,12 @@ type Response struct {
 	Meta       *PaginationMeta `json:"meta,omitempty"`
 }
 
+type ValidationFieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+	Code    string `json:"code"`
+}
+
 // Success sends a success response with 200 OK
 func Success(c *gin.Context, message string, data interface{}) {
 	c.JSON(http.StatusOK, Response{
@@ -77,6 +83,17 @@ func Error(c *gin.Context, statusCode int, message string) {
 // ValidationError sends a 400 Bad Request response
 func ValidationError(c *gin.Context, message string) {
 	Error(c, http.StatusBadRequest, message)
+}
+
+func ValidationErrorFields(c *gin.Context, fields []ValidationFieldError) {
+	c.JSON(http.StatusBadRequest, Response{
+		Success:    false,
+		Message:    "validation error",
+		StatusCode: http.StatusBadRequest,
+		Data: gin.H{
+			"fields": fields,
+		},
+	})
 }
 
 // InternalServerError sends a 500 Internal Server Error response

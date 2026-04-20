@@ -13,10 +13,10 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca/toca-comm/internal/api/handlers"
-	"github.com/oginoino/toca/toca-comm/internal/api/routes"
+	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-comm/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
@@ -63,15 +63,8 @@ func main() {
 		}
 	}()
 
-	// Ensure MongoDB indexes
-	if err := database.EnsureIndexes(mongoDB.DB, []database.IndexDef{
-		{Collection: "channels", Keys: bson.D{{Key: "tenantid", Value: 1}}},
-		{Collection: "channels", Keys: bson.D{{Key: "tenantid", Value: 1}, {Key: "entityid", Value: 1}}},
-		{Collection: "messages", Keys: bson.D{{Key: "channelid", Value: 1}}},
-		{Collection: "messages", Keys: bson.D{{Key: "channelid", Value: 1}, {Key: "tenantid", Value: 1}}},
-		{Collection: "templates", Keys: bson.D{{Key: "tenantid", Value: 1}}},
-	}); err != nil {
-		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	if err := database.RunMigrations(mongoDB.DB, "migrations"); err != nil {
+		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
 	// Dependencies
@@ -98,41 +91,53 @@ func main() {
 	msgHandler := handlers.NewMessageHandler(msgService)
 
 	// Event Bus Setup
-	eventBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, mongoDB.DB)
-	if err != nil {
-		log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
-	}
-	defer eventBus.Close()
-	
-	commEventHandler := service.NewCommEventHandler(msgService, inAppService)
-	
-	// Subscribe to domain events with durable named queues
-	eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
-	eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
-	eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
-	// Portal integration events — real-time lead notifications from portals
-	eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
+	var rb *events.RabbitMQEventBus
+	var eventBus events.EventBus
+	if cfg.RabbitMQ.URI != "" {
+		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, mongoDB.DB)
+		if err != nil {
+			log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
+		} else {
+			defer rb.Close()
+			eventBus = rb
 
-	// Auth Events
-	emailService := service.NewEmailService(cfg.Email)
-	authEventHandler := service.NewAuthEventHandler(emailService)
-	eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
-	eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
-	eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
-	eventBus.SubscribeWithQueue("toca-comm.auth.otp.requested", "auth.otp.requested", authEventHandler.HandleOTPRequested)
-	eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
+			commEventHandler := service.NewCommEventHandler(msgService, inAppService)
 
-	// Start event consumer
-	if eventBus != nil {
-		eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService)
-		if err := eventConsumer.Start(context.Background()); err != nil {
-			log.Printf("Failed to start event consumer: %v", err)
+			// Subscribe to domain events with durable named queues
+			eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
+			eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
+			eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
+			eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
+
+			// Auth Events
+			emailService := service.NewEmailService(cfg.Email)
+			authEventHandler := service.NewAuthEventHandler(emailService)
+			eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
+			eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
+			eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
+			eventBus.SubscribeWithQueue("toca-comm.auth.otp.requested", "auth.otp.requested", authEventHandler.HandleOTPRequested)
+			eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
+
+			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService)
+			if err := eventConsumer.Start(context.Background()); err != nil {
+				log.Printf("Failed to start event consumer: %v", err)
+			}
+
+			rb.StartDLQConsumers()
 		}
 	}
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
 	r.Use(tracing.Middleware("toca-comm"))
+	if rb != nil {
+		events.RegisterDLQAdminRoutes(r, rb)
+	}
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(mongoDB.Client))
+	if rb != nil {
+		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterGin(r, "toca-comm", readiness)
 	
 	storageDir := os.Getenv("STORAGE_DIR")
 	if storageDir == "" {

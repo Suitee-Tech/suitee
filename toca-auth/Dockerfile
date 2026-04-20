@@ -17,11 +17,10 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
 WORKDIR /app
-COPY pkg/ ./pkg/
-COPY toca-auth/ ./toca-auth/
+COPY pkg/ ../pkg/
+COPY toca-auth/ .
 
 # Build with optimizations
-WORKDIR /app/toca-auth
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go mod tidy && \
@@ -32,8 +31,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Runtime stage - minimal scratch image
 FROM alpine:latest
 
-COPY --from=builder /server /server
+WORKDIR /app
+
+COPY --from=builder /server ./server
+COPY --from=builder /app/migrations ./migrations
 
 EXPOSE 8081
 
-ENTRYPOINT ["/server"]
+ENTRYPOINT ["/app/server"]

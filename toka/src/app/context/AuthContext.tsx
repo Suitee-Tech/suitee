@@ -122,8 +122,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  if (error?.response?.status === 429 && retryCount < 3) {
  // Exponential backoff: wait 1s, 2s, 4s before retrying
  const delay = Math.pow(2, retryCount) * 1000;
- console.log(`Rate limited. Retrying user data fetch in ${delay}ms...`);
- 
  await new Promise(resolve => setTimeout(resolve, delay));
  await fetchUserData(retryCount + 1);
  return; // Important: exit current execution if retrying
@@ -137,7 +135,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  //   1. Consuming the portal's refresh-token cookie (rotation kills the portal session)
  //   2. Succeeding with a client-role JWT and incorrectly setting isAuthenticated=true
  //      (which would let clients through the admin ProtectedRoute)
- if (typeof window !== 'undefined' && window.location.pathname.startsWith('/portal')) {
+ if (typeof window !== 'undefined' && typeof window.location?.pathname === 'string' && window.location.pathname.startsWith('/portal')) {
  setAccessToken(null);
  setUser(null);
  setCompanies([]);
@@ -172,7 +170,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  setAccessToken(access_token);
  await fetchUserData();
  } catch (error) {
- console.error('Login failed:', error);
  throw error;
  } finally {
  setIsLoading(false);

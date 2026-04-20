@@ -31,8 +31,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Runtime stage - minimal scratch image
 FROM alpine:latest
 
-COPY --from=builder /server /server
+WORKDIR /app
+
+COPY --from=builder /server ./server
+COPY --from=builder /app/migrations ./migrations
 
 EXPOSE 8084
 
-ENTRYPOINT ["/server"]
+ENTRYPOINT ["/app/server"]

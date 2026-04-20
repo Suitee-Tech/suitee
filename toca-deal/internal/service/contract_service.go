@@ -8,19 +8,22 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type ContractService struct {
 	contractRepo contract.Repository
 	dealRepo     deal.Repository
 	eventBus     events.EventBus
+	db           *mongo.Database
 }
 
-func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus) *ContractService {
+func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *mongo.Database) *ContractService {
 	return &ContractService{
 		contractRepo: contractRepo,
 		dealRepo:     dealRepo,
 		eventBus:     eventBus,
+		db:           db,
 	}
 }
 
@@ -107,61 +110,131 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		c.Status = contract.StatusPending
 	}
 
-	if err := s.contractRepo.Update(ctx, c); err != nil {
-		return nil, err
-	}
-
-	// Publish Event if signed
-	if allSigned {
-		// Fetch deal to enrich event
-		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
-		
-		var event contract.ContractSignedEvent
-		event.Data.ContractID = c.ID
-		event.Data.DealID = c.DealID
-		event.Data.TenantID = c.TenantID
-		event.Data.SignedAt = now.Format(time.RFC3339)
-		event.Data.StartDate = c.StartDate.Format(time.RFC3339)
-		if c.EndDate != nil {
-			event.Data.EndDate = c.EndDate.Format(time.RFC3339)
+	rb, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
+	if allSigned && useOutbox && s.db != nil {
+		session, err := s.db.Client().StartSession()
+		if err != nil {
+			return nil, err
 		}
-		
-		if d != nil {
-			event.Data.Type = string(d.Type)
-			event.Data.Value = d.Value
-			event.Data.CommissionPct = d.Commission
-			event.Data.CustomerID = d.CustomerID
-			event.Data.OwnerID = d.OwnerID
-			event.Data.PropertyID = d.PropertyID
-			
-			var bps []contract.BrokerParticipationPayload
-			for _, bp := range d.BrokerParticipations {
-				bps = append(bps, contract.BrokerParticipationPayload{
-					BrokerID:   bp.BrokerID,
-					Role:       string(bp.Role),
-					Percentage: bp.Percentage,
-				})
-			}
-			event.Data.BrokerParticipations = bps
+		defer session.EndSession(ctx)
 
-			var parties []contract.PartyPayload
-			for _, p := range d.Parties {
-				parties = append(parties, contract.PartyPayload{
-					PartyID:   p.ID,
-					LeadID:    p.LeadID,
-					AccountID: p.AccountID,
-					Email:     p.Email,
-					Role:      string(p.Role),
-					IsPrimary: p.IsPrimary,
-					SharePct:  p.SharePct,
-				})
+		err = mongo.WithSession(ctx, session, func(sc context.Context) error {
+			if err := session.StartTransaction(); err != nil {
+				return err
 			}
-			event.Data.Parties = parties
+
+			if err := s.contractRepo.Update(sc, c); err != nil {
+				_ = session.AbortTransaction(sc)
+				return err
+			}
+
+			d, _ := s.dealRepo.GetByID(sc, tenantID, c.DealID)
+
+			var event contract.ContractSignedEvent
+			event.Data.ContractID = c.ID
+			event.Data.DealID = c.DealID
+			event.Data.TenantID = c.TenantID
+			event.Data.SignedAt = now.Format(time.RFC3339)
+			event.Data.StartDate = c.StartDate.Format(time.RFC3339)
+			if c.EndDate != nil {
+				event.Data.EndDate = c.EndDate.Format(time.RFC3339)
+			}
+
+			if d != nil {
+				event.Data.Type = string(d.Type)
+				event.Data.Value = d.Value
+				event.Data.CommissionPct = d.Commission
+				event.Data.CustomerID = d.CustomerID
+				event.Data.OwnerID = d.OwnerID
+				event.Data.PropertyID = d.PropertyID
+
+				var bps []contract.BrokerParticipationPayload
+				for _, bp := range d.BrokerParticipations {
+					bps = append(bps, contract.BrokerParticipationPayload{
+						BrokerID:   bp.BrokerID,
+						Role:       string(bp.Role),
+						Percentage: bp.Percentage,
+					})
+				}
+				event.Data.BrokerParticipations = bps
+
+				var parties []contract.PartyPayload
+				for _, p := range d.Parties {
+					parties = append(parties, contract.PartyPayload{
+						PartyID:   p.ID,
+						LeadID:    p.LeadID,
+						AccountID: p.AccountID,
+						Email:     p.Email,
+						Role:      string(p.Role),
+						IsPrimary: p.IsPrimary,
+						SharePct:  p.SharePct,
+					})
+				}
+				event.Data.Parties = parties
+			}
+
+			if _, err := rb.EnqueueOutbox(sc, event); err != nil {
+				_ = session.AbortTransaction(sc)
+				return err
+			}
+
+			return session.CommitTransaction(sc)
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.contractRepo.Update(ctx, c); err != nil {
+			return nil, err
 		}
 
-		// Fire and forget or handle error? For now log error if fails but return success
-		if err := s.eventBus.Publish(ctx, event); err != nil {
-			// Log error
+		if allSigned {
+			d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+
+			var event contract.ContractSignedEvent
+			event.Data.ContractID = c.ID
+			event.Data.DealID = c.DealID
+			event.Data.TenantID = c.TenantID
+			event.Data.SignedAt = now.Format(time.RFC3339)
+			event.Data.StartDate = c.StartDate.Format(time.RFC3339)
+			if c.EndDate != nil {
+				event.Data.EndDate = c.EndDate.Format(time.RFC3339)
+			}
+
+			if d != nil {
+				event.Data.Type = string(d.Type)
+				event.Data.Value = d.Value
+				event.Data.CommissionPct = d.Commission
+				event.Data.CustomerID = d.CustomerID
+				event.Data.OwnerID = d.OwnerID
+				event.Data.PropertyID = d.PropertyID
+
+				var bps []contract.BrokerParticipationPayload
+				for _, bp := range d.BrokerParticipations {
+					bps = append(bps, contract.BrokerParticipationPayload{
+						BrokerID:   bp.BrokerID,
+						Role:       string(bp.Role),
+						Percentage: bp.Percentage,
+					})
+				}
+				event.Data.BrokerParticipations = bps
+
+				var parties []contract.PartyPayload
+				for _, p := range d.Parties {
+					parties = append(parties, contract.PartyPayload{
+						PartyID:   p.ID,
+						LeadID:    p.LeadID,
+						AccountID: p.AccountID,
+						Email:     p.Email,
+						Role:      string(p.Role),
+						IsPrimary: p.IsPrimary,
+						SharePct:  p.SharePct,
+					})
+				}
+				event.Data.Parties = parties
+			}
+
+			_ = s.eventBus.Publish(ctx, event)
 		}
 	}
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { logger } from '../../lib/logger';
 
 type WebSocketEvent = {
  type: string;
@@ -23,7 +24,7 @@ export function useWebSocket(url: string, token: string | null) {
  const ws = new WebSocket(wsUrl);
 
  ws.onopen = () => {
- console.log('WebSocket connected');
+ logger.debug('WebSocket connected');
  setIsConnected(true);
  if (reconnectTimeoutRef.current) {
  clearTimeout(reconnectTimeoutRef.current);
@@ -48,7 +49,7 @@ export function useWebSocket(url: string, token: string | null) {
  };
 
  ws.onclose = () => {
- console.log('WebSocket disconnected');
+ logger.debug('WebSocket disconnected');
  setIsConnected(false);
  // Try to reconnect after 3 seconds
  reconnectTimeoutRef.current = setTimeout(connect, 3000);

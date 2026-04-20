@@ -13,8 +13,8 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"github.com/oginoino/toca/toca-calendar/internal/api/routes"
+	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/toca-calendar/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-calendar/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-calendar/internal/service"
 )
@@ -38,15 +38,8 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
-	// Ensure MongoDB indexes
-	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
-		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "agent_id", Value: 1}}},
-		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
-		{Collection: "appointments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "date", Value: 1}}},
-	}); err != nil {
-		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
+		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
 	// Setup repositories
@@ -54,8 +47,9 @@ func main() {
 
 	// Setup optional event bus
 	var eventBus events.EventBus
+	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v", err)
 		} else {
@@ -71,6 +65,11 @@ func main() {
 	// Setup Router
 	r := routes.SetupRouter(cfg, apptService)
 	r.Use(tracing.Middleware("toca-calendar"))
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	if rb != nil {
+		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterGin(r, "toca-calendar", readiness)
 
 	// Start Server
 	srv := &http.Server{

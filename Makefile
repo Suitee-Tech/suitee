@@ -16,7 +16,9 @@ build:
 	$(DOCKER_COMPOSE) build toca-ops
 	$(DOCKER_COMPOSE) build toca-calendar
 	$(DOCKER_COMPOSE) build toca-portal
-	$(DOCKER_COMPOSE) build toca-mcp
+
+build-experimental: build
+	$(DOCKER_COMPOSE) --profile experimental build toca-mcp
 
 # Run the full stack detached
 run: build
@@ -71,6 +73,10 @@ frontend:
 run-frontend:
 	@echo "Starting frontend (Docker profile: frontend)..."
 	$(DOCKER_COMPOSE) --profile frontend up -d toka-frontend
+
+.PHONY: run-experimental
+run-experimental: build-experimental
+	$(DOCKER_COMPOSE) --profile experimental up -d --no-build toca-mcp
 
 # Generate Swagger docs for all services
 swagger-all:

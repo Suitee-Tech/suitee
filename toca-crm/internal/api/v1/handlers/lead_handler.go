@@ -1,0 +1,601 @@
+package handlers
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+	"github.com/oginoino/toca/toca-crm/internal/service"
+)
+
+// Force usage of lead package for Swagger
+var _ = lead.Lead{}
+
+type LeadHandler struct {
+	service         *service.LeadService
+	rouletteService *service.LeadRouletteService
+	slaService      *service.LeadSLAService
+}
+
+func NewLeadHandler(service *service.LeadService, rouletteService *service.LeadRouletteService, slaService *service.LeadSLAService) *LeadHandler {
+	return &LeadHandler{
+		service:         service,
+		rouletteService: rouletteService,
+		slaService:      slaService,
+	}
+}
+
+type CreateLeadRequest struct {
+	Name             string             `json:"name" binding:"required"`
+	Email            string             `json:"email" binding:"required,email"`
+	Phone            string             `json:"phone" binding:"required"`
+	Avatar           string             `json:"avatar"`
+	Source           lead.LeadSource    `json:"source" binding:"required"`
+	Status           lead.LeadStatus    `json:"status"`
+	PropertyInterest *lead.LeadProperty `json:"property_interest"`
+	AssignedBrokerID string             `json:"assigned_broker_id"`
+	// Client segmentation
+	Role     lead.ClientRole `json:"role,omitempty"`
+	IsClient bool            `json:"is_client,omitempty"`
+	// Captação link
+	CaptacaoPropertyID string `json:"captacao_property_id,omitempty"`
+	OwnerLeadID        string `json:"owner_lead_id,omitempty"`
+}
+
+// Create godoc
+// @Summary      Create lead
+// @Description  Create a new lead
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.CreateLeadRequest true "Create Lead Request"
+// @Success      201  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads [post]
+func (h *LeadHandler) Create(c *gin.Context) {
+	var req CreateLeadRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	// Try to get tenant ID from context
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	// Observação: o middleware sempre injeta a chave tenant_id no contexto (mesmo vazia).
+	// Se o JWT não trouxe tenant_id, precisamos fazer fallback para account_id para não criar leads
+	// sem tenant_id (isso quebra filtros e a roleta).
+	if err != nil || tenantID == "" {
+		// If tenant ID is not available, use account ID as fallback
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	l, err := lead.NewLeadWithOptionalTenant(req.Name, req.Email, req.Phone, req.Avatar, req.Source, req.Status, req.PropertyInterest, req.AssignedBrokerID, tenantID)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	// Apply captação and client segmentation fields
+	l.Role = req.Role
+	l.IsClient = req.IsClient
+	l.CaptacaoPropertyID = req.CaptacaoPropertyID
+	l.OwnerLeadID = req.OwnerLeadID
+
+	if err := h.service.Create(c.Request.Context(), l); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Lead created successfully", dto.MapLeadToDTO(l))
+}
+
+type UpdateLeadRequest struct {
+	Name             *string            `json:"name"`
+	Email            *string            `json:"email"`
+	Phone            *string            `json:"phone"`
+	Source           *lead.LeadSource   `json:"source"`
+	Status           *lead.LeadStatus   `json:"status"`
+	AssignedBrokerID *string            `json:"assigned_broker_id"`
+	PropertyInterest *lead.LeadProperty `json:"property_interest"`
+	Role             *lead.ClientRole   `json:"role,omitempty"`
+	// Captação fields — updatable so the lead can be linked to a property after creation
+	CaptacaoPropertyID *string `json:"captacao_property_id,omitempty"`
+	OwnerLeadID        *string `json:"owner_lead_id,omitempty"`
+}
+
+type ConvertToClientRequest struct {
+	Role       lead.ClientRole `json:"role" binding:"required,oneof=owner buyer tenant guarantor"`
+	ContractID string          `json:"contract_id,omitempty"`
+}
+
+// Update godoc
+// @Summary      Update lead
+// @Description  Update an existing lead
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.UpdateLeadRequest true "Update Lead Request"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id} [put]
+func (h *LeadHandler) Update(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateLeadRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	l, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	// Update fields if present
+	if req.Name != nil {
+		l.Name = *req.Name
+	}
+	if req.Email != nil {
+		l.Email = *req.Email
+	}
+	if req.Phone != nil {
+		l.Phone = *req.Phone
+	}
+	if req.Source != nil {
+		l.Source = *req.Source
+	}
+	if req.Status != nil && *req.Status != l.Status {
+		oldStatus := l.Status
+		l.Status = *req.Status
+
+		// Get user ID for history (AccountID is the User ID)
+		userID, _ := context.GetAccountID(c.Request.Context())
+		l.AddHistory(lead.LeadActionStatusChanged, userID, "", &oldStatus, &l.Status)
+	}
+	if req.AssignedBrokerID != nil {
+		l.AssignedBrokerID = *req.AssignedBrokerID
+	}
+	if req.PropertyInterest != nil {
+		l.PropertyInterest = req.PropertyInterest
+	}
+	if req.Role != nil {
+		l.Role = *req.Role
+	}
+	if req.CaptacaoPropertyID != nil {
+		l.CaptacaoPropertyID = *req.CaptacaoPropertyID
+	}
+	if req.OwnerLeadID != nil {
+		l.OwnerLeadID = *req.OwnerLeadID
+	}
+
+	if err := h.service.Update(c.Request.Context(), l); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead updated successfully", dto.MapLeadToDTO(l))
+}
+
+// List godoc
+// @Summary      List leads
+// @Description  List leads with pagination
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        limit query int false "Limit"
+// @Param        offset query int false "Offset"
+// @Param        status query string false "Status"
+// @Param        search query string false "Search"
+// @Param        role query string false "Role (owner, buyer, tenant, guarantor)"
+// @Param        is_client query bool false "Is Client"
+// @Success      200  {object}  response.Response{data=[]lead.Lead}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads [get]
+func (h *LeadHandler) List(c *gin.Context) {
+	scope := c.DefaultQuery("scope", "broker")
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	if scope == "tenant" && limit > 10 {
+		limit = 10
+	}
+
+	// Handle pagination: use offset if provided, otherwise calculate from page
+	var offset int64
+	if offsetStr := c.Query("offset"); offsetStr != "" {
+		offset, _ = strconv.ParseInt(offsetStr, 10, 64)
+	} else {
+		page, _ := strconv.ParseInt(c.DefaultQuery("page", "1"), 10, 64)
+		if page < 1 {
+			page = 1
+		}
+		offset = (page - 1) * limit
+	}
+
+	status := c.Query("status")
+	search := c.Query("search")
+	role := c.Query("role")
+	if scope == "tenant" && len(strings.TrimSpace(search)) < 2 {
+		response.ValidationError(c, "search required for tenant scope")
+		return
+	}
+
+	var isClient *bool
+	if isClientStr := c.Query("is_client"); isClientStr != "" {
+		val, err := strconv.ParseBool(isClientStr)
+		if err != nil {
+			response.ValidationError(c, "invalid is_client value")
+			return
+		}
+		isClient = &val
+	}
+
+	// Try to get tenant ID from context
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		// If tenant ID is not available, use account ID as fallback
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	// Get user context to enforce visibility
+	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	accountID, _ := context.GetAccountID(c.Request.Context())
+
+	var brokerID string
+	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+		if scope != "tenant" {
+			brokerID = accountID
+		}
+	}
+
+	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient, brokerID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Leads retrieved successfully", dto.MapLeadsToDTO(leads), page, int(limit), total)
+}
+
+// GetByID godoc
+// @Summary      Get lead by ID
+// @Description  Get a lead by its ID
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      404  {object}  response.Response
+// @Router       /leads/{id} [get]
+func (h *LeadHandler) GetByID(c *gin.Context) {
+	id := c.Param("id")
+	l, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
+}
+
+// GetStats godoc
+// @Summary      Get lead stats
+// @Description  Get lead stats
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Router       /leads/stats [get]
+func (h *LeadHandler) GetStats(c *gin.Context) {
+	// Try to get tenant ID from context
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		// If tenant ID is not available, use account ID as fallback
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	accountID, _ := context.GetAccountID(c.Request.Context())
+
+	var brokerID string
+	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+		brokerID = accountID
+	}
+
+	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Stats retrieved successfully", gin.H{
+		"total":           total,
+		"by_status":       byStatus,
+		"conversion_rate": conversionRate,
+	})
+}
+
+// GetRouletteConfig godoc
+// @Summary      Get roulette configuration
+// @Description  Get roulette configuration for the tenant
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=lead.RouletteConfig}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/roulette [get]
+func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	config, err := h.rouletteService.GetRoulette(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Roulette config retrieved successfully", dto.MapRouletteConfigToDTO(config))
+}
+
+// GetRouletteUnassignedStatus godoc
+// @Summary      Check unassigned leads when enabling roulette
+// @Description  Returns whether there are leads without assigned broker for the tenant
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/roulette/unassigned [get]
+func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	count, err := h.rouletteService.CountUnassignedLeads(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Unassigned leads status retrieved successfully", gin.H{"has_unassigned": count > 0, "count": count})
+}
+
+// UpdateRouletteConfig godoc
+// @Summary      Update roulette configuration
+// @Description  Update roulette configuration for the tenant
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body lead.UpdateRouletteConfigDTO true "Update Roulette Config Request"
+// @Success      200  {object}  response.Response{data=lead.RouletteConfig}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/roulette [put]
+func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	var req lead.UpdateRouletteConfigDTO
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Roulette config updated successfully", dto.MapRouletteConfigToDTO(config))
+}
+
+type SimulateRouletteRequest struct {
+	Count   int    `json:"count" binding:"required,min=1"`
+	Stage   string `json:"stage,omitempty"`
+	Persist bool   `json:"persist,omitempty"`
+}
+
+// SimulateRoulette godoc
+// @Summary      Simulate roulette distribution
+// @Description  Simulate round-robin distribution for N leads without creating leads. If persist=true, advances the roulette pointer.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.SimulateRouletteRequest true "Simulation Request"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/roulette/simulate [post]
+func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	var req SimulateRouletteRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Simulation completed", res)
+}
+
+type AddNoteRequest struct {
+	Content string `json:"content" binding:"required"`
+}
+
+// AddNote godoc
+// @Summary      Add note to lead
+// @Description  Add a manual note to a lead
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.AddNoteRequest true "Add Note Request"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/notes [post]
+func (h *LeadHandler) AddNote(c *gin.Context) {
+	id := c.Param("id")
+	var req AddNoteRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	l, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	userID, _ := context.GetAccountID(c.Request.Context())
+	l.AddHistory(lead.LeadActionNote, userID, req.Content, nil, nil)
+
+	if err := h.service.Update(c.Request.Context(), l); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Note added successfully", dto.MapLeadToDTO(l))
+}
+
+// InviteClient godoc
+// @Summary      Invite lead to portal
+// @Description  Sends an invitation to the lead to access the client portal
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/invite [post]
+func (h *LeadHandler) InviteClient(c *gin.Context) {
+	id := c.Param("id")
+
+	if err := h.service.InviteClient(c.Request.Context(), id); err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, err.Error())
+		} else if err.Error() == "lead must have an email to be invited" {
+			response.Error(c, 400, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Client invited successfully", nil)
+}
+
+// @Summary      Convert lead to client
+// @Description  Promote a lead to a client with a specified role (owner, buyer, tenant, guarantor), preserving the unique ID
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.ConvertToClientRequest true "Convert to Client Request"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/convert [post]
+func (h *LeadHandler) ConvertToClient(c *gin.Context) {
+	id := c.Param("id")
+	var req ConvertToClientRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	l, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	l.ConvertToClient(req.Role, req.ContractID)
+
+	userID, _ := context.GetAccountID(c.Request.Context())
+	converted := lead.LeadStatusConverted
+	l.AddHistory(lead.LeadActionStatusChanged, userID, "Lead converted to client with role: "+string(req.Role), nil, &converted)
+
+	if err := h.service.Update(c.Request.Context(), l); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead converted to client successfully", dto.MapLeadToDTO(l))
+}
