@@ -10,16 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca-core/internal/api/routes"
+	"github.com/oginoino/toca-core/internal/api/v1/routes"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/repository"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
-	sharedDB "github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca Core API
@@ -67,22 +66,9 @@ func main() {
 	}()
 	logger.Info("Connected to database", "name", cfg.Database.Name)
 
-	// Ensure MongoDB indexes
-	if err := sharedDB.EnsureIndexes(db.DB, []sharedDB.IndexDef{
-		{Collection: "properties", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "properties", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "properties", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_type", Value: 1}}},
-		{Collection: "partnerships", Keys: bson.D{{Key: "requester_id", Value: 1}}},
-		{Collection: "partnerships", Keys: bson.D{{Key: "target_id", Value: 1}}},
-		{Collection: "partnerships", Keys: bson.D{{Key: "status", Value: 1}}},
-		{Collection: "company_settings", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
-		{Collection: "appearance_settings", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
-		{Collection: "role_permissions", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
-		{Collection: "notification_settings", Keys: bson.D{{Key: "tenant_id", Value: 1}}, Unique: true},
-		{Collection: "webhooks", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "api_keys", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-	}); err != nil {
-		logger.Warn("Failed to ensure indexes", "error", err)
+	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
+		logger.Error("Failed to run migrations", "error", err)
+		os.Exit(1)
 	}
 
 	storageService, err := storage.NewFromEnv()
@@ -106,8 +92,9 @@ func main() {
 	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo, storageService)
 
 	// RabbitMQ & Events
+	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {
@@ -121,6 +108,8 @@ func main() {
 			} else {
 				logger.Info("Subscribed to deal.status_changed")
 			}
+
+			rb.StartDLQConsumers()
 		}
 	} else {
 		logger.Warn("RabbitMQ URI not configured. Event subscription disabled.")
@@ -128,6 +117,14 @@ func main() {
 
 	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService)
 	router.Use(tracing.Middleware("toca-core"))
+	if rb != nil {
+		events.RegisterDLQAdminRoutes(router, rb)
+	}
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	if rb != nil {
+		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterGin(router, "toca-core", readiness)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

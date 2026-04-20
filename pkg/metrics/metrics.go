@@ -16,6 +16,8 @@ import (
 var (
 	requestCounts   sync.Map
 	requestDuration sync.Map
+	circuitBreakerState sync.Map
+	dlqMessagesTotal sync.Map
 )
 
 var buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5}
@@ -134,6 +136,60 @@ func Handler() gin.HandlerFunc {
 			_, _ = c.Writer.WriteString(fmt.Sprintf("http_request_duration_seconds_count%s %d\n", formatLabels(lbl, nil), total))
 			return true
 		})
+
+		_, _ = c.Writer.WriteString("# HELP circuit_breaker_state Current circuit breaker state: 0=closed,1=half_open,2=open.\n")
+		_, _ = c.Writer.WriteString("# TYPE circuit_breaker_state gauge\n")
+		circuitBreakerState.Range(func(k, v interface{}) bool {
+			client := k.(string)
+			state := v.(*atomic.Int64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("circuit_breaker_state{client=\"%s\"} %d\n", escapeLabelValue(client), state))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP rabbitmq_dlq_messages_total Total DLQ messages persisted by the DLQ consumer.\n")
+		_, _ = c.Writer.WriteString("# TYPE rabbitmq_dlq_messages_total counter\n")
+		dlqMessagesTotal.Range(func(k, v interface{}) bool {
+			event := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("rabbitmq_dlq_messages_total{event=\"%s\"} %d\n", escapeLabelValue(event), n))
+			return true
+		})
+	}
+}
+
+func SetCircuitBreakerState(client string, state int64) {
+	if client == "" {
+		return
+	}
+
+	if v, ok := circuitBreakerState.Load(client); ok {
+		v.(*atomic.Int64).Store(state)
+		return
+	}
+
+	var n atomic.Int64
+	n.Store(state)
+	actual, loaded := circuitBreakerState.LoadOrStore(client, &n)
+	if loaded {
+		actual.(*atomic.Int64).Store(state)
+	}
+}
+
+func IncDLQMessagesTotal(event string) {
+	if event == "" {
+		return
+	}
+
+	if v, ok := dlqMessagesTotal.Load(event); ok {
+		v.(*atomic.Uint64).Add(1)
+		return
+	}
+
+	var n atomic.Uint64
+	n.Store(1)
+	actual, loaded := dlqMessagesTotal.LoadOrStore(event, &n)
+	if loaded {
+		actual.(*atomic.Uint64).Add(1)
 	}
 }
 
@@ -190,4 +246,3 @@ func escapeLabelValue(v string) string {
 	v = strings.ReplaceAll(v, "\"", "\\\"")
 	return v
 }
-

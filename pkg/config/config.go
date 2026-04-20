@@ -14,6 +14,7 @@ type BaseConfig struct {
 	AppEnv    string
 	AppMode   string
 	Port      string
+	InternalAPIKey string
 	Database  DatabaseConfig
 	Logger    logger.Config
 	CORS      CORSConfig
@@ -99,10 +100,18 @@ func LoadBaseConfig() BaseConfig {
 		}
 	}
 
+	internalAPIKey, _ := os.LookupEnv("INTERNAL_API_KEY")
+	internalAPIKey = strings.TrimSpace(internalAPIKey)
+	if internalAPIKey == "" {
+		logger.Error("missing required env var", "key", "INTERNAL_API_KEY")
+		os.Exit(1)
+	}
+
 	return BaseConfig{
 		AppEnv:  appEnv,
 		AppMode: appMode,
 		Port:    GetEnv("PORT", "8080"),
+		InternalAPIKey: internalAPIKey,
 		Database: DatabaseConfig{
 			URI:         GetEnv("DATABASE_URI", "mongodb://localhost:27017"),
 			Name:        GetEnv("DATABASE_NAME", "toca"),

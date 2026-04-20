@@ -1,15 +1,19 @@
 import { createContext, useContext, useState, ReactNode, useEffect, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress, DocumentChecklistItem, ChecklistItemStatus, ChecklistTemplateId, DEFAULT_CHECKLIST_TEMPLATES } from "../data";
-import { leadService, ApiLead, CreateLeadDTO, UpdateLeadDTO } from "../services/lead.service";
-import { propertyService, PropertyDTO, CreatePropertyDTO, UpdatePropertyDTO, PropertyStatus as BackendPropertyStatus } from "../services/property.service";
+import { type UpdateLeadDTO } from "../services/lead.service";
+import { propertyService, PropertyDTO } from "../services/property.service";
 import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
 import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmentDTO } from "../services/calendar.service";
 import { brokerService, BrokerDTO } from "../services/broker.service";
 import settingsService from "../services/settings.service";
 import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
-import { dealService, DealDTO, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO, PartyDTO, CreatePartyDTO, PartyRole } from "../services/deal.service";
+import { useLeadsContext } from "./LeadsContext";
+import { usePropertiesContext } from "./PropertiesContext";
+import { useDealsContext } from "./DealsContext";
+import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type PartyRole, type UpdateDueDiligenceDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -21,6 +25,9 @@ import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { transactionService, TransactionDTO, CreateTransactionDTO, UpdateTransactionDTO } from "../services/transaction.service";
 import { useWsSubscription } from "../hooks/useWsSubscription";
+import { fetchLead, leadQueryKey } from "../queries/leads";
+import { mapApiLeadToLead } from "../lib/leads/mappers";
+import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 
 export interface Agent {
  id: string;
@@ -383,173 +390,6 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 
-const statusMapReverse: Record<string, LeadStatus> = {
- 'NEW': 'Novo',
- 'CONTACTED': 'Em Atendimento',
- 'QUALIFIED': 'Qualificado',
- 'PROPOSAL': 'Proposta Enviada',
- 'NEGOTIATION': 'Em Negociação',
- 'CONVERTED': 'Convertido',
- 'LOST': 'Perdido'
-};
-
-const statusMap: Record<string, string> = {
- 'Novo': 'NEW',
- 'Em Atendimento': 'CONTACTED',
- 'Qualificado': 'QUALIFIED',
- 'Visita Agendada': 'QUALIFIED', // Visita agendada implica lead qualificado; backend não tem status VISIT_SCHEDULED
- 'Em Negociação': 'NEGOTIATION',
- 'Proposta Enviada': 'PROPOSAL',
- 'Convertido': 'CONVERTED',
- 'Perdido': 'LOST'
-};
-
-const roleToLeadType: Record<string, 'captacao' | 'compra_venda' | 'locacao'> = {
- owner: 'captacao',
- buyer: 'compra_venda',
- tenant: 'locacao',
-};
-
-const sourceMapReverse: Record<string, Lead['source']> = {
- 'WEBSITE': 'Site',
- 'REFERRAL': 'Indicacao',
- 'SOCIAL': 'Redes Sociais',
- 'MANUAL': 'Manual',
- 'CAMPAIGN': 'Campanha',
- 'OTHER': 'Outros',
-};
-
-const sourceMap: Record<string, string> = {
- 'Site': 'WEBSITE',
- 'Indicacao': 'REFERRAL',
- 'Redes Sociais': 'SOCIAL',
- 'Manual': 'MANUAL',
- 'Campanha': 'CAMPAIGN',
- 'Outros': 'OTHER',
-};
-
-const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
- return {
- id: apiLead.id,
- displayId: apiLead.display_id,
- name: apiLead.name,
- email: apiLead.email,
- phone: apiLead.phone,
- property: apiLead.property_interest?.preferred_location || 'Interesse Geral',
- budget: apiLead.property_interest?.price_range?.max || 0,
- status: statusMapReverse[apiLead.status] || 'Novo',
- avatar: apiLead.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(apiLead.name)}&background=random`,
- date: apiLead.created_at,
- agentId: apiLead.assigned_broker_id,
- role: apiLead.role,
-    isClient: apiLead.is_client,
-    accountId: apiLead.account_id,
-    leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
- source: apiLead.source ? sourceMapReverse[apiLead.source] : undefined,
- };
-};
-
-const propertyStatusMapReverse: Record<string, Property['status']> = {
- 'prospecting': 'Em Captação',
- 'in_portfolio': 'Em Portfólio',
- 'published': 'Anunciado',
- 'attending': 'Em Atendimento',
- 'negotiating': 'Em Negociação',
- 'proposal': 'Em Proposta',
- 'analysis': 'Em Análise',
- 'contract': 'Em Contrato',
- 'rented': 'Alugado',
- 'sold': 'Vendido',
- 'administered': 'Em Administração',
- 'rescission': 'Em Rescisão',
- 'available': 'Disponível',
- 'inactive': 'Inativo'
-};
-
-const propertyStatusMap: Record<string, BackendPropertyStatus> = {
- 'Em Captação': 'prospecting',
- 'Em Portfólio': 'in_portfolio',
- 'Anunciado': 'published',
- 'Em Atendimento': 'attending',
- 'Em Negociação': 'negotiating',
- 'Em Proposta': 'proposal',
- 'Em Análise': 'analysis',
- 'Em Contrato': 'contract',
- 'Alugado': 'rented',
- 'Vendido': 'sold',
- 'Em Administração': 'administered',
- 'Em Rescisão': 'rescission',
- 'Disponível': 'available',
- 'Inativo': 'inactive'
-};
-
-const extractPropertyImageFilename = (url?: string): string | undefined => {
- if (!url) return;
- try {
- const u = new URL(url, window.location.origin);
- const parts = u.pathname.split('/').filter(Boolean);
- const idx = parts.indexOf('toca-property-images');
- if (idx === -1) return;
- const rest = parts.slice(idx + 1).join('/');
- return rest || undefined;
- } catch {
- return;
- }
-};
-
-const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
- const images = dto.media?.images?.map((img, idx) => ({
- url: img.url,
- description: img.description,
- order: img.order ?? idx,
- filename: img.filename ?? extractPropertyImageFilename(img.url),
- })) || [];
-
- return {
- id: dto.id,
- displayId: dto.display_id,
- title: dto.title,
- description: dto.description,
- address: {
- street: dto.address.street || '',
- number: dto.address.number || '',
- complement: dto.address.complement || '',
- neighborhood: dto.address.neighborhood || '',
- city: dto.address.city || '',
- state: dto.address.state || '',
- stateCode: dto.address.state_code || dto.address.stateCode || '',
- postalCode: dto.address.postal_code || '',
- country: dto.address.country || 'Brasil',
- countryCode: dto.address.country_code || dto.address.countryCode || 'BR',
- },
- price: dto.listing_type === 'sale' ? (dto.pricing.sale_price?.current_amount || 0) : (dto.pricing.rent_price?.current_amount || 0),
- condominiumFee: dto.pricing.condominium_fee?.current_amount || 0,
- propertyTax: dto.pricing.property_tax?.current_amount || 0,
- type: dto.property_type.charAt(0).toUpperCase() + dto.property_type.slice(1), // Capitalize
- status: propertyStatusMapReverse[dto.status] || 'Disponível',
- beds: dto.features.bedrooms,
- baths: dto.features.bathrooms,
- suites: dto.features.suites,
- parkingSpaces: dto.features.parking_spaces,
- area: dto.areas.total_area_m2,
- amenities: dto.amenities || [],
- image: images[0]?.url || dto.media?.images?.[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800&h=500', // Fallback
- images,
- videos: dto.media?.videos || [],
- ownerId: dto.owner?.id,
- owners: dto.owners?.map(o => ({ id: o.id, percentage: o.percentage })),
- capturingBrokers: dto.capturing_brokers?.map(b => ({ id: b.id, role: b.role, creci: b.creci })),
- intermediationContractId: dto.intermediation_contract_id,
- availableFor: dto.available_for,
- interestedLeads: dto.interested_leads?.map(l => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
- activeDealId: dto.active_deal_id,
- partnershipPortfolio: dto.partnership_portfolio,
- publicationStatus: dto.publication_status || 'draft',
- listingType: dto.listing_type || 'sale',
- condition: dto.condition || 'used'
- };
-};
-
 const dealStatusMap: Record<string, DealStatus> = {
  'Em Negociação': 'NEGOTIATION',
  'Proposta': 'PROPOSAL',
@@ -595,14 +435,54 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
 
 export function CRMProvider({ children }: { children: ReactNode }) {
  const { isAuthenticated, user } = useAuth();
+ const queryClient = useQueryClient();
+ const {
+  leads,
+  setLeads,
+  addLead,
+  updateLead,
+  updateLeadStatus,
+  inviteClient,
+  isRouletteEnabled,
+  setIsRouletteEnabled,
+  activeRouletteAgents,
+  setActiveRouletteAgents,
+ } = useLeadsContext();
+ const {
+  properties,
+  setProperties,
+  addProperty,
+  updateProperty,
+  updatePropertyStatus,
+ } = usePropertiesContext();
+ const {
+  fetchDeals: fetchDealDTOs,
+  fetchDealById,
+  createDeal: createDealDTO,
+  deleteDeal: deleteDealDTO,
+  updateDealStatus: updateDealStatusDTO,
+  addProposal: addProposalDTO,
+  updateDueDiligence: updateDueDiligenceDTO,
+  updatePartyDueDiligence: updatePartyDueDiligenceDTO,
+  addSigner: addSignerDTO,
+  updateSignerStatus: updateSignerStatusDTO,
+  inviteSigner: inviteSignerDTO,
+  addParty: addPartyDTO,
+  removeParty: removePartyDTO,
+  setPartyPrimary: setPartyPrimaryDTO,
+  updateParty: updatePartyDTO,
+  initChecklist: initChecklistDTO,
+  addChecklistItem: addChecklistItemDTO,
+  removeChecklistItem: removeChecklistItemDTO,
+  updateChecklistItemStatus: updateChecklistItemStatusDTO,
+  solicitChecklistItem: solicitChecklistItemDTO,
+ } = useDealsContext();
 
- const [properties, setProperties] = useState<Property[]>([]);
  const [contracts, setContracts] = useState<Contract[]>([]);
  const [deals, setDeals] = useState<EsteiraDeal[]>([]);
  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
  const [isTicketsLoading, setIsTicketsLoading] = useState(false);
  const [ticketsError, setTicketsError] = useState<string | null>(null);
- const [leads, setLeads] = useState<Lead[]>([]);
  const [agents, setAgents] = useState<Agent[]>([]);
 
  const [charges, setCharges] = useState<Charge[]>([]);
@@ -645,7 +525,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const template = DEFAULT_CHECKLIST_TEMPLATES.find(t => t.id === templateId);
  if (!template) return;
  try {
- const response = await dealService.initChecklist(dealId, {
+ const deal = await initChecklistDTO(dealId, {
  items: template.items.map(item => ({
  name: item.name,
  category: item.category,
@@ -653,8 +533,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  description: item.description,
  })),
  });
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success(`Checklist "${template.label}" aplicado com ${template.items.length} documentos.`);
  } catch (error) {
  console.error("Erro ao inicializar checklist:", error);
@@ -674,15 +553,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string; partyId?: string }) => {
  try {
- const response = await dealService.addChecklistItem(dealId, {
+ const deal = await addChecklistItemDTO(dealId, {
  name: item.name,
  category: item.category,
  party_id: item.partyId,
  required: item.required,
  description: item.description,
  });
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success(`"${item.name}" adicionado ao checklist.`);
  } catch (error) {
  console.error("Erro ao adicionar item:", error);
@@ -706,9 +584,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const removeChecklistItem = async (dealId: string, itemId: string) => {
  try {
- const response = await dealService.removeChecklistItem(dealId, itemId);
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ const deal = await removeChecklistItemDTO(dealId, itemId);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  } catch (error) {
  console.error("Erro ao remover item:", error);
  setDealChecklists(prev => ({
@@ -721,12 +598,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const updateChecklistItemStatus = async (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
  const statusMap: Record<string, string> = { pending: 'PENDING', uploaded: 'UPLOADED', approved: 'APPROVED', rejected: 'REJECTED' };
  try {
- const response = await dealService.updateChecklistItemStatus(dealId, itemId, {
+ const deal = await updateChecklistItemStatusDTO(dealId, itemId, {
  status: (statusMap[status] || status.toUpperCase()) as any,
  rejection_reason: reason,
  });
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  } catch (error) {
  console.error("Erro ao atualizar status:", error);
  setDealChecklists(prev => ({
@@ -746,9 +622,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const solicitChecklistItem = async (dealId: string, itemId: string, partyId?: string) => {
  try {
- const response = await dealService.solicitChecklistItem(dealId, itemId, partyId);
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ const deal = await solicitChecklistItemDTO(dealId, itemId, partyId);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success("Solicitação enviada ao cliente via Portal.");
  } catch (error) {
  console.error("Erro ao solicitar item:", error);
@@ -773,7 +648,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  let successCount = 0;
  for (const item of pendingItems) {
  try {
-    await dealService.solicitChecklistItem(dealId, item.id, item.partyId);
+    await solicitChecklistItemDTO(dealId, item.id, item.partyId);
  successCount++;
  } catch {
  // continue with next
@@ -781,8 +656,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  // Refresh from API
  try {
- const response = await dealService.getById(dealId);
- const deal = unwrapApiData<any>(response);
+ const deal = await fetchDealById(dealId);
  updateChecklistFromDeal(dealId, deal);
  } catch {
  // Fallback local
@@ -812,8 +686,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         try {
           if (!isMounted) return;
           // Batch 1: Core CRM data
-          if (can('leads:read')) await fetchLeads();
-          if (can('properties:read')) await fetchProperties();
           if (can('deals:read')) await fetchDeals();
           
           if (!isMounted) return;
@@ -968,8 +840,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const fetchDeals = async () => {
  try {
- const response = await dealService.getAll();
- const dealsData = unwrapApiData<any[]>(response);
+ const dealsData = await fetchDealDTOs();
  if (Array.isArray(dealsData)) {
      const dealPropertyIds = Array.from(new Set(dealsData.map(d => d?.property_id).filter(Boolean)));
      const dealLeadIds = Array.from(new Set(dealsData.map(d => d?.customer_id).filter(Boolean)));
@@ -1007,7 +878,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
        const fetchedLeads: Lead[] = [];
        for (const id of missingLeadIds) {
          try {
-           const apiLead = await leadService.getById(id);
+           const apiLead = await queryClient.fetchQuery({
+            queryKey: leadQueryKey(id),
+            queryFn: () => fetchLead(id),
+           });
            if (apiLead?.id) fetchedLeads.push(mapApiLeadToLead(apiLead));
          } catch {}
        }
@@ -1050,33 +924,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       fetchDeals();
     }
   }, [properties.length, leads.length]); // Simple dependency check
-
- const fetchLeads = async () => {
- try {
- const response = await leadService.getAll({ limit: 1000, offset: 0 });
- const leadsData = unwrapApiData<ApiLead[]>(response);
- const mappedLeads = Array.isArray(leadsData) ? leadsData.map(l => mapApiLeadToLead(l)) : [];
- setLeads(mappedLeads);
- } catch (error) {
- console.error("Erro ao buscar leads:", error);
- }
- };
-
- const fetchProperties = async () => {
- try {
- const response = await propertyService.getAll({ limit: 1000, offset: 0 });
- const propertiesData = unwrapApiData<PropertyDTO[]>(response);
- if (Array.isArray(propertiesData)) {
- const mappedProperties = propertiesData.map(mapPropertyDtoToProperty);
- setProperties(mappedProperties);
- } else {
- console.error("Formato de resposta inesperado:", response.data);
- setProperties([]);
- }
- } catch (error) {
- console.error("Erro ao buscar propriedades:", error);
- }
- };
 
  const fetchContracts = async () => {
  try {
@@ -1128,8 +975,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const createContractFromDeal = async (dealId: string, data: any) => {
  try {
  // Fetch deal to get details
- const response = await dealService.getById(dealId);
- const deal = unwrapApiData<any>(response);
+ const deal = await fetchDealById(dealId);
  if (!deal) throw new Error("Deal not found");
 
  // Extract details
@@ -1289,24 +1135,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             mappedAgents = mappedAgents.filter((b) => brokersData.find(br => br.id === b.id)?.active !== false);
           }
           
-          // Re-sync active roulette agents directly with the latest state of eligible brokers
-          try {
-            const config = await leadService.getRouletteConfig();
-            if (config && config.active_brokers) {
-               // Only keep brokers that are still in the mappedAgents and allowed to receive roulette leads
-               const validActiveBrokers = config.active_brokers.filter(brokerId => 
-                 mappedAgents.some(agent => agent.id === brokerId && allowedRoles.includes((agent.role || '').toLowerCase()))
-               );
-               
-               if (validActiveBrokers.length !== config.active_brokers.length) {
-                await leadService.updateRouletteConfig({ active_brokers: validActiveBrokers });
-              }
-              // Update state to match backend
-              setActiveRouletteAgentsState(validActiveBrokers);
-            }
-          } catch (e) {
-            console.error("Failed to sync roulette active brokers", e);
-          }
         } catch (e) {
           console.error("Failed to sync auth members to crm brokers", e);
         }
@@ -1323,209 +1151,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  // Audit Trail State
  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
-
- // Lead Roulette State
- const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
- const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
-
- // Fetch roulette config on auth
-  useEffect(() => {
-    if (isAuthenticated && can('leads:configure_roulette')) {
-      fetchRouletteConfig();
-    }
-  }, [isAuthenticated, can]);
-
- const handleLeadAssigned = useCallback((event: any) => {
-   if (!isAuthenticated) return;
-   if (event.type !== "lead_assigned") return;
-
-   const leadId = event.payload?.lead_id as string | undefined;
-   const brokerId = event.payload?.broker_id as string | undefined;
-
-   if (!leadId || !brokerId) return;
-
-   setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, agentId: brokerId } : l)));
- }, [isAuthenticated, setLeads]);
-
- useWsSubscription("lead_assigned", handleLeadAssigned);
-
- const fetchRouletteConfig = async () => {
- try {
- const config = await leadService.getRouletteConfig();
- if (config) {
- setIsRouletteEnabledState(config.enabled);
- setActiveRouletteAgentsState(config.active_brokers || []);
- }
- } catch (error) {
- console.error("Erro ao buscar configuração da roleta:", error);
- }
- };
-
- const setIsRouletteEnabled = async (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
- setIsRouletteEnabledState(enabled);
- try {
- const payload: any = { enabled };
- if (enabled && options?.assignUnassignedLeads !== undefined) {
- payload.assign_unassigned_leads = options.assignUnassignedLeads;
- }
- await leadService.updateRouletteConfig(payload);
- } catch (error) {
- console.error("Erro ao atualizar status da roleta:", error);
- fetchRouletteConfig(); // Revert on error
- }
- };
-
- const setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>> = (action) => {
-    setActiveRouletteAgentsState(prev => {
-      const newAgents = typeof action === 'function' ? action(prev) : action;
-      
-      // Update backend optimistically without awaiting
-      leadService.updateRouletteConfig({ active_brokers: newAgents }).catch(error => {
-        console.error("Erro ao atualizar agentes da roleta:", error);
-        fetchRouletteConfig(); // Revert on error
-      });
-      
-      return newAgents;
-    });
-  };
-
- const addLead = async (lead: Lead) => {
- // Logic moved to backend. Frontend only sends data.
- // If agentId is not provided, backend handles roulette if enabled.
-
- try {
- // Map leadType to backend role
- const leadTypeToRole: Record<string, 'owner' | 'buyer' | 'tenant' | undefined> = {
- captacao: 'owner',
- compra_venda: 'buyer',
- locacao: 'tenant',
- };
-
- const dto: CreateLeadDTO = {
- name: lead.name,
- email: lead.email,
- phone: lead.phone,
- avatar: lead.avatar,
- status: (statusMap[lead.status as string] || 'NEW') as any,
- source: (lead.source ? sourceMap[lead.source] || 'MANUAL' : 'MANUAL') as any,
- assigned_broker_id: lead.agentId || undefined, // Send the selected agentId, or let backend decide
- role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
- property_interest: {
- type: 'OTHER',
- preferred_location: lead.property || 'Interesse Geral',
- price_range: { min: 0, max: lead.budget }
- }
- };
-
- // Unwrap the response if needed (service might return the wrapper)
- const newApiLead = await leadService.create(dto);
- const leadData = unwrapApiData<ApiLead>(newApiLead);
- const newLead = mapApiLeadToLead(leadData);
- setLeads(prev => [newLead, ...prev]);
-
- // Show success notification
- toast.success(`Lead "${newLead.name}" criado com sucesso!`);
- } catch (error: any) {
- console.error("Erro ao criar lead:", error);
-
- // Handle specific error cases
- if (error.response?.status === 403) {
- toast.error("Você não tem permissão para criar leads. Verifique se está logado com uma empresa selecionada.");
- } else if (error.response?.status === 401) {
- toast.error("Sessão expirada. Por favor, faça login novamente.");
- // Optionally redirect to login
- setTimeout(() => {
- window.location.href = '/login';
- }, 3000);
- } else if (error.response?.status === 400) {
- toast.error("Dados inválidos. Verifique os campos preenchidos.");
- } else {
- toast.error("Erro ao criar lead. Tente novamente mais tarde.");
- }
- }
- };
-
- const updateLead = async (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => {
- setLeads(prev => prev.map(lead => lead.id === id ? { ...lead, ...updates } : lead));
-
- try {
- // If caller provides a pre-built API DTO, use it directly (avoids double API calls)
- if (apiDto) {
- await leadService.update(id, apiDto);
- return;
- }
-
- // Otherwise, build DTO from frontend Lead fields
- const dto: UpdateLeadDTO = {};
- if (updates.name) dto.name = updates.name;
- if (updates.email) dto.email = updates.email;
- if (updates.phone) dto.phone = updates.phone;
- if (updates.source) dto.source = (sourceMap[updates.source] || 'MANUAL') as any;
- if (updates.status) dto.status = (statusMap[updates.status as string] || 'NEW') as any;
- if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
-
- // Map leadType → role for backend
- if (updates.leadType) {
- const leadTypeToRole: Record<string, 'owner' | 'buyer' | 'tenant'> = {
- captacao: 'owner', compra_venda: 'buyer', locacao: 'tenant',
- };
- dto.role = leadTypeToRole[updates.leadType];
- }
-
- if (updates.budget !== undefined || updates.property !== undefined) {
- const currentLead = leads.find(l => l.id === id);
- const isCaptacao = updates.leadType === 'captacao' || currentLead?.leadType === 'captacao';
-
- if (isCaptacao) {
- dto.captacao_property_id = updates.property || currentLead?.property;
- // Also set the role to owner if not set
- dto.role = 'owner';
- } else {
- dto.property_interest = {
- type: 'OTHER',
- preferred_location: updates.property || currentLead?.property,
- price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 }
- };
- }
- }
-
- await leadService.update(id, dto);
- } catch (error) {
- console.error("Erro ao atualizar lead:", error);
- fetchLeads();
- }
- };
-
- const updateLeadStatus = async (id: string, status: LeadStatus) => {
- setLeads(prev => prev.map(lead => {
- if (lead.id === id) {
- return { ...lead, status };
- }
- return lead;
- }));
-
- try {
- await leadService.updateStatus(id, (statusMap[status] || 'NEW') as any);
- } catch (error) {
- console.error("Erro ao atualizar status do lead:", error);
- fetchLeads();
- }
- };
-
- const inviteClient = async (id: string) => {
- try {
- await leadService.inviteClient(id);
- toast.success("Convite enviado com sucesso para o portal do cliente!");
- } catch (error: any) {
- console.error("Erro ao enviar convite:", error);
- const message =
-  error.response?.data?.message ||
-  error.response?.data?.error ||
-  error.message ||
-  "Erro ao enviar convite.";
- toast.error(message);
- }
- };
 
  const addTransaction = async (t: Transaction) => {
  try {
@@ -1643,311 +1268,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const updatePropertyStatus = async (id: string, status: Property['status']) => {
- await updateProperty(id, { status });
- };
-
- const propertyTypeMap: Record<string, string> = {
- 'Apartamento': 'apartment',
- 'Casa': 'house',
- 'Terreno': 'land',
- 'Comercial': 'commercial',
- // Fallbacks for direct lowercase matches
- 'apartment': 'apartment',
- 'house': 'house',
- 'land': 'land',
- 'commercial': 'commercial'
- };
-
- const addProperty = async (property: Omit<Property, 'id'>) => {
- // Optimistic update
- const tempId = `P-TEMP-${Date.now()}`;
- const newProperty: Property = {
- ...property,
- id: tempId,
- };
- setProperties(prev => [newProperty, ...prev]);
-
- try {
- // Map frontend type to backend type
- const backendType = propertyTypeMap[property.type] || 'apartment';
-
- const dto: CreatePropertyDTO = {
- title: property.title,
- description: property.description || property.title,
- status: propertyStatusMap[property.status] || 'prospecting',
- property_type: backendType as any,
- listing_type: 'sale', // Default or add to frontend interface
- condition: 'used', // Default
- publication_status: 'draft', // Default
- address: {
- street: property.address.street,
- number: property.address.number,
- complement: property.address.complement || '',
- neighborhood: property.address.neighborhood,
- city: property.address.city,
- state: property.address.state,
- stateCode: property.address.stateCode,
- postal_code: property.address.postalCode,
- country: property.address.country || 'Brasil',
- countryCode: property.address.countryCode || 'BR',
- formatted_address: formatPropertyAddress(property.address)
- } as any,
- pricing: {
- sale_price: {
- current_amount: property.price,
- original_amount: property.price, // Required by backend
- currency: 'BRL' // Required by backend
- },
- condominium_fee: property.condominiumFee ? {
- current_amount: property.condominiumFee,
- original_amount: property.condominiumFee,
- currency: 'BRL'
- } : undefined,
- property_tax: property.propertyTax ? {
- current_amount: property.propertyTax,
- original_amount: property.propertyTax,
- currency: 'BRL'
- } : undefined
- },
- areas: {
- total_area_m2: property.area,
- usable_area_m2: property.area
- },
- features: {
- bedrooms: property.beds,
- bathrooms: property.baths,
- suites: property.suites || 0,
- parking_spaces: property.parkingSpaces || 0
- },
- amenities: property.amenities || [],
- media: {
- images: (() => {
- const imgs = (property.images || [])
- .filter(img => img.url && !img.url.startsWith('blob:'))
- .map((img, idx) => ({
- url: img.url,
- description: img.description,
- order: img.order ?? idx,
- }));
- if (imgs.length > 0) return imgs;
- if (property.image) return [{ url: property.image, order: 0 }];
- return [];
- })(),
- videos: (property.videos || []).filter(v => v.url),
- },
- owners: property.owners?.map(o => ({ id: o.id, type: 'person', percentage: o.percentage })),
- capturing_brokers: property.capturingBrokers?.map(b => ({ id: b.id, role: b.role as any, creci: b.creci })),
- intermediation_contract_id: property.intermediationContractId,
- available_for: property.availableFor as any,
- partnership_portfolio: property.partnershipPortfolio
- };
-
- const response = await propertyService.create(dto);
- const responseData = unwrapApiData<PropertyDTO>(response);
- const createdProp = mapPropertyDtoToProperty(responseData);
-
- // Replace temp with real
- setProperties(prev => prev.map(p => p.id === tempId ? createdProp : p));
-
- // Sincronizar o lead (proprietário) com o imóvel recém criado
- if (dto.owners && dto.owners.length > 0) {
- for (const owner of dto.owners) {
- const ownerLead = leads.find(l => l.id === owner.id);
- // Atualiza o lead com o ID do imóvel recém-criado
- if (ownerLead && ownerLead.property !== createdProp.id) {
- await updateLead(owner.id, { property: createdProp.id, leadType: 'captacao' });
- }
- }
- }
-
- setAuditLog(prev => [...prev, {
- id: `AUD-${Date.now()}-pa`,
- entityType: 'property',
- entityId: createdProp.id,
- action: 'criacao',
- changes: [
- { field: 'Titulo', oldValue: '', newValue: createdProp.title },
- { field: 'Status', oldValue: '', newValue: createdProp.status },
- { field: 'Tipo', oldValue: '', newValue: createdProp.type },
- ],
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- }]);
-
- toast.success("Imóvel criado com sucesso!");
- } catch (error) {
- console.error("Erro ao criar imóvel:", error);
- setProperties(prev => prev.filter(p => p.id !== tempId));
- toast.error("Erro ao criar imóvel. Verifique os dados.");
- }
- };
-
- const updateProperty = async (id: string, updates: Partial<Property>) => {
- setProperties(prev => {
- const oldProp = prev.find(p => p.id === id);
- if (oldProp) {
- const changes: { field: string; oldValue: string; newValue: string }[] = [];
- const skipFields = ['id', 'image', 'images', 'videos', 'avatarUrl'];
- for (const key of Object.keys(updates)) {
- if (skipFields.includes(key)) continue;
- const oldVal = (oldProp as any)[key];
- const newVal = (updates as any)[key];
- if (String(oldVal ?? '') !== String(newVal ?? '')) {
- const label = FIELD_LABELS[key] || key;
- changes.push({
- field: label,
- oldValue: oldVal != null ? String(oldVal) : '',
- newValue: newVal != null ? String(newVal) : '',
- });
- }
- }
- if (changes.length > 0) {
- const isStatusChange = 'status' in updates && updates.status !== oldProp.status;
- setAuditLog(prevLog => [...prevLog, {
- id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
- entityType: 'property',
- entityId: id,
- action: isStatusChange ? 'status_change' : 'edicao',
- changes,
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- }]);
- }
- }
- return prev.map(p => p.id === id ? { ...p, ...updates } : p);
- });
-
- try {
- const oldProp = properties.find(p => p.id === id);
- if (!oldProp) throw new Error("Property not found");
-
- // The backend uses the same struct for Create and Update (UpdatePropertyRequest = CreatePropertyRequest)
- // This means all `binding:"required"` fields from creation must be provided in the PUT request.
- // So we build a full DTO instead of a partial one.
-
- const dto: UpdatePropertyDTO = {
- title: updates.title !== undefined ? updates.title : oldProp.title,
- description: updates.description !== undefined ? updates.description : (oldProp.description || oldProp.title),
- status: propertyStatusMap[updates.status !== undefined ? updates.status : oldProp.status] || 'prospecting',
- publication_status: updates.publicationStatus !== undefined ? updates.publicationStatus : (oldProp.publicationStatus || 'draft'),
- property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || 'apartment') as any,
- listing_type: updates.listingType !== undefined ? updates.listingType : (oldProp.listingType || 'sale'),
- condition: updates.condition !== undefined ? updates.condition : (oldProp.condition || 'used'),
- address: updates.address ? {
- street: updates.address.street,
- number: updates.address.number,
- complement: updates.address.complement || '',
- neighborhood: updates.address.neighborhood,
- city: updates.address.city,
- state: updates.address.state,
- stateCode: updates.address.stateCode,
- postal_code: updates.address.postalCode,
- country: updates.address.country || 'Brasil',
- countryCode: updates.address.countryCode || 'BR',
- formatted_address: formatPropertyAddress(updates.address)
- } as any : {
- street: oldProp.address.street,
- number: oldProp.address.number,
- complement: oldProp.address.complement || '',
- neighborhood: oldProp.address.neighborhood,
- city: oldProp.address.city,
- state: oldProp.address.state,
- stateCode: oldProp.address.stateCode,
- postal_code: oldProp.address.postalCode,
- country: oldProp.address.country || 'Brasil',
- countryCode: oldProp.address.countryCode || 'BR',
- } as any,
- pricing: {
- sale_price: { current_amount: updates.price ?? oldProp.price, original_amount: updates.price ?? oldProp.price, currency: 'BRL' },
- condominium_fee: (updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined) ? { current_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0, original_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0, currency: 'BRL' } : undefined,
- property_tax: (updates.propertyTax !== undefined || oldProp.propertyTax !== undefined) ? { current_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0, original_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0, currency: 'BRL' } : undefined,
- },
- areas: {
- total_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
- usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area
- },
- features: {
- bedrooms: updates.beds !== undefined ? updates.beds : oldProp.beds,
- bathrooms: updates.baths !== undefined ? updates.baths : oldProp.baths,
- suites: updates.suites !== undefined ? updates.suites : (oldProp.suites || 0),
- parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : (oldProp.parkingSpaces || 0)
- } as any,
- amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
- };
-
- const finalImages = updates.images !== undefined ? updates.images : oldProp.images;
- const finalVideos = updates.videos !== undefined ? updates.videos : oldProp.videos;
- dto.media = {
- images: (() => {
- const imgs = (finalImages || [])
- .filter(img => img.url && !img.url.startsWith('blob:'))
- .map((img, idx) => ({
- url: img.url,
- description: img.description,
- order: img.order ?? idx,
- }));
- if (imgs.length > 0) return imgs;
- if (updates.image || oldProp.image) return [{ url: updates.image ?? oldProp.image, order: 0 }];
- return [];
- })(),
- videos: (finalVideos || []).filter(v => v.url),
- };
-
- const finalOwners = updates.owners !== undefined ? updates.owners : oldProp.owners;
- if (finalOwners && finalOwners.length > 0) {
- dto.owners = finalOwners.map(o => ({
- id: o.id,
- type: "person",
- percentage: o.percentage || 0
- }));
- dto.owner = {
- id: finalOwners[0].id,
- type: "person",
- percentage: finalOwners[0].percentage || 0
- };
- } else {
- dto.owners = [];
- dto.owner = { id: "", type: "person" };
- }
-
- const finalBrokers = updates.capturingBrokers !== undefined ? updates.capturingBrokers : oldProp.capturingBrokers;
- if (finalBrokers && finalBrokers.length > 0) {
- dto.capturing_brokers = finalBrokers.map(b => ({
- id: b.id,
- role: b.role as any,
- captured_at: new Date().toISOString()
- }));
- dto.broker = { id: finalBrokers[0].id };
- } else {
- dto.capturing_brokers = [];
- dto.broker = { id: "" };
- }
-
- await propertyService.update(id, dto);
-
- // Sincronizar o lead (proprietário) com o imóvel recém adicionado
- if (dto.owners && dto.owners.length > 0) {
- for (const owner of dto.owners) {
- const ownerLead = leads.find(l => l.id === owner.id);
- // Atualiza apenas se o lead ainda não estiver vinculado a este imóvel
- if (ownerLead && ownerLead.property !== id) {
- await updateLead(owner.id, { property: id, leadType: 'captacao' });
- }
- }
- }
-
- // Re-fetch to guarantee latest sync
- await fetchProperties();
-
- toast.success("Imóvel atualizado com sucesso!");
- } catch (error) {
- console.error("Erro ao atualizar imóvel:", error);
- toast.error("Erro ao atualizar imóvel.");
- fetchProperties();
- }
- };
-
  const createContract = async (contractData: CreateContractRequest) => {
  try {
  const newApiContract = await contractService.create(contractData);
@@ -1996,7 +1316,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       dto.parties = deal.parties;
     }
 
- await dealService.create(dto);
+ await createDealDTO(dto);
  fetchDeals();
  toast.success("Negócio criado com sucesso!");
  } catch (error: any) {
@@ -2028,7 +1348,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const deleteDeal = async (id: string) => {
  try {
- await dealService.delete(id);
+ await deleteDealDTO(id);
  setDeals(prev => prev.filter(d => d.id !== id));
  toast.success("Negócio removido.");
  } catch (error) {
@@ -2043,7 +1363,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  try {
  const status = dealStatusMap[toStage];
  if (status) {
- await dealService.updateStatus(id, { status });
+    await updateDealStatusDTO(id, { status });
  }
  } catch (error: any) {
   console.error("Erro ao mover negócio:", error);
@@ -2067,7 +1387,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addProposal = async (dealId: string, proposal: AddProposalDTO) => {
  try {
- await dealService.addProposal(dealId, proposal);
+ await addProposalDTO(dealId, proposal);
  toast.success("Proposta adicionada com sucesso!");
  // Optionally refresh deals if needed, though proposals aren't in the list view
  } catch (error) {
@@ -2078,7 +1398,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateDueDiligence = async (dealId: string, data: UpdateDueDiligenceDTO) => {
  try {
- await dealService.updateDueDiligence(dealId, data);
+ await updateDueDiligenceDTO(dealId, data);
  toast.success("Due Diligence atualizada!");
  } catch (error) {
  console.error("Erro ao atualizar Due Diligence:", error);
@@ -2088,7 +1408,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updatePartyDueDiligence = async (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => {
   try {
-   await dealService.updatePartyDueDiligence(dealId, partyId, data);
+   await updatePartyDueDiligenceDTO(dealId, partyId, data);
    toast.success("Due Diligence atualizada!");
   } catch (error) {
    console.error("Erro ao atualizar Due Diligence:", error);
@@ -2098,7 +1418,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addSigner = async (dealId: string, signer: AddSignerDTO) => {
  try {
- await dealService.addSigner(dealId, signer);
+ await addSignerDTO(dealId, signer);
  toast.success("Assinante adicionado!");
  } catch (error) {
  console.error("Erro ao adicionar assinante:", error);
@@ -2108,7 +1428,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateSignerStatus = async (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => {
  try {
- await dealService.updateSignerStatus(dealId, signerId, { status });
+ await updateSignerStatusDTO(dealId, signerId, { status });
  toast.success("Status do assinante atualizado!");
  } catch (error) {
  console.error("Erro ao atualizar status do assinante:", error);
@@ -2118,7 +1438,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const inviteSigner = async (dealId: string, signerId: string) => {
  try {
- await dealService.inviteSigner(dealId, signerId);
+ await inviteSignerDTO(dealId, signerId);
  toast.success("Convite enviado com sucesso para o portal do cliente!");
  } catch (error: any) {
  console.error("Erro ao enviar convite:", error);
@@ -2133,7 +1453,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addPartyToDeal = async (dealId: string, party: CreatePartyDTO) => {
   try {
-   await dealService.addParty(dealId, party);
+   await addPartyDTO(dealId, party);
    toast.success("Parte adicionada!");
   } catch (error) {
    console.error("Erro ao adicionar parte:", error);
@@ -2143,7 +1463,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const removePartyFromDeal = async (dealId: string, partyId: string) => {
   try {
-   await dealService.removeParty(dealId, partyId);
+   await removePartyDTO(dealId, partyId);
    toast.success("Parte removida!");
   } catch (error: any) {
    console.error("Erro ao remover parte:", error);
@@ -2170,7 +1490,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const setPartyPrimary = async (dealId: string, partyId: string) => {
   try {
-   await dealService.setPartyPrimary(dealId, partyId);
+   await setPartyPrimaryDTO(dealId, partyId);
    toast.success("Parte primária atualizada!");
   } catch (error) {
    console.error("Erro ao atualizar parte primária:", error);
@@ -2180,7 +1500,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateParty = async (dealId: string, partyId: string, data: any) => {
   try {
-   await dealService.updateParty(dealId, partyId, data);
+   await updatePartyDTO(dealId, partyId, data);
    toast.success("Parte atualizada!");
   } catch (error: any) {
    console.error("Erro ao atualizar parte:", error);

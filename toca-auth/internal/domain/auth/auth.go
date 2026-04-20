@@ -5,11 +5,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
-var validate = validator.New()
+var validate = validation.New()
 
 type Credential struct {
 	ID           string    `json:"id" bson:"_id,omitempty"`

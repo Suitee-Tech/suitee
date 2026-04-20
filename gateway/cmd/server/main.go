@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/redis/go-redis/v9"
@@ -170,6 +171,11 @@ func main() {
 	r.Use(tracing.Middleware("gateway"))
 	r.Use(metrics.GinMiddleware("gateway"))
 	r.RedirectTrailingSlash = false
+	readiness := health.NewReadinessChecker()
+	if rdb != nil {
+		readiness.Add(health.NewRedisChecker(rdb))
+	}
+	health.RegisterGin(r, "gateway", readiness)
 
 	r.GET("/metrics", metrics.Handler())
 

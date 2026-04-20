@@ -17,11 +17,10 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
 WORKDIR /app
-COPY pkg/ ./pkg/
-COPY toca-mcp/ ./toca-mcp/
+COPY pkg/ ../pkg/
+COPY toca-mcp/ .
 
 # Build with optimizations
-WORKDIR /app/toca-mcp
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go mod tidy && \

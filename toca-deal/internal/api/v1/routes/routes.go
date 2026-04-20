@@ -1,0 +1,209 @@
+package routes
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
+	_ "github.com/oginoino/toca/toca-deal/docs"
+	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-deal/internal/service"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+)
+
+func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
+	_ = validation.InitGin()
+
+	r := gin.New()
+	r.MaxMultipartMemory = 8 << 20 // 8 MB
+	r.Use(gin.Recovery())
+	r.Use(gin.Logger())
+	r.Use(metrics.GinMiddleware("toca-deal"))
+
+	r.GET("/metrics", metrics.Handler())
+
+	// Health check (no auth)
+	r.Any("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-deal"})
+	})
+
+	// Serve uploaded files (static)
+	r.Static("/uploads", "./uploads")
+
+	// Dependencies
+	dealRepo := mongodb.NewDealRepository(db.DB)
+	propertyRepo := mongodb.NewPropertyRepository(db.Client.Database("toca_core"))
+	leadRepo := mongodb.NewLeadRepository(db.Client.Database("toca_crm"))
+	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, db.Client, storageService)
+	dealHandler := handlers.NewDealHandler(dealService)
+
+	contractRepo := mongodb.NewContractRepository(db.DB)
+	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, db.DB)
+	contractHandler := handlers.NewContractHandler(contractService)
+
+	docRepo := mongodb.NewDocumentRepository(db.DB)
+	docService := service.NewDocumentService(docRepo, storageService)
+	docHandler := handlers.NewDocumentHandler(docService)
+
+	templateRepo := mongodb.NewTemplateRepository(db.DB)
+	templateService := service.NewTemplateService(templateRepo)
+	templateHandler := handlers.NewTemplateHandler(templateService)
+
+	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
+
+	// API V1
+	v1 := r.Group("/api/v1")
+
+	internal := r.Group("/api/v1/deal/internal")
+	internal.Use(auth.RequireInternalKey())
+	{
+		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
+	}
+
+	// Swagger
+	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+
+	// Apply Auth Middleware
+	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}))
+
+	// Public portal endpoints (no auth required) - now requires auth via OTP!
+	portal := v1.Group("/portal")
+	portal.Use(func(c *gin.Context) {
+		c.Header("X-Deprecated", "true")
+		c.Next()
+	})
+	{
+		portal.GET("/:token", dealHandler.GetPortalDeal)
+		portal.GET("/:token/checklist", dealHandler.GetPortalChecklist)
+		portal.PATCH("/:token/checklist/:itemId/upload", dealHandler.PortalUploadChecklistItem)
+	}
+
+	// Client portal routes (authenticated via JWT)
+	clientPortal := v1.Group("/client-portal")
+	clientPortal.Use(auth.RequireFunctionalRole("cliente"))
+	{
+		clientPortal.GET("/channels", dealHandler.ListMyChannels)
+		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)
+		clientPortal.GET("/deals", dealHandler.GetMyDeals)
+		clientPortal.GET("/leads", dealHandler.GetMyLeads)
+		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
+		clientPortal.GET("/deals/:id/property", dealHandler.GetMyDealProperty)
+		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)
+		clientPortal.GET("/deals/:id/properties", dealHandler.SearchMyDealProperties)
+		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
+		clientPortal.POST("/deals/:id/checklist/:itemId/upload-url", dealHandler.GetMyChecklistItemUploadURL)
+		clientPortal.POST("/deals/:id/checklist/:itemId/upload-complete", dealHandler.CompleteMyChecklistItemUpload)
+		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
+		clientPortal.GET("/deals/:id/checklist/:itemId/download", dealHandler.DownloadMyChecklistItem)
+		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
+		clientPortal.POST("/deals/:id/appointments", dealHandler.CreateMyDealAppointment)
+		clientPortal.GET("/deals/:id/charges", dealHandler.GetMyDealCharges)
+		clientPortal.GET("/deals/:id/maintenance", dealHandler.GetMyDealMaintenanceTickets)
+		clientPortal.POST("/deals/:id/maintenance", dealHandler.CreateMyDealMaintenanceTicket)
+		clientPortal.POST("/deals/:id/maintenance/attachments/upload-url", dealHandler.GetMyDealMaintenanceAttachmentUploadURL)
+		clientPortal.POST("/deals/:id/maintenance/attachments/upload-complete", dealHandler.CompleteMyDealMaintenanceAttachmentUpload)
+		clientPortal.GET("/deals/:id/tickets", dealHandler.GetMyDealTickets)
+		clientPortal.POST("/deals/:id/tickets", dealHandler.CreateMyDealTicket)
+		clientPortal.GET("/tickets/:id", dealHandler.GetMyTicket)
+		clientPortal.POST("/tickets/:id/comments", dealHandler.AddMyTicketComment)
+		clientPortal.POST("/tickets/:id/attachments/upload-url", dealHandler.GetMyTicketAttachmentUploadURL)
+		clientPortal.POST("/tickets/:id/attachments/upload-complete", dealHandler.CompleteMyTicketAttachmentUpload)
+		clientPortal.GET("/deals/:id/favorites", dealHandler.GetMyDealFavorites)
+		clientPortal.POST("/deals/:id/favorites", dealHandler.AddMyDealFavorite)
+		clientPortal.DELETE("/deals/:id/favorites/:propertyId", dealHandler.RemoveMyDealFavorite)
+		clientPortal.POST("/deals/:id/proposals/:proposalId/accept", dealHandler.AcceptMyDealProposal)
+		clientPortal.POST("/deals/:id/proposals/:proposalId/reject", dealHandler.RejectMyDealProposal)
+	}
+
+	deals := v1.Group("/deals")
+	{
+		deals.POST("", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.Create)
+		deals.GET("", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.List)
+		deals.GET("/stats", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetStats)
+		deals.GET("/:id", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetByID)
+		deals.PATCH("/:id/status", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateStatus)
+		deals.DELETE("/:id", auth.RequirePermission(permissionProvider, "deals:delete"), dealHandler.Delete)
+
+		// New routes for granular Esteira Digital
+		deals.POST("/:id/proposals", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddProposal)
+		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
+		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
+		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)
+		deals.DELETE("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveSigner)
+		deals.POST("/:id/signers/:signerId/invite", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InviteSigner)
+		// Broker participation (captador, visitador, fechamento) — single source of truth
+		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddBrokerParticipation)
+
+		// Document checklist
+		deals.PUT("/:id/checklist", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InitChecklist)
+		deals.POST("/:id/checklist", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddChecklistItem)
+		deals.DELETE("/:id/checklist/:itemId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveChecklistItem)
+		deals.PATCH("/:id/checklist/:itemId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateChecklistItemStatus)
+		deals.POST("/:id/checklist/:itemId/solicit", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SolicitChecklistItem)
+		deals.GET("/:id/checklist/:itemId/download", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.DownloadChecklistItem)
+
+		deals.GET("/:id/parties", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.ListDealParties)
+		deals.POST("/:id/parties", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddParty)
+		deals.PATCH("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyRole)
+		deals.PATCH("/:id/parties/:partyId/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligence)
+		deals.DELETE("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveParty)
+		deals.POST("/:id/parties/:partyId/set-primary", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetPrimaryParty)
+
+		// Contracts within Deals context
+		deals.GET("/:id/contracts", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.ListByDeal)
+	}
+
+	contracts := v1.Group("/contracts")
+	{
+		contracts.POST("", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Create)
+		contracts.GET("", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.List)
+		contracts.GET("/:id", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetByID)
+		contracts.PUT("/:id", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Update)
+		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
+		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
+	}
+
+	templates := v1.Group("/contract-templates")
+	{
+		templates.POST("", auth.RequirePermission(permissionProvider, "templates:write"), templateHandler.Create)
+		templates.GET("", auth.RequirePermission(permissionProvider, "templates:read"), templateHandler.List)
+		templates.GET("/:id", auth.RequirePermission(permissionProvider, "templates:read"), templateHandler.GetByID)
+		templates.PUT("/:id", auth.RequirePermission(permissionProvider, "templates:write"), templateHandler.Update)
+		templates.DELETE("/:id", auth.RequirePermission(permissionProvider, "templates:delete"), templateHandler.Delete)
+	}
+
+	// ── Documents: centralized single source of truth ──
+	documents := v1.Group("/documents")
+	{
+		// CRUD
+		documents.POST("", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Create)
+		documents.GET("", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.List)
+		documents.GET("/search", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.Search)
+		documents.GET("/:id", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetByID)
+		documents.PUT("/:id", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Update)
+		documents.DELETE("/:id", auth.RequirePermission(permissionProvider, "documents:delete"), docHandler.Delete)
+
+		// File operations
+		documents.POST("/upload", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Upload)
+		documents.POST("/:id/upload", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.UploadToExisting)
+		documents.GET("/:id/download", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.Download)
+		documents.GET("/:id/download-url", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetDownloadURL)
+
+		// Versioning
+		documents.POST("/:id/versions", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.CreateVersion)
+
+		// Entity-scoped listing
+		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
+	}
+
+	return r
+}

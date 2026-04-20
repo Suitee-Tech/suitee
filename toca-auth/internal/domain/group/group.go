@@ -3,10 +3,10 @@ package group
 import (
 	"time"
 
-	"github.com/go-playground/validator/v10"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
-var validate = validator.New()
+var validate = validation.New()
 
 type Group struct {
 	ID          string        `bson:"_id,omitempty" json:"id"`

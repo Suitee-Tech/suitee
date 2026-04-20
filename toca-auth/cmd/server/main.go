@@ -9,15 +9,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca-auth/internal/api/routes"
+	"github.com/oginoino/toca-auth/internal/api/v1/routes"
 	"github.com/oginoino/toca-auth/internal/app"
+	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // @title           Toca Auth API
@@ -69,28 +68,9 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 		}
 	}()
 
-	// Ensure MongoDB indexes
-	indexes := []struct {
-		Collection string
-		Keys       bson.D
-		Unique     bool
-	}{
-		{Collection: "credentials", Keys: bson.D{{Key: "email", Value: 1}}, Unique: true},
-		{Collection: "credentials", Keys: bson.D{{Key: "account_id", Value: 1}}},
-		{Collection: "accounts", Keys: bson.D{{Key: "type", Value: 1}}},
-		{Collection: "invitations", Keys: bson.D{{Key: "token", Value: 1}}, Unique: true},
-		{Collection: "invitations", Keys: bson.D{{Key: "email", Value: 1}, {Key: "company_id", Value: 1}}},
-		{Collection: "password_resets", Keys: bson.D{{Key: "token", Value: 1}}, Unique: true},
-		{Collection: "user_preferences", Keys: bson.D{{Key: "account_id", Value: 1}}, Unique: true},
-	}
-	for _, idx := range indexes {
-		model := mongo.IndexModel{Keys: idx.Keys}
-		if idx.Unique {
-			model.Options = options.Index().SetUnique(true)
-		}
-		if _, err := db.DB.Collection(idx.Collection).Indexes().CreateOne(context.Background(), model); err != nil {
-			log.Warn("Failed to create index", "collection", idx.Collection, "error", err)
-		}
+	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
+		log.Error("Failed to run migrations", "error", err)
+		os.Exit(1)
 	}
 
 	// Setup router
@@ -110,6 +90,14 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 
 	r := routes.SetupRouter(cfg, db, storageService, bus)
 	r.Use(tracing.Middleware("toca-auth"))
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	if rmqBus != nil {
+		readiness.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
+	}
+	if healthRedis, err := redisclient.New(cfg.Redis.URI); err == nil {
+		readiness.Add(health.NewRedisChecker(healthRedis.Raw()))
+	}
+	health.RegisterGin(r, "toca-auth", readiness)
 
 	// Create server
 	srv := &http.Server{

@@ -13,9 +13,9 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca/toca-deal/internal/api/routes"
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
 )
 
 // @title           Toca Deal API
@@ -56,27 +56,15 @@ func main() {
 	}
 	defer db.Close(context.Background())
 
-	// Ensure MongoDB indexes
-	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
-		{Collection: "deals", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "deals", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "deals", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "updated_at", Value: -1}}},
-		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "deal_id", Value: 1}}},
-		{Collection: "contracts", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
-		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "entity_id", Value: 1}, {Key: "entity_type", Value: 1}}},
-		{Collection: "documents", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "category", Value: 1}}},
-		{Collection: "contract_templates", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-	}); err != nil {
-		log.Printf("Warning: Failed to ensure indexes: %v", err)
+	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
+		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
 	// Setup EventBus
 	var eventBus events.EventBus
+	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v. Using InMemory fallback.", err)
 			eventBus = events.NewInMemoryEventBus()
@@ -99,6 +87,11 @@ func main() {
 	// Setup Router
 	r := routes.SetupRouter(cfg, db, eventBus, storageService)
 	r.Use(tracing.Middleware("toca-deal"))
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	if rb != nil {
+		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterGin(r, "toca-deal", readiness)
 
 	// Start Server
 	srv := &http.Server{

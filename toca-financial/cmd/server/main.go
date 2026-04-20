@@ -14,11 +14,11 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/toca-financial/internal/api/routes"
+	"github.com/oginoino/toca/toca-financial/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-financial/internal/service"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // @title           Toca Financial API
@@ -72,34 +72,9 @@ func main() {
 	logger.Info("Connected to Database")
 	defer db.Close(context.Background())
 
-	// Ensure MongoDB indexes
-	if err := database.EnsureIndexes(db.DB, []database.IndexDef{
-		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
-		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "due_date", Value: 1}}},
-		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "invoices", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "invoices", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "transactions", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "transactions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
-		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
-		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "charges", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "status", Value: 1}, {Key: "due_date", Value: 1}}},
-		{Collection: "payments", Keys: bson.D{{Key: "transaction_id", Value: 1}}},
-		{Collection: "payments", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "transaction_id", Value: 1}}},
-		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "charge_ids", Value: 1}}},
-		{Collection: "collections", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "debtor_id", Value: 1}, {Key: "status", Value: 1}}},
-		{Collection: "commissions", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "deal_id", Value: 1}}},
-		{Collection: "owner_transfers", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "owner_id", Value: 1}}},
-		{Collection: "rental_charge_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}}},
-		{Collection: "rental_charge_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "contract_id", Value: 1}}},
-		{Collection: "rental_charge_configs", Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "property_id", Value: 1}}},
-	}); err != nil {
-		logger.Error("Failed to ensure MongoDB indexes", "error", err)
+	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
+		logger.Error("Failed to run migrations", "error", err)
+		os.Exit(1)
 	}
 
 	// Setup Services (needed for event handler)
@@ -124,8 +99,9 @@ func main() {
 
 	// RabbitMQ & Events
 	var eventBus events.EventBus
+	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
 		if err != nil {
 			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {
@@ -154,6 +130,8 @@ func main() {
 			} else {
 				logger.Info("Subscribed to invoice.paid")
 			}
+
+			rb.StartDLQConsumers()
 		}
 	}
 
@@ -165,6 +143,14 @@ func main() {
 	// Setup Router
 	r := routes.SetupRouter(cfg, db, eventBus, delinquencyService)
 	r.Use(tracing.Middleware("toca-financial"))
+	if rb != nil {
+		events.RegisterDLQAdminRoutes(r, rb)
+	}
+	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	if rb != nil {
+		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterGin(r, "toca-financial", readiness)
 
 	// Start Server
 	srv := &http.Server{

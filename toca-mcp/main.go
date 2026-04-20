@@ -17,7 +17,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/tracing"
 )
 
 type contextKey string
@@ -86,6 +88,13 @@ func main() {
 		Format: "json",
 	})
 	logger.Info("Starting toca-mcp service...")
+
+	shutdown, err := tracing.InitProvider("toca-mcp")
+	if err == nil {
+		defer shutdown(context.Background())
+	} else {
+		logger.Error("Failed to initialize OpenTelemetry", "error", err)
+	}
 
 	s := server.NewMCPServer(
 		"toca-mcp",
@@ -544,6 +553,8 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
+	router.Use(tracing.Middleware("toca-mcp"))
+	health.RegisterGin(router, "toca-mcp", nil)
 
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
