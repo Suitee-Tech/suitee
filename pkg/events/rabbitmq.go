@@ -60,11 +60,8 @@ func NewRabbitMQEventBusPG(uri string, pgDB *database.PostgresDB) (*RabbitMQEven
 	go bus.monitorConnection()
 
 	if pgDB != nil {
-		// Postgres migrations para processed_events e dlq_events devem ser rodadas separadamente
-		// bus.ensureOutboxIndexesPG() // Implementação Postgres do outbox a ser feita
+		bus.startOutboxPublisher()
 	}
-
-	// bus.startOutboxPublisherPG() // Implementação Postgres do publisher a ser feita
 
 	return bus, nil
 }
@@ -426,7 +423,24 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 
 			// Postgres implementation needed here for deduplication
 			if msgID != "" && b.pgDB != nil {
-				// To be implemented on pg
+				query := `
+					INSERT INTO events.processed_events (message_id) 
+					VALUES ($1) 
+					ON CONFLICT (message_id) DO NOTHING
+				`
+				res, err := b.pgDB.ExecContext(context.Background(), query, msgID)
+				if err != nil {
+					log.Printf("Error checking deduplication for event %s (ID: %s): %v", eventName, msgID, err)
+					_ = d.Nack(false, true) // Requeue to try again
+					continue
+				}
+
+				rowsAffected, _ := res.RowsAffected()
+				if rowsAffected == 0 {
+					log.Printf("Event %s (ID: %s) already processed, skipping", eventName, msgID)
+					_ = d.Ack(false)
+					continue
+				}
 			}
 
 			var payload interface{}
