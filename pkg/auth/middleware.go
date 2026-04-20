@@ -129,7 +129,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		}
 
 		token, err = jwt.ParseWithClaims(tokenString, &Claims{}, func(t *jwt.Token) (interface{}, error) {
-			if t.Method == nil || t.Method.Alg() != jwt.SigningMethodRS256.Alg() {
+			if t.Method == nil || (t.Method.Alg() != jwt.SigningMethodRS256.Alg() && t.Method.Alg() != jwt.SigningMethodES256.Alg()) {
 				return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 			}
 			return jwks.Keyfunc(t)

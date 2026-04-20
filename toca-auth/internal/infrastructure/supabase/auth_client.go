@@ -56,23 +56,24 @@ func NewAuthClientFromEnv() (*AuthClient, error) {
 
 func (c *AuthClient) SignUp(ctx context.Context, email, password string) (*Session, error) {
 	payload := map[string]interface{}{
-		"email":    email,
-		"password": password,
+		"email":         email,
+		"password":      password,
+		"email_confirm": true,
 	}
 
-	var resp tokenResponse
-	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/signup", payload, &resp); err != nil {
+	var adminResp struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/users", payload, &adminResp); err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "user_already_exists") || strings.Contains(strings.ToLower(msg), "already registered") {
+			return nil, fmt.Errorf("email already exists")
+		}
 		return nil, err
 	}
-	if resp.AccessToken == "" || resp.RefreshToken == "" || resp.User.ID == "" {
-		return nil, fmt.Errorf("supabase signup did not return a session")
-	}
-	return &Session{
-		AccessToken:  resp.AccessToken,
-		RefreshToken: resp.RefreshToken,
-		UserID:       resp.User.ID,
-		Email:        resp.User.Email,
-	}, nil
+
+	return c.SignInWithPassword(ctx, email, password)
 }
 
 func (c *AuthClient) SignInWithPassword(ctx context.Context, email, password string) (*Session, error) {
@@ -81,19 +82,17 @@ func (c *AuthClient) SignInWithPassword(ctx context.Context, email, password str
 		"password": password,
 	}
 
-	var resp tokenResponse
+	var resp authResponse
 	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/token?grant_type=password", payload, &resp); err != nil {
 		return nil, err
+	}
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
 	}
 	if resp.AccessToken == "" || resp.RefreshToken == "" || resp.User.ID == "" {
 		return nil, fmt.Errorf("supabase login did not return a session")
 	}
-	return &Session{
-		AccessToken:  resp.AccessToken,
-		RefreshToken: resp.RefreshToken,
-		UserID:       resp.User.ID,
-		Email:        resp.User.Email,
-	}, nil
+	return nil, fmt.Errorf("supabase login did not return a session")
 }
 
 func (c *AuthClient) RefreshToken(ctx context.Context, refreshToken string) (*Session, error) {
@@ -101,19 +100,14 @@ func (c *AuthClient) RefreshToken(ctx context.Context, refreshToken string) (*Se
 		"refresh_token": refreshToken,
 	}
 
-	var resp tokenResponse
+	var resp authResponse
 	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/token?grant_type=refresh_token", payload, &resp); err != nil {
 		return nil, err
 	}
-	if resp.AccessToken == "" || resp.RefreshToken == "" || resp.User.ID == "" {
-		return nil, fmt.Errorf("supabase refresh did not return a session")
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
 	}
-	return &Session{
-		AccessToken:  resp.AccessToken,
-		RefreshToken: resp.RefreshToken,
-		UserID:       resp.User.ID,
-		Email:        resp.User.Email,
-	}, nil
+	return nil, fmt.Errorf("supabase refresh did not return a session")
 }
 
 func (c *AuthClient) Logout(ctx context.Context, accessToken string) error {
@@ -168,19 +162,14 @@ func (c *AuthClient) VerifyOTP(ctx context.Context, typ, email, phone, token str
 		payload["phone"] = phone
 	}
 
-	var resp tokenResponse
+	var resp authResponse
 	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/verify", payload, &resp); err != nil {
 		return nil, err
 	}
-	if resp.AccessToken == "" || resp.RefreshToken == "" || resp.User.ID == "" {
-		return nil, fmt.Errorf("supabase verify otp did not return a session")
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
 	}
-	return &Session{
-		AccessToken:  resp.AccessToken,
-		RefreshToken: resp.RefreshToken,
-		UserID:       resp.User.ID,
-		Email:        resp.User.Email,
-	}, nil
+	return nil, fmt.Errorf("supabase verify otp did not return a session")
 }
 
 func (c *AuthClient) UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error {
@@ -190,13 +179,49 @@ func (c *AuthClient) UpdateAppMetadata(ctx context.Context, userID string, appMe
 	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
 }
 
-type tokenResponse struct {
+func (c *AuthClient) ConfirmEmail(ctx context.Context, userID string) error {
+	payload := map[string]interface{}{
+		"email_confirm": true,
+	}
+	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
+}
+
+type authResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
-	User         struct {
+	Session      *struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	} `json:"session"`
+	User struct {
 		ID    string `json:"id"`
 		Email string `json:"email"`
 	} `json:"user"`
+}
+
+func (r *authResponse) toSession() *Session {
+	if r == nil {
+		return nil
+	}
+	access := r.AccessToken
+	refresh := r.RefreshToken
+	if r.Session != nil {
+		if r.Session.AccessToken != "" {
+			access = r.Session.AccessToken
+		}
+		if r.Session.RefreshToken != "" {
+			refresh = r.Session.RefreshToken
+		}
+	}
+	if access == "" || refresh == "" || r.User.ID == "" {
+		return nil
+	}
+	return &Session{
+		AccessToken:  access,
+		RefreshToken: refresh,
+		UserID:       r.User.ID,
+		Email:        r.User.Email,
+	}
 }
 
 func (c *AuthClient) doAnonJSON(ctx context.Context, method, path string, payload interface{}, out interface{}) error {
