@@ -12,7 +12,8 @@ import { unwrapApiData } from "../services/api";
 import { useAuth } from "./AuthContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
-import { dealService, DealDTO, AddProposalDTO, UpdateDueDiligenceDTO, AddSignerDTO, ChecklistItemDTO, PartyDTO, CreatePartyDTO, PartyRole } from "../services/deal.service";
+import { useDealsContext } from "./DealsContext";
+import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type PartyRole, type UpdateDueDiligenceDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -24,7 +25,6 @@ import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { transactionService, TransactionDTO, CreateTransactionDTO, UpdateTransactionDTO } from "../services/transaction.service";
 import { useWsSubscription } from "../hooks/useWsSubscription";
-import { dealsListQueryKey, fetchDealsList } from "../queries/deals";
 import { fetchLead, leadQueryKey } from "../queries/leads";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
@@ -455,6 +455,28 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   updateProperty,
   updatePropertyStatus,
  } = usePropertiesContext();
+ const {
+  fetchDeals: fetchDealDTOs,
+  fetchDealById,
+  createDeal: createDealDTO,
+  deleteDeal: deleteDealDTO,
+  updateDealStatus: updateDealStatusDTO,
+  addProposal: addProposalDTO,
+  updateDueDiligence: updateDueDiligenceDTO,
+  updatePartyDueDiligence: updatePartyDueDiligenceDTO,
+  addSigner: addSignerDTO,
+  updateSignerStatus: updateSignerStatusDTO,
+  inviteSigner: inviteSignerDTO,
+  addParty: addPartyDTO,
+  removeParty: removePartyDTO,
+  setPartyPrimary: setPartyPrimaryDTO,
+  updateParty: updatePartyDTO,
+  initChecklist: initChecklistDTO,
+  addChecklistItem: addChecklistItemDTO,
+  removeChecklistItem: removeChecklistItemDTO,
+  updateChecklistItemStatus: updateChecklistItemStatusDTO,
+  solicitChecklistItem: solicitChecklistItemDTO,
+ } = useDealsContext();
 
  const [contracts, setContracts] = useState<Contract[]>([]);
  const [deals, setDeals] = useState<EsteiraDeal[]>([]);
@@ -503,7 +525,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const template = DEFAULT_CHECKLIST_TEMPLATES.find(t => t.id === templateId);
  if (!template) return;
  try {
- const response = await dealService.initChecklist(dealId, {
+ const deal = await initChecklistDTO(dealId, {
  items: template.items.map(item => ({
  name: item.name,
  category: item.category,
@@ -511,8 +533,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  description: item.description,
  })),
  });
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success(`Checklist "${template.label}" aplicado com ${template.items.length} documentos.`);
  } catch (error) {
  console.error("Erro ao inicializar checklist:", error);
@@ -532,15 +553,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addChecklistItem = async (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string; partyId?: string }) => {
  try {
- const response = await dealService.addChecklistItem(dealId, {
+ const deal = await addChecklistItemDTO(dealId, {
  name: item.name,
  category: item.category,
  party_id: item.partyId,
  required: item.required,
  description: item.description,
  });
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success(`"${item.name}" adicionado ao checklist.`);
  } catch (error) {
  console.error("Erro ao adicionar item:", error);
@@ -564,9 +584,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const removeChecklistItem = async (dealId: string, itemId: string) => {
  try {
- const response = await dealService.removeChecklistItem(dealId, itemId);
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ const deal = await removeChecklistItemDTO(dealId, itemId);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  } catch (error) {
  console.error("Erro ao remover item:", error);
  setDealChecklists(prev => ({
@@ -579,12 +598,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const updateChecklistItemStatus = async (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => {
  const statusMap: Record<string, string> = { pending: 'PENDING', uploaded: 'UPLOADED', approved: 'APPROVED', rejected: 'REJECTED' };
  try {
- const response = await dealService.updateChecklistItemStatus(dealId, itemId, {
+ const deal = await updateChecklistItemStatusDTO(dealId, itemId, {
  status: (statusMap[status] || status.toUpperCase()) as any,
  rejection_reason: reason,
  });
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  } catch (error) {
  console.error("Erro ao atualizar status:", error);
  setDealChecklists(prev => ({
@@ -604,9 +622,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const solicitChecklistItem = async (dealId: string, itemId: string, partyId?: string) => {
  try {
- const response = await dealService.solicitChecklistItem(dealId, itemId, partyId);
- const deal = unwrapApiData<any>(response);
- updateChecklistFromDeal(dealId, deal);
+ const deal = await solicitChecklistItemDTO(dealId, itemId, partyId);
+ if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success("Solicitação enviada ao cliente via Portal.");
  } catch (error) {
  console.error("Erro ao solicitar item:", error);
@@ -631,7 +648,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  let successCount = 0;
  for (const item of pendingItems) {
  try {
-    await dealService.solicitChecklistItem(dealId, item.id, item.partyId);
+    await solicitChecklistItemDTO(dealId, item.id, item.partyId);
  successCount++;
  } catch {
  // continue with next
@@ -639,8 +656,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  // Refresh from API
  try {
- const response = await dealService.getById(dealId);
- const deal = unwrapApiData<any>(response);
+ const deal = await fetchDealById(dealId);
  updateChecklistFromDeal(dealId, deal);
  } catch {
  // Fallback local
@@ -824,10 +840,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const fetchDeals = async () => {
  try {
- const dealsData = await queryClient.fetchQuery({
-  queryKey: dealsListQueryKey(),
-  queryFn: () => fetchDealsList(),
- });
+ const dealsData = await fetchDealDTOs();
  if (Array.isArray(dealsData)) {
      const dealPropertyIds = Array.from(new Set(dealsData.map(d => d?.property_id).filter(Boolean)));
      const dealLeadIds = Array.from(new Set(dealsData.map(d => d?.customer_id).filter(Boolean)));
@@ -962,8 +975,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const createContractFromDeal = async (dealId: string, data: any) => {
  try {
  // Fetch deal to get details
- const response = await dealService.getById(dealId);
- const deal = unwrapApiData<any>(response);
+ const deal = await fetchDealById(dealId);
  if (!deal) throw new Error("Deal not found");
 
  // Extract details
@@ -1304,7 +1316,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       dto.parties = deal.parties;
     }
 
- await dealService.create(dto);
+ await createDealDTO(dto);
  fetchDeals();
  toast.success("Negócio criado com sucesso!");
  } catch (error: any) {
@@ -1336,7 +1348,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const deleteDeal = async (id: string) => {
  try {
- await dealService.delete(id);
+ await deleteDealDTO(id);
  setDeals(prev => prev.filter(d => d.id !== id));
  toast.success("Negócio removido.");
  } catch (error) {
@@ -1351,7 +1363,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  try {
  const status = dealStatusMap[toStage];
  if (status) {
- await dealService.updateStatus(id, { status });
+    await updateDealStatusDTO(id, { status });
  }
  } catch (error: any) {
   console.error("Erro ao mover negócio:", error);
@@ -1375,7 +1387,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addProposal = async (dealId: string, proposal: AddProposalDTO) => {
  try {
- await dealService.addProposal(dealId, proposal);
+ await addProposalDTO(dealId, proposal);
  toast.success("Proposta adicionada com sucesso!");
  // Optionally refresh deals if needed, though proposals aren't in the list view
  } catch (error) {
@@ -1386,7 +1398,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateDueDiligence = async (dealId: string, data: UpdateDueDiligenceDTO) => {
  try {
- await dealService.updateDueDiligence(dealId, data);
+ await updateDueDiligenceDTO(dealId, data);
  toast.success("Due Diligence atualizada!");
  } catch (error) {
  console.error("Erro ao atualizar Due Diligence:", error);
@@ -1396,7 +1408,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updatePartyDueDiligence = async (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => {
   try {
-   await dealService.updatePartyDueDiligence(dealId, partyId, data);
+   await updatePartyDueDiligenceDTO(dealId, partyId, data);
    toast.success("Due Diligence atualizada!");
   } catch (error) {
    console.error("Erro ao atualizar Due Diligence:", error);
@@ -1406,7 +1418,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addSigner = async (dealId: string, signer: AddSignerDTO) => {
  try {
- await dealService.addSigner(dealId, signer);
+ await addSignerDTO(dealId, signer);
  toast.success("Assinante adicionado!");
  } catch (error) {
  console.error("Erro ao adicionar assinante:", error);
@@ -1416,7 +1428,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateSignerStatus = async (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => {
  try {
- await dealService.updateSignerStatus(dealId, signerId, { status });
+ await updateSignerStatusDTO(dealId, signerId, { status });
  toast.success("Status do assinante atualizado!");
  } catch (error) {
  console.error("Erro ao atualizar status do assinante:", error);
@@ -1426,7 +1438,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const inviteSigner = async (dealId: string, signerId: string) => {
  try {
- await dealService.inviteSigner(dealId, signerId);
+ await inviteSignerDTO(dealId, signerId);
  toast.success("Convite enviado com sucesso para o portal do cliente!");
  } catch (error: any) {
  console.error("Erro ao enviar convite:", error);
@@ -1441,7 +1453,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addPartyToDeal = async (dealId: string, party: CreatePartyDTO) => {
   try {
-   await dealService.addParty(dealId, party);
+   await addPartyDTO(dealId, party);
    toast.success("Parte adicionada!");
   } catch (error) {
    console.error("Erro ao adicionar parte:", error);
@@ -1451,7 +1463,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const removePartyFromDeal = async (dealId: string, partyId: string) => {
   try {
-   await dealService.removeParty(dealId, partyId);
+   await removePartyDTO(dealId, partyId);
    toast.success("Parte removida!");
   } catch (error: any) {
    console.error("Erro ao remover parte:", error);
@@ -1478,7 +1490,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const setPartyPrimary = async (dealId: string, partyId: string) => {
   try {
-   await dealService.setPartyPrimary(dealId, partyId);
+   await setPartyPrimaryDTO(dealId, partyId);
    toast.success("Parte primária atualizada!");
   } catch (error) {
    console.error("Erro ao atualizar parte primária:", error);
@@ -1488,7 +1500,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateParty = async (dealId: string, partyId: string, data: any) => {
   try {
-   await dealService.updateParty(dealId, partyId, data);
+   await updatePartyDTO(dealId, partyId, data);
    toast.success("Parte atualizada!");
   } catch (error: any) {
    console.error("Erro ao atualizar parte:", error);

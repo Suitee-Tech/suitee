@@ -3,6 +3,7 @@ import { router } from "./routes";
 import { CRMProvider } from "./context/CRMContext";
 import { LeadsProvider } from "./context/LeadsContext";
 import { PropertiesProvider } from "./context/PropertiesContext";
+import { DealsProvider } from "./context/DealsContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { FocusModeProvider } from "./context/FocusModeContext";
 import { AuthProvider } from "./context/AuthContext";
@@ -20,9 +21,11 @@ export default function App() {
  <FocusModeProvider>
  <LeadsProvider>
  <PropertiesProvider>
+ <DealsProvider>
  <CRMProvider>
  <RouterProvider router={router} />
  </CRMProvider>
+ </DealsProvider>
  </PropertiesProvider>
  </LeadsProvider>
  </FocusModeProvider>
