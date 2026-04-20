@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 )
 
 type brokerPostgresRepository struct {
@@ -48,7 +48,29 @@ func (r *brokerPostgresRepository) Delete(ctx context.Context, id, tenantID stri
 }
 
 func (r *brokerPostgresRepository) List(ctx context.Context, tenantID string) ([]*broker.Broker, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM crm.brokers WHERE tenant_id = $1 ORDER BY created_at DESC", tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var brokers []*broker.Broker
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var b broker.Broker
+		if err := json.Unmarshal(metadata, &b); err != nil {
+			return nil, err
+		}
+		brokers = append(brokers, &b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return brokers, nil
 }
 
 func (r *brokerPostgresRepository) GetPerformance(ctx context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error) {

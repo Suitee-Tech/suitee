@@ -68,6 +68,10 @@ func (h *BrokerHandler) List(c *gin.Context) {
 
 	brokers, err := h.repo.List(c.Request.Context(), tenantID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Brokers retrieved successfully", []dto.BrokerResponse{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

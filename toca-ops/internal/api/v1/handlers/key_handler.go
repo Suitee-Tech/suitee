@@ -103,6 +103,11 @@ func (h *KeyHandler) List(c *gin.Context) {
 
 	keys, total, err := h.service.List(c.Request.Context(), tenantID, propertyID, status, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Keys retrieved successfully", []*key.Key{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

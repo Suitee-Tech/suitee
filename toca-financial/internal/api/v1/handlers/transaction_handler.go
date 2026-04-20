@@ -192,6 +192,11 @@ func (h *TransactionHandler) List(c *gin.Context) {
 
 	transactions, total, err := h.service.List(c.Request.Context(), tenantID, contractID, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Transactions retrieved successfully", []*transaction.Transaction{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

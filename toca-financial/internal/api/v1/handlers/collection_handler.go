@@ -33,13 +33,13 @@ type CreateCollectionRequest struct {
 }
 
 type UpdateCollectionRequest struct {
-	DebtorName       string             `json:"debtor_name"`
-	TotalDebt        float64            `json:"total_debt"`
-	DaysOverdue      int                `json:"days_overdue"`
-	Status           collection.Status  `json:"status"`
-	NegotiatedAmount *float64           `json:"negotiated_amount,omitempty"`
-	NegotiatedDate   *time.Time         `json:"negotiated_date,omitempty"`
-	Notes            string             `json:"notes"`
+	DebtorName       string            `json:"debtor_name"`
+	TotalDebt        float64           `json:"total_debt"`
+	DaysOverdue      int               `json:"days_overdue"`
+	Status           collection.Status `json:"status"`
+	NegotiatedAmount *float64          `json:"negotiated_amount,omitempty"`
+	NegotiatedDate   *time.Time        `json:"negotiated_date,omitempty"`
+	Notes            string            `json:"notes"`
 }
 
 type AddActionRequest struct {
@@ -109,6 +109,11 @@ func (h *CollectionHandler) List(c *gin.Context) {
 
 	collections, total, err := h.service.List(c.Request.Context(), tenantID, status, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Collections retrieved successfully", []*collection.Collection{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

@@ -47,14 +47,23 @@ func (h *RouletteHistoryHandler) ListRouletteHistory(c *gin.Context) {
 
 	items, total, err := h.repo.List(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Roulette history retrieved successfully", gin.H{
+				"items":  []dto.RouletteHistoryResponse{},
+				"total":  int64(0),
+				"limit":  limit,
+				"offset": offset,
+			})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
 	response.Success(c, "Roulette history retrieved successfully", gin.H{
-		"items": dto.MapRouletteHistoriesToDTO(items),
-		"total": total,
-		"limit": limit,
+		"items":  dto.MapRouletteHistoriesToDTO(items),
+		"total":  total,
+		"limit":  limit,
 		"offset": offset,
 	})
 }

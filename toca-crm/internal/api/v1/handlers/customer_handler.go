@@ -41,7 +41,7 @@ func NewCustomerHandler(leadRepo lead.Repository) *CustomerHandler {
 }
 
 type svcResponse[T any] struct {
-	Data T                    `json:"data"`
+	Data T                        `json:"data"`
 	Meta *response.PaginationMeta `json:"meta,omitempty"`
 }
 
@@ -152,10 +152,10 @@ type chargeDTO struct {
 }
 
 type ticketDTO struct {
-	ID       string `json:"id"`
-	Subject  string `json:"subject"`
-	Status   string `json:"status"`
-	Priority string `json:"priority"`
+	ID        string `json:"id"`
+	Subject   string `json:"subject"`
+	Status    string `json:"status"`
+	Priority  string `json:"priority"`
 	CreatedAt string `json:"created_at"`
 }
 

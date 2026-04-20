@@ -28,26 +28,26 @@ func NewChargeHandler(service *service.ChargeService) *ChargeHandler {
 }
 
 type CreateChargeRequest struct {
-	ContractID     string          `json:"contract_id" binding:"required"`
-	TenantPartyID  string          `json:"tenant_party_id" binding:"required"`
-	OwnerID        string          `json:"owner_id" binding:"required"`
-	PropertyID     string          `json:"property_id" binding:"required"`
+	ContractID     string            `json:"contract_id" binding:"required"`
+	TenantPartyID  string            `json:"tenant_party_id" binding:"required"`
+	OwnerID        string            `json:"owner_id" binding:"required"`
+	PropertyID     string            `json:"property_id" binding:"required"`
 	Type           charge.ChargeType `json:"type" binding:"required"`
-	Description    string          `json:"description" binding:"required"`
-	ReferenceMonth string          `json:"reference_month" binding:"required"`
-	Amount         float64         `json:"amount" binding:"required,gt=0"`
-	DueDate        time.Time       `json:"due_date" binding:"required"`
+	Description    string            `json:"description" binding:"required"`
+	ReferenceMonth string            `json:"reference_month" binding:"required"`
+	Amount         float64           `json:"amount" binding:"required,gt=0"`
+	DueDate        time.Time         `json:"due_date" binding:"required"`
 }
 
 type UpdateChargeRequest struct {
-	Description    string          `json:"description"`
-	Type           charge.ChargeType `json:"type"`
-	Amount         float64         `json:"amount"`
-	LateFee        *float64        `json:"late_fee,omitempty"`
-	Interest       *float64        `json:"interest,omitempty"`
-	Discount       *float64        `json:"discount,omitempty"`
-	DueDate        *time.Time      `json:"due_date,omitempty"`
-	Status         charge.Status   `json:"status"`
+	Description string            `json:"description"`
+	Type        charge.ChargeType `json:"type"`
+	Amount      float64           `json:"amount"`
+	LateFee     *float64          `json:"late_fee,omitempty"`
+	Interest    *float64          `json:"interest,omitempty"`
+	Discount    *float64          `json:"discount,omitempty"`
+	DueDate     *time.Time        `json:"due_date,omitempty"`
+	Status      charge.Status     `json:"status"`
 }
 
 type PayChargeRequest struct {
@@ -168,6 +168,11 @@ func (h *ChargeHandler) List(c *gin.Context) {
 	}
 	if err != nil {
 		log.Error("failed to list charges", "error", err)
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Charges retrieved successfully", []*charge.Charge{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -379,6 +384,10 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 	charges, _, err := h.service.List(ctx, tenantID, "", st, "", 1000, 0)
 	if err != nil {
 		log.Error("failed to list overdue charges", "error", err)
+		if isNotImplemented(err) {
+			response.Success(c, "Overdue charges retrieved successfully", []*charge.Charge{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/response"
@@ -160,6 +160,11 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 
 	properties, total, err := h.service.GetAll(c.Request.Context(), filter)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Properties retrieved successfully", []*property.Property{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
