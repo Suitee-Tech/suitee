@@ -8,6 +8,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
@@ -54,9 +55,7 @@ func (h *RentalChargeConfigHandler) Create(c *gin.Context) {
 	log := logger.FromContext(ctx).With("handler", "RentalChargeConfigHandler.Create")
 
 	var req CreateRentalChargeConfigRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Warn("invalid request payload", "error", err)
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -130,9 +129,7 @@ func (h *RentalChargeConfigHandler) Update(c *gin.Context) {
 	}
 
 	var req UpdateRentalChargeConfigRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Warn("invalid request payload", "error", err)
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

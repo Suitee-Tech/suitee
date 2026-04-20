@@ -5,6 +5,7 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type PartnershipHandler struct {
@@ -31,8 +32,7 @@ func NewPartnershipHandler(service *service.PartnershipService) *PartnershipHand
 // @Router       /partnerships [post]
 func (h *PartnershipHandler) Create(c *gin.Context) {
 	var req CreatePartnershipRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -167,8 +167,7 @@ func (h *PartnershipHandler) GetByID(c *gin.Context) {
 func (h *PartnershipHandler) UpdateFinancialConfig(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateFinancialConfigRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -202,8 +201,7 @@ func (h *PartnershipHandler) UpdateFinancialConfig(c *gin.Context) {
 func (h *PartnershipHandler) UpdatePermissions(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdatePermissionsRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

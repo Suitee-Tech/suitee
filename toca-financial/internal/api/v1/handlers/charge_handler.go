@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
@@ -72,9 +73,7 @@ func (h *ChargeHandler) Create(c *gin.Context) {
 	log := logger.FromContext(ctx).With("handler", "ChargeHandler.Create")
 
 	var req CreateChargeRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Warn("invalid request payload", "error", err)
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -244,9 +243,7 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 	}
 
 	var req UpdateChargeRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Warn("invalid request payload", "error", err)
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -325,9 +322,7 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 	}
 
 	var req PayChargeRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		log.Warn("invalid request payload", "error", err)
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

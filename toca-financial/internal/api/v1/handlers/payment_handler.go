@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
@@ -40,8 +41,7 @@ func (h *PaymentHandler) CreatePayment(c *gin.Context) {
 	}
 
 	var req domain.CreatePaymentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, "Invalid request body")
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -146,8 +146,7 @@ func (h *PaymentHandler) CancelPayment(c *gin.Context) {
 // @Router /webhooks/abacatepay [post]
 func (h *PaymentHandler) Webhook(c *gin.Context) {
 	var payload domain.WebhookPayload
-	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid payload"})
+	if !validation.BindJSON(c, &payload) {
 		return
 	}
 

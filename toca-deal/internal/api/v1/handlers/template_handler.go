@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
@@ -33,8 +34,7 @@ func (h *TemplateHandler) Create(c *gin.Context) {
 	}
 
 	var req CreateTemplateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -100,8 +100,7 @@ func (h *TemplateHandler) Update(c *gin.Context) {
 
 	id := c.Param("id")
 	var req CreateTemplateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

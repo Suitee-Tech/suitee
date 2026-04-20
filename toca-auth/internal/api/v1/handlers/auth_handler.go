@@ -137,7 +137,7 @@ func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
 }
 
 // getRefreshToken reads the refresh token from cookie (priority) or request body (legacy fallback).
-func getRefreshToken(c *gin.Context, isPortal bool) string {
+func getRefreshToken(c *gin.Context, isPortal bool) (string, bool) {
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
@@ -145,14 +145,16 @@ func getRefreshToken(c *gin.Context, isPortal bool) string {
 	
 	// Try cookie first
 	if token, err := c.Cookie(cookieName); err == nil && token != "" {
-		return token
+		return token, true
 	}
 	// Fallback: JSON body (legacy clients)
 	var body struct {
 		RefreshToken string `json:"refresh_token"`
 	}
-	_ = c.ShouldBindJSON(&body)
-	return body.RefreshToken
+	if !validation.BindJSONOptional(c, &body) {
+		return "", false
+	}
+	return body.RefreshToken, true
 }
 
 // respondWithTokens sends the access token in the JSON body and refresh token as HTTP-only cookie.
@@ -190,13 +192,11 @@ func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth
 // @Router       /auth/register [post]
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req auth.RegisterRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -236,13 +236,11 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // @Router       /auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req auth.LoginRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -268,7 +266,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
-	refreshToken := getRefreshToken(c, false)
+	refreshToken, ok := getRefreshToken(c, false)
+	if !ok {
+		return
+	}
 	if refreshToken == "" {
 		response.ValidationError(c, "refresh token is required")
 		return
@@ -286,7 +287,10 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 // PortalRefreshToken refreshes the token for portal users using portal_refresh_token
 func (h *AuthHandler) PortalRefreshToken(c *gin.Context) {
-	refreshToken := getRefreshToken(c, true)
+	refreshToken, ok := getRefreshToken(c, true)
+	if !ok {
+		return
+	}
 	if refreshToken == "" {
 		response.ValidationError(c, "refresh token is required")
 		return
@@ -392,8 +396,7 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 	}
 
 	var req UpdateMeRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -446,13 +449,11 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 // @Router       /companies [post]
 func (h *AuthHandler) CreateCompany(c *gin.Context) {
 	var req auth.CreateCompanyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -528,13 +529,11 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 	companyID := c.Param("id")
 
 	var req dto.UpdateCompanyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -580,13 +579,11 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 // @Router       /companies/{id}/users [post]
 func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 	var req auth.AddUserRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -649,8 +646,7 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 	var req struct {
 		CompanyID string `json:"company_id" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -685,13 +681,11 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 // @Router       /companies/{id}/invite [post]
 func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 	var req invitation.CreateInvitationRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -910,13 +904,11 @@ func (h *AuthHandler) CancelInvitation(c *gin.Context) {
 // @Router       /auth/accept-invite [post]
 func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 	var req invitation.AcceptInvitationRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
-		response.ValidationError(c, err.Error())
+	if validation.RespondIfValidationError(c, req.Validate()) {
 		return
 	}
 
@@ -990,8 +982,8 @@ func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 		return
 	}
 	var req auth.RegisterRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		// Ignore bind error if body is empty (e.g. existing user accepting)
+	if !validation.BindJSONOptional(c, &req) {
+		return
 	}
 
 	pair, err := h.invitationService.AcceptPublicInvitation(c.Request.Context(), token, &req)
@@ -1015,8 +1007,7 @@ func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 // @Router       /auth/forgot-password [post]
 func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	var req auth.ForgotPasswordRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -1040,8 +1031,7 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 // @Router       /auth/reset-password [post]
 func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	var req auth.ResetPasswordRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

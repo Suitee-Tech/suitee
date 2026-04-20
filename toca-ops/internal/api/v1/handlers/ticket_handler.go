@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/domain/ticket"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
@@ -51,8 +52,7 @@ type AddCommentRequest struct {
 
 func (h *TicketHandler) Create(c *gin.Context) {
 	var req CreateTicketRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -156,8 +156,7 @@ func (h *TicketHandler) GetByIDInternal(c *gin.Context) {
 func (h *TicketHandler) UpdateStatus(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -181,8 +180,7 @@ func (h *TicketHandler) UpdateStatus(c *gin.Context) {
 func (h *TicketHandler) Assign(c *gin.Context) {
 	id := c.Param("id")
 	var req AssignRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -206,8 +204,7 @@ func (h *TicketHandler) Assign(c *gin.Context) {
 func (h *TicketHandler) AddComment(c *gin.Context) {
 	id := c.Param("id")
 	var req AddCommentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -253,4 +250,3 @@ func (h *TicketHandler) ListByRequester(c *gin.Context) {
 	}
 	response.Success(c, "Tickets retrieved successfully", tickets)
 }
-

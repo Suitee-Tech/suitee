@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/validation"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -175,7 +176,9 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 			Limit int `json:"limit"`
 		}
 		var body reqBody
-		_ = c.ShouldBindJSON(&body)
+		if !validation.BindJSONOptional(c, &body) {
+			return
+		}
 		limit := body.Limit
 		if limit <= 0 {
 			limit = 10
@@ -239,4 +242,3 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 		c.JSON(http.StatusOK, gin.H{"replayed": replayed})
 	})
 }
-

@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
@@ -43,8 +44,7 @@ type UpdateInspectionRequest struct {
 
 func (h *InspectionHandler) Create(c *gin.Context) {
 	var req CreateInspectionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -91,8 +91,7 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	}
 
 	var req UpdateInspectionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

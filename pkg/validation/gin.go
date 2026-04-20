@@ -1,6 +1,8 @@
 package validation
 
 import (
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -9,6 +11,21 @@ import (
 
 func BindJSON(c *gin.Context, obj any) bool {
 	if err := c.ShouldBindJSON(obj); err != nil {
+		if ve := Extract(err, obj); ve != nil {
+			response.ValidationErrorFields(c, toResponseFields(ve.Fields))
+			return false
+		}
+		response.ValidationError(c, err.Error())
+		return false
+	}
+	return true
+}
+
+func BindJSONOptional(c *gin.Context, obj any) bool {
+	if err := c.ShouldBindJSON(obj); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
 		if ve := Extract(err, obj); ve != nil {
 			response.ValidationErrorFields(c, toResponseFields(ve.Fields))
 			return false

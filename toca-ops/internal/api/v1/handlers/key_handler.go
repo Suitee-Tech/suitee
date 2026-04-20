@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/domain/key"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
@@ -31,8 +32,7 @@ type CheckOutRequest struct {
 
 func (h *KeyHandler) Create(c *gin.Context) {
 	var req CreateKeyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -120,8 +120,7 @@ func (h *KeyHandler) CheckOut(c *gin.Context) {
 	}
 
 	var req CheckOutRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
@@ -186,8 +187,7 @@ type UpdateStatusRequest struct {
 // @Router       /deals [post]
 func (h *DealHandler) Create(c *gin.Context) {
 	var req CreateDealRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -411,8 +411,7 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 func (h *DealHandler) UpdateStatus(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -496,8 +495,7 @@ type AddProposalRequest struct {
 func (h *DealHandler) AddProposal(c *gin.Context) {
 	id := c.Param("id")
 	var req AddProposalRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -545,8 +543,7 @@ type UpdateDueDiligenceRequest struct {
 func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateDueDiligenceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -593,8 +590,7 @@ type AddSignerRequest struct {
 func (h *DealHandler) AddSigner(c *gin.Context) {
 	id := c.Param("id")
 	var req AddSignerRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -642,8 +638,7 @@ func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
 	id := c.Param("id")
 	signerID := c.Param("signerId")
 	var req UpdateSignerStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -779,8 +774,7 @@ func (h *DealHandler) ListDealParties(c *gin.Context) {
 func (h *DealHandler) AddParty(c *gin.Context) {
 	id := c.Param("id")
 	var req CreatePartyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -862,8 +856,7 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 	id := c.Param("id")
 	partyID := c.Param("partyId")
 	var req UpdatePartyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -888,8 +881,7 @@ func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
 	id := c.Param("id")
 	partyID := c.Param("partyId")
 	var req UpdateDueDiligenceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -969,8 +961,7 @@ type UpdateChecklistItemStatusRequest struct {
 func (h *DealHandler) InitChecklist(c *gin.Context) {
 	id := c.Param("id")
 	var req InitChecklistRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -1007,8 +998,7 @@ func (h *DealHandler) InitChecklist(c *gin.Context) {
 func (h *DealHandler) AddChecklistItem(c *gin.Context) {
 	id := c.Param("id")
 	var req AddChecklistItemRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -1080,8 +1070,7 @@ func (h *DealHandler) UpdateChecklistItemStatus(c *gin.Context) {
 	id := c.Param("id")
 	itemID := c.Param("itemId")
 	var req UpdateChecklistItemStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -1120,7 +1109,9 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 	var req struct {
 		PartyID string `json:"party_id,omitempty"`
 	}
-	_ = c.ShouldBindJSON(&req)
+	if !validation.BindJSONOptional(c, &req) {
+		return
+	}
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
@@ -1297,8 +1288,7 @@ type AddBrokerParticipationRequest struct {
 func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 	id := c.Param("id")
 	var req AddBrokerParticipationRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -1530,8 +1520,7 @@ func (h *DealHandler) AddMyDealFavorite(c *gin.Context) {
 	}
 
 	var req AddFavoriteRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -1615,8 +1604,7 @@ func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
 	}
 
 	var req RejectProposalRequest
-	if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSONOptional(c, &req) {
 		return
 	}
 
@@ -1967,8 +1955,7 @@ func (h *DealHandler) GetMyChecklistItemUploadURL(c *gin.Context) {
 	}
 
 	var req GetMyChecklistItemUploadURLRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2029,8 +2016,7 @@ func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
 	}
 
 	var req CompleteMyChecklistItemUploadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2063,8 +2049,7 @@ func (h *DealHandler) GetMyDealMaintenanceAttachmentUploadURL(c *gin.Context) {
 	}
 
 	var req GetAttachmentUploadURLRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2094,8 +2079,7 @@ func (h *DealHandler) CompleteMyDealMaintenanceAttachmentUpload(c *gin.Context) 
 	}
 
 	var req CompleteAttachmentUploadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2117,8 +2101,7 @@ func (h *DealHandler) GetMyTicketAttachmentUploadURL(c *gin.Context) {
 	}
 
 	var req GetAttachmentUploadURLRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2148,8 +2131,7 @@ func (h *DealHandler) CompleteMyTicketAttachmentUpload(c *gin.Context) {
 	}
 
 	var req CompleteAttachmentUploadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2250,8 +2232,7 @@ func (h *DealHandler) CreateMyDealMaintenanceTicket(c *gin.Context) {
 	}
 
 	var req portal.CreateMaintenanceTicketRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, "invalid request body")
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2291,8 +2272,7 @@ func (h *DealHandler) CreateMyDealTicket(c *gin.Context) {
 	}
 
 	var req portal.CreateTicketRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, "invalid request body")
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2332,8 +2312,7 @@ func (h *DealHandler) AddMyTicketComment(c *gin.Context) {
 	}
 
 	var req portal.AddTicketCommentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, "invalid request body")
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -2356,8 +2335,7 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 	}
 
 	var req portal.CreateAppointmentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, "invalid request body")
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

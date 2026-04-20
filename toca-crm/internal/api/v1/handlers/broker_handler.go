@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
@@ -29,8 +30,7 @@ type CreateBrokerRequest struct {
 
 func (h *BrokerHandler) Create(c *gin.Context) {
 	var req CreateBrokerRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -95,8 +95,7 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	}
 
 	var req CreateBrokerRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

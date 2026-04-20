@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
@@ -31,8 +32,7 @@ func NewContractHandler(service *service.ContractService) *ContractHandler {
 // @Router       /contracts [post]
 func (h *ContractHandler) Create(c *gin.Context) {
 	var req contract.CreateContractRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -162,8 +162,7 @@ func (h *ContractHandler) Update(c *gin.Context) {
 	}
 
 	var req contract.CreateContractRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -254,8 +253,7 @@ type SignContractRequest struct {
 func (h *ContractHandler) Sign(c *gin.Context) {
 	id := c.Param("id")
 	var req SignContractRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

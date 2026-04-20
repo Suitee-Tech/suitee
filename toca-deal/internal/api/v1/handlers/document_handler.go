@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
@@ -59,8 +60,7 @@ type UpdateDocumentRequest struct {
 
 func (h *DocumentHandler) Create(c *gin.Context) {
 	var req CreateDocumentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -313,8 +313,7 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 	}
 
 	var req UpdateDocumentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

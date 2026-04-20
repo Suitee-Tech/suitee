@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
@@ -113,8 +114,7 @@ func (h *FiscalHandler) GenerateDimob(c *gin.Context) {
 	}
 
 	var req GenerateDimobRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -193,8 +193,7 @@ func (h *FiscalHandler) IssueNfse(c *gin.Context) {
 	}
 
 	var req IssueNfseRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -263,8 +262,7 @@ func (h *FiscalHandler) GenerateInformes(c *gin.Context) {
 	}
 
 	var req GenerateInformesRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

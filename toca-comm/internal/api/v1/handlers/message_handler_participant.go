@@ -3,6 +3,7 @@ package handlers
 import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 )
 
@@ -30,8 +31,7 @@ func (h *MessageHandler) AddParticipant(c *gin.Context) {
 	channelID := c.Param("id")
 
 	var req AddParticipantRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -98,8 +98,7 @@ func (h *MessageHandler) UpdateStatus(c *gin.Context) {
 	channelID := c.Param("id")
 
 	var req UpdateChannelStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 

@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 // Force usage of property package for Swagger
@@ -43,8 +44,7 @@ func NewPropertyHandler(service service.PropertyService, storageSvc storage.Serv
 // @Router       /properties [post]
 func (h *PropertyHandler) Create(c *gin.Context) {
 	var req CreatePropertyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -184,8 +184,7 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 func (h *PropertyHandler) Update(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdatePropertyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -299,8 +298,7 @@ func (h *PropertyHandler) DeleteImage(c *gin.Context) {
 func (h *PropertyHandler) AddInterestedLead(c *gin.Context) {
 	id := c.Param("id")
 	var req AddInterestedLeadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -352,8 +350,7 @@ func (h *PropertyHandler) RemoveInterestedLead(c *gin.Context) {
 func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	id := c.Param("id")
 	var req AddCapturingBrokerRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -387,8 +384,7 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 func (h *PropertyHandler) AddOwner(c *gin.Context) {
 	id := c.Param("id")
 	var req AddOwnerRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
@@ -422,8 +418,7 @@ func (h *PropertyHandler) AddOwner(c *gin.Context) {
 func (h *PropertyHandler) SetActiveDeal(c *gin.Context) {
 	id := c.Param("id")
 	var req SetActiveDealRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.ValidationError(c, err.Error())
+	if !validation.BindJSON(c, &req) {
 		return
 	}
 
