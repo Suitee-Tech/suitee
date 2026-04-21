@@ -55,6 +55,10 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	userID := session.UserID
 	now := time.Now()
 
+	if existing, _ := s.accountRepo.GetByID(ctx, userID); existing != nil {
+		return nil, errors.New("email already exists")
+	}
+
 	var tenantID string
 	appPermission := ""
 	appFunctionalRole := ""
@@ -123,7 +127,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 		"tenant_id":       tenantID,
 		"permission":      appPermission,
 		"functional_role": appFunctionalRole,
-		"type":            "individual",
+		"type":            req.Type,
 	}
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, userID, appMeta); err != nil {
 		return nil, err

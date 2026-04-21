@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
-import InputMask from "react-input-mask";
 import {
   ArrowRight,
   ArrowLeft,
@@ -34,7 +33,7 @@ const loginSchema = z.object({
 
 const step1Schema = z.object({
  email: z.string().email("E-mail inválido"),
- phone: z.string().min(10, "Telefone inválido (mínimo 10 dígitos)"),
+ phone: z.string().refine((v) => v.replace(/\D/g, "").length >= 10, "Telefone inválido (mínimo 10 dígitos)"),
 });
 
 const step2Schema = z.object({
@@ -180,6 +179,16 @@ export function Login() {
  password: "",
  confirmPassword: ""
  });
+
+ const formatPhone = (value: string) => {
+   const digits = value.replace(/\D/g, "").slice(0, 11);
+   if (digits.length === 0) return "";
+   const ddd = digits.slice(0, 2);
+   const body = digits.slice(2);
+   if (body.length <= 4) return `(${ddd}) ${body}`;
+   if (body.length <= 8) return `(${ddd}) ${body.slice(0, 4)}-${body.slice(4)}`;
+   return `(${ddd}) ${body.slice(0, 5)}-${body.slice(5, 9)}`;
+ };
 
  const validateLogin = () => {
  try {
@@ -579,10 +588,10 @@ export function Login() {
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone / Celular</label>
  <div className="relative">
  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
- <InputMask
- mask="(99) 99999-9999"
+ <input
+ type="tel"
  value={regData.phone}
- onChange={(e) => updateRegData('phone', e.target.value)}
+ onChange={(e) => updateRegData('phone', formatPhone(e.target.value))}
  placeholder="(00) 00000-0000"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",

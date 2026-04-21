@@ -235,9 +235,9 @@ Caso a migração apresente falhas críticas em produção (ex: degradação sev
 - [ ] **Monitoramento de Erros e Logs**: Checar APM (Sentry, Datadog) para spikes de HTTP 500 e falhas específicas de RLS no DB (Erro Postgres: `42501 Insufficient Privilege`).
 - [ ] **Verificação Funcional de Storage**: Realizar fluxo completo de upload e download de anexo em bucket privado para garantir o funcionamento das *Signed URLs*.
 - [ ] **Validação de Token (Auth)**: Assegurar que os tokens RS256 do Supabase estão sendo cacheados localmente pelo `kid` para evitar gargalos de rate-limit no JWKS endpoint.
-- [ ] **Descomissionamento Progressivo (Day 2)**:
+- [x] **Descomissionamento Progressivo (Day 2)**:
   - Desligar Jobs/Cron atrelados ao MongoDB.
-  - Remover dependências do Mongo (`go.mongodb.org`) e deletar os arquivos e interfaces antigas no código.
+  - Remover dependências do Mongo (`go.mongodb.org`) e deletar os arquivos e interfaces antigas no código. *(As dependências do driver oficial do MongoDB foram removidas com sucesso).*
   - Excluir instâncias e clusters do MongoDB (após período seguro de estabilidade, ex: 15-30 dias).
 
 ---

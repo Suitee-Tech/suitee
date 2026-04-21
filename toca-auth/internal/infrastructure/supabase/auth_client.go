@@ -68,6 +68,10 @@ func (c *AuthClient) SignUp(ctx context.Context, email, password string) (*Sessi
 	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/users", payload, &adminResp); err != nil {
 		msg := err.Error()
 		if strings.Contains(msg, "user_already_exists") || strings.Contains(strings.ToLower(msg), "already registered") {
+			sess, signInErr := c.SignInWithPassword(ctx, email, password)
+			if signInErr == nil && sess != nil {
+				return sess, nil
+			}
 			return nil, fmt.Errorf("email already exists")
 		}
 		return nil, err

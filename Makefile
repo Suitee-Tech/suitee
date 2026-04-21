@@ -91,29 +91,7 @@ swagger-all:
 	@cd toca-calendar && make swagger
 	@echo "Done!"
 
-# Development with mock data
-.PHONY: dev-mock seed-mock clean-mock
 
-dev-mock: build
-	@echo "Starting development environment with mock data..."
-	$(DOCKER_COMPOSE) up -d --no-build
-	@echo "Waiting for services to be ready..."
-	@sleep 15
-	@echo "Seeding mock data..."
-	@cd scripts/seed-mock-data && go run . --mongo-uri=mongodb://localhost:27017
-	@echo ""
-	@echo "Mock data seeded! Gateway at http://localhost:8080"
-	@echo "Login: admin@mock.toca.dev / mock123"
-
-seed-mock:
-	@echo "Seeding mock data..."
-	@cd scripts/seed-mock-data && go run . --mongo-uri=mongodb://localhost:27017
-	@echo "Mock data seeded!"
-
-clean-mock:
-	@echo "Cleaning mock data..."
-	@cd scripts/seed-mock-data && go run . --mongo-uri=mongodb://localhost:27017 --clean-only
-	@echo "Mock data cleaned!"
 
 # Development helpers
 .PHONY: dev-up dev-down restart-service

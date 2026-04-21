@@ -28,6 +28,8 @@ func TestRLS_TenantIsolation(t *testing.T) {
 
 	tenantA := uuid.NewString()
 	tenantB := uuid.NewString()
+	_ = tenantA
+	_ = tenantB
 
 	tables := []struct {
 		schema string

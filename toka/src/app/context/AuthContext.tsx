@@ -169,7 +169,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  try {
  const { access_token } = await apiLogin(email, password);
  setAccessToken(access_token);
- // fetchUserData will be triggered by onAuthStateChange event 'SIGNED_IN'
+ await fetchUserData();
  } catch (error) {
  throw error;
  } finally {
@@ -189,7 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  try {
  const { access_token } = await apiRegister(data);
  setAccessToken(access_token);
- // fetchUserData will be triggered by onAuthStateChange event 'SIGNED_IN'
+ await fetchUserData();
  } catch (error) {
  console.error('Registration failed:', error);
  throw error;
@@ -213,7 +213,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  setUser({ ...user, current_company_id: companyId });
  }
 
- // fetchUserData will be triggered by onAuthStateChange event 'TOKEN_REFRESHED'
+ await fetchUserData();
  } catch (error) {
  console.error('Failed to switch context:', error);
  throw error;

@@ -143,12 +143,16 @@ export interface RegisterRequest {
 }
 
 export const register = async (data: RegisterRequest): Promise<RegisterResponse> => {
-  const { data: res, error } = await supabase.auth.signUp({ email: data.email, password: data.password });
+  await api.post<any>('/auth/register', data);
+  const { data: authData, error } = await supabase.auth.signInWithPassword({
+    email: data.email,
+    password: data.password,
+  });
   if (error) throw error;
-  // Make sure we create the account on backend as well if needed, or let Supabase trigger handle it.
-  // We'll keep the backend call for now since it handles custom registration logic.
-  const response = await api.post<any>('/auth/register', data);
-  return extractData<RegisterResponse>(response);
+  return {
+    access_token: authData.session.access_token,
+    refresh_token: authData.session.refresh_token,
+  };
 };
 
 export const logout = async (): Promise<void> => {
