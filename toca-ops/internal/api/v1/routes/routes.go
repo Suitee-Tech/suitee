@@ -57,7 +57,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 	}
 
 	secured := v1.Group("")
-	secured.Use(auth.InternalOrMiddleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	// Maintenance Routes
 	maintenanceGroup := secured.Group("/maintenance")

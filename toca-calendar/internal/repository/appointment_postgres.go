@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,7 +32,7 @@ func (r *appointmentPostgresRepository) Create(ctx context.Context, appt *appoin
 
 func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM calendar.appointments WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM calendar.appointments WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("appointment not found: %w", err)
 	}
@@ -43,19 +44,144 @@ func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) 
 func (r *appointmentPostgresRepository) Update(ctx context.Context, appt *appointment.Appointment) error {
 	appt.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(appt)
-	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, appt.ID, appt.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, appt.ID, appt.TenantID)
 	return err
 }
 
 func (r *appointmentPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM calendar.appointments WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
 	return err
 }
 
 func (r *appointmentPostgresRepository) List(ctx context.Context, tenantID string, filters appointment.ListFilters) ([]*appointment.Appointment, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	limit := filters.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	offset := filters.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if filters.AgentID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'agent_id') = $%d", argN))
+		args = append(args, filters.AgentID)
+		argN++
+	}
+	if filters.PropertyID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'property_id') = $%d", argN))
+		args = append(args, filters.PropertyID)
+		argN++
+	}
+	if filters.LeadID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'lead_id') = $%d", argN))
+		args = append(args, filters.LeadID)
+		argN++
+	}
+	if filters.DealID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'deal_id') = $%d", argN))
+		args = append(args, filters.DealID)
+		argN++
+	}
+	if filters.Date != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'date') = $%d", argN))
+		args = append(args, filters.Date)
+		argN++
+	}
+	if filters.StartDate != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'date') >= $%d", argN))
+		args = append(args, filters.StartDate)
+		argN++
+	}
+	if filters.EndDate != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'date') <= $%d", argN))
+		args = append(args, filters.EndDate)
+		argN++
+	}
+	if filters.Status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, filters.Status)
+		argN++
+	}
+	if filters.Type != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'type') = $%d", argN))
+		args = append(args, filters.Type)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM calendar.appointments "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM calendar.appointments %s ORDER BY (metadata->>'date') DESC, (metadata->>'time') DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*appointment.Appointment, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var a appointment.Appointment
+		if err := json.Unmarshal(metadata, &a); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *appointmentPostgresRepository) FindConflicts(ctx context.Context, tenantID, agentID, date, startTime, endTime, excludeID string) ([]*appointment.Appointment, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	args := []any{tenantID, agentID, date, startTime, endTime}
+	where := `
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'agent_id') = $2
+		  AND (metadata->>'date') = $3
+		  AND COALESCE(metadata->>'status','') <> 'Cancelado'
+		  AND (metadata->>'time') < $5
+		  AND (metadata->>'end_time') > $4
+	`
+	if excludeID != "" {
+		args = append(args, excludeID)
+		where += fmt.Sprintf(" AND id::text <> $%d", len(args))
+	}
+
+	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM calendar.appointments "+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*appointment.Appointment, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var a appointment.Appointment
+		if err := json.Unmarshal(metadata, &a); err != nil {
+			return nil, err
+		}
+		out = append(out, &a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

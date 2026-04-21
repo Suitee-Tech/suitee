@@ -50,7 +50,7 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentS
 	}
 
 	// Apply Auth Middleware for external routes
-	v1.Use(auth.InternalOrMiddleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	appointments := v1.Group("/appointments")
 	{

@@ -214,3 +214,11 @@ func GetAuthToken(ctx context.Context) (string, error) {
 func WithAuthToken(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, AuthTokenKey, token)
 }
+
+func RequireTenantID(ctx context.Context) (string, error) {
+	return GetTenantID(ctx)
+}
+
+func RequireAccountID(ctx context.Context) (string, error) {
+	return GetAccountID(ctx)
+}

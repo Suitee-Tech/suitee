@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -29,5 +28,49 @@ func (r *rouletteHistoryPostgresRepository) Create(ctx context.Context, h *lead.
 }
 
 func (r *rouletteHistoryPostgresRepository) List(ctx context.Context, tenantID string, limit, offset int64) ([]*lead.RouletteHistory, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.roulette_history
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`, tenantID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM crm.roulette_history
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`, tenantID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*lead.RouletteHistory, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var h lead.RouletteHistory
+		if err := json.Unmarshal(metadata, &h); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }

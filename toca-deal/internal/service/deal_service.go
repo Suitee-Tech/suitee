@@ -59,11 +59,44 @@ func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadR
 	}
 }
 
-// ClientLeadResponse dummy para o Postgres pilot compilar
-type ClientLeadResponse struct{}
+type ClientLeadResponse struct {
+	DealID     string `json:"deal_id"`
+	TenantID   string `json:"tenant_id"`
+	LeadID     string `json:"lead_id,omitempty"`
+	AccountID  string `json:"account_id,omitempty"`
+	Role       string `json:"role,omitempty"`
+	PropertyID string `json:"property_id,omitempty"`
+}
 
 func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]ClientLeadResponse, error) {
-	return nil, errors.New("not implemented in pg pilot")
+	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ClientLeadResponse, 0)
+	for _, d := range deals {
+		leadID := ""
+		role := ""
+		for _, p := range d.Parties {
+			if p.AccountID == accountID {
+				leadID = p.LeadID
+				role = string(p.Role)
+				break
+			}
+		}
+		if leadID == "" {
+			leadID = d.CustomerID
+		}
+		out = append(out, ClientLeadResponse{
+			DealID:     d.ID,
+			TenantID:   d.TenantID,
+			LeadID:     leadID,
+			AccountID:  accountID,
+			Role:       role,
+			PropertyID: d.PropertyID,
+		})
+	}
+	return out, nil
 }
 
 func (s *DealService) Create(

@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/database"
@@ -25,7 +24,37 @@ func (r *apiKeyPostgresRepository) Create(ctx context.Context, key *settings.API
 }
 
 func (r *apiKeyPostgresRepository) ListByTenantID(ctx context.Context, tenantID string) ([]settings.APIKey, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text, metadata
+		FROM core.api_keys
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]settings.APIKey, 0)
+	for rows.Next() {
+		var id string
+		var metadata []byte
+		if err := rows.Scan(&id, &metadata); err != nil {
+			return nil, err
+		}
+		var k settings.APIKey
+		if err := json.Unmarshal(metadata, &k); err != nil {
+			return nil, err
+		}
+		if k.ID == "" {
+			k.ID = id
+		}
+		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *apiKeyPostgresRepository) Revoke(ctx context.Context, id string) error {

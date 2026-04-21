@@ -164,7 +164,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			}, authHandler.EnsureClientAccount)
 
 			// Protected routes
-			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 			{
 				auth.GET("/me", authHandler.Me)
 				auth.PATCH("/me", authHandler.UpdateMe)
@@ -177,7 +177,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		companies := v1.Group("/companies")
-		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			companies.POST("", authHandler.CreateCompany)
 			companies.GET("/:id", authHandler.GetCompany)
@@ -202,7 +202,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		settings := v1.Group("/settings")
-		settings.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL})) // Protected settings routes
+		settings.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			settings.PUT("/profile", settingsHandler.UpdateProfile)
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)
@@ -212,7 +212,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		customers := v1.Group("/customers")
-		customers.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		customers.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			customers.GET("/:accountId/summary", customerHandler.GetSummary)
 		}

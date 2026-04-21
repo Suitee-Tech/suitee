@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 )
 
@@ -23,8 +24,8 @@ func NewPropertyPostgresRepository(db *database.PostgresDB) PropertyRepository {
 }
 
 func (r *propertyPostgresRepository) Create(ctx context.Context, p *property.Property) error {
-	tenantID, _ := ctx.Value("tenant_id").(string)
-	if tenantID == "" {
+	tenantID, _ := appCtx.GetTenantID(ctx)
+	if tenantID == "" && p.TenantID != "" {
 		tenantID = p.TenantID
 	}
 	if tenantID == "" {
@@ -37,32 +38,20 @@ func (r *propertyPostgresRepository) Create(ctx context.Context, p *property.Pro
 		p.ID = uuid.NewString()
 	}
 
-	// Serializa o objeto property inteiro no JSONB metadata temporariamente
-	// Na migração real, os campos seriam normalizados nas colunas SQL.
 	metadataBytes, err := json.Marshal(p)
 	if err != nil {
 		return fmt.Errorf("failed to serialize property metadata: %w", err)
 	}
 
 	query := `
-		INSERT INTO core.properties (id, tenant_id, title, price, status, type, metadata)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO core.properties (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
 		RETURNING id
 	`
-
-	// Exemplo simplificado extraindo preço e título do objeto
-	price := 0.0
-	if p.Pricing.SalePrice != nil {
-		price = p.Pricing.SalePrice.CurrentAmount
-	}
 
 	err = r.db.QueryRowContext(ctx, query,
 		p.ID,
 		tenantID,
-		p.Title,
-		price,
-		p.Status,
-		p.PropertyType,
 		metadataBytes,
 	).Scan(&p.ID)
 
@@ -74,10 +63,8 @@ func (r *propertyPostgresRepository) Create(ctx context.Context, p *property.Pro
 }
 
 func (r *propertyPostgresRepository) GetByID(ctx context.Context, id, tenantID string) (*property.Property, error) {
-	// Em RLS puro, não precisaríamos passar tenantID no filtro, mas passamos por segurança.
-	ctxTenantID, ok := ctx.Value("tenant_id").(string)
-	if !ok || ctxTenantID == "" {
-		// Fallback ou erro
+	ctxTenantID, _ := appCtx.GetTenantID(ctx)
+	if ctxTenantID == "" {
 		ctxTenantID = tenantID
 	}
 
@@ -102,14 +89,44 @@ func (r *propertyPostgresRepository) GetByID(ctx context.Context, id, tenantID s
 }
 
 func (r *propertyPostgresRepository) GetByIDs(ctx context.Context, ids []string, tenantID string) ([]*property.Property, error) {
-	// Implementação stub para piloto
-	return nil, fmt.Errorf("GetByIDs not implemented yet in Postgres pilot")
+	ctxTenantID, _ := appCtx.GetTenantID(ctx)
+	if ctxTenantID == "" {
+		ctxTenantID = tenantID
+	}
+	if ctxTenantID == "" {
+		return nil, fmt.Errorf("tenant_id required")
+	}
+
+	q, err := database.NewJSONBQuery(r.db, "core", "properties", true)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.GetByIDs(ctx, ctxTenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]*property.Property, 0, len(rows))
+	for _, row := range rows {
+		var p property.Property
+		if err := json.Unmarshal(row.Metadata, &p); err != nil {
+			return nil, err
+		}
+		if p.ID == "" {
+			p.ID = row.ID
+		}
+		if p.TenantID == "" {
+			p.TenantID = ctxTenantID
+		}
+		out = append(out, &p)
+	}
+	return out, nil
 }
 
 func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error) {
 	tenantID := filter.TenantID
 	if tenantID == "" {
-		tenantID, _ = ctx.Value("tenant_id").(string)
+		tenantID, _ = appCtx.GetTenantID(ctx)
 	}
 	if tenantID == "" {
 		return nil, 0, fmt.Errorf("tenant_id required")
@@ -129,17 +146,17 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 	argPos := 2
 
 	if filter.Query != "" {
-		where = append(where, "title ILIKE $"+fmt.Sprint(argPos))
+		where = append(where, "metadata->>'title' ILIKE $"+fmt.Sprint(argPos))
 		args = append(args, "%"+filter.Query+"%")
 		argPos++
 	}
 	if filter.Status != "" {
-		where = append(where, "status = $"+fmt.Sprint(argPos))
+		where = append(where, "metadata->>'status' = $"+fmt.Sprint(argPos))
 		args = append(args, string(filter.Status))
 		argPos++
 	}
 	if filter.PropertyType != "" {
-		where = append(where, "type = $"+fmt.Sprint(argPos))
+		where = append(where, "metadata->>'property_type' = $"+fmt.Sprint(argPos))
 		args = append(args, string(filter.PropertyType))
 		argPos++
 	}
@@ -148,13 +165,33 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 		args = append(args, string(filter.ListingType))
 		argPos++
 	}
+	if filter.AvailableFor != "" {
+		where = append(where, "metadata->'available_for' @> $"+fmt.Sprint(argPos)+"::jsonb")
+		args = append(args, fmt.Sprintf(`["%s"]`, string(filter.AvailableFor)))
+		argPos++
+	}
+	if filter.OwnerID != "" {
+		where = append(where, "metadata->'owners' @> $"+fmt.Sprint(argPos)+"::jsonb")
+		args = append(args, fmt.Sprintf(`[{"lead_id":"%s"}]`, filter.OwnerID))
+		argPos++
+	}
+	if filter.CapturingBrokerID != "" {
+		where = append(where, "metadata->'capturing_brokers' @> $"+fmt.Sprint(argPos)+"::jsonb")
+		args = append(args, fmt.Sprintf(`[{"broker_id":"%s"}]`, filter.CapturingBrokerID))
+		argPos++
+	}
+	if filter.InterestedLeadID != "" {
+		where = append(where, "metadata->'interested_leads' @> $"+fmt.Sprint(argPos)+"::jsonb")
+		args = append(args, fmt.Sprintf(`[{"lead_id":"%s"}]`, filter.InterestedLeadID))
+		argPos++
+	}
 	if filter.MinPrice != nil {
-		where = append(where, "price >= $"+fmt.Sprint(argPos))
+		where = append(where, "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0) >= $"+fmt.Sprint(argPos))
 		args = append(args, *filter.MinPrice)
 		argPos++
 	}
 	if filter.MaxPrice != nil {
-		where = append(where, "price <= $"+fmt.Sprint(argPos))
+		where = append(where, "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0) <= $"+fmt.Sprint(argPos))
 		args = append(args, *filter.MaxPrice)
 		argPos++
 	}
@@ -200,8 +237,8 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 }
 
 func (r *propertyPostgresRepository) Update(ctx context.Context, p *property.Property) error {
-	tenantID, _ := ctx.Value("tenant_id").(string)
-	if tenantID == "" {
+	tenantID, _ := appCtx.GetTenantID(ctx)
+	if tenantID == "" && p.TenantID != "" {
 		tenantID = p.TenantID
 	}
 	if tenantID == "" {
@@ -215,11 +252,11 @@ func (r *propertyPostgresRepository) Update(ctx context.Context, p *property.Pro
 
 	query := `
 		UPDATE core.properties
-		SET title = $1, status = $2, type = $3, metadata = $4
-		WHERE id = $5 AND tenant_id = $6 AND deleted_at IS NULL
+		SET metadata = $1, updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
 	`
 
-	res, err := r.db.ExecContext(ctx, query, p.Title, p.Status, p.PropertyType, metadataBytes, p.ID, tenantID)
+	res, err := r.db.ExecContext(ctx, query, metadataBytes, p.ID, tenantID)
 	if err != nil {
 		return fmt.Errorf("failed to update property in postgres: %w", err)
 	}
@@ -233,8 +270,8 @@ func (r *propertyPostgresRepository) Update(ctx context.Context, p *property.Pro
 }
 
 func (r *propertyPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
-	ctxTenantID, ok := ctx.Value("tenant_id").(string)
-	if !ok || ctxTenantID == "" {
+	ctxTenantID, _ := appCtx.GetTenantID(ctx)
+	if ctxTenantID == "" {
 		ctxTenantID = tenantID
 	}
 

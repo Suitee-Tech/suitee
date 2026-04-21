@@ -41,7 +41,33 @@ func (r *contractPostgresRepository) GetByID(ctx context.Context, tenantID, id s
 }
 
 func (r *contractPostgresRepository) GetByDealID(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM deal.contracts
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND deal_id = $2
+		ORDER BY created_at DESC
+	`, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Contract) error {
@@ -52,10 +78,43 @@ func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Con
 }
 
 func (r *contractPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM deal.contracts WHERE id = $1 AND tenant_id = $2", id, tenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }
 
 func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	args := []any{tenantID}
+	query := `
+		SELECT metadata
+		FROM deal.contracts
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`
+	if status != nil && *status != "" {
+		query += " AND (metadata->>'status') = $2"
+		args = append(args, string(*status))
+	}
+	query += " ORDER BY created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

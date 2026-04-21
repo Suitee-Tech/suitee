@@ -50,7 +50,6 @@ type Claims struct {
 
 // Config defines the configuration for the auth middleware
 type Config struct {
-	JWTSecret       string
 	SupabaseJWKSURL string // NOVO: URL do JWKS do Supabase
 }
 

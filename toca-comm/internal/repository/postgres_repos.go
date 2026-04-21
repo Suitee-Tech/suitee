@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -70,7 +71,7 @@ func (r *inAppNotificationPostgresRepository) Create(ctx context.Context, notif 
 
 func (r *inAppNotificationPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*notification.InAppNotification, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.inapp_notifications WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.inapp_notifications WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("inapp_notification not found: %w", err)
 	}
@@ -81,24 +82,95 @@ func (r *inAppNotificationPostgresRepository) GetByID(ctx context.Context, tenan
 
 func (r *inAppNotificationPostgresRepository) Update(ctx context.Context, notif *notification.InAppNotification) error {
 	metadata, _ := json.Marshal(notif)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.inapp_notifications SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, notif.ID, notif.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.inapp_notifications SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, notif.ID, notif.TenantID)
 	return err
 }
 
 func (r *inAppNotificationPostgresRepository) List(ctx context.Context, tenantID, accountID string, limit, offset int) ([]*notification.InAppNotification, int, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM comm.inapp_notifications
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2
+	`, tenantID, accountID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM comm.inapp_notifications
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2
+		ORDER BY created_at DESC
+		LIMIT $3 OFFSET $4
+	`, tenantID, accountID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*notification.InAppNotification, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var n notification.InAppNotification
+		if err := json.Unmarshal(metadata, &n); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (r *inAppNotificationPostgresRepository) GetUnreadCount(ctx context.Context, tenantID, accountID string) (int, error) {
-	return 0, fmt.Errorf("not implemented in postgres pilot")
+	var total int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM comm.inapp_notifications
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2 AND COALESCE(metadata->>'is_read','false') = 'false'
+	`, tenantID, accountID).Scan(&total)
+	return total, err
 }
 
 func (r *inAppNotificationPostgresRepository) MarkAllAsRead(ctx context.Context, tenantID, accountID string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.inapp_notifications
+		SET metadata = jsonb_set(
+			jsonb_set(metadata, '{is_read}', 'true'::jsonb, true),
+			'{read_at}',
+			to_jsonb(NOW()),
+			true
+		),
+		updated_at = NOW()
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2 AND COALESCE(metadata->>'is_read','false') = 'false'
+	`, tenantID, accountID)
+	return err
 }
 
 func (r *inAppNotificationPostgresRepository) MarkAsRead(ctx context.Context, id, tenantID, accountID string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.inapp_notifications
+		SET metadata = jsonb_set(
+			jsonb_set(metadata, '{is_read}', 'true'::jsonb, true),
+			'{read_at}',
+			to_jsonb(NOW()),
+			true
+		),
+		updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND (metadata->>'user_id') = $3
+	`, id, tenantID, accountID)
+	return err
 }
 
 type messagePostgresRepository struct {
@@ -110,67 +182,292 @@ func NewMessagePostgresRepository(db *database.PostgresDB) MessageRepository {
 }
 
 func (r *messagePostgresRepository) CreateChannel(ctx context.Context, c *message.Channel) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	c.CreatedAt = time.Now()
+	c.UpdatedAt = c.CreatedAt
+	metadata, _ := json.Marshal(c)
+	query := `INSERT INTO comm.channels (id, tenant_id, metadata) VALUES ($1, $2, $3)`
+	_, err := r.db.ExecContext(ctx, query, c.ID, c.TenantID, metadata)
+	return err
 }
 
 func (r *messagePostgresRepository) GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+	`, id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("channel not found: %w", err)
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
 }
 
 func (r *messagePostgresRepository) GetChannelByReference(ctx context.Context, tenantID, refID, refType string) (*message.Channel, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'entity_id') = $2 AND (metadata->>'entity_type') = $3
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, refID, refType).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("channel not found: %w", err)
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
 }
 
 func (r *messagePostgresRepository) ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->'participants') ? $2
+		ORDER BY updated_at DESC
+	`, tenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*message.Channel, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c message.Channel
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Context, participantID string) ([]*message.Channel, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE deleted_at IS NULL AND (metadata->'participants') ? $1
+		ORDER BY updated_at DESC
+	`, participantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*message.Channel, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c message.Channel
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *messagePostgresRepository) UpdateChannel(ctx context.Context, id, tenantID string, updates map[string]interface{}) (*message.Channel, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	c, err := r.GetChannel(ctx, id, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	b, err := json.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	for k, v := range updates {
+		m[k] = v
+	}
+	m["updated_at"] = time.Now().Format(time.RFC3339Nano)
+
+	metadata, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = r.db.ExecContext(ctx, `
+		UPDATE comm.channels
+		SET metadata = $1, updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, metadata, id, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.GetChannel(ctx, id, tenantID)
 }
 
 func (r *messagePostgresRepository) UpdateChannelMuted(ctx context.Context, channelID, accountID string, muted bool) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	if err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.channels WHERE id = $1 AND deleted_at IS NULL", channelID).Scan(&metadata); err != nil {
+		return err
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return err
+	}
+	set := map[string]bool{}
+	for _, id := range c.MutedBy {
+		set[id] = true
+	}
+	if muted {
+		set[accountID] = true
+	} else {
+		delete(set, accountID)
+	}
+	c.MutedBy = make([]string, 0, len(set))
+	for id := range set {
+		c.MutedBy = append(c.MutedBy, id)
+	}
+	c.UpdatedAt = time.Now()
+	metadata, _ = json.Marshal(&c)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", metadata, channelID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.channels
+		SET metadata = jsonb_set(metadata, '{participants}', to_jsonb($1::text[]), true),
+		    updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL
+	`, participants, channelID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateChannelPinned(ctx context.Context, channelID, accountID string, pinned bool) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	if err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.channels WHERE id = $1 AND deleted_at IS NULL", channelID).Scan(&metadata); err != nil {
+		return err
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return err
+	}
+	set := map[string]bool{}
+	for _, id := range c.PinnedBy {
+		set[id] = true
+	}
+	if pinned {
+		set[accountID] = true
+	} else {
+		delete(set, accountID)
+	}
+	c.PinnedBy = make([]string, 0, len(set))
+	for id := range set {
+		c.PinnedBy = append(c.PinnedBy, id)
+	}
+	c.UpdatedAt = time.Now()
+	metadata, _ = json.Marshal(&c)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", metadata, channelID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.channels
+		SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text), true),
+		    updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL
+	`, string(status), channelID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateMessageContent(ctx context.Context, id, tenantID, accountID, content string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.messages
+		SET metadata = jsonb_set(
+			jsonb_set(
+				jsonb_set(metadata, '{content}', to_jsonb($1::text), true),
+				'{is_edited}',
+				'true'::jsonb,
+				true
+			),
+			'{edited_at}',
+			to_jsonb(NOW()),
+			true
+		),
+		updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL AND (metadata->>'sender_id') = $4
+	`, content, id, tenantID, accountID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateMessagePinStatus(ctx context.Context, id, tenantID, accountID string, pinned bool) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.messages
+		SET metadata = jsonb_set(metadata, '{is_pinned}', to_jsonb($1::bool), true),
+		    updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, pinned, id, tenantID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateMessageReactions(ctx context.Context, id, tenantID, accountID string, reactions []message.Reaction) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	b, err := json.Marshal(reactions)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `
+		UPDATE comm.messages
+		SET metadata = jsonb_set(metadata, '{reactions}', $1::jsonb, true),
+		    updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, b, id, tenantID)
+	return err
 }
 
 func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `
+		UPDATE comm.channels
+		SET metadata = jsonb_set(metadata, '{last_message}', $1::jsonb, true),
+		    updated_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL
+	`, b, channelID)
+	return err
 }
 
 func (r *messagePostgresRepository) CreateTemplate(ctx context.Context, t *message.Template) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = time.Now()
+	}
+	metadata, _ := json.Marshal(t)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO comm.templates (id, tenant_id, metadata) VALUES ($1, $2, $3)`, t.ID, t.TenantID, metadata)
+	return err
 }
 
 func (r *messagePostgresRepository) DeleteTemplate(ctx context.Context, tenantID, id string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `UPDATE comm.templates SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenantID)
+	return err
 }
 
 func (r *messagePostgresRepository) Create(ctx context.Context, msg *message.Message) error {
@@ -178,27 +475,96 @@ func (r *messagePostgresRepository) Create(ctx context.Context, msg *message.Mes
 }
 
 func (r *messagePostgresRepository) GetTemplateByID(ctx context.Context, tenantID, id string) (*message.Template, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `SELECT metadata FROM comm.templates WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("template not found: %w", err)
+	}
+	var t message.Template
+	if err := json.Unmarshal(metadata, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 func (r *messagePostgresRepository) GetTemplateByName(ctx context.Context, tenantID, name string) (*message.Template, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.templates
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'name') = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, name).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("template not found: %w", err)
+	}
+	var t message.Template
+	if err := json.Unmarshal(metadata, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 func (r *messagePostgresRepository) ListTemplates(ctx context.Context, tenantID, category string) ([]*message.Template, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	args := []any{tenantID}
+	query := `
+		SELECT metadata
+		FROM comm.templates
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`
+	if strings.TrimSpace(category) != "" {
+		query += " AND (metadata->>'category') = $2"
+		args = append(args, category)
+	}
+	query += " ORDER BY created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*message.Template, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var t message.Template
+		if err := json.Unmarshal(metadata, &t); err != nil {
+			return nil, err
+		}
+		out = append(out, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *messagePostgresRepository) UpdateTemplate(ctx context.Context, t *message.Template) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	metadata, _ := json.Marshal(t)
+	_, err := r.db.ExecContext(ctx, `UPDATE comm.templates SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`, metadata, t.ID, t.TenantID)
+	return err
 }
 
 func (r *messagePostgresRepository) DeleteMessage(ctx context.Context, id, tenantID, accountID string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `UPDATE comm.messages SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenantID)
+	return err
 }
 
 func (r *messagePostgresRepository) MarkMessagesAsRead(ctx context.Context, channelID, tenantID, participantID string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.messages
+		SET metadata = jsonb_set(metadata, '{read_by}', COALESCE(metadata->'read_by','[]'::jsonb) || jsonb_build_array($1::text), true),
+		    updated_at = NOW()
+		WHERE tenant_id = $2
+		  AND deleted_at IS NULL
+		  AND (metadata->>'channel_id') = $3
+		  AND NOT (COALESCE(metadata->'read_by','[]'::jsonb) ? $1)
+	`, participantID, tenantID, channelID)
+	return err
 }
 
 func (r *messagePostgresRepository) SaveMessage(ctx context.Context, msg *message.Message) error {
@@ -209,25 +575,160 @@ func (r *messagePostgresRepository) SaveMessage(ctx context.Context, msg *messag
 }
 
 func (r *messagePostgresRepository) SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query string, tag string, limit, offset int) ([]*message.Message, int, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if len(channelIDs) > 0 {
+		where = append(where, fmt.Sprintf("(metadata->>'channel_id') = ANY($%d)", argN))
+		args = append(args, channelIDs)
+		argN++
+	}
+
+	if s := strings.TrimSpace(query); s != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'content') ILIKE $%d", argN))
+		args = append(args, "%"+s+"%")
+		argN++
+	}
+
+	if t := strings.TrimSpace(tag); t != "" {
+		where = append(where, fmt.Sprintf("(metadata->'hashtags') ? $%d", argN))
+		args = append(args, t)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM comm.messages "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	qSQL := fmt.Sprintf("SELECT metadata FROM comm.messages %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, qSQL, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*message.Message, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var m message.Message
+		if err := json.Unmarshal(metadata, &m); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *messagePostgresRepository) GetMessage(ctx context.Context, id, tenantID, accountID string) (*message.Message, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.messages
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+	`, id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("message not found: %w", err)
+	}
+	var m message.Message
+	if err := json.Unmarshal(metadata, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 func (r *messagePostgresRepository) Update(ctx context.Context, msg *message.Message) error {
 	metadata, _ := json.Marshal(msg)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.messages SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, msg.ID, msg.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.messages SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, msg.ID, msg.TenantID)
 	return err
 }
 
 func (r *messagePostgresRepository) GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM comm.messages
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'channel_id') = $2
+	`, tenantID, channelID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM comm.messages
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'channel_id') = $2
+		ORDER BY created_at DESC
+		LIMIT $3 OFFSET $4
+	`, tenantID, channelID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*message.Message, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var m message.Message
+		if err := json.Unmarshal(metadata, &m); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *messagePostgresRepository) GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var totalMessages int64
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&totalMessages)
+
+	var totalChannels int64
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.channels WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&totalChannels)
+
+	var activeUsers int64
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT (metadata->>'sender_id')) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&activeUsers)
+
+	var flagged int64
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL AND COALESCE(metadata->>'is_flagged','false') = 'true'`, tenantID).Scan(&flagged)
+
+	return &message.Metrics{
+		TotalMessages:      totalMessages,
+		TotalChannels:      totalChannels,
+		ActiveUsers:        activeUsers,
+		FlaggedMessages:    flagged,
+		AvgResponseTimeMin: 0,
+	}, nil
 }
 
 func (r *messagePostgresRepository) GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error) {

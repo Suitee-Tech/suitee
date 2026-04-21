@@ -50,7 +50,6 @@ type CORSConfig struct {
 }
 
 type JWTConfig struct {
-	Secret                 string
 	SupabaseJWKSURL        string // NOVO: URL do JWKS do Supabase
 	Issuer                 string
 	Audience               string
@@ -68,9 +67,6 @@ type RateLimitConfig struct {
 func LoadBaseConfig() BaseConfig {
 	appEnv := GetEnv("APP_ENV", "development")
 	appMode := GetEnv("APP_MODE", "debug")
-
-	jwtSecret, _ := os.LookupEnv("JWT_SECRET")
-	jwtSecret = strings.TrimSpace(jwtSecret)
 
 	// Supabase URL e Configurações
 	supabaseJWKSURL := GetEnv("SUPABASE_JWKS_URL", "")
@@ -137,7 +133,6 @@ func LoadBaseConfig() BaseConfig {
 			AllowCredentials: corsAllowCredentials,
 		},
 		JWT: JWTConfig{
-			Secret:                 jwtSecret,
 			SupabaseJWKSURL:        supabaseJWKSURL,
 			Issuer:                 GetEnv("JWT_ISSUER", "toca-api"),
 			Audience:               GetEnv("JWT_AUDIENCE", "toca-audience"),

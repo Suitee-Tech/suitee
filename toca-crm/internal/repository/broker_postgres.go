@@ -81,9 +81,97 @@ func (r *brokerPostgresRepository) List(ctx context.Context, tenantID string) ([
 }
 
 func (r *brokerPostgresRepository) GetPerformance(ctx context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var totalLeads int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedBrokerID') = $2
+	`, tenantID, brokerID).Scan(&totalLeads); err != nil {
+		return nil, err
+	}
+
+	var activeLeads int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedBrokerID') = $2
+		  AND COALESCE(metadata->>'Status','') NOT IN ('CONVERTED','LOST')
+	`, tenantID, brokerID).Scan(&activeLeads); err != nil {
+		return nil, err
+	}
+
+	var convertedLeads int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedBrokerID') = $2
+		  AND (metadata->>'Status') = 'CONVERTED'
+	`, tenantID, brokerID).Scan(&convertedLeads); err != nil {
+		return nil, err
+	}
+
+	conversion := 0.0
+	if totalLeads > 0 {
+		conversion = float64(convertedLeads) / float64(totalLeads)
+	}
+
+	var sales float64
+	_ = r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM((metadata->>'value')::numeric), 0)
+		FROM deal.deals
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'broker_id') = $2
+		  AND (metadata->>'status') = 'CONVERTED'
+	`, tenantID, brokerID).Scan(&sales)
+
+	return &broker.BrokerPerformance{
+		SalesVolume:    sales,
+		ActiveLeads:    int(activeLeads),
+		ConversionRate: conversion,
+	}, nil
 }
 
 func (r *brokerPostgresRepository) GetByIDs(ctx context.Context, tenantID string, ids []string) (map[string]*broker.Broker, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	if len(ids) == 0 {
+		return map[string]*broker.Broker{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text, metadata
+		FROM crm.brokers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND id::text = ANY($2)
+	`, tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string]*broker.Broker{}
+	for rows.Next() {
+		var id string
+		var metadata []byte
+		if err := rows.Scan(&id, &metadata); err != nil {
+			return nil, err
+		}
+		var b broker.Broker
+		if err := json.Unmarshal(metadata, &b); err != nil {
+			return nil, err
+		}
+		if b.ID == "" {
+			b.ID = id
+		}
+		out[id] = &b
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
