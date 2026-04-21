@@ -107,12 +107,11 @@ api.interceptors.request.use(
  return config;
  },
  (error) => {
-    if (error.response) {
-      const status = error.response.status;
-      if (status >= 400 && status !== 401 && status !== 404) {
-        console.error('API Error:', status, error.response.config.url);
-      }
+    const status = error?.response?.status;
+    if (typeof status === "number" && status >= 400 && status !== 401) {
+      console.error("API Error:", status, error?.response?.config?.url);
     }
+    return Promise.reject(error);
     return Promise.reject(error);
   }
 );
@@ -122,6 +121,10 @@ api.interceptors.response.use(
  async (error) => {
  const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
  if (!originalRequest) return Promise.reject(error);
+ const status = error?.response?.status;
+ if (typeof status === "number" && status >= 400 && status !== 401) {
+   console.error("API Error:", status, error?.response?.config?.url);
+ }
 
  const isPortalRoute =
    typeof window !== 'undefined' && window.location.pathname.startsWith('/portal');

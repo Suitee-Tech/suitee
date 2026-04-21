@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { portalService, type PortalUser } from '../services/portal.service';
 import { setPortalAccessToken } from '../services/portal-api';
+import { notifyApiError } from '../services/errorToast';
 
 export type { PortalUser };
 
@@ -52,7 +53,8 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         // want to fall through to the login screen — NOT trigger the
         // interceptor's location.href redirect.
         await fetchUserData({ silent: true });
-      } catch {
+      } catch (e) {
+        notifyApiError(e, { context: 'Carregar usuário do portal', silent: true });
         setPortalAccessToken(null);
         setUser(null);
         setIsAuthenticated(false);
