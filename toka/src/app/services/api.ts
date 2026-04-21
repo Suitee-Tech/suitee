@@ -67,14 +67,19 @@ export const getAccessToken = (): string | null => {
 const api = axios.create({
  baseURL: API_URL,
  withCredentials: true,
+ timeout: 20000,
 });
 
 // Request interceptor to add auth token from Supabase
 api.interceptors.request.use(
  async (config) => {
- const { data: { session } } = await supabase.auth.getSession();
- if (session?.access_token) {
-   config.headers.Authorization = `Bearer ${session.access_token}`;
+ const url = String(config.url ?? '')
+ const skipAuthHeader = /\/auth\/(login|register|otp|reset-password|invitations)\b/i.test(url)
+ if (!skipAuthHeader) {
+   const { data: { session } } = await supabase.auth.getSession();
+   if (session?.access_token) {
+     config.headers.Authorization = `Bearer ${session.access_token}`;
+   }
  }
  if (import.meta.env.DEV && import.meta.env.VITE_API_DEBUG === 'true') {
    config.headers['X-Debug'] = 'true';

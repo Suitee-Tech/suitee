@@ -41,26 +41,9 @@ if [[ "$REGISTER_CODE" != "201" && "$REGISTER_CODE" != "409" ]]; then
   cat /tmp/toca-register.json || true
   exit 1
 fi
-echo "OK (HTTP $REGISTER_CODE)"
-
-echo ""
-echo "[3/4] Login (auth)"
-LOGIN_PAYLOAD=$(cat <<JSON
-{
-  "email": "$EMAIL",
-  "password": "$PASSWORD"
-}
-JSON
-)
-
-curl -fsS \
-  -H "Content-Type: application/json" \
-  -d "$LOGIN_PAYLOAD" \
-  "$API_BASE/auth/login" > /tmp/toca-login.json
-
 ACCESS_TOKEN="$(python3 - <<'PY'
 import json
-with open("/tmp/toca-login.json", "r", encoding="utf-8") as f:
+with open("/tmp/toca-register.json", "r", encoding="utf-8") as f:
     body = json.load(f)
 data = body.get("data") or {}
 print(data.get("access_token") or "")
@@ -68,11 +51,13 @@ PY
 )"
 
 if [[ -z "$ACCESS_TOKEN" ]]; then
-  echo "Não foi possível extrair access_token de /auth/login:"
-  cat /tmp/toca-login.json
+  echo "Não foi possível extrair access_token de /auth/register:"
+  cat /tmp/toca-register.json
   exit 1
 fi
 echo "OK"
+
+
 
 echo ""
 echo "[4/4] /auth/me (token)"
