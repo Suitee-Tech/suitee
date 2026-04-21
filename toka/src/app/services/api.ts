@@ -73,6 +73,9 @@ api.interceptors.request.use(
  if (accessToken) {
  config.headers.Authorization = `Bearer ${accessToken}`;
  }
+ if (import.meta.env.DEV && import.meta.env.VITE_API_DEBUG === 'true') {
+   config.headers['X-Debug'] = 'true';
+ }
  return config;
  },
  (error) => {

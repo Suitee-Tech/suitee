@@ -32,6 +32,7 @@ JSON
 # Alguns ambientes podem já ter o usuário; não falhar por conflito.
 REGISTER_CODE="$(curl -sS -o /tmp/toca-register.json -w "%{http_code}" \
   -H "Content-Type: application/json" \
+  -H "X-Debug: true" \
   -d "$REGISTER_PAYLOAD" \
   "$API_BASE/auth/register" || true)"
 
@@ -82,4 +83,3 @@ echo "OK"
 
 echo ""
 echo "Smoke test finalizado com sucesso."
-
