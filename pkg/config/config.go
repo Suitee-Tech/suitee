@@ -33,6 +33,7 @@ type EmailConfig struct {
 
 type DatabaseConfig struct {
 	URI         string
+	ServiceURI  string
 	Name        string
 	MaxPoolSize uint64
 	MinPoolSize uint64
@@ -88,6 +89,12 @@ func LoadBaseConfig() BaseConfig {
 		dbURI = GetEnv("SUPABASE_DB_URL", "postgresql://postgres:postgres@localhost:5432/toca?sslmode=disable")
 	}
 
+	serviceURI, _ := os.LookupEnv("DATABASE_URI_SERVICE")
+	serviceURI = strings.TrimSpace(serviceURI)
+	if serviceURI == "" {
+		serviceURI = dbURI
+	}
+
 	corsAllowedOrigins := splitAndTrim(GetEnv("CORS_ALLOWED_ORIGINS", "*"))
 	corsAllowedMethods := splitAndTrim(GetEnv("CORS_ALLOWED_METHODS", "GET,POST,PUT,PATCH,DELETE,OPTIONS"))
 	corsAllowedHeaders := splitAndTrim(GetEnv("CORS_ALLOWED_HEADERS", "Authorization,Content-Type,Accept,Origin,X-Tenant-Id"))
@@ -118,6 +125,7 @@ func LoadBaseConfig() BaseConfig {
 		InternalAPIKey: internalAPIKey,
 		Database: DatabaseConfig{
 			URI:         dbURI,
+			ServiceURI:  serviceURI,
 			Name:        GetEnv("DATABASE_NAME", "toca"),
 			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 100)),
 			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 10)),

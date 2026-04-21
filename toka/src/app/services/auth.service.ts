@@ -1,4 +1,5 @@
 import api, { setAccessToken } from './api';
+import { supabase } from '../../lib/supabase';
 
 export interface Company {
  id: string;
@@ -119,8 +120,12 @@ const tryPost = async <T>(paths: string[], body: unknown): Promise<T> => {
 };
 
 export const login = async (email: string, password: string): Promise<LoginResponse> => {
- const response = await api.post<any>('/auth/login', { email, password });
- return extractData<LoginResponse>(response);
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return {
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+  };
 };
 
 export interface RegisterRequest {
@@ -138,26 +143,30 @@ export interface RegisterRequest {
 }
 
 export const register = async (data: RegisterRequest): Promise<RegisterResponse> => {
- const response = await api.post<any>('/auth/register', data);
- return extractData<RegisterResponse>(response);
+  const { data: res, error } = await supabase.auth.signUp({ email: data.email, password: data.password });
+  if (error) throw error;
+  // Make sure we create the account on backend as well if needed, or let Supabase trigger handle it.
+  // We'll keep the backend call for now since it handles custom registration logic.
+  const response = await api.post<any>('/auth/register', data);
+  return extractData<RegisterResponse>(response);
 };
 
 export const logout = async (): Promise<void> => {
- try {
- await api.post('/auth/logout');
- } catch {
- // Best-effort: server may be unreachable
- }
- setAccessToken(null);
- localStorage.removeItem('current_company_id');
+  await supabase.auth.signOut();
+  setAccessToken(null);
+  localStorage.removeItem('current_company_id');
 };
 
 export const forgotPassword = async (email: string): Promise<void> => {
-  await api.post('/auth/forgot-password', { email });
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + '/reset-password',
+  });
+  if (error) throw error;
 };
 
 export const resetPassword = async (token: string, password: string): Promise<void> => {
-  await api.post('/auth/reset-password', { token, new_password: password });
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
 };
 
 export const verifyResetToken = async (token: string): Promise<boolean> => {
@@ -279,13 +288,25 @@ export const getCompany = async (id: string): Promise<Company> => {
 };
 
 export const switchContext = async (companyId: string): Promise<LoginResponse> => {
- return tryPost<LoginResponse>(['/auth/switch-context', '/auth/switch-company'], { company_id: companyId });
+  await tryPost<any>(['/auth/switch-context', '/auth/switch-company'], { company_id: companyId });
+  const { data, error } = await supabase.auth.refreshSession();
+  if (error) throw error;
+  if (!data.session) throw new Error("No session");
+  return {
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+  };
 };
 
 // Refresh token is sent automatically via HTTP-only cookie — no body needed.
 export const refreshTokenRequest = async (): Promise<LoginResponse> => {
-  const response = await api.post<any>('/auth/refresh', {});
-  return extractData<LoginResponse>(response);
+  const { data, error } = await supabase.auth.refreshSession();
+  if (error) throw error;
+  if (!data.session) throw new Error("No session");
+  return {
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+  };
 };
 
 export const requestOtp = async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
