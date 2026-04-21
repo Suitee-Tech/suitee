@@ -55,14 +55,28 @@ export const unwrapApiData = <T>(input: any): T => {
 // Access tokens are managed by Supabase now.
 
 
+let cachedAccessToken: string | null = null
+
 export const setAccessToken = (token: string | null) => {
- // no-op since Supabase manages tokens
+ cachedAccessToken = token
 };
 
 export const getAccessToken = (): string | null => {
-  // Synchronous read for compatibility, but might be empty.
-  return null; 
+ return cachedAccessToken
 };
+
+const safeGetSession = async (timeoutMs = 1500) => {
+  try {
+    const res = await Promise.race([
+      supabase.auth.getSession(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ])
+    if (!res) return null
+    return res.data.session
+  } catch {
+    return null
+  }
+}
 
 const api = axios.create({
  baseURL: API_URL,
@@ -76,9 +90,15 @@ api.interceptors.request.use(
  const url = String(config.url ?? '')
  const skipAuthHeader = /\/auth\/(login|register|otp|reset-password|invitations)\b/i.test(url)
  if (!skipAuthHeader) {
-   const { data: { session } } = await supabase.auth.getSession();
-   if (session?.access_token) {
-     config.headers.Authorization = `Bearer ${session.access_token}`;
+   const token = cachedAccessToken
+   if (token) {
+     config.headers.Authorization = `Bearer ${token}`
+   } else {
+     const session = await safeGetSession()
+     if (session?.access_token) {
+       cachedAccessToken = session.access_token
+       config.headers.Authorization = `Bearer ${session.access_token}`
+     }
    }
  }
  if (import.meta.env.DEV && import.meta.env.VITE_API_DEBUG === 'true') {
@@ -118,6 +138,7 @@ api.interceptors.response.use(
        throw refreshError || new Error("No session");
      }
 
+     cachedAccessToken = data.session.access_token
      originalRequest.headers = originalRequest.headers ?? {};
      originalRequest.headers.Authorization = `Bearer ${data.session.access_token}`;
      return api(originalRequest);
