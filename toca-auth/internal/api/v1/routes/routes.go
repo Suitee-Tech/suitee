@@ -171,8 +171,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 				auth.GET("/companies", authHandler.ListCompanies)
 				auth.POST("/switch-context", authHandler.SwitchContext)
 				auth.POST("/accept-invite", authHandler.AcceptInvitation)
-				// auth.POST("/logout", authHandler.Logout) // Migrated to Supabase Auth SDK
-				// auth.POST("/logout-all", authHandler.LogoutAll) // Migrated to Supabase Auth SDK
+				auth.POST("/logout", authHandler.Logout)
+				auth.POST("/logout-all", authHandler.LogoutAll)
 			}
 		}
 

@@ -25,9 +25,11 @@ type Client interface {
 	SignInWithPassword(ctx context.Context, email, password string) (*Session, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*Session, error)
 	Logout(ctx context.Context, accessToken string) error
+	LogoutAll(ctx context.Context, accessToken string) error
 	SendOTP(ctx context.Context, email, phone, channel string) error
 	VerifyOTP(ctx context.Context, typ, email, phone, token string) (*Session, error)
 	UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error
+	DeleteUser(ctx context.Context, userID string) error
 }
 
 type Session struct {
@@ -137,6 +139,29 @@ func (c *AuthClient) Logout(ctx context.Context, accessToken string) error {
 	return fmt.Errorf("supabase logout failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
 }
 
+func (c *AuthClient) LogoutAll(ctx context.Context, accessToken string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/auth/v1/logout?scope=global", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", c.anonKey)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return nil
+	}
+
+	body, _ := io.ReadAll(res.Body)
+	return fmt.Errorf("supabase logout-all failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+}
+
 func (c *AuthClient) SendOTP(ctx context.Context, email, phone, channel string) error {
 	payload := map[string]interface{}{
 		"create_user": true,
@@ -188,6 +213,29 @@ func (c *AuthClient) ConfirmEmail(ctx context.Context, userID string) error {
 		"email_confirm": true,
 	}
 	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
+}
+
+func (c *AuthClient) DeleteUser(ctx context.Context, userID string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/auth/v1/admin/users/"+userID, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", c.serviceRoleKey)
+	req.Header.Set("Authorization", "Bearer "+c.serviceRoleKey)
+
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return nil
+	}
+
+	body, _ := io.ReadAll(res.Body)
+	return fmt.Errorf("supabase delete user failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
 }
 
 type authResponse struct {

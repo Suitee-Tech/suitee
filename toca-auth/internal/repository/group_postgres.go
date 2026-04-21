@@ -23,7 +23,7 @@ func (r *groupPostgresRepository) Create(ctx context.Context, g *group.Group) er
 	}
 	g.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(g)
-	_, err := r.db.ExecContext(ctx, `INSERT INTO toca_auth.groups (id, company_id, metadata, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`, g.ID, g.CompanyID, metadata, g.CreatedAt, g.UpdatedAt)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO toca_auth.groups (id, company_id, metadata, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`, g.ID, g.CompanyID, string(metadata), g.CreatedAt, g.UpdatedAt)
 	return err
 }
 
@@ -66,7 +66,7 @@ func (r *groupPostgresRepository) ListByCompanyID(ctx context.Context, companyID
 func (r *groupPostgresRepository) Update(ctx context.Context, g *group.Group) error {
 	g.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(g)
-	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3", metadata, g.UpdatedAt, g.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3", string(metadata), g.UpdatedAt, g.ID)
 	return err
 }
 

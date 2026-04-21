@@ -21,7 +21,7 @@ func (r *passwordResetPostgresRepository) Create(ctx context.Context, reset *aut
 	reset.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(reset)
 	query := `INSERT INTO toca_auth.password_resets (id, token, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, reset.ID, reset.Token, metadata)
+	_, err := r.db.ExecContext(ctx, query, reset.ID, reset.Token, string(metadata))
 	return err
 }
 
