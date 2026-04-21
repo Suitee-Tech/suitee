@@ -6,7 +6,7 @@ MAIN_FILE=cmd/server/main.go
 BIN_DIR=bin
 
 # Database configuration
-DB_CONTAINER=toca-auth-mongo
+DB_CONTAINER=toca-auth-postgres
 
 all: build
 
@@ -16,8 +16,8 @@ help:
 	@echo "  make build     - Build the application binary"
 	@echo "  make test      - Run tests"
 	@echo "  make clean     - Remove build artifacts"
-	@echo "  make db-up     - Start local MongoDB container"
-	@echo "  make db-down   - Stop local MongoDB container"
+	@echo "  make db-up     - Start local Postgres container"
+	@echo "  make db-down   - Stop local Postgres container"
 	@echo "  make deps      - Download Go dependencies"
 	@echo "  make init-env  - Initialize .env file from example"
 	@echo "  make swagger   - Generate Swagger documentation"
@@ -43,11 +43,11 @@ clean:
 	rm -rf $(BIN_DIR)
 
 db-up:
-	@echo "Starting MongoDB..."
+	@echo "Starting Postgres..."
 	docker-compose up -d
 
 db-down:
-	@echo "Stopping MongoDB..."
+	@echo "Stopping Postgres..."
 	docker-compose down
 
 deps:
