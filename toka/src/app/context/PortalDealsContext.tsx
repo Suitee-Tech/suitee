@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { portalService } from "../services/portal.service";
 import type { DealDTO } from "../services/deal.service";
+import { notifyApiError } from "../services/errorToast";
 import { usePortalAuth } from "./PortalAuthContext";
 
 interface PortalDealsContextType {
@@ -107,7 +108,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    refreshDeals().catch(() => {});
+    refreshDeals().catch((e) => notifyApiError(e, { context: 'Carregar negócios do portal' }));
   }, [isAuthenticated, refreshDeals]);
 
   useEffect(() => {

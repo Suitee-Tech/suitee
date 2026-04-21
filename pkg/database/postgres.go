@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib" // Load pgx driver for sql/database
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 
 	"github.com/oginoino/toca/pkg/config"
@@ -55,42 +55,30 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	poolConfig.MaxConnLifetime = time.Hour
 	poolConfig.MaxConnIdleTime = 30 * time.Minute
 
-	poolConfig.BeforeAcquire = func(ctx context.Context, conn *pgx.Conn) bool {
-		tenantID, _ := appCtx.GetTenantID(ctx)
-		if tenantID != "" {
-			claims := map[string]interface{}{
-				"app_metadata": map[string]interface{}{
-					"tenant_id": tenantID,
-				},
-			}
-			claimsJSON, err := json.Marshal(claims)
-			if err == nil {
-				// Use set_config(..., false) for session-level so it works outside transactions
-				_, err = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', $1, false)", string(claimsJSON))
-				if err != nil {
-					logger.Error("Failed to set request.jwt.claims", map[string]interface{}{"error": err.Error()})
-					return false
-				}
-			}
-		} else {
-			// Clear it just in case this connection is being reused
-			_, _ = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', '', false)")
-		}
-		return true
-	}
+	// Set request.jwt.claims per checkout so Supabase RLS policies that read
+	// auth.jwt() see the correct tenant. This runs for every connection pulled
+	// from the pool, including connections later used by sqlx (see
+	// stdlib.OpenDBFromPool below), so repository queries are also gated.
+	poolConfig.BeforeAcquire = applyJWTClaimsHook
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to postgres via pgxpool: %w", err)
 	}
 
-	// Test pool connection
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("failed to ping postgres via pgxpool: %w", err)
 	}
 
-	// Create ServicePool (bypass RLS)
+	// ServicePool: intended for internal cross-tenant operations (outbox
+	// dispatcher, DLQ replay, invitation lookups) that must bypass RLS. Point
+	// DATABASE_URI_SERVICE at a Supabase direct connection using the
+	// service_role user (or any role with BYPASSRLS) to enable real bypass. If
+	// it equals DATABASE_URI, this pool is effectively a reference to the
+	// tenant-scoped pool — safe but not actually bypassing RLS.
+	// TODO(supabase): wire callers (outbox, DLQ) through ServicePool instead
+	// of the default pool once DATABASE_URI_SERVICE is provisioned.
 	var servicePool *pgxpool.Pool
 	if cfg.ServiceURI != "" && cfg.ServiceURI != cfg.URI {
 		servicePoolConfig, err := pgxpool.ParseConfig(cfg.ServiceURI)
@@ -122,17 +110,17 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		servicePool = pool
 	}
 
-	// For sqlx (standard database/sql wrapper, good for compatibility and named queries)
-	sqlxDB, err := sqlx.ConnectContext(ctx, "pgx", poolConfig.ConnConfig.ConnString())
-	if err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("failed to connect to postgres via sqlx: %w", err)
-	}
-
-	sqlxDB.SetMaxOpenConns(int(poolConfig.MaxConns))
-	sqlxDB.SetMaxIdleConns(int(poolConfig.MinConns))
-	sqlxDB.SetConnMaxLifetime(poolConfig.MaxConnLifetime)
-	sqlxDB.SetConnMaxIdleTime(poolConfig.MaxConnIdleTime)
+	// Wrap the existing pgxpool as a database/sql DB so sqlx-driven queries
+	// acquire connections from the same pool that runs BeforeAcquire. Before,
+	// sqlx was built from a separate driver connection string and kept an
+	// independent pool with no claims hook — repository queries ran without
+	// request.jwt.claims and RLS silently filtered every row.
+	stdDB := stdlib.OpenDBFromPool(pool)
+	stdDB.SetMaxOpenConns(int(poolConfig.MaxConns))
+	stdDB.SetMaxIdleConns(int(poolConfig.MinConns))
+	stdDB.SetConnMaxLifetime(poolConfig.MaxConnLifetime)
+	stdDB.SetConnMaxIdleTime(poolConfig.MaxConnIdleTime)
+	sqlxDB := sqlx.NewDb(stdDB, "pgx")
 
 	logger.Info("Successfully connected to Postgres Database", map[string]interface{}{
 		"max_conns": poolConfig.MaxConns,
@@ -144,6 +132,33 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		pool:        pool,
 		ServicePool: servicePool,
 	}, nil
+}
+
+// applyJWTClaimsHook is used as pgxpool's BeforeAcquire callback. It seeds
+// request.jwt.claims on every connection checkout so Supabase RLS policies
+// that read auth.jwt() receive the current tenant. Clears the setting when
+// the context carries no tenant so a leftover value from a previous checkout
+// cannot leak across requests.
+func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
+	tenantID, _ := appCtx.GetTenantID(ctx)
+	if tenantID != "" {
+		claims := map[string]interface{}{
+			"app_metadata": map[string]interface{}{
+				"tenant_id": tenantID,
+			},
+		}
+		claimsJSON, err := json.Marshal(claims)
+		if err == nil {
+			_, err = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', $1, false)", string(claimsJSON))
+			if err != nil {
+				logger.Error("Failed to set request.jwt.claims", map[string]interface{}{"error": err.Error()})
+				return false
+			}
+		}
+	} else {
+		_, _ = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', '', false)")
+	}
+	return true
 }
 
 // Close closes both sqlx and pgxpool connections

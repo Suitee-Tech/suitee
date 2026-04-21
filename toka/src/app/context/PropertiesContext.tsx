@@ -7,6 +7,7 @@ import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { propertyService, type CreatePropertyDTO, type PropertyDTO, type UpdatePropertyDTO } from "../services/property.service";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
 import { fetchPropertiesList, propertiesListQueryKey } from "../queries/properties";
 import { useLeadsContext } from "./LeadsContext";
@@ -42,7 +43,7 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
     if (can("properties:read")) {
-      fetchProperties().catch(() => {});
+      fetchProperties().catch((e) => notifyApiError(e, { context: 'Carregar imóveis' }));
     }
   }, [can, fetchProperties, isAuthenticated, permissionsLoading, user?.current_company_id]);
 
@@ -248,8 +249,9 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
         };
 
         await propertyService.update(id, dto);
-      } catch {
-        fetchProperties().catch(() => {});
+      } catch (err) {
+        notifyApiError(err, { context: 'Atualizar imóvel' });
+        fetchProperties().catch((e) => notifyApiError(e, { context: 'Recarregar imóveis', silent: true }));
       }
     },
     [fetchProperties, properties],

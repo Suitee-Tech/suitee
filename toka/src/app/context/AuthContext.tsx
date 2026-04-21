@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext } from '../services/auth.service';
 import { setAccessToken } from '../services/api';
+import { notifyApiError } from '../services/errorToast';
 import { supabase } from '../../lib/supabase';
 
 interface AuthContextType {
@@ -160,8 +161,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
        try {
          await fetchUserData();
-       } catch {
-         // handle error
+       } catch (err) {
+         notifyApiError(err, { context: 'Carregar usuário', silent: true });
        }
      }
    } else {

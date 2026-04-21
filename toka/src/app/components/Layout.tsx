@@ -33,7 +33,6 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
-import { Toaster } from "sonner";
 import suiteeLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -493,7 +492,6 @@ export function Layout() {
         </div>
       </div>
       
-      <Toaster position="bottom-right" richColors closeButton />
     </div>
   );
 }
