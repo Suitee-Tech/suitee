@@ -1,4 +1,5 @@
 import { RouterProvider } from "react-router";
+import { Toaster } from "sonner";
 import { router } from "./routes";
 import { CRMProvider } from "./context/CRMContext";
 import { LeadsProvider } from "./context/LeadsContext";
@@ -33,6 +34,7 @@ export default function App() {
  </ReactQueryProvider>
  </PermissionsProvider>
  </AuthProvider>
+ <Toaster position="bottom-right" richColors closeButton />
  </ErrorBoundary>
  );
 }

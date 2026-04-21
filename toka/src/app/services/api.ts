@@ -108,8 +108,9 @@ api.interceptors.request.use(
  },
  (error) => {
     if (error.response) {
-      if (error.response.status !== 403 && error.response.status !== 404) {
-        console.error('API Error:', error.response.status, error.response.config.url);
+      const status = error.response.status;
+      if (status >= 400 && status !== 401 && status !== 404) {
+        console.error('API Error:', status, error.response.config.url);
       }
     }
     return Promise.reject(error);
