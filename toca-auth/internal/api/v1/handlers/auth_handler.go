@@ -215,7 +215,11 @@ func (h *AuthHandler) Register(c *gin.Context) {
 			return
 		}
 		logger.FromContext(c.Request.Context()).Error("register failed", "error", err)
-		response.InternalServerError(c, "Ocorreu um erro interno.")
+		msg := "Ocorreu um erro interno."
+		if h.config.AppEnv == "development" && c.GetHeader("X-Debug") == "true" {
+			msg = err.Error()
+		}
+		response.InternalServerError(c, msg)
 		return
 	}
 

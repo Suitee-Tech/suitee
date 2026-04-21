@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/api/v1/routes"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
+	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
@@ -63,6 +64,10 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Info("Connected to Postgres database", "db", cfg.Database.Name)
+	if err := repository.BootstrapAuthSchema(context.Background(), pgDB); err != nil {
+		log.Error("Failed to bootstrap auth schema", "error", err)
+		os.Exit(1)
+	}
 
 	// Setup router
 	storageService, err := storage.NewFromEnv()
