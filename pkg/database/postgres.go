@@ -35,6 +35,10 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		return nil, fmt.Errorf("failed to parse postgres uri: %w", err)
 	}
 
+	poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	poolConfig.ConnConfig.StatementCacheCapacity = 0
+	poolConfig.ConnConfig.DescriptionCacheCapacity = 0
+
 	// Apply connection pool settings
 	if cfg.MaxPoolSize > 0 {
 		poolConfig.MaxConns = int32(cfg.MaxPoolSize)
@@ -94,6 +98,11 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 			pool.Close()
 			return nil, fmt.Errorf("failed to parse postgres service uri: %w", err)
 		}
+
+		servicePoolConfig.ConnConfig.DefaultQueryExecMode = poolConfig.ConnConfig.DefaultQueryExecMode
+		servicePoolConfig.ConnConfig.StatementCacheCapacity = poolConfig.ConnConfig.StatementCacheCapacity
+		servicePoolConfig.ConnConfig.DescriptionCacheCapacity = poolConfig.ConnConfig.DescriptionCacheCapacity
+
 		servicePoolConfig.MaxConns = poolConfig.MaxConns
 		servicePoolConfig.MinConns = poolConfig.MinConns
 		servicePoolConfig.MaxConnLifetime = poolConfig.MaxConnLifetime
@@ -114,7 +123,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	}
 
 	// For sqlx (standard database/sql wrapper, good for compatibility and named queries)
-	sqlxDB, err := sqlx.ConnectContext(ctx, "pgx", cfg.URI)
+	sqlxDB, err := sqlx.ConnectContext(ctx, "pgx", poolConfig.ConnConfig.ConnString())
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("failed to connect to postgres via sqlx: %w", err)

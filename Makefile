@@ -50,7 +50,7 @@ test-e2e:
 # Run E2E tests with isolated test databases
 test-e2e-isolated:
 	@echo "Starting test environment..."
-	docker compose -f docker-compose.yml -f docker-compose.test.yml --env-file .env up -d
+	docker compose -f docker-compose.yml -f docker-compose.test.yml --profile local-db --env-file .env up -d
 	@echo "Waiting for services..."
 	@sleep 15
 	@echo "Cleaning test data..."
@@ -58,7 +58,7 @@ test-e2e-isolated:
 	@echo "Running E2E tests..."
 	@cd toka && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
 	@echo "Stopping test environment..."
-	docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
+	docker compose -f docker-compose.yml -f docker-compose.test.yml --profile local-db down -v
 
 # Frontend dev server (local)
 .PHONY: frontend
