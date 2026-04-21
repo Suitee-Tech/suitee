@@ -66,6 +66,16 @@ CREATE TABLE IF NOT EXISTS crm.brokers (
 
 CREATE INDEX IF NOT EXISTS idx_crm_brokers_tenant_id ON crm.brokers(tenant_id);
 
+CREATE TABLE IF NOT EXISTS crm.leads (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_crm_leads_tenant_id ON crm.leads(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_crm_leads_created_at ON crm.leads(created_at);
+
 CREATE TABLE IF NOT EXISTS core.company_settings (
   tenant_id UUID PRIMARY KEY,
   metadata JSONB NOT NULL,
