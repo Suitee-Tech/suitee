@@ -2,7 +2,8 @@ package repository
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
+	"time"
 
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca/pkg/database"
@@ -17,37 +18,131 @@ func NewGroupPostgresRepository(db *database.PostgresDB) group.Repository {
 }
 
 func (r *groupPostgresRepository) Create(ctx context.Context, g *group.Group) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	if g.CreatedAt.IsZero() {
+		g.CreatedAt = time.Now()
+	}
+	g.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(g)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO auth.groups (id, company_id, metadata, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`, g.ID, g.CompanyID, metadata, g.CreatedAt, g.UpdatedAt)
+	return err
 }
 
 func (r *groupPostgresRepository) GetByID(ctx context.Context, id string) (*group.Group, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.groups WHERE id = $1", id).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var g group.Group
+	_ = json.Unmarshal(metadata, &g)
+	return &g, nil
 }
 
 func (r *groupPostgresRepository) ListByCompanyID(ctx context.Context, companyID string) ([]*group.Group, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM auth.groups WHERE company_id = $1 ORDER BY created_at ASC", companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var groups []*group.Group
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var g group.Group
+		if err := json.Unmarshal(metadata, &g); err != nil {
+			return nil, err
+		}
+		groups = append(groups, &g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return groups, nil
 }
 
 func (r *groupPostgresRepository) Update(ctx context.Context, g *group.Group) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	g.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(g)
+	_, err := r.db.ExecContext(ctx, "UPDATE auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3", metadata, g.UpdatedAt, g.ID)
+	return err
 }
 
 func (r *groupPostgresRepository) Delete(ctx context.Context, id string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	_, err := r.db.ExecContext(ctx, "DELETE FROM auth.groups WHERE id = $1", id)
+	return err
 }
 
 func (r *groupPostgresRepository) AddMember(ctx context.Context, groupID string, member group.GroupMember) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	g, err := r.GetByID(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	if g == nil {
+		return nil
+	}
+	g.Members = append(g.Members, member)
+	return r.Update(ctx, g)
 }
 
 func (r *groupPostgresRepository) RemoveMember(ctx context.Context, groupID, accountID string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	g, err := r.GetByID(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	if g == nil {
+		return nil
+	}
+	next := make([]group.GroupMember, 0, len(g.Members))
+	for _, m := range g.Members {
+		if m.AccountID != accountID {
+			next = append(next, m)
+		}
+	}
+	g.Members = next
+	return r.Update(ctx, g)
 }
 
 func (r *groupPostgresRepository) RemoveMemberFromAllGroups(ctx context.Context, companyID, accountID string) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	groups, err := r.ListByCompanyID(ctx, companyID)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		next := make([]group.GroupMember, 0, len(g.Members))
+		changed := false
+		for _, m := range g.Members {
+			if m.AccountID != accountID {
+				next = append(next, m)
+			} else {
+				changed = true
+			}
+		}
+		if changed {
+			g.Members = next
+			if err := r.Update(ctx, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (r *groupPostgresRepository) GetByMemberAndCompany(ctx context.Context, memberID, companyID string) ([]*group.Group, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	groups, err := r.ListByCompanyID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	var result []*group.Group
+	for _, g := range groups {
+		for _, m := range g.Members {
+			if m.AccountID == memberID {
+				result = append(result, g)
+				break
+			}
+		}
+	}
+	return result, nil
 }

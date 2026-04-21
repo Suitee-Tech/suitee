@@ -36,6 +36,16 @@ CREATE TABLE IF NOT EXISTS auth.invitations (
 CREATE INDEX IF NOT EXISTS idx_auth_invitations_company_id ON auth.invitations(company_id);
 CREATE INDEX IF NOT EXISTS idx_auth_invitations_email ON auth.invitations(email);
 
+CREATE TABLE IF NOT EXISTS auth.groups (
+  id UUID PRIMARY KEY,
+  company_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_groups_company_id ON auth.groups(company_id);
+
 CREATE TABLE IF NOT EXISTS auth.password_resets (
   id UUID PRIMARY KEY,
   token TEXT NOT NULL UNIQUE,
