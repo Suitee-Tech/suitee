@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { motion } from "motion/react";
 import InputMask from "react-input-mask";
@@ -22,6 +22,7 @@ const companySchema = z.object({
  name: z.string().min(2, "Nome da empresa é obrigatório"),
  legal_name: z.string().min(2, "Razão social é obrigatória"),
  tax_id: z.string().min(18, "CNPJ deve estar completo"),
+ email: z.string().min(1, "E-mail é obrigatório").email("E-mail inválido"),
  phone: z.string().min(14, "Telefone deve estar completo"),
  address: z.object({
  street: z.string().min(1, "Rua é obrigatória"),
@@ -59,19 +60,23 @@ export function Onboarding() {
  type: "imobiliaria"
  });
 
+ useEffect(() => {
+  if (!user?.email) return;
+  setFormData(prev => (prev.email === user.email ? prev : { ...prev, email: user.email }));
+ }, [user?.email]);
+
  const handleCreateCompany = async () => {
  setIsLoading(true);
  setError("");
 
  try {
- // Validate data with Zod
- const validatedData = companySchema.parse(formData);
+ const validatedData = companySchema.parse({ ...formData, email: user?.email || formData.email });
 
  await createCompany({
  name: validatedData.name,
  legal_name: validatedData.legal_name || validatedData.name,
  tax_id: validatedData.tax_id.replace(/\D/g, ''), // Remove mask
- email: formData.email,
+ email: validatedData.email,
  phone: validatedData.phone.replace(/\D/g, ''),
  address: validatedData.address,
  type: formData.type

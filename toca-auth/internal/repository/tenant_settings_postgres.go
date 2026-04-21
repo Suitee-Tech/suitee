@@ -19,7 +19,7 @@ func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, te
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
-		FROM auth.tenant_settings
+		FROM toca_auth.tenant_settings
 		WHERE tenant_id = $1 AND deleted_at IS NULL
 		ORDER BY created_at DESC
 		LIMIT 1

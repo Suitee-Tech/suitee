@@ -20,14 +20,14 @@ func NewPasswordResetPostgresRepository(db *database.PostgresDB) auth.PasswordRe
 func (r *passwordResetPostgresRepository) Create(ctx context.Context, reset *auth.PasswordResetToken) error {
 	reset.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(reset)
-	query := `INSERT INTO auth.password_resets (id, token, metadata) VALUES ($1, $2, $3)`
+	query := `INSERT INTO toca_auth.password_resets (id, token, metadata) VALUES ($1, $2, $3)`
 	_, err := r.db.ExecContext(ctx, query, reset.ID, reset.Token, metadata)
 	return err
 }
 
 func (r *passwordResetPostgresRepository) GetByToken(ctx context.Context, token string) (*auth.PasswordResetToken, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.password_resets WHERE token = $1", token).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.password_resets WHERE token = $1", token).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -37,6 +37,6 @@ func (r *passwordResetPostgresRepository) GetByToken(ctx context.Context, token 
 }
 
 func (r *passwordResetPostgresRepository) MarkAsUsed(ctx context.Context, token string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE auth.password_resets SET metadata = jsonb_set(metadata, '{used}', 'true'::jsonb) WHERE token = $1", token)
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.password_resets SET metadata = jsonb_set(metadata, '{used}', 'true'::jsonb) WHERE token = $1", token)
 	return err
 }

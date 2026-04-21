@@ -45,6 +45,8 @@ go get github.com/golang-jwt/jwt/v5
 ## 4. Configurações de Ambiente
 Adicione as seguintes variáveis aos arquivos `.env` e gerenciadores de secrets da nuvem:
 
+Observação (Postgres): o schema `auth` é reservado pelo Supabase. As tabelas internas do serviço `toca-auth` são criadas no schema `toca_auth`.
+
 ```env
 # Obrigatórias no backend
 INTERNAL_API_KEY=...

@@ -20,14 +20,14 @@ func NewInvitationPostgresRepository(db *database.PostgresDB) invitation.Reposit
 func (r *invitationPostgresRepository) Create(ctx context.Context, invite *invitation.Invitation) error {
 	invite.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(invite)
-	query := `INSERT INTO auth.invitations (id, company_id, email, token, status, metadata) VALUES ($1, $2, $3, $4, $5, $6)`
+	query := `INSERT INTO toca_auth.invitations (id, company_id, email, token, status, metadata) VALUES ($1, $2, $3, $4, $5, $6)`
 	_, err := r.db.ExecContext(ctx, query, invite.ID, invite.CompanyID, invite.Email, invite.Token, invite.Status, metadata)
 	return err
 }
 
 func (r *invitationPostgresRepository) GetByToken(ctx context.Context, token string) (*invitation.Invitation, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.invitations WHERE token = $1 AND deleted_at IS NULL", token).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.invitations WHERE token = $1 AND deleted_at IS NULL", token).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -38,7 +38,7 @@ func (r *invitationPostgresRepository) GetByToken(ctx context.Context, token str
 
 func (r *invitationPostgresRepository) GetByEmailAndCompany(ctx context.Context, email, companyID string) (*invitation.Invitation, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.invitations WHERE email = $1 AND company_id = $2 AND status = 'pending' AND deleted_at IS NULL", email, companyID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.invitations WHERE email = $1 AND company_id = $2 AND status = 'pending' AND deleted_at IS NULL", email, companyID).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -48,14 +48,14 @@ func (r *invitationPostgresRepository) GetByEmailAndCompany(ctx context.Context,
 }
 
 func (r *invitationPostgresRepository) UpdateStatus(ctx context.Context, id, status string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", status, id)
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", status, id)
 	return err
 }
 
 func (r *invitationPostgresRepository) ListByCompany(ctx context.Context, companyID string) ([]*invitation.Invitation, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
-		FROM auth.invitations
+		FROM toca_auth.invitations
 		WHERE company_id = $1 AND deleted_at IS NULL
 		ORDER BY created_at DESC
 	`, companyID)

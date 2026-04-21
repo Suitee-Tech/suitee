@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
@@ -155,13 +155,27 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
 
 export function Login() {
   const navigate = useNavigate();
-  const { login, register } = useAuth();
+  const { login, register, isAuthenticated, isLoading: authLoading, user, companies } = useAuth();
   const { theme: themeSettings } = useTheme();
   const [isLogin, setIsLogin] = useState(true);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
  const [isLoading, setIsLoading] = useState(false);
+
+ useEffect(() => {
+  if (authLoading) return;
+  if (!isAuthenticated) return;
+  if (!companies?.length) {
+    navigate("/onboarding", { replace: true });
+    return;
+  }
+  if (!user?.current_company_id) {
+    navigate("/company-selection", { replace: true });
+    return;
+  }
+  navigate("/", { replace: true });
+ }, [authLoading, companies, isAuthenticated, navigate, user?.current_company_id]);
 
  // Login State
  const [loginEmail, setLoginEmail] = useState("");

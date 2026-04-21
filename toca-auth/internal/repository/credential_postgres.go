@@ -29,14 +29,14 @@ func (r *credentialPostgresRepository) Create(ctx context.Context, cred *auth.Cr
 	}
 
 	metadata, _ := json.Marshal(cred)
-	query := `INSERT INTO auth.credentials (id, email, account_id, metadata) VALUES ($1, $2, $3, $4)`
+	query := `INSERT INTO toca_auth.credentials (id, email, account_id, metadata) VALUES ($1, $2, $3, $4)`
 	_, err := r.db.ExecContext(ctx, query, cred.ID, cred.Email, cred.AccountID, metadata)
 	return err
 }
 
 func (r *credentialPostgresRepository) GetByEmail(ctx context.Context, email string) (*auth.Credential, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.credentials WHERE email = $1", email).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.credentials WHERE email = $1", email).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -47,7 +47,7 @@ func (r *credentialPostgresRepository) GetByEmail(ctx context.Context, email str
 
 func (r *credentialPostgresRepository) GetByAccountID(ctx context.Context, accountID string) (*auth.Credential, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.credentials WHERE account_id = $1", accountID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.credentials WHERE account_id = $1", accountID).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -64,7 +64,7 @@ func (r *credentialPostgresRepository) UpdatePassword(ctx context.Context, email
 	cred.PasswordHash = passwordHash
 	cred.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(cred)
-	_, err = r.db.ExecContext(ctx, "UPDATE auth.credentials SET metadata = $1 WHERE email = $2", metadata, email)
+	_, err = r.db.ExecContext(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", metadata, email)
 	return err
 }
 
@@ -76,6 +76,6 @@ func (r *credentialPostgresRepository) VerifyEmail(ctx context.Context, email st
 	cred.IsVerified = true
 	cred.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(cred)
-	_, err = r.db.ExecContext(ctx, "UPDATE auth.credentials SET metadata = $1 WHERE email = $2", metadata, email)
+	_, err = r.db.ExecContext(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", metadata, email)
 	return err
 }
