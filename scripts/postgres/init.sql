@@ -9,6 +9,7 @@ CREATE SCHEMA IF NOT EXISTS deal;
 CREATE SCHEMA IF NOT EXISTS events;
 CREATE SCHEMA IF NOT EXISTS financial;
 CREATE SCHEMA IF NOT EXISTS ops;
+CREATE SCHEMA IF NOT EXISTS portal;
 
 CREATE TABLE IF NOT EXISTS auth.accounts (
   id UUID PRIMARY KEY,
@@ -75,6 +76,52 @@ CREATE TABLE IF NOT EXISTS crm.leads (
 
 CREATE INDEX IF NOT EXISTS idx_crm_leads_tenant_id ON crm.leads(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_crm_leads_created_at ON crm.leads(created_at);
+
+CREATE TABLE IF NOT EXISTS crm.roulette_configs (
+  tenant_id UUID PRIMARY KEY,
+  metadata JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS crm.roulette_history (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_crm_roulette_history_tenant_id ON crm.roulette_history(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_crm_roulette_history_created_at ON crm.roulette_history(created_at);
+
+CREATE TABLE IF NOT EXISTS portal.integrations (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_portal_integrations_tenant_id ON portal.integrations(tenant_id);
+
+CREATE TABLE IF NOT EXISTS portal.sync_history (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_portal_sync_history_tenant_id ON portal.sync_history(tenant_id);
+
+CREATE TABLE IF NOT EXISTS portal.leads (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_portal_leads_tenant_id ON portal.leads(tenant_id);
 
 CREATE TABLE IF NOT EXISTS core.company_settings (
   tenant_id UUID PRIMARY KEY,
@@ -363,3 +410,24 @@ CREATE TABLE IF NOT EXISTS events.outbox_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbox_events_status_created_at ON events.outbox_events(status, created_at);
+
+CREATE TABLE IF NOT EXISTS events.processed_events (
+  message_id TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS events.dlq_events (
+  message_id TEXT NOT NULL,
+  dlq_name TEXT NOT NULL,
+  queue_name TEXT NOT NULL,
+  event_name TEXT NOT NULL,
+  tenant_id UUID NULL,
+  payload BYTEA NOT NULL,
+  reason TEXT NULL,
+  death_count BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (message_id, dlq_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_dlq_events_created_at ON events.dlq_events(created_at);

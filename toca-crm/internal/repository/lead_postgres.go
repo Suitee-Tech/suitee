@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,7 +41,38 @@ func (r *leadPostgresRepository) GetByID(ctx context.Context, id string) (*lead.
 }
 
 func (r *leadPostgresRepository) ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*lead.Lead, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1 AND (metadata->>'AccountID') = $2
+		ORDER BY created_at DESC
+		LIMIT $3
+	`, tenantID, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	leads := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		leads = append(leads, &l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return leads, nil
 }
 
 func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error {
@@ -61,7 +93,83 @@ func (r *leadPostgresRepository) Delete(ctx context.Context, id string) error {
 }
 
 func (r *leadPostgresRepository) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*lead.Lead, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	args := make([]interface{}, 0, 8)
+	args = append(args, tenantID)
+	argN := 2
+
+	var where strings.Builder
+	where.WriteString(" WHERE tenant_id = $1")
+
+	if status != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+
+	if s := strings.TrimSpace(search); s != "" {
+		where.WriteString(fmt.Sprintf(" AND ((metadata->>'Name') ILIKE $%d OR (metadata->>'Email') ILIKE $%d OR (metadata->>'Phone') ILIKE $%d)", argN, argN, argN))
+		args = append(args, "%"+s+"%")
+		argN++
+	}
+
+	if role != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Role') = $%d", argN))
+		args = append(args, role)
+		argN++
+	}
+
+	if isClient != nil {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'IsClient') = $%d", argN))
+		args = append(args, fmt.Sprintf("%t", *isClient))
+		argN++
+	}
+
+	if brokerID != "" {
+		where.WriteString(fmt.Sprintf(" AND ((metadata->>'AssignedBrokerID') = $%d OR COALESCE(metadata->>'AssignedBrokerID','') = '')", argN))
+		args = append(args, brokerID)
+		argN++
+	}
+
+	var total int64
+	countQuery := "SELECT COUNT(*) FROM crm.leads" + where.String()
+	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	where.WriteString(fmt.Sprintf(" ORDER BY created_at DESC LIMIT $%d OFFSET $%d", argN, argN+1))
+	args = append(args, limit, offset)
+
+	query := "SELECT metadata FROM crm.leads" + where.String()
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, 0, err
+		}
+		result = append(result, &l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return result, total, nil
 }
 
 func (r *leadPostgresRepository) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {
