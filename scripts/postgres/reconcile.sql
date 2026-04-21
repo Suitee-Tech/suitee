@@ -42,11 +42,31 @@ ALTER TABLE IF EXISTS financial.transfers
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
 
+ALTER TABLE IF EXISTS financial.invoices
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
+ALTER TABLE IF EXISTS financial.transactions
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
+ALTER TABLE IF EXISTS financial.commissions
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
 ALTER TABLE IF EXISTS ops.keys
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
 
 ALTER TABLE IF EXISTS ops.inspections
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
+ALTER TABLE IF EXISTS ops.maintenance
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
+ALTER TABLE IF EXISTS ops.tickets
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
 
@@ -56,5 +76,10 @@ CREATE INDEX IF NOT EXISTS idx_deal_deals_tenant_deleted_at ON deal.deals(tenant
 CREATE INDEX IF NOT EXISTS idx_financial_charges_tenant_deleted_at ON financial.charges(tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_financial_collections_tenant_deleted_at ON financial.collections(tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_financial_transfers_tenant_deleted_at ON financial.transfers(tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_financial_invoices_tenant_deleted_at ON financial.invoices(tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_financial_transactions_tenant_deleted_at ON financial.transactions(tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_financial_commissions_tenant_deleted_at ON financial.commissions(tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_ops_keys_tenant_deleted_at ON ops.keys(tenant_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_ops_inspections_tenant_deleted_at ON ops.inspections(tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_ops_maintenance_tenant_deleted_at ON ops.maintenance(tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_ops_tickets_tenant_deleted_at ON ops.tickets(tenant_id, deleted_at);
