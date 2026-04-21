@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,7 +35,7 @@ func (r *maintenancePostgresRepository) Create(ctx context.Context, m *maintenan
 
 func (r *maintenancePostgresRepository) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.maintenance WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.maintenance WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("maintenance not found: %w", err)
 	}
@@ -46,21 +47,110 @@ func (r *maintenancePostgresRepository) GetByID(ctx context.Context, id string) 
 func (r *maintenancePostgresRepository) Update(ctx context.Context, m *maintenance.MaintenanceTicket) error {
 	m.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(m)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, m.ID, m.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, m.ID, m.TenantID)
 	return err
 }
 
 func (r *maintenancePostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM ops.maintenance WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
 	return err
 }
 
 func (r *maintenancePostgresRepository) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.maintenance "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM ops.maintenance %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*maintenance.MaintenanceTicket, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var m maintenance.MaintenanceTicket
+		if err := json.Unmarshal(metadata, &m); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *maintenancePostgresRepository) ListByProperty(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "(metadata->>'property_id') = $2"}
+	args := []any{tenantID, propertyID}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.maintenance "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM ops.maintenance
+		`+whereSQL+`
+		ORDER BY created_at DESC
+		LIMIT $3 OFFSET $4
+	`, tenantID, propertyID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*maintenance.MaintenanceTicket, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var m maintenance.MaintenanceTicket
+		if err := json.Unmarshal(metadata, &m); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 type keyPostgresRepository struct {
@@ -83,7 +173,7 @@ func (r *keyPostgresRepository) Create(ctx context.Context, k *key.Key) error {
 
 func (r *keyPostgresRepository) GetByID(ctx context.Context, id string) (*key.Key, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.keys WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.keys WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("key not found: %w", err)
 	}
@@ -93,22 +183,98 @@ func (r *keyPostgresRepository) GetByID(ctx context.Context, id string) (*key.Ke
 }
 
 func (r *keyPostgresRepository) GetByPropertyID(ctx context.Context, propertyID string) ([]*key.Key, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM ops.keys
+		WHERE deleted_at IS NULL AND (metadata->>'property_id') = $1
+		ORDER BY created_at DESC
+	`, propertyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*key.Key, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var k key.Key
+		if err := json.Unmarshal(metadata, &k); err != nil {
+			return nil, err
+		}
+		out = append(out, &k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *keyPostgresRepository) Update(ctx context.Context, k *key.Key) error {
 	k.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(k)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, k.ID, k.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, k.ID, k.TenantID)
 	return err
 }
 
 func (r *keyPostgresRepository) List(ctx context.Context, tenantID string, propertyID string, status string, limit, offset int64) ([]*key.Key, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+	if propertyID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'property_id') = $%d", argN))
+		args = append(args, propertyID)
+		argN++
+	}
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.keys "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM ops.keys %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*key.Key, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var k key.Key
+		if err := json.Unmarshal(metadata, &k); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (r *keyPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM ops.keys WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
 	return err
 }
 
@@ -132,7 +298,7 @@ func (r *inspectionPostgresRepository) Create(ctx context.Context, i *inspection
 
 func (r *inspectionPostgresRepository) GetByID(ctx context.Context, id string) (*inspection.Inspection, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.inspections WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.inspections WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("inspection not found: %w", err)
 	}
@@ -144,16 +310,66 @@ func (r *inspectionPostgresRepository) GetByID(ctx context.Context, id string) (
 func (r *inspectionPostgresRepository) Update(ctx context.Context, i *inspection.Inspection) error {
 	i.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, i.ID, i.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, i.ID, i.TenantID)
 	return err
 }
 
 func (r *inspectionPostgresRepository) List(ctx context.Context, tenantID string, propertyID string, status string, limit, offset int64) ([]*inspection.Inspection, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+	if propertyID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'property_id') = $%d", argN))
+		args = append(args, propertyID)
+		argN++
+	}
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.inspections "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM ops.inspections %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*inspection.Inspection, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var i inspection.Inspection
+		if err := json.Unmarshal(metadata, &i); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (r *inspectionPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM ops.inspections WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
 	return err
 }
 
@@ -177,7 +393,7 @@ func (r *ticketPostgresRepository) Create(ctx context.Context, t *ticket.Ticket)
 
 func (r *ticketPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*ticket.Ticket, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.tickets WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.tickets WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("ticket not found: %w", err)
 	}
@@ -189,14 +405,108 @@ func (r *ticketPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 func (r *ticketPostgresRepository) Update(ctx context.Context, t *ticket.Ticket) error {
 	t.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.tickets SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, t.ID, t.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.tickets SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, t.ID, t.TenantID)
 	return err
 }
 
 func (r *ticketPostgresRepository) List(ctx context.Context, tenantID string, filters ticket.ListFilters) ([]*ticket.Ticket, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	limit := filters.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	offset := filters.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if filters.Status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, filters.Status)
+		argN++
+	}
+	if filters.Type != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'type') = $%d", argN))
+		args = append(args, filters.Type)
+		argN++
+	}
+	if filters.AssigneeID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'assigned_to_id') = $%d", argN))
+		args = append(args, filters.AssigneeID)
+		argN++
+	}
+	if filters.RequesterAccountID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'requester_account_id') = $%d", argN))
+		args = append(args, filters.RequesterAccountID)
+		argN++
+	}
+	if filters.DealID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'deal_id') = $%d", argN))
+		args = append(args, filters.DealID)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.tickets "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM ops.tickets %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*ticket.Ticket, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var t ticket.Ticket
+		if err := json.Unmarshal(metadata, &t); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func (r *ticketPostgresRepository) ListByRequester(ctx context.Context, tenantID, accountID string) ([]*ticket.Ticket, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM ops.tickets
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'requester_account_id') = $2
+		ORDER BY created_at DESC
+	`, tenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*ticket.Ticket, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var t ticket.Ticket
+		if err := json.Unmarshal(metadata, &t); err != nil {
+			return nil, err
+		}
+		out = append(out, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

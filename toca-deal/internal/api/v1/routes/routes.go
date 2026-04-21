@@ -79,7 +79,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Apply Auth Middleware
-	v1.Use(auth.InternalOrMiddleware(auth.Config{JWTSecret: cfg.JWT.Secret, SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 
 	// Public portal endpoints (no auth required) - now requires auth via OTP!
 	portal := v1.Group("/portal")

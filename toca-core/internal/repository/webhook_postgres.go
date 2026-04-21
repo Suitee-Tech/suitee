@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/database"
@@ -27,7 +26,7 @@ func (r *webhookPostgresRepository) Create(ctx context.Context, w *settings.Webh
 
 func (r *webhookPostgresRepository) GetByID(ctx context.Context, id string) (*settings.WebhookEndpoint, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM core.webhooks WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM core.webhooks WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -37,16 +36,46 @@ func (r *webhookPostgresRepository) GetByID(ctx context.Context, id string) (*se
 }
 
 func (r *webhookPostgresRepository) ListByTenantID(ctx context.Context, tenantID string) ([]settings.WebhookEndpoint, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text, metadata
+		FROM core.webhooks
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]settings.WebhookEndpoint, 0)
+	for rows.Next() {
+		var id string
+		var metadata []byte
+		if err := rows.Scan(&id, &metadata); err != nil {
+			return nil, err
+		}
+		var w settings.WebhookEndpoint
+		if err := json.Unmarshal(metadata, &w); err != nil {
+			return nil, err
+		}
+		if w.ID == "" {
+			w.ID = id
+		}
+		out = append(out, w)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *webhookPostgresRepository) Update(ctx context.Context, w *settings.WebhookEndpoint) error {
 	metadata, _ := json.Marshal(w)
-	_, err := r.db.ExecContext(ctx, "UPDATE core.webhooks SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, w.ID, w.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE core.webhooks SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, w.ID, w.TenantID)
 	return err
 }
 
 func (r *webhookPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM core.webhooks WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "UPDATE core.webhooks SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
 	return err
 }

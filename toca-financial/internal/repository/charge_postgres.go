@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -44,41 +45,392 @@ func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge)
 }
 
 func (r *chargePostgresRepository) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if contractID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, contractID)
+		argN++
+	}
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	if referenceMonth != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') = $%d", argN))
+		args = append(args, referenceMonth)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *chargePostgresRepository) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if len(partyIDs) == 0 {
+		return []*charge.Charge{}, 0, nil
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "(metadata->>'tenant_party_id') = ANY($2)"}
+	args := []any{tenantID, partyIDs}
+	argN := 3
+
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	if referenceMonth != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') = $%d", argN))
+		args = append(args, referenceMonth)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *chargePostgresRepository) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (
+		    (metadata->>'status') = 'OVERDUE'
+		    OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND (metadata->>'due_date')::timestamptz < NOW())
+		  )
+		ORDER BY (metadata->>'due_date')::timestamptz ASC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *chargePostgresRepository) BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status charge.Status) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE financial.charges
+		SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text), true),
+		    updated_at = NOW()
+		WHERE tenant_id = $2
+		  AND deleted_at IS NULL
+		  AND id::text = ANY($3)
+	`, string(status), tenantID, ids)
+	return err
 }
 
 func (r *chargePostgresRepository) ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*charge.Charge, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	if len(ids) == 0 {
+		return []*charge.Charge{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND id::text = ANY($2)
+	`, tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0, len(ids))
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'PENDING'
+		  AND (metadata->>'due_date')::timestamptz < NOW()
+		ORDER BY (metadata->>'due_date')::timestamptz ASC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT tenant_id::text
+		FROM financial.charges
+		WHERE deleted_at IS NULL
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	if dealID == "" || accountID == "" {
+		return []*charge.Charge{}, nil
+	}
+
+	whereRole := "(metadata->>'tenant_party_id') = $2"
+	if strings.EqualFold(role, "owner") {
+		whereRole = "(metadata->>'owner_id') = $2"
+	}
+
+	query := fmt.Sprintf(`
+		SELECT metadata
+		FROM financial.charges
+		WHERE deleted_at IS NULL
+		  AND ((metadata->>'contract_id') = $1 OR (metadata->>'deal_id') = $1)
+		  AND %s
+		ORDER BY (metadata->>'due_date')::timestamptz DESC
+	`, whereRole)
+
+	rows, err := r.db.QueryContext(ctx, query, dealID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		WITH base AS (
+			SELECT
+				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::int AS days_overdue,
+				COALESCE((metadata->>'total_amount')::numeric, 0) AS amount
+			FROM financial.charges
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'status') IN ('OVERDUE','PENDING','PARTIALLY_PAID')
+			  AND (metadata->>'due_date')::timestamptz < NOW()
+		)
+		SELECT
+			CASE
+				WHEN days_overdue BETWEEN 0 AND 30 THEN '0-30'
+				WHEN days_overdue BETWEEN 31 AND 60 THEN '31-60'
+				WHEN days_overdue BETWEEN 61 AND 90 THEN '61-90'
+				ELSE '90+'
+			END AS bucket,
+			COUNT(1)::int AS cnt,
+			COALESCE(SUM(amount), 0)::float8 AS total_debt
+		FROM base
+		GROUP BY 1
+		ORDER BY 1
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	buckets := map[string]*charge.AgingBucket{
+		"0-30":  {Label: "0-30", MinDays: 0, MaxDays: 30},
+		"31-60": {Label: "31-60", MinDays: 31, MaxDays: 60},
+		"61-90": {Label: "61-90", MinDays: 61, MaxDays: 90},
+		"90+":   {Label: "90+", MinDays: 91, MaxDays: -1},
+	}
+
+	for rows.Next() {
+		var label string
+		var cnt int
+		var totalDebt float64
+		if err := rows.Scan(&label, &cnt, &totalDebt); err != nil {
+			return nil, err
+		}
+		if b, ok := buckets[label]; ok {
+			b.Count = cnt
+			b.TotalDebt = totalDebt
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]charge.AgingBucket, 0, 4)
+	out = append(out, *buckets["0-30"], *buckets["31-60"], *buckets["61-90"], *buckets["90+"])
+	return out, nil
 }
 
 func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var stats charge.DelinquencyStats
+	err := r.db.QueryRowContext(ctx, `
+		WITH overdue AS (
+			SELECT
+				COALESCE((metadata->>'total_amount')::numeric, 0) AS amount,
+				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::float8 AS days
+			FROM financial.charges
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'status') IN ('OVERDUE','PENDING','PARTIALLY_PAID')
+			  AND (metadata->>'due_date')::timestamptz < NOW()
+		)
+		SELECT
+			COUNT(1)::int AS total_overdue,
+			COALESCE(SUM(amount), 0)::float8 AS total_debt,
+			COALESCE(AVG(amount), 0)::float8 AS avg_debt,
+			COALESCE(AVG(days), 0)::float8 AS avg_days
+		FROM overdue
+	`, tenantID).Scan(&stats.TotalOverdue, &stats.TotalDebtAmount, &stats.AverageDebtAmount, &stats.AverageDaysOverdue)
+	if err != nil {
+		return nil, err
+	}
+	stats.ActiveCollections = 0
+	stats.RecoveryRate = 0
+	return &stats, nil
 }

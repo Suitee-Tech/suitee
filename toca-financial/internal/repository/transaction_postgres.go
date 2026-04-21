@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
@@ -27,7 +28,7 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 
 func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("transaction not found: %w", err)
 	}
@@ -39,15 +40,61 @@ func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) 
 func (r *transactionPostgresRepository) Update(ctx context.Context, t *transaction.Transaction) error {
 	t.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, t.ID, t.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, t.ID, t.TenantID)
 	return err
 }
 
 func (r *transactionPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM financial.transactions WHERE id = $1 AND tenant_id = $2", id, tenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }
 
 func (r *transactionPostgresRepository) List(ctx context.Context, tenantID string, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if contractID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, contractID)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transactions "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*transaction.Transaction, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var t transaction.Transaction
+		if err := json.Unmarshal(metadata, &t); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }

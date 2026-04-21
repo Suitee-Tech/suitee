@@ -2,15 +2,11 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
@@ -172,131 +168,6 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 		AccessToken:  refreshed.AccessToken,
 		RefreshToken: refreshed.RefreshToken,
 	}, nil
-}
-
-// generateJTI creates a random JWT ID.
-func generateJTI() (string, error) {
-	b := make([]byte, 16)
-	if _, err := io.ReadFull(rand.Reader, b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
-// GenerateTokenPairWithSession creates an access/refresh token pair backed by a server-side session.
-func (s *AuthService) GenerateTokenPairWithSession(ctx context.Context, accountID, email, name, avatarURL, role, permission, functionalRole, accType, tenantID, deviceInfo, ip string) (*auth.TokenPair, string, error) {
-	now := time.Now()
-	accessExp := s.config.JWT.AccessTokenExpiration
-	refreshExp := s.config.JWT.RefreshTokenExpiration
-
-	accessJTI, err := generateJTI()
-	if err != nil {
-		return nil, "", fmt.Errorf("generate access jti: %w", err)
-	}
-	refreshJTI, err := generateJTI()
-	if err != nil {
-		return nil, "", fmt.Errorf("generate refresh jti: %w", err)
-	}
-
-	sessionID, err := session.GenerateID()
-	if err != nil {
-		return nil, "", fmt.Errorf("generate session id: %w", err)
-	}
-	familyID, err := session.GenerateID()
-	if err != nil {
-		return nil, "", fmt.Errorf("generate family id: %w", err)
-	}
-
-	// Create server-side session
-	if s.sessionStore != nil {
-		sess := &session.Session{
-			ID:           sessionID,
-			AccountID:    accountID,
-			TenantID:     tenantID,
-			TokenFamily:  familyID,
-			DeviceInfo:   deviceInfo,
-			IP:           ip,
-			CreatedAt:    now,
-			LastActiveAt: now,
-			ExpiresAt:    now.Add(refreshExp),
-		}
-		if err := s.sessionStore.Create(ctx, sess); err != nil {
-			return nil, "", fmt.Errorf("create session: %w", err)
-		}
-		// Store latest refresh JTI for family
-		if err := s.sessionStore.SetFamilyLatestJTI(ctx, familyID, refreshJTI, refreshExp); err != nil {
-			return nil, "", fmt.Errorf("set family jti: %w", err)
-		}
-	}
-
-	// Access Token (short-lived)
-	accessClaims := auth.Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        accessJTI,
-			ExpiresAt: jwt.NewNumericDate(now.Add(accessExp)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			Issuer:    s.config.JWT.Issuer,
-			Audience:  jwt.ClaimStrings{s.config.JWT.Audience},
-			Subject:   accountID,
-		},
-		AccountID:      accountID,
-		Email:          email,
-		Name:           name,
-		AvatarURL:      avatarURL,
-		Role:           role,
-		Permission:     permission,
-		FunctionalRole: functionalRole,
-		Type:           accType,
-		TenantID:       tenantID,
-		TokenType:      auth.TokenTypeAccess,
-		SessionID:      sessionID,
-	}
-
-	accessTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
-	accessToken, err := accessTokenObj.SignedString([]byte(s.config.JWT.Secret))
-	if err != nil {
-		return nil, "", err
-	}
-
-	// Refresh Token (long-lived, carries family ID for rotation)
-	refreshClaims := auth.Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        refreshJTI,
-			ExpiresAt: jwt.NewNumericDate(now.Add(refreshExp)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			Issuer:    s.config.JWT.Issuer,
-			Subject:   accountID,
-		},
-		AccountID:      accountID,
-		Email:          email,
-		Role:           role,
-		Permission:     permission,
-		FunctionalRole: functionalRole,
-		Type:           accType,
-		TenantID:       tenantID,
-		TokenType:      auth.TokenTypeRefresh,
-		SessionID:      sessionID,
-		FamilyID:       familyID,
-	}
-
-	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
-	refreshToken, err := refreshTokenObj.SignedString([]byte(s.config.JWT.Secret))
-	if err != nil {
-		return nil, "", err
-	}
-
-	return &auth.TokenPair{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-	}, sessionID, nil
-}
-
-// GenerateTokenPair is the legacy-compatible wrapper that creates tokens with sessions when Redis is available.
-func (s *AuthService) GenerateTokenPair(accountID, email, name, avatarURL, role, permission, functionalRole, accType, tenantID string) (*auth.TokenPair, error) {
-	pair, _, err := s.GenerateTokenPairWithSession(context.Background(), accountID, email, name, avatarURL, role, permission, functionalRole, accType, tenantID, "", "")
-	return pair, err
 }
 
 // RefreshToken generates a new token pair from a valid refresh token.

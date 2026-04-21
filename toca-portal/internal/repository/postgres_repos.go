@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -22,48 +23,125 @@ func NewIntegrationPostgresRepository(db *database.PostgresDB) integration.Repos
 
 func (r *integrationPostgresRepository) Create(ctx context.Context, integ *integration.PortalIntegration) error {
 	integ.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(integ)
+	metadata, err := marshalPortalIntegration(integ)
+	if err != nil {
+		return err
+	}
 	query := `INSERT INTO portal.integrations (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, integ.ID, integ.TenantID, metadata).Scan(&integ.CreatedAt)
 }
 
 func (r *integrationPostgresRepository) GetByID(ctx context.Context, id string) (*integration.PortalIntegration, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("integration not found: %w", err)
 	}
-	var i integration.PortalIntegration
-	json.Unmarshal(metadata, &i)
-	return &i, nil
+	return unmarshalPortalIntegration(metadata)
 }
 
 func (r *integrationPostgresRepository) Update(ctx context.Context, integ *integration.PortalIntegration) error {
 	integ.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(integ)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, integ.ID, integ.TenantID)
+	metadata, err := marshalPortalIntegration(integ)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, "UPDATE portal.integrations SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, integ.ID, integ.TenantID)
 	return err
 }
 
 func (r *integrationPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM portal.integrations WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
 	return err
 }
 
 func (r *integrationPostgresRepository) ListByTenant(ctx context.Context, tenantID string) ([]*integration.PortalIntegration, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM portal.integrations
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*integration.PortalIntegration, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		i, err := unmarshalPortalIntegration(metadata)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *integrationPostgresRepository) ListActive(ctx context.Context) ([]*integration.PortalIntegration, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM portal.integrations
+		WHERE deleted_at IS NULL AND (metadata->>'status') = 'active'
+		ORDER BY created_at DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*integration.PortalIntegration, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		i, err := unmarshalPortalIntegration(metadata)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *integrationPostgresRepository) GetByFeedToken(ctx context.Context, token string) (*integration.PortalIntegration, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.integrations
+		WHERE deleted_at IS NULL AND (metadata->>'feed_token') = $1
+		LIMIT 1
+	`, token).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("integration not found: %w", err)
+	}
+	return unmarshalPortalIntegration(metadata)
 }
 
 func (r *integrationPostgresRepository) GetByTenantAndPortal(ctx context.Context, tenantID string, portal integration.PortalType) (*integration.PortalIntegration, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.integrations
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'portal') = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, string(portal)).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("integration not found: %w", err)
+	}
+	return unmarshalPortalIntegration(metadata)
 }
 
 type syncPostgresRepository struct {
@@ -83,16 +161,74 @@ func (r *syncPostgresRepository) Create(ctx context.Context, s *sync.PortalSync)
 
 func (r *syncPostgresRepository) Update(ctx context.Context, s *sync.PortalSync) error {
 	metadata, _ := json.Marshal(s)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.sync_history SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, s.ID, s.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE portal.sync_history SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, s.ID, s.TenantID)
 	return err
 }
 
 func (r *syncPostgresRepository) GetLatestByIntegrationID(ctx context.Context, integrationID string) (*sync.PortalSync, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.sync_history
+		WHERE deleted_at IS NULL AND (metadata->>'integration_id') = $1
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, integrationID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("sync not found: %w", err)
+	}
+	var s sync.PortalSync
+	if err := json.Unmarshal(metadata, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 func (r *syncPostgresRepository) ListByIntegrationID(ctx context.Context, integrationID string, limit, offset int64) ([]*sync.PortalSync, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM portal.sync_history
+		WHERE deleted_at IS NULL AND (metadata->>'integration_id') = $1
+	`, integrationID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM portal.sync_history
+		WHERE deleted_at IS NULL AND (metadata->>'integration_id') = $1
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`, integrationID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*sync.PortalSync, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var s sync.PortalSync
+		if err := json.Unmarshal(metadata, &s); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 type portalLeadPostgresRepository struct {
@@ -112,32 +248,156 @@ func (r *portalLeadPostgresRepository) Create(ctx context.Context, pl *lead.Port
 
 func (r *portalLeadPostgresRepository) Update(ctx context.Context, pl *lead.PortalLead) error {
 	metadata, _ := json.Marshal(pl)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.leads SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, pl.ID, pl.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE portal.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, pl.ID, pl.TenantID)
 	return err
 }
 
 func (r *portalLeadPostgresRepository) GetByPortalAndContact(ctx context.Context, portalID, email, phone string) (*lead.PortalLead, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.leads
+		WHERE deleted_at IS NULL
+		  AND (metadata->>'integration_id') = $1
+		  AND (
+		    (metadata->>'email') = $2
+		    OR (metadata->>'phone') = $3
+		  )
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, portalID, email, phone).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("lead not found: %w", err)
+	}
+	var pl lead.PortalLead
+	if err := json.Unmarshal(metadata, &pl); err != nil {
+		return nil, err
+	}
+	return &pl, nil
 }
 
 func (r *portalLeadPostgresRepository) List(ctx context.Context, tenantID, status, portalID string, limit, offset int64) ([]*lead.PortalLead, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	args := []any{tenantID}
+	where := "WHERE tenant_id = $1 AND deleted_at IS NULL"
+	argN := 2
+	if status != "" {
+		where += fmt.Sprintf(" AND (metadata->>'status') = $%d", argN)
+		args = append(args, status)
+		argN++
+	}
+	if portalID != "" {
+		where += fmt.Sprintf(" AND (metadata->>'integration_id') = $%d", argN)
+		args = append(args, portalID)
+		argN++
+	}
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM portal.leads "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM portal.leads %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", where, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*lead.PortalLead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var pl lead.PortalLead
+		if err := json.Unmarshal(metadata, &pl); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &pl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *portalLeadPostgresRepository) ListByTenant(ctx context.Context, tenantID string, limit, offset int64) ([]*lead.PortalLead, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	return r.List(ctx, tenantID, "", "", limit, offset)
 }
 
 func (r *portalLeadPostgresRepository) ListByIntegration(ctx context.Context, tenantID, integrationID string, limit, offset int64) ([]*lead.PortalLead, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	return r.List(ctx, tenantID, "", integrationID, limit, offset)
 }
 
 func (r *portalLeadPostgresRepository) FindDuplicate(ctx context.Context, tenantID, portalID, email, phone, propertyID string) (*lead.PortalLead, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.leads
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		  AND (metadata->>'integration_id') = $2
+		  AND (metadata->>'property_id') = $3
+		  AND (
+		    (metadata->>'email') = $4
+		    OR (metadata->>'phone') = $5
+		  )
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, portalID, propertyID, email, phone).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var pl lead.PortalLead
+	if err := json.Unmarshal(metadata, &pl); err != nil {
+		return nil, err
+	}
+	return &pl, nil
 }
 
 func (r *portalLeadPostgresRepository) GetStats(ctx context.Context, tenantID string) (int64, map[string]int64, error) {
-	return 0, nil, fmt.Errorf("not implemented in postgres pilot")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM portal.leads
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`, tenantID).Scan(&total); err != nil {
+		return 0, nil, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT (metadata->>'status') AS status, COUNT(1)
+		FROM portal.leads
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		GROUP BY (metadata->>'status')
+	`, tenantID)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+
+	counts := map[string]int64{}
+	for rows.Next() {
+		var status string
+		var cnt int64
+		if err := rows.Scan(&status, &cnt); err != nil {
+			return 0, nil, err
+		}
+		counts[status] = cnt
+	}
+	if err := rows.Err(); err != nil {
+		return 0, nil, err
+	}
+
+	return total, counts, nil
 }
 
 type feedCachePostgresRepository struct {
@@ -149,9 +409,87 @@ func NewFeedCachePostgresRepository(db *database.PostgresDB) integration.FeedCac
 }
 
 func (r *feedCachePostgresRepository) Get(ctx context.Context, integrationID string) (*integration.FeedCache, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.feed_cache
+		WHERE id = $1
+	`, integrationID).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(metadata, &m); err != nil {
+		return nil, err
+	}
+	raw, _ := m["content_b64"].(string)
+	updatedAtRaw, _ := m["updated_at"].(string)
+	content, _ := base64.StdEncoding.DecodeString(raw)
+	updatedAt, _ := time.Parse(time.RFC3339Nano, updatedAtRaw)
+
+	return &integration.FeedCache{
+		IntegrationID: integrationID,
+		Content:       content,
+		UpdatedAt:     updatedAt,
+	}, nil
 }
 
 func (r *feedCachePostgresRepository) Set(ctx context.Context, cache *integration.FeedCache) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	if cache.UpdatedAt.IsZero() {
+		cache.UpdatedAt = time.Now()
+	}
+	m := map[string]any{
+		"integration_id": cache.IntegrationID,
+		"content_b64":    base64.StdEncoding.EncodeToString(cache.Content),
+		"updated_at":     cache.UpdatedAt.Format(time.RFC3339Nano),
+	}
+	metadata, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `
+		INSERT INTO portal.feed_cache (id, tenant_id, metadata)
+		VALUES ($1, NULL, $2)
+		ON CONFLICT (id) DO UPDATE SET metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
+	`, cache.IntegrationID, metadata)
+	return err
+}
+
+func marshalPortalIntegration(integ *integration.PortalIntegration) ([]byte, error) {
+	if integ == nil {
+		return nil, fmt.Errorf("integration is nil")
+	}
+	b, err := json.Marshal(integ)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	m["feed_token"] = integ.FeedToken
+	m["webhook_secret"] = integ.WebhookSecret
+	return json.Marshal(m)
+}
+
+func unmarshalPortalIntegration(metadata []byte) (*integration.PortalIntegration, error) {
+	var m map[string]any
+	if err := json.Unmarshal(metadata, &m); err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var i integration.PortalIntegration
+	if err := json.Unmarshal(b, &i); err != nil {
+		return nil, err
+	}
+	if v, ok := m["feed_token"].(string); ok {
+		i.FeedToken = v
+	}
+	if v, ok := m["webhook_secret"].(string); ok {
+		i.WebhookSecret = v
+	}
+	return &i, nil
 }

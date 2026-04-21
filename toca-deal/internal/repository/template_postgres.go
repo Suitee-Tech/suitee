@@ -41,7 +41,33 @@ func (r *templatePostgresRepository) GetTemplateByID(ctx context.Context, tenant
 }
 
 func (r *templatePostgresRepository) ListTemplates(ctx context.Context, tenantID string) ([]*contract.ContractTemplate, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM deal.templates
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.ContractTemplate, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var tpl contract.ContractTemplate
+		if err := json.Unmarshal(metadata, &tpl); err != nil {
+			return nil, err
+		}
+		out = append(out, &tpl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *templatePostgresRepository) UpdateTemplate(ctx context.Context, tpl *contract.ContractTemplate) error {
@@ -52,6 +78,6 @@ func (r *templatePostgresRepository) UpdateTemplate(ctx context.Context, tpl *co
 }
 
 func (r *templatePostgresRepository) DeleteTemplate(ctx context.Context, id, tenantID string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM deal.templates WHERE id = $1 AND tenant_id = $2", id, tenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.templates SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }

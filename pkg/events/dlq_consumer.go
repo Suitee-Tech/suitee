@@ -106,7 +106,7 @@ func (b *RabbitMQEventBus) publishRaw(ctx context.Context, routingKey string, bo
 	}
 
 	return b.channel.PublishWithContext(ctx,
-		"toca_events",
+		ExchangeName,
 		routingKey,
 		false,
 		false,
@@ -129,8 +129,50 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 
 	admin := r.Group("/admin")
 	admin.Use(auth.RequireInternalKey())
-	admin.POST("/dlq/:event/replay", func(c *gin.Context) {
-		// Not implemented in postgres pilot
+	admin.POST("/events/dlq/replay/:message_id", func(c *gin.Context) {
+		if bus.pgDB == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "dlq storage disabled"})
+			return
+		}
+
+		messageID := c.Param("message_id")
+		if messageID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "message_id required"})
+			return
+		}
+
+		var eventName string
+		var tenantID *string
+		var payload []byte
+
+		err := bus.pgDB.QueryRowContext(c.Request.Context(), `
+			SELECT event_name, tenant_id::text, payload
+			FROM events.dlq_events
+			WHERE message_id = $1
+			ORDER BY received_at DESC
+			LIMIT 1
+		`, messageID).Scan(&eventName, &tenantID, &payload)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "dlq event not found"})
+			return
+		}
+
+		tid := ""
+		if tenantID != nil {
+			tid = *tenantID
+		}
+
+		if err := bus.publishRaw(c.Request.Context(), eventName, payload, tid, messageID); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+
+		_, _ = bus.pgDB.ExecContext(c.Request.Context(), `
+			UPDATE events.dlq_events
+			SET replayed_at = NOW()
+			WHERE message_id = $1
+		`, messageID)
+
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 }

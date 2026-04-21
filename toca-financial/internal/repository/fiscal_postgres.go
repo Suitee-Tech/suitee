@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
@@ -33,7 +34,59 @@ func (r *fiscalPostgresRepository) UpdateNfse(ctx context.Context, n *fiscal.Nfs
 }
 
 func (r *fiscalPostgresRepository) ListNfse(ctx context.Context, tenantID, status, referenceMonth string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	if referenceMonth != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') = $%d", argN))
+		args = append(args, referenceMonth)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.nfse "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.nfse %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*fiscal.Nfse, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var n fiscal.Nfse
+		if err := json.Unmarshal(metadata, &n); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *fiscalPostgresRepository) CreateDimob(ctx context.Context, d *fiscal.DimobReport) error {
@@ -50,7 +103,33 @@ func (r *fiscalPostgresRepository) UpdateDimob(ctx context.Context, d *fiscal.Di
 }
 
 func (r *fiscalPostgresRepository) ListDimob(ctx context.Context, tenantID string) ([]*fiscal.DimobReport, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.dimob
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*fiscal.DimobReport, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d fiscal.DimobReport
+		if err := json.Unmarshal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *fiscalPostgresRepository) GetDimobByID(ctx context.Context, tenantID, id string) (*fiscal.DimobReport, error) {
@@ -78,7 +157,40 @@ func (r *fiscalPostgresRepository) UpdateInforme(ctx context.Context, i *fiscal.
 }
 
 func (r *fiscalPostgresRepository) ListInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	args := []any{tenantID}
+	query := `
+		SELECT metadata
+		FROM financial.informes
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`
+	if year > 0 {
+		query += " AND (metadata->>'year')::int = $2"
+		args = append(args, year)
+	}
+	query += " ORDER BY created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*fiscal.Informe, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var i fiscal.Informe
+		if err := json.Unmarshal(metadata, &i); err != nil {
+			return nil, err
+		}
+		out = append(out, &i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *fiscalPostgresRepository) GetInformeByID(ctx context.Context, tenantID, id string) (*fiscal.Informe, error) {
@@ -93,15 +205,64 @@ func (r *fiscalPostgresRepository) GetInformeByID(ctx context.Context, tenantID,
 }
 
 func (r *fiscalPostgresRepository) ListDeadlines(ctx context.Context, tenantID string) ([]*fiscal.FiscalDeadline, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.fiscal_deadlines
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY (metadata->>'due_date')::timestamptz ASC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*fiscal.FiscalDeadline, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d fiscal.FiscalDeadline
+		if err := json.Unmarshal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *fiscalPostgresRepository) AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	if h.GeneratedAt.IsZero() {
+		h.GeneratedAt = time.Now()
+	}
+	metadata, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `INSERT INTO financial.report_history (id, tenant_id, metadata) VALUES ($1, $2, $3)`, h.ID, h.TenantID, metadata)
+	return err
 }
 
 func (r *fiscalPostgresRepository) GetDimobByYear(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM financial.dimob
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'year')::int = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, year).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("dimob not found: %w", err)
+	}
+	var d fiscal.DimobReport
+	if err := json.Unmarshal(metadata, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 func (r *fiscalPostgresRepository) SaveDimob(ctx context.Context, d *fiscal.DimobReport) error {
@@ -117,21 +278,124 @@ func (r *fiscalPostgresRepository) SaveInforme(ctx context.Context, i *fiscal.In
 }
 
 func (r *fiscalPostgresRepository) GetCalendar(ctx context.Context, tenantID string, year int) ([]*fiscal.FiscalDeadline, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	args := []any{tenantID}
+	query := `
+		SELECT metadata
+		FROM financial.fiscal_deadlines
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`
+	if year > 0 {
+		query += " AND EXTRACT(YEAR FROM (metadata->>'due_date')::timestamptz)::int = $2"
+		args = append(args, year)
+	}
+	query += " ORDER BY (metadata->>'due_date')::timestamptz ASC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*fiscal.FiscalDeadline, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d fiscal.FiscalDeadline
+		if err := json.Unmarshal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *fiscalPostgresRepository) SaveReport(ctx context.Context, h *fiscal.ReportHistory) error {
-	return fmt.Errorf("not implemented in postgres pilot")
+	return r.AddReportHistory(ctx, h)
 }
 
 func (r *fiscalPostgresRepository) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
-	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM financial.report_history
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`, tenantID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.report_history
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`, tenantID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*fiscal.ReportHistory, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var h fiscal.ReportHistory
+		if err := json.Unmarshal(metadata, &h); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (r *fiscalPostgresRepository) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {
-	return nil, fmt.Errorf("not implemented in postgres pilot")
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM financial.report_history
+		WHERE id = $1 AND deleted_at IS NULL
+	`, id).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("report not found: %w", err)
+	}
+	var h fiscal.ReportHistory
+	if err := json.Unmarshal(metadata, &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
 }
 
 func (r *fiscalPostgresRepository) CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error) {
-	return 0, 0, fmt.Errorf("not implemented in postgres pilot")
+	var cnt int
+	var total float64
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)::int, COALESCE(SUM((metadata->>'total_amount')::numeric), 0)::float8
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND EXTRACT(YEAR FROM (metadata->>'due_date')::timestamptz)::int = $2
+		  AND ($3 = '' OR (metadata->>'type') = $3)
+	`, tenantID, year, t).Scan(&cnt, &total)
+	if err != nil {
+		return 0, 0, err
+	}
+	return cnt, total, nil
 }
