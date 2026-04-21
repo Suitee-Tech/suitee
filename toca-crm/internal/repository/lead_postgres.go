@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/pkg/database"
 )
@@ -19,6 +20,9 @@ func NewLeadPostgresRepository(db *database.PostgresDB) *leadPostgresRepository 
 }
 
 func (r *leadPostgresRepository) Create(ctx context.Context, l *lead.Lead) error {
+	if l.ID == "" {
+		l.ID = uuid.NewString()
+	}
 	metadata, _ := json.Marshal(l)
 	query := `INSERT INTO crm.leads (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, l.ID, l.TenantID, metadata).Scan(&l.CreatedAt)
