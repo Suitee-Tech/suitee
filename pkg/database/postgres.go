@@ -156,7 +156,7 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 			}
 		}
 	} else {
-		_, _ = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', '', false)")
+		_, _ = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', '{}', false)")
 	}
 	return true
 }

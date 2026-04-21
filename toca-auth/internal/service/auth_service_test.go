@@ -75,6 +75,16 @@ func (r *fakeAccountRepo) Update(ctx context.Context, acc *account.Account) erro
 	return nil
 }
 
+func (r *fakeAccountRepo) Delete(ctx context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID == nil {
+		return nil
+	}
+	delete(r.byID, id)
+	return nil
+}
+
 func (r *fakeAccountRepo) GetCompaniesByMemberID(ctx context.Context, memberID string) ([]*account.Account, error) {
 	return nil, nil
 }
@@ -120,6 +130,10 @@ func (f *fakeSupabase) Logout(ctx context.Context, accessToken string) error {
 	return errors.New("unexpected Logout")
 }
 
+func (f *fakeSupabase) LogoutAll(ctx context.Context, accessToken string) error {
+	return errors.New("unexpected LogoutAll")
+}
+
 func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -150,6 +164,10 @@ func (f *fakeSupabase) UpdateAppMetadata(ctx context.Context, userID string, app
 	defer f.mu.Unlock()
 	f.updateUserID = userID
 	f.updateMeta = appMetadata
+	return nil
+}
+
+func (f *fakeSupabase) DeleteUser(ctx context.Context, userID string) error {
 	return nil
 }
 

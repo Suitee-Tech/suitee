@@ -62,6 +62,14 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	var tenantID string
 	appPermission := ""
 	appFunctionalRole := ""
+	createdAccountIDs := []string{}
+
+	rollback := func() {
+		for _, id := range createdAccountIDs {
+			_ = s.accountRepo.Delete(ctx, id)
+		}
+		_ = s.supabaseAuth.DeleteUser(ctx, userID)
+	}
 
 	userAcc := &account.Account{
 		ID:        userID,
@@ -113,15 +121,20 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 		}
 
 		if err := s.accountRepo.Create(ctx, compAcc); err != nil {
+			rollback()
 			return nil, err
 		}
+		createdAccountIDs = append(createdAccountIDs, companyID)
 	default:
+		rollback()
 		return nil, errors.New("invalid account type")
 	}
 
 	if err := s.accountRepo.Create(ctx, userAcc); err != nil {
+		rollback()
 		return nil, err
 	}
+	createdAccountIDs = append(createdAccountIDs, userID)
 
 	appMeta := map[string]interface{}{
 		"tenant_id":       tenantID,
@@ -130,12 +143,17 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 		"type":            req.Type,
 	}
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, userID, appMeta); err != nil {
+		rollback()
 		return nil, err
 	}
 
 	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
 	if err != nil {
-		return nil, err
+		refreshed, err = s.supabaseAuth.SignInWithPassword(ctx, req.Email, req.Password)
+		if err != nil {
+			rollback()
+			return nil, err
+		}
 	}
 
 	if s.eventBus != nil && userAcc.Individual != nil {

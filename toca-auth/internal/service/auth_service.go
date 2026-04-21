@@ -489,7 +489,7 @@ func (s *AuthService) LogoutAll(ctx context.Context, accessToken string) error {
 	if s.supabaseAuth == nil {
 		return nil
 	}
-	return s.supabaseAuth.Logout(ctx, accessToken)
+	return s.supabaseAuth.LogoutAll(ctx, accessToken)
 }
 
 func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filename string, reader io.Reader) (string, error) {

@@ -21,7 +21,7 @@ func (r *invitationPostgresRepository) Create(ctx context.Context, invite *invit
 	invite.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(invite)
 	query := `INSERT INTO toca_auth.invitations (id, company_id, email, token, status, metadata) VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err := r.db.ExecContext(ctx, query, invite.ID, invite.CompanyID, invite.Email, invite.Token, invite.Status, metadata)
+	_, err := r.db.ExecContext(ctx, query, invite.ID, invite.CompanyID, invite.Email, invite.Token, invite.Status, string(metadata))
 	return err
 }
 

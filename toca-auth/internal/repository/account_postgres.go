@@ -23,7 +23,7 @@ func (r *accountPostgresRepository) Create(ctx context.Context, acc *account.Acc
 
 	metadata, _ := json.Marshal(acc)
 	query := `INSERT INTO toca_auth.accounts (id, metadata) VALUES ($1, $2)`
-	_, err := r.db.ExecContext(ctx, query, acc.ID, metadata)
+	_, err := r.db.ExecContext(ctx, query, acc.ID, string(metadata))
 	return err
 }
 
@@ -41,7 +41,12 @@ func (r *accountPostgresRepository) GetByID(ctx context.Context, id string) (*ac
 func (r *accountPostgresRepository) Update(ctx context.Context, acc *account.Account) error {
 	acc.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(acc)
-	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.accounts SET metadata = $1 WHERE id = $2", metadata, acc.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.accounts SET metadata = $1 WHERE id = $2", string(metadata), acc.ID)
+	return err
+}
+
+func (r *accountPostgresRepository) Delete(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM toca_auth.accounts WHERE id = $1", id)
 	return err
 }
 

@@ -5,6 +5,7 @@ import { Mail, User, Lock, Building2, ChevronRight, AlertCircle, CheckCircle } f
 import { getInvitation, acceptPublicInvitation } from '../services/auth.service';
 import { setAccessToken } from '../services/api';
 import suiteeLogo from "../../assets/logo.png";
+import { supabase } from '../../lib/supabase';
 
 export const AcceptInvite = () => {
   const [searchParams] = useSearchParams();
@@ -56,9 +57,16 @@ export const AcceptInvite = () => {
           lastname: lastName,
           password: password,
         });
-        
-        // Store access token in memory (refresh token is set as HTTP-only cookie by backend)
-        setAccessToken(data.access_token);
+
+        if (data.refresh_token) {
+          const { error } = await supabase.auth.setSession({
+            access_token: data.access_token,
+            refresh_token: data.refresh_token,
+          });
+          if (error) throw error;
+        } else {
+          setAccessToken(data.access_token);
+        }
 
         navigate('/'); // go to dashboard
       }

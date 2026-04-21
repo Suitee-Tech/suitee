@@ -30,7 +30,7 @@ func (r *credentialPostgresRepository) Create(ctx context.Context, cred *auth.Cr
 
 	metadata, _ := json.Marshal(cred)
 	query := `INSERT INTO toca_auth.credentials (id, email, account_id, metadata) VALUES ($1, $2, $3, $4)`
-	_, err := r.db.ExecContext(ctx, query, cred.ID, cred.Email, cred.AccountID, metadata)
+	_, err := r.db.ExecContext(ctx, query, cred.ID, cred.Email, cred.AccountID, string(metadata))
 	return err
 }
 
@@ -64,7 +64,7 @@ func (r *credentialPostgresRepository) UpdatePassword(ctx context.Context, email
 	cred.PasswordHash = passwordHash
 	cred.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(cred)
-	_, err = r.db.ExecContext(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", metadata, email)
+	_, err = r.db.ExecContext(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", string(metadata), email)
 	return err
 }
 
@@ -76,6 +76,6 @@ func (r *credentialPostgresRepository) VerifyEmail(ctx context.Context, email st
 	cred.IsVerified = true
 	cred.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(cred)
-	_, err = r.db.ExecContext(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", metadata, email)
+	_, err = r.db.ExecContext(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", string(metadata), email)
 	return err
 }

@@ -156,6 +156,9 @@ export const register = async (data: RegisterRequest): Promise<RegisterResponse>
 };
 
 export const logout = async (): Promise<void> => {
+  try {
+    await api.post('/auth/logout-all', {});
+  } catch {}
   await supabase.auth.signOut();
   setAccessToken(null);
   localStorage.removeItem('current_company_id');
@@ -188,7 +191,9 @@ export const getInvitation = async (token: string): Promise<any> => {
 };
 
 export const acceptPublicInvitation = async (token: string, data?: Partial<RegisterRequest>): Promise<LoginResponse> => {
-  const response = await api.post(`/auth/invitations/${token}/accept`, data || {});
+  const response = await api.post(`/auth/invitations/${token}/accept`, data || {}, {
+    headers: { 'X-Auth-Version': 'legacy' },
+  });
   return extractData<LoginResponse>(response);
 };
 
@@ -292,14 +297,30 @@ export const getCompany = async (id: string): Promise<Company> => {
 };
 
 export const switchContext = async (companyId: string): Promise<LoginResponse> => {
-  await tryPost<any>(['/auth/switch-context', '/auth/switch-company'], { company_id: companyId });
-  const { data, error } = await supabase.auth.refreshSession();
-  if (error) throw error;
-  if (!data.session) throw new Error("No session");
-  return {
-    access_token: data.session.access_token,
-    refresh_token: data.session.refresh_token,
-  };
+  const session = await supabase.auth.getSession().then(r => r.data.session);
+  if (!session?.refresh_token) throw new Error("No session");
+
+  const body = { company_id: companyId, refresh_token: session.refresh_token };
+  const paths = ['/auth/switch-context', '/auth/switch-company'];
+  let lastError: any;
+
+  for (const path of paths) {
+    try {
+      const response = await api.post<any>(path, body, {
+        headers: { 'X-Auth-Version': 'legacy' },
+      });
+      const tokens = extractData<LoginResponse>(response);
+      await supabase.auth.setSession({
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+      });
+      return tokens;
+    } catch (error: any) {
+      lastError = error;
+      if (!shouldFallbackEndpoint(error)) throw error;
+    }
+  }
+  throw lastError;
 };
 
 // Refresh token is sent automatically via HTTP-only cookie — no body needed.

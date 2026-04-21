@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,8 +66,24 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 		return nil, err
 	}
 	if existingComp != nil {
-		logger.Warn("Duplicate company found", "tax_id", req.TaxID, "email", req.Email)
-		return nil, errors.New("company with this tax_id or email already exists")
+		existingTaxID := ""
+		existingEmail := ""
+		existingOwner := ""
+		if existingComp.Company != nil {
+			existingTaxID = existingComp.Company.TaxID
+			existingEmail = existingComp.Company.Email
+			existingOwner = existingComp.Company.OwnerID
+		}
+
+		if strings.TrimSpace(existingTaxID) != "" && strings.EqualFold(existingTaxID, strings.TrimSpace(req.TaxID)) {
+			logger.Warn("Duplicate company tax_id found", "tax_id", req.TaxID)
+			return nil, errors.New("company with this tax_id or email already exists")
+		}
+
+		if strings.TrimSpace(existingEmail) != "" && strings.EqualFold(existingEmail, strings.TrimSpace(req.Email)) && existingOwner != userID {
+			logger.Warn("Duplicate company email found", "email", req.Email)
+			return nil, errors.New("company with this tax_id or email already exists")
+		}
 	}
 
 	compAcc := &account.Account{
