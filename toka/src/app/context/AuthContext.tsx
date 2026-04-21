@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext, refreshTokenRequest } from '../services/auth.service';
-import { setAccessToken, getAccessToken } from '../services/api';
+import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext } from '../services/auth.service';
+import { setAccessToken } from '../services/api';
+import { supabase } from '../../lib/supabase';
 
 interface AuthContextType {
  user: User | null;
@@ -130,11 +131,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  };
 
  useEffect(() => {
- // Portal routes have their own isolated auth context (PortalAuthContext).
- // The admin AuthContext must stay completely dormant on /portal/* to avoid:
- //   1. Consuming the portal's refresh-token cookie (rotation kills the portal session)
- //   2. Succeeding with a client-role JWT and incorrectly setting isAuthenticated=true
- //      (which would let clients through the admin ProtectedRoute)
  if (typeof window !== 'undefined' && typeof window.location?.pathname === 'string' && window.location.pathname.startsWith('/portal')) {
  setAccessToken(null);
  setUser(null);
@@ -144,23 +140,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  return;
  }
 
- const initAuth = async () => {
- // Silent refresh: try to get a new access token using the HTTP-only cookie
- try {
- const { access_token } = await refreshTokenRequest();
- setAccessToken(access_token);
- await fetchUserData();
- } catch {
- // No valid session — user needs to log in
- setAccessToken(null);
- setUser(null);
- setCompanies([]);
- setIsAuthenticated(false);
- }
- setIsLoading(false);
- };
+ const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+   if (session?.access_token) {
+     setAccessToken(session.access_token);
+     if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+       try {
+         await fetchUserData();
+       } catch {
+         // handle error
+       }
+     }
+   } else {
+     setAccessToken(null);
+     setUser(null);
+     setCompanies([]);
+     setIsAuthenticated(false);
+   }
+   setIsLoading(false);
+ });
 
- initAuth();
+ return () => {
+   authListener.subscription.unsubscribe();
+ };
  }, []);
 
  const login = async (email: string, password: string) => {
@@ -168,7 +169,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  try {
  const { access_token } = await apiLogin(email, password);
  setAccessToken(access_token);
- await fetchUserData();
+ // fetchUserData will be triggered by onAuthStateChange event 'SIGNED_IN'
  } catch (error) {
  throw error;
  } finally {
@@ -188,7 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  try {
  const { access_token } = await apiRegister(data);
  setAccessToken(access_token);
- await fetchUserData();
+ // fetchUserData will be triggered by onAuthStateChange event 'SIGNED_IN'
  } catch (error) {
  console.error('Registration failed:', error);
  throw error;
@@ -212,7 +213,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  setUser({ ...user, current_company_id: companyId });
  }
 
- await fetchUserData();
+ // fetchUserData will be triggered by onAuthStateChange event 'TOKEN_REFRESHED'
  } catch (error) {
  console.error('Failed to switch context:', error);
  throw error;

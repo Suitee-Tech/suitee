@@ -17,19 +17,19 @@ Este documento centraliza as diretrizes, comandos e validações para a migraç�
 
 ---
 
-## 2. Checklist de Pré-migração
-- [ ] **Projeto Supabase**: Criar projeto (Cloud ou Local via CLI) e obter as credenciais (chaves e URLs).
-- [ ] **Acesso ao Banco (Origem e Destino)**: Garantir acesso de leitura ao MongoDB (Produção) e permissões de DDL no PostgreSQL.
-- [ ] **Configuração de Ambiente**: Definir as variáveis necessárias em todos os ambientes (Dev, Staging, Prod).
-- [ ] **Notificação aos Stakeholders**: Alinhar janela de manutenção para downtime planejado.
-- [ ] **Backup da Origem**: Realizar e validar o dump completo do MongoDB de produção.
-- [ ] **Revisão de Dependências (Go)**: Garantir a instalação e atualização dos pacotes necessários para o PostgreSQL e validação JWT.
+## 2. Checklist de Pré-migração (Histórico)
+- [x] **Projeto Supabase**: Criar projeto e obter as credenciais.
+- [x] **Acesso ao Banco**: Garantir permissões de DDL no PostgreSQL.
+- [x] **Configuração de Ambiente**: Definir as variáveis necessárias.
+- [x] **Revisão de Dependências (Go)**: Instalar pacotes para PostgreSQL e validação JWT.
+- [x] **MongoDB**: Dependências do MongoDB foram removidas com sucesso de todos os módulos.
 
 ---
 
-## 3. Tratamento de Dependências
-Para a camada backend (Go), adicione e atualize as seguintes dependências no `go.mod`:
+## 3. Tratamento de Dependências (Histórico)
+As dependências do driver oficial do MongoDB (`go.mongodb.org/mongo-driver`) foram removidas de todos os módulos. O sistema agora opera exclusivamente com PostgreSQL.
 
+Pacotes instalados e em uso:
 ```bash
 # Driver e Toolkit PostgreSQL (pool de conexões)
 go get github.com/jackc/pgx/v5
@@ -39,7 +39,6 @@ go get github.com/jmoiron/sqlx
 go get github.com/MicahParks/keyfunc/v2
 go get github.com/golang-jwt/jwt/v5
 ```
-*(As dependências do driver oficial do MongoDB, como `go.mongodb.org/mongo-driver`, serão removidas progressivamente no pós-migração).*
 
 ---
 
@@ -55,21 +54,20 @@ SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 SUPABASE_JWKS_URL=${SUPABASE_URL}/auth/v1/.well-known/jwks.json
 
-# Legado (somente durante fase de transição; remover ao finalizar migração)
-JWT_SECRET=...
-
 # Banco de dados (usado pela aplicação)
 DATABASE_URI=postgres://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true
+DATABASE_URI_SERVICE=postgres://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true
 
 # Storage
 STORAGE_PROVIDER=supabase
 
 # Cliente (Web/Mobile)
-SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 **Atenção (Segurança)**: A `SUPABASE_SERVICE_ROLE_KEY` possui privilégios para ignorar o RLS. Ela deve ser mantida estritamente no backend e nunca exposta em aplicações clientes (Web/Mobile).
 
-Observação: se sua infra ainda usa `SUPABASE_DB_URL`, alinhe com o runtime exportando `DATABASE_URI=${SUPABASE_DB_URL}`.
+Observação: O JWT interno via HS256 (`JWT_SECRET`) foi completamente removido e não é mais suportado.
 
 ---
 

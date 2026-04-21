@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { supabase } from '../../lib/supabase';
 
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 
@@ -51,27 +52,29 @@ export const unwrapApiData = <T>(input: any): T => {
  return input;
 };
 
-// --- In-memory token management ---
-// Access tokens are NEVER stored in localStorage — only in memory.
-// Refresh tokens are sent via HTTP-only cookie by the backend.
-let accessToken: string | null = null;
+// Access tokens are managed by Supabase now.
+
 
 export const setAccessToken = (token: string | null) => {
- accessToken = token;
+ // no-op since Supabase manages tokens
 };
 
-export const getAccessToken = (): string | null => accessToken;
+export const getAccessToken = (): string | null => {
+  // Synchronous read for compatibility, but might be empty.
+  return null; 
+};
 
 const api = axios.create({
  baseURL: API_URL,
- withCredentials: true, // Send HTTP-only cookies (refresh_token) with every request
+ withCredentials: true,
 });
 
-// Request interceptor to add auth token from memory
+// Request interceptor to add auth token from Supabase
 api.interceptors.request.use(
- (config) => {
- if (accessToken) {
- config.headers.Authorization = `Bearer ${accessToken}`;
+ async (config) => {
+ const { data: { session } } = await supabase.auth.getSession();
+ if (session?.access_token) {
+   config.headers.Authorization = `Bearer ${session.access_token}`;
  }
  if (import.meta.env.DEV && import.meta.env.VITE_API_DEBUG === 'true') {
    config.headers['X-Debug'] = 'true';
@@ -80,7 +83,6 @@ api.interceptors.request.use(
  },
  (error) => {
     if (error.response) {
-      // Avoid spamming the console with 403 or 404 errors during initial load
       if (error.response.status !== 403 && error.response.status !== 404) {
         console.error('API Error:', error.response.status, error.response.config.url);
       }
@@ -89,18 +91,12 @@ api.interceptors.request.use(
   }
 );
 
-let refreshPromise: Promise<string> | null = null;
-
 api.interceptors.response.use(
  (response) => response,
  async (error) => {
  const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
  if (!originalRequest) return Promise.reject(error);
 
- // Portal routes use a separate axios instance (portal-api.ts) with its own
- // refresh lifecycle. The admin interceptor must not fire on /portal/* or it
- // will race the portal for the shared refresh-token cookie and kill the
- // portal session.
  const isPortalRoute =
    typeof window !== 'undefined' && window.location.pathname.startsWith('/portal');
 
@@ -109,35 +105,22 @@ api.interceptors.response.use(
  }
 
  if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login')) {
- originalRequest._retry = true;
+   originalRequest._retry = true;
 
- try {
- if (!refreshPromise) {
- // Refresh token is sent automatically as HTTP-only cookie (withCredentials: true)
- // No need to send it in the body
- refreshPromise = axios
- .post(`${API_URL}/auth/refresh`, {}, { withCredentials: true })
- .then((response) => {
- const data = response.data.data || response.data;
- const newAccessToken = data.access_token;
- setAccessToken(newAccessToken);
- return newAccessToken as string;
- })
- .finally(() => {
- refreshPromise = null;
- });
- }
+   try {
+     const { data, error: refreshError } = await supabase.auth.refreshSession();
+     if (refreshError || !data.session) {
+       throw refreshError || new Error("No session");
+     }
 
- const newToken = await refreshPromise;
- originalRequest.headers = originalRequest.headers ?? {};
- originalRequest.headers.Authorization = `Bearer ${newToken}`;
- return api(originalRequest);
- } catch (refreshError) {
-      setAccessToken(null);
-      localStorage.removeItem('current_company_id');
-      window.location.href = '/login';
-      return Promise.reject(refreshError);
-    }
+     originalRequest.headers = originalRequest.headers ?? {};
+     originalRequest.headers.Authorization = `Bearer ${data.session.access_token}`;
+     return api(originalRequest);
+   } catch (err) {
+     localStorage.removeItem('current_company_id');
+     window.location.href = '/login';
+     return Promise.reject(err);
+   }
  }
 
  return Promise.reject(error);
