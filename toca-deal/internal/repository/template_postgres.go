@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 )
 
 type templatePostgresRepository struct {
@@ -19,6 +20,9 @@ func NewTemplatePostgresRepository(db *database.PostgresDB) contract.TemplateRep
 }
 
 func (r *templatePostgresRepository) CreateTemplate(ctx context.Context, tpl *contract.ContractTemplate) error {
+	if tpl.ID == "" {
+		tpl.ID = uuid.NewString()
+	}
 	tpl.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(tpl)
 	query := `INSERT INTO deal.templates (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
