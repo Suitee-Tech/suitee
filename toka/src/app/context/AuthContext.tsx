@@ -26,6 +26,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
  const [isLoading, setIsLoading] = useState<boolean>(true);
  const logoutInProgress = useRef(false);
+ const fetchInProgress = useRef<Promise<void> | null>(null);
 
  const performLogout = useCallback(() => {
  if (logoutInProgress.current) return;
@@ -52,6 +53,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  }, [performLogout]);
 
  const fetchUserData = async (retryCount = 0) => {
+  if (fetchInProgress.current) return fetchInProgress.current;
+  fetchInProgress.current = (async () => {
     try {
       // Execute os requests sequencialmente ou reduza o número de requests paralelos
       // para evitar o erro 429 (Too Many Requests)
@@ -119,15 +122,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  } catch (error: any) {
  console.error('Failed to fetch user data:', error);
 
+  const status = error?.response?.status;
+  if (status === 401 || status === 404) {
+    performLogout();
+    return;
+  }
+
  // Sophisticated retry logic for 429 Too Many Requests
  if (error?.response?.status === 429 && retryCount < 3) {
  // Exponential backoff: wait 1s, 2s, 4s before retrying
  const delay = Math.pow(2, retryCount) * 1000;
  await new Promise(resolve => setTimeout(resolve, delay));
+ fetchInProgress.current = null;
  await fetchUserData(retryCount + 1);
  return; // Important: exit current execution if retrying
  }
  }
+ })().finally(() => {
+  fetchInProgress.current = null;
+ });
+ return fetchInProgress.current;
  };
 
  useEffect(() => {
@@ -143,7 +157,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
    if (session?.access_token) {
      setAccessToken(session.access_token);
-     if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+     if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
        try {
          await fetchUserData();
        } catch {

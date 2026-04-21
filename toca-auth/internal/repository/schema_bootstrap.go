@@ -9,22 +9,22 @@ import (
 func BootstrapAuthSchema(ctx context.Context, db *database.PostgresDB) error {
 	_, err := db.ExecContext(ctx, `
 		CREATE EXTENSION IF NOT EXISTS pgcrypto;
-		CREATE SCHEMA IF NOT EXISTS auth;
+		CREATE SCHEMA IF NOT EXISTS toca_auth;
 
-		CREATE TABLE IF NOT EXISTS auth.accounts (
+		CREATE TABLE IF NOT EXISTS toca_auth.accounts (
 			id UUID PRIMARY KEY,
 			metadata JSONB NOT NULL
 		);
 
-		CREATE TABLE IF NOT EXISTS auth.credentials (
+		CREATE TABLE IF NOT EXISTS toca_auth.credentials (
 			id UUID PRIMARY KEY,
 			email TEXT NOT NULL UNIQUE,
 			account_id UUID NOT NULL,
 			metadata JSONB NOT NULL
 		);
-		CREATE INDEX IF NOT EXISTS idx_auth_credentials_account_id ON auth.credentials(account_id);
+		CREATE INDEX IF NOT EXISTS idx_auth_credentials_account_id ON toca_auth.credentials(account_id);
 
-		CREATE TABLE IF NOT EXISTS auth.invitations (
+		CREATE TABLE IF NOT EXISTS toca_auth.invitations (
 			id UUID PRIMARY KEY,
 			company_id UUID NOT NULL,
 			email TEXT NOT NULL,
@@ -32,30 +32,30 @@ func BootstrapAuthSchema(ctx context.Context, db *database.PostgresDB) error {
 			status TEXT NOT NULL,
 			metadata JSONB NOT NULL
 		);
-		CREATE INDEX IF NOT EXISTS idx_auth_invitations_company_id ON auth.invitations(company_id);
-		CREATE INDEX IF NOT EXISTS idx_auth_invitations_email ON auth.invitations(email);
+		CREATE INDEX IF NOT EXISTS idx_auth_invitations_company_id ON toca_auth.invitations(company_id);
+		CREATE INDEX IF NOT EXISTS idx_auth_invitations_email ON toca_auth.invitations(email);
 
-		CREATE TABLE IF NOT EXISTS auth.groups (
+		CREATE TABLE IF NOT EXISTS toca_auth.groups (
 			id UUID PRIMARY KEY,
 			company_id UUID NOT NULL,
 			metadata JSONB NOT NULL,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		);
-		CREATE INDEX IF NOT EXISTS idx_auth_groups_company_id ON auth.groups(company_id);
+		CREATE INDEX IF NOT EXISTS idx_auth_groups_company_id ON toca_auth.groups(company_id);
 
-		CREATE TABLE IF NOT EXISTS auth.password_resets (
+		CREATE TABLE IF NOT EXISTS toca_auth.password_resets (
 			id UUID PRIMARY KEY,
 			token TEXT NOT NULL UNIQUE,
 			metadata JSONB NOT NULL
 		);
 
-		CREATE TABLE IF NOT EXISTS auth.user_preferences (
+		CREATE TABLE IF NOT EXISTS toca_auth.user_preferences (
 			account_id UUID PRIMARY KEY,
 			metadata JSONB NOT NULL
 		);
 
-		CREATE TABLE IF NOT EXISTS auth.tenant_settings (
+		CREATE TABLE IF NOT EXISTS toca_auth.tenant_settings (
 			tenant_id UUID PRIMARY KEY,
 			metadata JSONB NOT NULL,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -65,4 +65,3 @@ func BootstrapAuthSchema(ctx context.Context, db *database.PostgresDB) error {
 	`)
 	return err
 }
-

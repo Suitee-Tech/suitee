@@ -18,7 +18,7 @@ func NewPreferencesPostgresRepository(db *database.PostgresDB) preferences.Repos
 
 func (r *preferencesPostgresRepository) GetByAccountID(ctx context.Context, accountID string) (*preferences.UserPreferences, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.user_preferences WHERE account_id = $1", accountID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.user_preferences WHERE account_id = $1", accountID).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -30,7 +30,7 @@ func (r *preferencesPostgresRepository) GetByAccountID(ctx context.Context, acco
 func (r *preferencesPostgresRepository) Upsert(ctx context.Context, prefs *preferences.UserPreferences) error {
 	metadata, _ := json.Marshal(prefs)
 	query := `
-		INSERT INTO auth.user_preferences (account_id, metadata) 
+		INSERT INTO toca_auth.user_preferences (account_id, metadata) 
 		VALUES ($1, $2)
 		ON CONFLICT (account_id) DO UPDATE SET metadata = EXCLUDED.metadata
 	`

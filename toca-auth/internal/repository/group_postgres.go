@@ -23,13 +23,13 @@ func (r *groupPostgresRepository) Create(ctx context.Context, g *group.Group) er
 	}
 	g.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(g)
-	_, err := r.db.ExecContext(ctx, `INSERT INTO auth.groups (id, company_id, metadata, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`, g.ID, g.CompanyID, metadata, g.CreatedAt, g.UpdatedAt)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO toca_auth.groups (id, company_id, metadata, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)`, g.ID, g.CompanyID, metadata, g.CreatedAt, g.UpdatedAt)
 	return err
 }
 
 func (r *groupPostgresRepository) GetByID(ctx context.Context, id string) (*group.Group, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.groups WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.groups WHERE id = $1", id).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -39,7 +39,7 @@ func (r *groupPostgresRepository) GetByID(ctx context.Context, id string) (*grou
 }
 
 func (r *groupPostgresRepository) ListByCompanyID(ctx context.Context, companyID string) ([]*group.Group, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM auth.groups WHERE company_id = $1 ORDER BY created_at ASC", companyID)
+	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM toca_auth.groups WHERE company_id = $1 ORDER BY created_at ASC", companyID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,12 +66,12 @@ func (r *groupPostgresRepository) ListByCompanyID(ctx context.Context, companyID
 func (r *groupPostgresRepository) Update(ctx context.Context, g *group.Group) error {
 	g.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(g)
-	_, err := r.db.ExecContext(ctx, "UPDATE auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3", metadata, g.UpdatedAt, g.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3", metadata, g.UpdatedAt, g.ID)
 	return err
 }
 
 func (r *groupPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM auth.groups WHERE id = $1", id)
+	_, err := r.db.ExecContext(ctx, "DELETE FROM toca_auth.groups WHERE id = $1", id)
 	return err
 }
 

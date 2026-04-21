@@ -22,14 +22,14 @@ func (r *accountPostgresRepository) Create(ctx context.Context, acc *account.Acc
 	acc.UpdatedAt = time.Now()
 
 	metadata, _ := json.Marshal(acc)
-	query := `INSERT INTO auth.accounts (id, metadata) VALUES ($1, $2)`
+	query := `INSERT INTO toca_auth.accounts (id, metadata) VALUES ($1, $2)`
 	_, err := r.db.ExecContext(ctx, query, acc.ID, metadata)
 	return err
 }
 
 func (r *accountPostgresRepository) GetByID(ctx context.Context, id string) (*account.Account, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM auth.accounts WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.accounts WHERE id = $1", id).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -41,14 +41,14 @@ func (r *accountPostgresRepository) GetByID(ctx context.Context, id string) (*ac
 func (r *accountPostgresRepository) Update(ctx context.Context, acc *account.Account) error {
 	acc.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(acc)
-	_, err := r.db.ExecContext(ctx, "UPDATE auth.accounts SET metadata = $1 WHERE id = $2", metadata, acc.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.accounts SET metadata = $1 WHERE id = $2", metadata, acc.ID)
 	return err
 }
 
 func (r *accountPostgresRepository) GetCompaniesByMemberID(ctx context.Context, memberID string) ([]*account.Account, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
-		FROM auth.accounts a
+		FROM toca_auth.accounts a
 		WHERE a.metadata->>'Type' = 'company'
 		  AND EXISTS (
 				SELECT 1
@@ -78,7 +78,7 @@ func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmail(ctx context.Context
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
-		FROM auth.accounts
+		FROM toca_auth.accounts
 		WHERE metadata->>'Type' = 'company'
 		  AND (
 				(metadata->'Company'->>'TaxID') = $1
@@ -98,7 +98,7 @@ func (r *accountPostgresRepository) GetByIndividualPhone(ctx context.Context, ph
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
-		FROM auth.accounts
+		FROM toca_auth.accounts
 		WHERE metadata->>'Type' = 'individual'
 		  AND (metadata->'Individual'->>'Phone') = $1
 		LIMIT 1

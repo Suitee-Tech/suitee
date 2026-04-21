@@ -201,7 +201,7 @@ export const getUserCompanies = async (currentUserParam?: User): Promise<Company
   // Se o usuário for passado por parâmetro, usamos ele; caso contrário, fazemos a requisição.
   // Isso evita fazer o request `/auth/me` duas vezes em paralelo, mitigando o erro 429 (Too Many Requests).
   const currentUser = currentUserParam || await api.get<any>('/auth/me').then(res => extractData<User>(res));
-  const accounts = await tryGet<AccountResponse[] | any>(['/auth/companies', '/users/me/companies']);
+  const accounts = await tryGet<AccountResponse[] | any>(['/auth/companies']);
 
   if (!Array.isArray(accounts)) return [];
 
