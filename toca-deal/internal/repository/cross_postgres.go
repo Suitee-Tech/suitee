@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/pkg/database"
 )
 
 // leadPostgresRepository acts as a dummy/stub repository reading directly from crm.leads schema for the pilot.

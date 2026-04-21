@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-deal/internal/domain/document"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 )
 
 type documentPostgresRepository struct {
@@ -19,6 +20,9 @@ func NewDocumentPostgresRepository(db *database.PostgresDB) document.RepositoryI
 }
 
 func (r *documentPostgresRepository) Create(ctx context.Context, d *document.Document) error {
+	if d.ID == "" {
+		d.ID = uuid.NewString()
+	}
 	d.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
 	query := `INSERT INTO deal.documents (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`

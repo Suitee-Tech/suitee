@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
 	"github.com/oginoino/toca/toca-ops/internal/domain/key"
@@ -22,6 +23,9 @@ func NewMaintenancePostgresRepository(db *database.PostgresDB) maintenance.Repos
 }
 
 func (r *maintenancePostgresRepository) Create(ctx context.Context, m *maintenance.MaintenanceTicket) error {
+	if m.ID == "" {
+		m.ID = uuid.NewString()
+	}
 	m.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(m)
 	query := `INSERT INTO ops.maintenance (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
@@ -59,7 +63,6 @@ func (r *maintenancePostgresRepository) ListByProperty(ctx context.Context, tena
 	return nil, 0, fmt.Errorf("not implemented in postgres pilot")
 }
 
-
 type keyPostgresRepository struct {
 	db *database.PostgresDB
 }
@@ -69,6 +72,9 @@ func NewKeyPostgresRepository(db *database.PostgresDB) key.Repository {
 }
 
 func (r *keyPostgresRepository) Create(ctx context.Context, k *key.Key) error {
+	if k.ID == "" {
+		k.ID = uuid.NewString()
+	}
 	k.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(k)
 	query := `INSERT INTO ops.keys (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
@@ -106,7 +112,6 @@ func (r *keyPostgresRepository) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-
 type inspectionPostgresRepository struct {
 	db *database.PostgresDB
 }
@@ -116,6 +121,9 @@ func NewInspectionPostgresRepository(db *database.PostgresDB) inspection.Reposit
 }
 
 func (r *inspectionPostgresRepository) Create(ctx context.Context, i *inspection.Inspection) error {
+	if i.ID == "" {
+		i.ID = uuid.NewString()
+	}
 	i.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
 	query := `INSERT INTO ops.inspections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
@@ -149,7 +157,6 @@ func (r *inspectionPostgresRepository) Delete(ctx context.Context, id string) er
 	return err
 }
 
-
 type ticketPostgresRepository struct {
 	db *database.PostgresDB
 }
@@ -159,6 +166,9 @@ func NewTicketPostgresRepository(db *database.PostgresDB) ticket.Repository {
 }
 
 func (r *ticketPostgresRepository) Create(ctx context.Context, t *ticket.Ticket) error {
+	if t.ID == "" {
+		t.ID = uuid.NewString()
+	}
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
 	query := `INSERT INTO ops.tickets (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`

@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
 )
 
 type appointmentPostgresRepository struct {
@@ -19,6 +20,9 @@ func NewAppointmentPostgresRepository(db *database.PostgresDB) appointment.Repos
 }
 
 func (r *appointmentPostgresRepository) Create(ctx context.Context, appt *appointment.Appointment) error {
+	if appt.ID == "" {
+		appt.ID = uuid.NewString()
+	}
 	appt.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(appt)
 	query := `INSERT INTO calendar.appointments (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
