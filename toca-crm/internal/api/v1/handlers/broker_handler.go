@@ -27,6 +27,15 @@ type CreateBrokerRequest struct {
 	MaxActiveLeads *int   `json:"max_active_leads,omitempty"`
 }
 
+type UpdateBrokerRequest struct {
+	Name           *string `json:"name,omitempty"`
+	Role           *string `json:"role,omitempty"`
+	Email          *string `json:"email,omitempty"`
+	Avatar         *string `json:"avatar,omitempty"`
+	Active         *bool   `json:"active,omitempty"`
+	MaxActiveLeads *int    `json:"max_active_leads,omitempty"`
+}
+
 func (h *BrokerHandler) Create(c *gin.Context) {
 	var req CreateBrokerRequest
 	if !validation.BindJSON(c, &req) {
@@ -97,7 +106,7 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		return
 	}
 
-	var req CreateBrokerRequest
+	var req UpdateBrokerRequest
 	if !validation.BindJSON(c, &req) {
 		return
 	}
@@ -113,23 +122,36 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if req.Name != "" {
-		existing.Name = req.Name
+	changed := false
+
+	if req.Name != nil {
+		existing.Name = *req.Name
+		changed = true
 	}
-	if req.Role != "" {
-		existing.Role = req.Role
+	if req.Role != nil {
+		existing.Role = *req.Role
+		changed = true
 	}
-	if req.Email != "" {
-		existing.Email = req.Email
+	if req.Email != nil {
+		existing.Email = *req.Email
+		changed = true
 	}
-	if req.Avatar != "" {
-		existing.Avatar = req.Avatar
+	if req.Avatar != nil {
+		existing.Avatar = *req.Avatar
+		changed = true
 	}
 	if req.Active != nil {
 		existing.Active = *req.Active
+		changed = true
 	}
 	if req.MaxActiveLeads != nil {
 		existing.MaxActiveLeads = *req.MaxActiveLeads
+		changed = true
+	}
+
+	if !changed {
+		response.ValidationError(c, "no fields to update")
+		return
 	}
 
 	if err := h.repo.Update(c.Request.Context(), existing); err != nil {

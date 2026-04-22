@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type roulettePostgresRepository struct {
@@ -45,7 +45,7 @@ func (r *roulettePostgresRepository) UpdateConfig(ctx context.Context, config *l
 		VALUES ($1, $2)
 		ON CONFLICT (tenant_id) DO UPDATE SET metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
 	`
-	_, err := r.db.ExecContext(ctx, query, config.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, config.TenantID, string(metadata))
 	return err
 }
 
