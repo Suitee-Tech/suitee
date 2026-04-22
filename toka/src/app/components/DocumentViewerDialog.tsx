@@ -120,7 +120,8 @@ export function DocumentViewerDialog({
       if (
         u.origin === gatewayOrigin &&
         u.origin !== window.location.origin &&
-        (u.pathname.startsWith("/uploads/") || u.pathname.startsWith("/api/"))
+        gatewayOrigin === window.location.origin &&
+        (u.pathname.startsWith("/uploads/") || u.pathname.startsWith("/api/") || u.pathname.startsWith("/api/v1"))
       ) {
         u.protocol = window.location.protocol;
         u.host = window.location.host;
