@@ -10,7 +10,7 @@ import { useCRM } from "../../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../data";
 import { flags } from "../../config/flags";
 import type { DealDTO } from "../../services/deal.service";
-import { toGatewayUrl, getAccessToken } from "../../services/api";
+import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../services/api";
 
 export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
@@ -200,7 +200,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                   const fileUrl = item.fileUrl;
                   if (!fileUrl) return;
                   setViewer({
-                    url: `${toGatewayUrl(fileUrl)}${fileUrl.includes("?") ? "&" : "?"}token=${getAccessToken()}`,
+                    url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()),
                     title: item.name,
                   });
                 }}
@@ -683,4 +683,3 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
     </div>
   );
 }
-

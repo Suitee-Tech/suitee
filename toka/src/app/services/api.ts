@@ -41,6 +41,20 @@ export const toGatewayUrl = (resourceUrl: string): string => {
  }
 };
 
+export const withGatewayToken = (resourceUrl: string, token: string | null): string => {
+ if (!resourceUrl || !token) return resourceUrl;
+ try {
+ const gatewayOrigin = getGatewayOrigin();
+ const u = new URL(resourceUrl, gatewayOrigin);
+ if (u.origin !== gatewayOrigin) return resourceUrl;
+ if (u.searchParams.has('token')) return resourceUrl;
+ u.searchParams.set('token', token);
+ return u.toString();
+ } catch {
+ return resourceUrl;
+ }
+};
+
 export const unwrapApiData = <T>(input: any): T => {
  if (input && typeof input === 'object' && 'data' in input) {
  if (input.data && typeof input.data === 'object' && 'data' in input.data) {
