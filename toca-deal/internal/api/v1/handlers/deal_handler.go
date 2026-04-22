@@ -206,6 +206,10 @@ func (h *DealHandler) Create(c *gin.Context) {
 	if len(req.Parties) > 0 {
 		parties := make([]deal.Party, 0, len(req.Parties))
 		for _, p := range req.Parties {
+			role := p.Role
+			if req.Type == deal.TypeRent && role == deal.PartyRoleBuyer {
+				role = deal.PartyRoleTenant
+			}
 			parties = append(parties, deal.Party{
 				LeadID:    p.LeadID,
 				AccountID: p.AccountID,
@@ -214,7 +218,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 				Phone:     p.Phone,
 				Document:  p.Document,
 				Kind:      p.Kind,
-				Role:      p.Role,
+				Role:      role,
 				SharePct:  p.SharePct,
 				IsPrimary: p.IsPrimary,
 			})
@@ -249,6 +253,10 @@ func (h *DealHandler) Create(c *gin.Context) {
 		)
 	}
 	if err != nil {
+		if strings.HasPrefix(err.Error(), "invalid party role") || strings.HasPrefix(err.Error(), "invalid signatory role") {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
