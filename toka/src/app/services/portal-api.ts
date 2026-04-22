@@ -14,10 +14,30 @@ export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/ap
 
 // ── Isolated token management ──
 
+const PORTAL_TOKEN_STORAGE_KEY = 'portal_access_token';
+
 let portalAccessToken: string | null = null;
+if (typeof window !== 'undefined') {
+  try {
+    portalAccessToken = window.sessionStorage.getItem(PORTAL_TOKEN_STORAGE_KEY);
+  } catch {
+    portalAccessToken = null;
+  }
+}
 
 export const setPortalAccessToken = (token: string | null) => {
   portalAccessToken = token;
+  if (typeof window !== 'undefined') {
+    try {
+      if (token) {
+        window.sessionStorage.setItem(PORTAL_TOKEN_STORAGE_KEY, token);
+      } else {
+        window.sessionStorage.removeItem(PORTAL_TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
 };
 
 export const getPortalAccessToken = (): string | null => portalAccessToken;
