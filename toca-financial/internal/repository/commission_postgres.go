@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 )
 
 // O arquivo repository.go para commission não foi lido e não parece ter interface explícita clara.
@@ -25,7 +25,7 @@ func (r *commissionPostgresRepository) Create(ctx context.Context, c *commission
 	c.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
 	query := `INSERT INTO financial.commissions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, metadata).Scan(&c.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
 
 func (r *commissionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
@@ -42,7 +42,7 @@ func (r *commissionPostgresRepository) GetByID(ctx context.Context, tenantID, id
 func (r *commissionPostgresRepository) Update(ctx context.Context, c *commission.Commission) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, c.ID, c.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
 	return err
 }
 

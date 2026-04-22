@@ -20,7 +20,7 @@ func (r *webhookPostgresRepository) Create(ctx context.Context, w *settings.Webh
 	metadata, _ := json.Marshal(w)
 	query := `INSERT INTO core.webhooks (tenant_id, metadata) VALUES ($1, $2) RETURNING id`
 	// Assuming ID is generated via PostgreSQL UUID
-	err := r.db.QueryRowContext(ctx, query, w.TenantID, metadata).Scan(&w.ID)
+	err := r.db.QueryRowContext(ctx, query, w.TenantID, string(metadata)).Scan(&w.ID)
 	return err
 }
 
@@ -71,7 +71,7 @@ func (r *webhookPostgresRepository) ListByTenantID(ctx context.Context, tenantID
 
 func (r *webhookPostgresRepository) Update(ctx context.Context, w *settings.WebhookEndpoint) error {
 	metadata, _ := json.Marshal(w)
-	_, err := r.db.ExecContext(ctx, "UPDATE core.webhooks SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, w.ID, w.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE core.webhooks SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), w.ID, w.TenantID)
 	return err
 }
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
 type transactionPostgresRepository struct {
@@ -23,7 +23,7 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
 	query := `INSERT INTO financial.transactions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, metadata).Scan(&t.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
 }
 
 func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
@@ -40,7 +40,7 @@ func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) 
 func (r *transactionPostgresRepository) Update(ctx context.Context, t *transaction.Transaction) error {
 	t.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, t.ID, t.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
 	return err
 }
 

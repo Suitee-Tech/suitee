@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain"
 )
 
 type paymentPostgresRepository struct {
@@ -23,7 +23,7 @@ func (r *paymentPostgresRepository) Create(ctx context.Context, p *domain.Paymen
 	metadata, _ := json.Marshal(p)
 	// Como p.ID usa bson.ObjectID, o ID pode precisar ser gerado fora ou deixado pro banco
 	query := `INSERT INTO financial.payments (tenant_id, metadata) VALUES ($1, $2) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, p.TenantID, metadata).Scan(&p.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, p.TenantID, string(metadata)).Scan(&p.CreatedAt)
 }
 
 func (r *paymentPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*domain.Payment, error) {
@@ -51,7 +51,7 @@ func (r *paymentPostgresRepository) FindByTransactionID(ctx context.Context, txI
 func (r *paymentPostgresRepository) Update(ctx context.Context, p *domain.Payment) error {
 	p.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(p)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.payments SET metadata = $1 WHERE metadata->>'transaction_id' = $2", metadata, p.TransactionID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.payments SET metadata = $1 WHERE metadata->>'transaction_id' = $2", string(metadata), p.TransactionID)
 	return err
 }
 

@@ -26,7 +26,7 @@ func (r *templatePostgresRepository) CreateTemplate(ctx context.Context, tpl *co
 	tpl.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(tpl)
 	query := `INSERT INTO deal.templates (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, tpl.ID, tpl.TenantID, metadata).Scan(&tpl.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, tpl.ID, tpl.TenantID, string(metadata)).Scan(&tpl.CreatedAt)
 }
 
 func (r *templatePostgresRepository) GetTemplateByID(ctx context.Context, tenantID, id string) (*contract.ContractTemplate, error) {
@@ -73,7 +73,7 @@ func (r *templatePostgresRepository) ListTemplates(ctx context.Context, tenantID
 func (r *templatePostgresRepository) UpdateTemplate(ctx context.Context, tpl *contract.ContractTemplate) error {
 	tpl.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(tpl)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.templates SET metadata = $1 WHERE id = $2", metadata, tpl.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.templates SET metadata = $1 WHERE id = $2", string(metadata), tpl.ID)
 	return err
 }
 

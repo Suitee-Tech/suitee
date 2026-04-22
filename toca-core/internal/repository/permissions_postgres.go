@@ -34,6 +34,6 @@ func (r *permissionsPostgresRepository) Upsert(ctx context.Context, s *settings.
 		VALUES ($1, $2)
 		ON CONFLICT (tenant_id) DO UPDATE SET metadata = EXCLUDED.metadata
 	`
-	_, err := r.db.ExecContext(ctx, query, s.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, s.TenantID, string(metadata))
 	return err
 }

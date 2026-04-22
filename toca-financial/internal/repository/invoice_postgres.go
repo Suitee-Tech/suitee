@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 )
 
 type invoicePostgresRepository struct {
@@ -23,7 +23,7 @@ func (r *invoicePostgresRepository) Create(ctx context.Context, i *invoice.Invoi
 	i.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
 	query := `INSERT INTO financial.invoices (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, metadata).Scan(&i.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
 }
 
 func (r *invoicePostgresRepository) GetByID(ctx context.Context, id string) (*invoice.Invoice, error) {
@@ -70,7 +70,7 @@ func (r *invoicePostgresRepository) GetByReferenceID(ctx context.Context, refere
 func (r *invoicePostgresRepository) Update(ctx context.Context, i *invoice.Invoice) error {
 	i.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.invoices SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, i.ID, i.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.invoices SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
 	return err
 }
 

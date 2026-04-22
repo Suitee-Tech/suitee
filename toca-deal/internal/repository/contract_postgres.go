@@ -26,7 +26,7 @@ func (r *contractPostgresRepository) Create(ctx context.Context, c *contract.Con
 	c.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
 	query := `INSERT INTO deal.contracts (id, tenant_id, deal_id, metadata) VALUES ($1, $2, $3, $4) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, c.DealID, metadata).Scan(&c.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, c.DealID, string(metadata)).Scan(&c.CreatedAt)
 }
 
 func (r *contractPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
@@ -73,7 +73,7 @@ func (r *contractPostgresRepository) GetByDealID(ctx context.Context, tenantID, 
 func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Contract) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", metadata, c.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", string(metadata), c.ID)
 	return err
 }
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
 type chargePostgresRepository struct {
@@ -23,7 +23,7 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 	c.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
 	query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, metadata).Scan(&c.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
 
 func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
@@ -40,7 +40,7 @@ func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id str
 func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, c.ID, c.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
 	return err
 }
 

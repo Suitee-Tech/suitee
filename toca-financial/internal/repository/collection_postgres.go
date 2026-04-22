@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 )
 
 type collectionPostgresRepository struct {
@@ -23,7 +23,7 @@ func (r *collectionPostgresRepository) Create(ctx context.Context, c *collection
 	c.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
 	query := `INSERT INTO financial.collections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, metadata).Scan(&c.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
 
 func (r *collectionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*collection.Collection, error) {
@@ -40,7 +40,7 @@ func (r *collectionPostgresRepository) GetByID(ctx context.Context, tenantID, id
 func (r *collectionPostgresRepository) Update(ctx context.Context, c *collection.Collection) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.collections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, c.ID, c.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.collections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
 	return err
 }
 
@@ -108,7 +108,7 @@ func (r *collectionPostgresRepository) AddAction(ctx context.Context, tenantID, 
 		SET metadata = jsonb_set(metadata, '{actions}', COALESCE(metadata->'actions', '[]'::jsonb) || $1::jsonb, true),
 		    updated_at = NOW()
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
-	`, arr, id, tenantID)
+	`, string(arr), id, tenantID)
 	return err
 }
 

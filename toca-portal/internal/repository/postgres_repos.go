@@ -155,13 +155,13 @@ func NewSyncPostgresRepository(db *database.PostgresDB) sync.Repository {
 func (r *syncPostgresRepository) Create(ctx context.Context, s *sync.PortalSync) error {
 	metadata, _ := json.Marshal(s)
 	query := `INSERT INTO portal.sync_history (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, s.ID, s.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, s.ID, s.TenantID, string(metadata))
 	return err
 }
 
 func (r *syncPostgresRepository) Update(ctx context.Context, s *sync.PortalSync) error {
 	metadata, _ := json.Marshal(s)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.sync_history SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, s.ID, s.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE portal.sync_history SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), s.ID, s.TenantID)
 	return err
 }
 
@@ -242,13 +242,13 @@ func NewPortalLeadPostgresRepository(db *database.PostgresDB) lead.Repository {
 func (r *portalLeadPostgresRepository) Create(ctx context.Context, pl *lead.PortalLead) error {
 	metadata, _ := json.Marshal(pl)
 	query := `INSERT INTO portal.leads (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, pl.ID, pl.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, pl.ID, pl.TenantID, string(metadata))
 	return err
 }
 
 func (r *portalLeadPostgresRepository) Update(ctx context.Context, pl *lead.PortalLead) error {
 	metadata, _ := json.Marshal(pl)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, pl.ID, pl.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE portal.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), pl.ID, pl.TenantID)
 	return err
 }
 
@@ -451,7 +451,7 @@ func (r *feedCachePostgresRepository) Set(ctx context.Context, cache *integratio
 		INSERT INTO portal.feed_cache (id, tenant_id, metadata)
 		VALUES ($1, NULL, $2)
 		ON CONFLICT (id) DO UPDATE SET metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
-	`, cache.IntegrationID, metadata)
+	`, cache.IntegrationID, string(metadata))
 	return err
 }
 
