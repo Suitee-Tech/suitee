@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -53,10 +54,18 @@ func (s *SupabaseStorage) buildReq(ctx context.Context, method, endpoint string,
 	return req, nil
 }
 
+func escapeObjectName(name string) string {
+	parts := strings.Split(name, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/")
+}
+
 func (s *SupabaseStorage) Upload(ctx context.Context, bucket, filename string, contentType string, content io.Reader) (string, error) {
 	// For small files, buffering is ok. For large files, stream it.
 	// Supabase expects a multipart/form-data or binary upload. Here we use standard binary upload.
-	endpoint := fmt.Sprintf("/object/%s/%s", bucket, url.PathEscape(filename))
+	endpoint := fmt.Sprintf("/object/%s/%s", bucket, escapeObjectName(filename))
 
 	req, err := s.buildReq(ctx, http.MethodPost, endpoint, content)
 	if err != nil {
@@ -83,7 +92,7 @@ func (s *SupabaseStorage) Upload(ctx context.Context, bucket, filename string, c
 }
 
 func (s *SupabaseStorage) Delete(ctx context.Context, bucket, filename string) error {
-	endpoint := fmt.Sprintf("/object/%s/%s", bucket, url.PathEscape(filename))
+	endpoint := fmt.Sprintf("/object/%s/%s", bucket, escapeObjectName(filename))
 
 	req, err := s.buildReq(ctx, http.MethodDelete, endpoint, nil)
 	if err != nil {
@@ -107,15 +116,15 @@ func (s *SupabaseStorage) Delete(ctx context.Context, bucket, filename string) e
 func (s *SupabaseStorage) GetURL(bucket, filename string) string {
 	// For public buckets
 	if !s.IsPrivate(bucket) {
-		return fmt.Sprintf("%s/object/public/%s/%s", s.baseURL, bucket, url.PathEscape(filename))
+		return fmt.Sprintf("%s/object/public/%s/%s", s.baseURL, bucket, escapeObjectName(filename))
 	}
 	// For private buckets, the generic GetURL shouldn't be used (or it will return an inaccessible link).
 	// But to conform with the interface, we return the authenticated route.
-	return fmt.Sprintf("%s/object/authenticated/%s/%s", s.baseURL, bucket, url.PathEscape(filename))
+	return fmt.Sprintf("%s/object/authenticated/%s/%s", s.baseURL, bucket, escapeObjectName(filename))
 }
 
 func (s *SupabaseStorage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
-	endpoint := fmt.Sprintf("/object/sign/%s/%s", bucket, url.PathEscape(filename))
+	endpoint := fmt.Sprintf("/object/sign/%s/%s", bucket, escapeObjectName(filename))
 
 	payload := map[string]interface{}{
 		"expiresIn": int(expiry.Seconds()),
@@ -152,7 +161,7 @@ func (s *SupabaseStorage) GetPresignedURL(ctx context.Context, bucket, filename 
 
 func (s *SupabaseStorage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
 	// Note: Supabase supports presigned uploads (uploadUrl) using a slightly different endpoint
-	endpoint := fmt.Sprintf("/object/upload/sign/%s/%s", bucket, url.PathEscape(filename))
+	endpoint := fmt.Sprintf("/object/upload/sign/%s/%s", bucket, escapeObjectName(filename))
 
 	payload := map[string]interface{}{
 		"expiresIn": int(expiry.Seconds()),
