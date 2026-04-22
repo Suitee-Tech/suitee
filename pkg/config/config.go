@@ -157,7 +157,7 @@ func LoadBaseConfig() BaseConfig {
 		},
 		Email: EmailConfig{
 			ResendAPIKey: GetEnv("RESEND_API_KEY", ""),
-			FromAddress:  GetEnv("EMAIL_FROM", "update@suitee.com.br"),
+			FromAddress:  GetEnv("RESEND_FROM_ADDRESS", GetEnv("EMAIL_FROM", "update@suitee.com.br")),
 			FrontendURL:  GetEnv("FRONTEND_URL", ""),
 			PortalURL:    GetEnv("PORTAL_URL", ""),
 		},

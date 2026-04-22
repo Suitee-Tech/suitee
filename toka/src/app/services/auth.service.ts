@@ -120,12 +120,12 @@ const tryPost = async <T>(paths: string[], body: unknown): Promise<T> => {
 };
 
 export const login = async (email: string, password: string): Promise<LoginResponse> => {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) throw error;
-  return {
-    access_token: data.session.access_token,
-    refresh_token: data.session.refresh_token,
-  };
+  const response = await api.post<any>('/auth/login', { email, password }, {
+    headers: { 'X-Auth-Version': 'legacy' },
+  });
+  const data = extractData<LoginResponse>(response);
+  setAccessToken(data.access_token);
+  return data;
 };
 
 export interface RegisterRequest {
@@ -143,23 +143,18 @@ export interface RegisterRequest {
 }
 
 export const register = async (data: RegisterRequest): Promise<RegisterResponse> => {
-  await api.post<any>('/auth/register', data);
-  const { data: authData, error } = await supabase.auth.signInWithPassword({
-    email: data.email,
-    password: data.password,
+  const response = await api.post<any>('/auth/register', data, {
+    headers: { 'X-Auth-Version': 'legacy' },
   });
-  if (error) throw error;
-  return {
-    access_token: authData.session.access_token,
-    refresh_token: authData.session.refresh_token,
-  };
+  const tokens = extractData<RegisterResponse>(response);
+  setAccessToken(tokens.access_token);
+  return tokens;
 };
 
 export const logout = async (): Promise<void> => {
   try {
     await api.post('/auth/logout-all', {});
   } catch {}
-  await supabase.auth.signOut();
   setAccessToken(null);
   localStorage.removeItem('current_company_id');
 };
@@ -297,10 +292,7 @@ export const getCompany = async (id: string): Promise<Company> => {
 };
 
 export const switchContext = async (companyId: string): Promise<LoginResponse> => {
-  const session = await supabase.auth.getSession().then(r => r.data.session);
-  if (!session?.refresh_token) throw new Error("No session");
-
-  const body = { company_id: companyId, refresh_token: session.refresh_token };
+  const body = { company_id: companyId };
   const paths = ['/auth/switch-context', '/auth/switch-company'];
   let lastError: any;
 
@@ -310,10 +302,7 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
         headers: { 'X-Auth-Version': 'legacy' },
       });
       const tokens = extractData<LoginResponse>(response);
-      await supabase.auth.setSession({
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-      });
+      setAccessToken(tokens.access_token);
       return tokens;
     } catch (error: any) {
       lastError = error;
@@ -325,13 +314,10 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
 
 // Refresh token is sent automatically via HTTP-only cookie — no body needed.
 export const refreshTokenRequest = async (): Promise<LoginResponse> => {
-  const { data, error } = await supabase.auth.refreshSession();
-  if (error) throw error;
-  if (!data.session) throw new Error("No session");
-  return {
-    access_token: data.session.access_token,
-    refresh_token: data.session.refresh_token,
-  };
+  const response = await api.post<any>('/auth/refresh', {});
+  const data = extractData<LoginResponse>(response);
+  setAccessToken(data.access_token);
+  return data;
 };
 
 export const requestOtp = async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {

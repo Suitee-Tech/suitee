@@ -5,7 +5,6 @@ import { Mail, User, Lock, Building2, ChevronRight, AlertCircle, CheckCircle } f
 import { getInvitation, acceptPublicInvitation } from '../services/auth.service';
 import { setAccessToken } from '../services/api';
 import suiteeLogo from "../../assets/logo.png";
-import { supabase } from '../../lib/supabase';
 
 export const AcceptInvite = () => {
   const [searchParams] = useSearchParams();
@@ -58,17 +57,8 @@ export const AcceptInvite = () => {
           password: password,
         });
 
-        if (data.refresh_token) {
-          const { error } = await supabase.auth.setSession({
-            access_token: data.access_token,
-            refresh_token: data.refresh_token,
-          });
-          if (error) throw error;
-        } else {
-          setAccessToken(data.access_token);
-        }
-
-        navigate('/'); // go to dashboard
+        setAccessToken(data.access_token);
+        window.location.href = '/';
       }
     } catch (err: any) {
       let errorMessage = err.response?.data?.message || 'Falha ao aceitar convite. Tente novamente mais tarde.';

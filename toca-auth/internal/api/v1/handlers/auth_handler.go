@@ -599,7 +599,14 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 
 	userAcc, err := h.companyService.AddUserToCompany(c.Request.Context(), companyID, userID.(string), &req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		switch err.Error() {
+		case "unauthorized":
+			response.Unauthorized(c, err.Error())
+		case "company not found", "user not found", "user is already a member":
+			response.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
 		return
 	}
 
@@ -647,8 +654,8 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 // @Router       /auth/switch-context [post]
 func (h *AuthHandler) SwitchContext(c *gin.Context) {
 	var req struct {
-		CompanyID     string `json:"company_id" binding:"required"`
-		RefreshToken  string `json:"refresh_token"`
+		CompanyID    string `json:"company_id" binding:"required"`
+		RefreshToken string `json:"refresh_token"`
 	}
 	if !validation.BindJSON(c, &req) {
 		return
@@ -711,9 +718,14 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 
 	invite, err := h.invitationService.CreateInvitation(c.Request.Context(), userID.(string), companyID, &req)
 	if err != nil {
-		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "user is already a member" || err.Error() == "invitation already pending" {
+		switch err.Error() {
+		case "company not found", "user is already a member", "invitation already pending":
 			response.Error(c, http.StatusBadRequest, err.Error())
-		} else {
+		case "unauthorized":
+			response.Unauthorized(c, err.Error())
+		case "invitation limit exceeded: maximum 20 invitations per day per company":
+			response.Error(c, http.StatusTooManyRequests, err.Error())
+		default:
 			response.InternalServerError(c, err.Error())
 		}
 		return
