@@ -282,7 +282,7 @@ func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenan
 }
 
 func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT DISTINCT tenant_id::text
 		FROM financial.charges
 		WHERE deleted_at IS NULL

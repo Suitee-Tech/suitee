@@ -121,7 +121,7 @@ func (r *roulettePostgresRepository) SetIndexCAS(ctx context.Context, tenantID s
 }
 
 func (r *roulettePostgresRepository) ListEnabledTenantIDs(ctx context.Context) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT tenant_id::text
 		FROM crm.roulette_configs
 		WHERE deleted_at IS NULL

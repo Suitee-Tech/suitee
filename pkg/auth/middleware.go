@@ -164,12 +164,6 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				return
 			}
 
-			if claims.FunctionalRole == "cliente" && claims.SessionID == "" {
-				response.Unauthorized(c, "invalid session")
-				c.Abort()
-				return
-			}
-
 			// Check expiration for refresh warning (e.g., if < 5 minutes remaining)
 			if claims.ExpiresAt != nil {
 				timeRemaining := time.Until(claims.ExpiresAt.Time)

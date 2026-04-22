@@ -13,14 +13,18 @@ CREATE SCHEMA IF NOT EXISTS portal;
 
 CREATE TABLE IF NOT EXISTS toca_auth.accounts (
   id UUID PRIMARY KEY,
-  metadata JSONB NOT NULL
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS toca_auth.credentials (
   id UUID PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   account_id UUID NOT NULL,
-  metadata JSONB NOT NULL
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_credentials_account_id ON toca_auth.credentials(account_id);
@@ -31,11 +35,15 @@ CREATE TABLE IF NOT EXISTS toca_auth.invitations (
   email TEXT NOT NULL,
   token TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL,
-  metadata JSONB NOT NULL
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_invitations_company_id ON toca_auth.invitations(company_id);
 CREATE INDEX IF NOT EXISTS idx_auth_invitations_email ON toca_auth.invitations(email);
+CREATE INDEX IF NOT EXISTS idx_auth_invitations_deleted_at ON toca_auth.invitations(deleted_at);
 
 CREATE TABLE IF NOT EXISTS toca_auth.groups (
   id UUID PRIMARY KEY,
@@ -396,6 +404,40 @@ CREATE TABLE IF NOT EXISTS comm.messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_comm_messages_tenant_id ON comm.messages(tenant_id);
+
+CREATE TABLE IF NOT EXISTS comm.channels (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_channels_tenant_id ON comm.channels(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_comm_channels_participants ON comm.channels USING GIN ((metadata -> 'participants'));
+
+CREATE TABLE IF NOT EXISTS comm.templates (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_templates_tenant_id ON comm.templates(tenant_id);
+
+CREATE TABLE IF NOT EXISTS portal.feed_cache (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_portal_feed_cache_tenant_id ON portal.feed_cache(tenant_id);
 
 CREATE TABLE IF NOT EXISTS events.outbox_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
