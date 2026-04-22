@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -647,6 +648,19 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 	}
 
 	response.Success(c, "File uploaded successfully", attachment)
+}
+
+func (h *MessageHandler) DownloadAttachment(c *gin.Context) {
+	channelID := c.Param("id")
+	attachmentID := c.Param("attachmentId")
+
+	url, err := h.service.GetAttachmentDownloadURL(c.Request.Context(), channelID, attachmentID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Redirect(http.StatusFound, url)
 }
 
 type CreateTemplateRequest struct {

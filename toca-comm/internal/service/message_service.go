@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 
 	"regexp"
+	"time"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/storage"
@@ -33,6 +35,10 @@ func NewMessageService(repo repository.MessageRepository, hub *Hub, storageServi
 // Hub returns the WebSocket hub for event broadcasting
 func (s *MessageService) Hub() *Hub {
 	return s.hub
+}
+
+func attachmentDownloadPath(channelID, attachmentID string) string {
+	return "/api/v1/channels/" + url.PathEscape(channelID) + "/messages/attachments/" + url.PathEscape(attachmentID) + "/download"
 }
 
 // CreateChannel creates a new messaging channel for a tenant
@@ -461,6 +467,12 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		msgs[i], msgs[j] = msgs[j], msgs[i]
 	}
 
+	for _, msg := range msgs {
+		for i := range msg.Attachments {
+			msg.Attachments[i].URL = attachmentDownloadPath(channelID, msg.Attachments[i].ID)
+		}
+	}
+
 	return msgs, total, nil
 }
 
@@ -581,7 +593,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 
 	// Upload to storage
 	bucket := "toca-message-attachments"
-	url, err := s.storage.Upload(ctx, bucket, filename, contentType, content)
+	_, err = s.storage.Upload(ctx, bucket, filename, contentType, content)
 	if err != nil {
 		return nil, err
 	}
@@ -589,12 +601,37 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	attachment := &message.Attachment{
 		ID:   filename, // Could use a UUID here
 		Name: filename,
-		URL:  url,
+		URL:  attachmentDownloadPath(channelID, filename),
 		Type: contentType,
 		Size: size,
 	}
 
 	return attachment, nil
+}
+
+func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID, attachmentID string) (string, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil {
+		tenantID = ""
+	}
+
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.checkParticipant(ctx, ch); err != nil {
+		return "", err
+	}
+
+	if tenantID == "" {
+		tenantID = ch.TenantID
+	}
+
+	storageURL, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", attachmentID, 15*time.Minute)
+	if err != nil {
+		return "", err
+	}
+	return storageURL, nil
 }
 func (s *MessageService) ListTemplates(ctx context.Context, category string) ([]*message.Template, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
