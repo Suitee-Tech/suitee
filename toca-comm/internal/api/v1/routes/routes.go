@@ -88,6 +88,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		channels.PATCH("/:id", msgHandler.UpdateChannel)
 		channels.POST("/:id/messages", msgHandler.SendMessage)
 		channels.POST("/:id/messages/upload", msgHandler.UploadAttachment)
+		channels.GET("/:id/messages/attachments/:attachmentId/download", msgHandler.DownloadAttachment)
 		channels.GET("/:id/messages", msgHandler.GetMessages)
 		channels.PATCH("/:id/messages/:messageId", msgHandler.EditMessage)
 		channels.DELETE("/:id/messages/:messageId", msgHandler.DeleteMessage)
