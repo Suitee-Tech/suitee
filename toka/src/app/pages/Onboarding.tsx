@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { motion } from "motion/react";
 import { z } from "zod";
 import {
- Building2,
  ArrowRight,
  ArrowLeft,
  MapPin,
@@ -22,7 +21,6 @@ const companySchema = z.object({
  name: z.string().min(2, "Nome da empresa é obrigatório"),
  legal_name: z.string().min(2, "Razão social é obrigatória"),
  tax_id: z.string().min(18, "CNPJ deve estar completo"),
- email: z.string().min(1, "E-mail é obrigatório").email("E-mail inválido"),
  phone: z.string().min(14, "Telefone deve estar completo"),
  address: z.object({
  street: z.string().min(1, "Rua é obrigatória"),
@@ -46,7 +44,6 @@ export function Onboarding() {
  legal_name: "",
  tax_id: "",
  phone: "",
- email: user?.email || "",
  address: {
  street: "",
  number: "",
@@ -60,23 +57,25 @@ export function Onboarding() {
  type: "imobiliaria"
  });
 
- useEffect(() => {
-  if (!user?.email) return;
-  setFormData(prev => (prev.email ? prev : { ...prev, email: user.email }));
- }, [user?.email]);
-
  const handleCreateCompany = async () => {
  setIsLoading(true);
  setError("");
 
  try {
+ const ownerEmail = user?.email;
+ if (!ownerEmail) {
+ setError("Não foi possível identificar seu e-mail. Faça login novamente.");
+ return;
+ }
+ z.string().email().parse(ownerEmail);
+
  const validatedData = companySchema.parse(formData);
 
  await createCompany({
  name: validatedData.name,
  legal_name: validatedData.legal_name || validatedData.name,
  tax_id: validatedData.tax_id.replace(/\D/g, ''), // Remove mask
- email: validatedData.email,
+  email: ownerEmail,
  phone: validatedData.phone.replace(/\D/g, ''),
  address: validatedData.address,
  type: formData.type
@@ -93,7 +92,7 @@ export function Onboarding() {
  } else {
  const status = err?.response?.status;
  if (status === 409) {
- setError("Já existe uma empresa cadastrada com esse CNPJ ou e-mail. Ajuste o e-mail da empresa e tente novamente.");
+ setError("Já existe uma empresa cadastrada com esse CNPJ. Se essa empresa é sua, solicite acesso ao administrador.");
  } else {
  setError(err.response?.data?.message || err.message || "Falha ao criar empresa. Tente novamente.");
  }
@@ -206,16 +205,6 @@ export function Onboarding() {
   />
  </div>
  </div>
-  <div>
-  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail da Empresa</label>
-  <input
-  type="email"
-  value={formData.email}
-  onChange={(e) => updateForm('email', e.target.value)}
-  placeholder="contato@empresa.com"
-  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
-  />
-  </div>
  </div>
  )}
 
