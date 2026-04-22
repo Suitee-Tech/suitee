@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type leadPostgresRepository struct {
@@ -26,7 +26,7 @@ func (r *leadPostgresRepository) Create(ctx context.Context, l *lead.Lead) error
 	}
 	metadata, _ := json.Marshal(l)
 	query := `INSERT INTO crm.leads (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, l.ID, l.TenantID, metadata).Scan(&l.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, l.ID, l.TenantID, string(metadata)).Scan(&l.CreatedAt)
 }
 
 func (r *leadPostgresRepository) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
@@ -78,7 +78,7 @@ func (r *leadPostgresRepository) ListByAccountID(ctx context.Context, tenantID, 
 func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error {
 	l.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(l)
-	_, err := r.db.ExecContext(ctx, "UPDATE crm.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", metadata, l.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE crm.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), l.ID)
 	return err
 }
 
@@ -275,7 +275,7 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 		statuses = []string{string(lead.LeadStatusPendingAcceptance)}
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM crm.leads
 		WHERE tenant_id = $1
@@ -310,7 +310,12 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 }
 
 func (r *leadPostgresRepository) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
-	res, err := r.db.ExecContext(ctx, `
+	pool := r.db.ServicePool
+	if pool == nil {
+		pool = r.db.GetPool()
+	}
+
+	res, err := pool.Exec(ctx, `
 		UPDATE crm.leads
 		SET metadata = jsonb_set(metadata, '{AssignedBrokerID}', to_jsonb($1::text), true),
 		    updated_at = NOW()
@@ -322,11 +327,7 @@ func (r *leadPostgresRepository) ReassignBrokerIfCurrent(ctx context.Context, le
 	if err != nil {
 		return false, err
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return affected > 0, nil
+	return res.RowsAffected() > 0, nil
 }
 
 func (r *leadPostgresRepository) CountUnassigned(ctx context.Context, tenantID string) (int64, error) {

@@ -58,7 +58,7 @@ func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
 					DO UPDATE SET death_count = events.dlq_events.death_count + EXCLUDED.death_count, reason = EXCLUDED.reason
 				`
 
-				_, err := b.pgDB.ExecContext(context.Background(), query,
+				err := b.pgDB.ExecService(context.Background(), query,
 					msgID, dlqName, queueName, eventName, tid, d.Body, reason, deathCount)
 
 				if err != nil {
@@ -145,7 +145,7 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 		var tenantID *string
 		var payload []byte
 
-		err := bus.pgDB.QueryRowContext(c.Request.Context(), `
+		err := bus.pgDB.QueryServiceRow(c.Request.Context(), `
 			SELECT event_name, tenant_id::text, payload
 			FROM events.dlq_events
 			WHERE message_id = $1
@@ -167,7 +167,7 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 			return
 		}
 
-		_, _ = bus.pgDB.ExecContext(c.Request.Context(), `
+		_ = bus.pgDB.ExecService(c.Request.Context(), `
 			UPDATE events.dlq_events
 			SET replayed_at = NOW()
 			WHERE message_id = $1

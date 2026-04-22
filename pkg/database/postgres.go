@@ -117,7 +117,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	// request.jwt.claims and RLS silently filtered every row.
 	stdDB := stdlib.OpenDBFromPool(pool)
 	stdDB.SetMaxOpenConns(int(poolConfig.MaxConns))
-	stdDB.SetMaxIdleConns(int(poolConfig.MinConns))
+	stdDB.SetMaxIdleConns(0)
 	stdDB.SetConnMaxLifetime(poolConfig.MaxConnLifetime)
 	stdDB.SetConnMaxIdleTime(poolConfig.MaxConnIdleTime)
 	sqlxDB := sqlx.NewDb(stdDB, "pgx")
