@@ -140,8 +140,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		auth := v1.Group("/auth")
 		{
 			auth.POST("/register", authHandler.Register)
-			// auth.POST("/login", authHandler.Login) // Migrated to Supabase Auth SDK
-			// auth.POST("/refresh", authHandler.RefreshToken) // Migrated to Supabase Auth SDK
+			auth.POST("/login", authHandler.Login)
+			auth.POST("/refresh", authHandler.RefreshToken)
 			auth.POST("/forgot-password", authHandler.ForgotPassword)
 			auth.POST("/reset-password", authHandler.ResetPassword)
 			auth.GET("/reset-password/verify", authHandler.VerifyResetPassword)
