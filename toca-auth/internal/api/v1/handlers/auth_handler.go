@@ -468,7 +468,7 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 
 	account, err := h.companyService.CreateCompany(c.Request.Context(), userID.(string), &req)
 	if err != nil {
-		if err.Error() == "company with this tax_id or email already exists" {
+		if err.Error() == "company with this tax_id already exists" {
 			response.Conflict(c, err.Error())
 		} else {
 			response.InternalServerError(c, err.Error())

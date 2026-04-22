@@ -86,11 +86,10 @@ func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmail(ctx context.Context
 		FROM toca_auth.accounts
 		WHERE metadata->>'Type' = 'company'
 		  AND (
-				(metadata->'Company'->>'TaxID') = $1
-				OR lower(metadata->'Company'->>'Email') = lower($2)
+				regexp_replace(metadata->'Company'->>'TaxID', '\D', '', 'g') = $1
 		  )
 		LIMIT 1
-	`, taxID, email).Scan(&metadata)
+	`, taxID).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
