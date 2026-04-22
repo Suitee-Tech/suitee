@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import InputMask from "react-input-mask";
 import { z } from "zod";
 import {
  Building2,
@@ -24,12 +23,14 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
 import { useTheme } from "../context/ThemeContext";
+import { formatCep, formatCnpj, formatPhoneBR } from "../utils/masks";
 // removed suiteeIcon
 
 const companySchema = z.object({
  name: z.string().min(2, "Nome da empresa é obrigatório"),
  legal_name: z.string().min(2, "Razão social é obrigatória"),
  tax_id: z.string().min(18, "CNPJ deve estar completo"),
+ email: z.string().min(1, "E-mail é obrigatório").email("E-mail inválido"),
  phone: z.string().min(14, "Telefone deve estar completo"),
  address: z.object({
  street: z.string().min(1, "Rua é obrigatória"),
@@ -120,7 +121,7 @@ export function Empresas() {
  name: validated.name,
  legal_name: validated.legal_name || validated.name,
  tax_id: validated.tax_id.replace(/\D/g, ""),
- email: formData.email,
+  email: validated.email,
  phone: validated.phone.replace(/\D/g, ""),
  address: validated.address,
  type: formData.type,
@@ -132,7 +133,12 @@ export function Empresas() {
  if (err instanceof z.ZodError) {
  setError(err.issues[0].message);
  } else {
+ const status = err?.response?.status;
+ if (status === 409) {
+ setError("Já existe uma empresa cadastrada com esse CNPJ ou e-mail.");
+ } else {
  setError(err.response?.data?.message || err.message || "Falha ao criar empresa.");
+ }
  }
  } finally {
  setIsLoading(false);
@@ -523,23 +529,23 @@ export function Empresas() {
  <div className="grid grid-cols-2 gap-4">
  <div>
  <label className={labelCls}>CNPJ</label>
- <InputMask
- mask="99.999.999/9999-99"
- value={formData.tax_id}
- onChange={(e) => updateForm("tax_id", e.target.value)}
- placeholder="00.000.000/0000-00"
- className={inputCls}
- />
+  <input
+  type="text"
+  value={formData.tax_id}
+  onChange={(e) => updateForm("tax_id", formatCnpj(e.target.value))}
+  placeholder="00.000.000/0000-00"
+  className={inputCls}
+  />
  </div>
  <div>
  <label className={labelCls}>Telefone</label>
- <InputMask
- mask="(99) 99999-9999"
- value={formData.phone}
- onChange={(e) => updateForm("phone", e.target.value)}
- placeholder="(00) 00000-0000"
- className={inputCls}
- />
+  <input
+  type="text"
+  value={formData.phone}
+  onChange={(e) => updateForm("phone", formatPhoneBR(e.target.value))}
+  placeholder="(00) 00000-0000"
+  className={inputCls}
+  />
  </div>
  </div>
  <div>
@@ -575,13 +581,13 @@ export function Empresas() {
  <div className="grid grid-cols-3 gap-4">
  <div>
  <label className={labelCls}>CEP</label>
- <InputMask
- mask="99999-999"
- value={formData.address.zip_code}
- onChange={(e) => updateAddress("zip_code", e.target.value)}
- placeholder="00000-000"
- className={inputCls}
- />
+  <input
+  type="text"
+  value={formData.address.zip_code}
+  onChange={(e) => updateAddress("zip_code", formatCep(e.target.value))}
+  placeholder="00000-000"
+  className={inputCls}
+  />
  </div>
  <div className="col-span-2">
  <label className={labelCls}>Rua / Logradouro</label>
