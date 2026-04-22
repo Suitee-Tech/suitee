@@ -197,7 +197,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                 type="button"
                 onClick={(e) => {
                   e.preventDefault();
-                  const fileUrl = item.fileUrl;
+                  const fileUrl = item.fileUrl || (dealId && item.id ? `/api/v1/deals/${dealId}/checklist/${item.id}/download` : "");
                   if (!fileUrl) return;
                   setViewer({
                     url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()),
