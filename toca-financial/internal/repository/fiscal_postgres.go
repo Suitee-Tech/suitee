@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 )
 
 type fiscalPostgresRepository struct {
@@ -23,13 +23,13 @@ func (r *fiscalPostgresRepository) CreateNfse(ctx context.Context, n *fiscal.Nfs
 	n.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(n)
 	query := `INSERT INTO financial.nfse (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, n.ID, n.TenantID, metadata).Scan(&n.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, n.ID, n.TenantID, string(metadata)).Scan(&n.CreatedAt)
 }
 
 func (r *fiscalPostgresRepository) UpdateNfse(ctx context.Context, n *fiscal.Nfse) error {
 	n.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(n)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.nfse SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, n.ID, n.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.nfse SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), n.ID, n.TenantID)
 	return err
 }
 
@@ -93,12 +93,12 @@ func (r *fiscalPostgresRepository) CreateDimob(ctx context.Context, d *fiscal.Di
 	d.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
 	query := `INSERT INTO financial.dimob (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, d.ID, d.TenantID, metadata).Scan(&d.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
 }
 
 func (r *fiscalPostgresRepository) UpdateDimob(ctx context.Context, d *fiscal.DimobReport) error {
 	metadata, _ := json.Marshal(d)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.dimob SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, d.ID, d.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.dimob SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
 	return err
 }
 
@@ -147,12 +147,12 @@ func (r *fiscalPostgresRepository) CreateInforme(ctx context.Context, i *fiscal.
 	i.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
 	query := `INSERT INTO financial.informes (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, metadata).Scan(&i.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
 }
 
 func (r *fiscalPostgresRepository) UpdateInforme(ctx context.Context, i *fiscal.Informe) error {
 	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.informes SET metadata = $1 WHERE id = $2 AND tenant_id = $3", metadata, i.ID, i.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.informes SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), i.ID, i.TenantID)
 	return err
 }
 
@@ -242,7 +242,7 @@ func (r *fiscalPostgresRepository) AddReportHistory(ctx context.Context, h *fisc
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `INSERT INTO financial.report_history (id, tenant_id, metadata) VALUES ($1, $2, $3)`, h.ID, h.TenantID, metadata)
+	_, err = r.db.ExecContext(ctx, `INSERT INTO financial.report_history (id, tenant_id, metadata) VALUES ($1, $2, $3)`, h.ID, h.TenantID, string(metadata))
 	return err
 }
 

@@ -52,7 +52,7 @@ func (r *propertyPostgresRepository) Create(ctx context.Context, p *property.Pro
 	err = r.db.QueryRowContext(ctx, query,
 		p.ID,
 		tenantID,
-		metadataBytes,
+		string(metadataBytes),
 	).Scan(&p.ID)
 
 	if err != nil {
@@ -256,7 +256,7 @@ func (r *propertyPostgresRepository) Update(ctx context.Context, p *property.Pro
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
 	`
 
-	res, err := r.db.ExecContext(ctx, query, metadataBytes, p.ID, tenantID)
+	res, err := r.db.ExecContext(ctx, query, string(metadataBytes), p.ID, tenantID)
 	if err != nil {
 		return fmt.Errorf("failed to update property in postgres: %w", err)
 	}

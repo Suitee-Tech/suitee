@@ -30,7 +30,7 @@ func (r *maintenancePostgresRepository) Create(ctx context.Context, m *maintenan
 	m.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(m)
 	query := `INSERT INTO ops.maintenance (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, m.ID, m.TenantID, metadata).Scan(&m.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, m.ID, m.TenantID, string(metadata)).Scan(&m.CreatedAt)
 }
 
 func (r *maintenancePostgresRepository) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
@@ -47,7 +47,7 @@ func (r *maintenancePostgresRepository) GetByID(ctx context.Context, id string) 
 func (r *maintenancePostgresRepository) Update(ctx context.Context, m *maintenance.MaintenanceTicket) error {
 	m.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(m)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, m.ID, m.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), m.ID, m.TenantID)
 	return err
 }
 
@@ -168,7 +168,7 @@ func (r *keyPostgresRepository) Create(ctx context.Context, k *key.Key) error {
 	k.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(k)
 	query := `INSERT INTO ops.keys (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, k.ID, k.TenantID, metadata).Scan(&k.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, k.ID, k.TenantID, string(metadata)).Scan(&k.CreatedAt)
 }
 
 func (r *keyPostgresRepository) GetByID(ctx context.Context, id string) (*key.Key, error) {
@@ -215,7 +215,7 @@ func (r *keyPostgresRepository) GetByPropertyID(ctx context.Context, propertyID 
 func (r *keyPostgresRepository) Update(ctx context.Context, k *key.Key) error {
 	k.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(k)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, k.ID, k.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), k.ID, k.TenantID)
 	return err
 }
 
@@ -293,7 +293,7 @@ func (r *inspectionPostgresRepository) Create(ctx context.Context, i *inspection
 	i.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
 	query := `INSERT INTO ops.inspections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, metadata).Scan(&i.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
 }
 
 func (r *inspectionPostgresRepository) GetByID(ctx context.Context, id string) (*inspection.Inspection, error) {
@@ -310,7 +310,7 @@ func (r *inspectionPostgresRepository) GetByID(ctx context.Context, id string) (
 func (r *inspectionPostgresRepository) Update(ctx context.Context, i *inspection.Inspection) error {
 	i.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, i.ID, i.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
 	return err
 }
 
@@ -388,7 +388,7 @@ func (r *ticketPostgresRepository) Create(ctx context.Context, t *ticket.Ticket)
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
 	query := `INSERT INTO ops.tickets (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, metadata).Scan(&t.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
 }
 
 func (r *ticketPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*ticket.Ticket, error) {
@@ -405,7 +405,7 @@ func (r *ticketPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 func (r *ticketPostgresRepository) Update(ctx context.Context, t *ticket.Ticket) error {
 	t.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.tickets SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, t.ID, t.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.tickets SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
 	return err
 }
 

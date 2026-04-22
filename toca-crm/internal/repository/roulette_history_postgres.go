@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type rouletteHistoryPostgresRepository struct {
@@ -23,7 +23,7 @@ func (r *rouletteHistoryPostgresRepository) Create(ctx context.Context, h *lead.
 	}
 	metadata, _ := json.Marshal(h)
 	query := `INSERT INTO crm.roulette_history (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, h.ID, h.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, h.ID, h.TenantID, string(metadata))
 	return err
 }
 

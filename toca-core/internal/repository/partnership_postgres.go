@@ -21,7 +21,7 @@ func (r *partnershipPostgresRepository) Create(ctx context.Context, p *partnersh
 	metadata, _ := json.Marshal(p)
 	query := `INSERT INTO core.partnerships (id, requester_id, target_id, status, metadata) VALUES ($1, $2, $3, $4, $5) RETURNING created_at`
 	// Fallback de ID se necessário, mas idealmente seria preenchido na domain ou serializado
-	err := r.db.QueryRowContext(ctx, query, p.ID, p.RequesterID, p.TargetID, p.Status, metadata).Scan(&p.CreatedAt)
+	err := r.db.QueryRowContext(ctx, query, p.ID, p.RequesterID, p.TargetID, p.Status, string(metadata)).Scan(&p.CreatedAt)
 	return err
 }
 
@@ -143,7 +143,7 @@ func (r *partnershipPostgresRepository) List(ctx context.Context, filter map[str
 
 func (r *partnershipPostgresRepository) Update(ctx context.Context, p *partnership.Partnership) error {
 	metadata, _ := json.Marshal(p)
-	_, err := r.db.ExecContext(ctx, "UPDATE core.partnerships SET status = $1, metadata = $2, updated_at = NOW() WHERE id = $3 AND deleted_at IS NULL", p.Status, metadata, p.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE core.partnerships SET status = $1, metadata = $2, updated_at = NOW() WHERE id = $3 AND deleted_at IS NULL", p.Status, string(metadata), p.ID)
 	return err
 }
 
@@ -163,6 +163,6 @@ func (r *partnershipPostgresRepository) AddAuditLog(ctx context.Context, id stri
 		SET metadata = jsonb_set(metadata, '{audit_logs}', COALESCE(metadata->'audit_logs','[]'::jsonb) || $1::jsonb, true),
 		    updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL
-	`, arr, id)
+	`, string(arr), id)
 	return err
 }

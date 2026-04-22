@@ -27,7 +27,7 @@ func (r *documentPostgresRepository) Create(ctx context.Context, d *document.Doc
 	d.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
 	query := `INSERT INTO deal.documents (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, d.ID, d.TenantID, metadata).Scan(&d.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
 }
 
 func (r *documentPostgresRepository) GetByID(ctx context.Context, id string) (*document.Document, error) {
@@ -44,7 +44,7 @@ func (r *documentPostgresRepository) GetByID(ctx context.Context, id string) (*d
 func (r *documentPostgresRepository) Update(ctx context.Context, d *document.Document) error {
 	d.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.documents SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", metadata, d.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.documents SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), d.ID)
 	return err
 }
 

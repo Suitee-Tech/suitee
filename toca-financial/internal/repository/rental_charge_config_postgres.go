@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
 type rentalChargeConfigPostgresRepository struct {
@@ -22,7 +22,7 @@ func (r *rentalChargeConfigPostgresRepository) Create(ctx context.Context, confi
 	config.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(config)
 	query := `INSERT INTO financial.rental_charge_configs (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, config.ID, config.TenantID, metadata).Scan(&config.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, config.ID, config.TenantID, string(metadata)).Scan(&config.CreatedAt)
 }
 
 func (r *rentalChargeConfigPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*rental_charge_config.RentalChargeConfig, error) {
@@ -58,7 +58,7 @@ func (r *rentalChargeConfigPostgresRepository) GetByContractID(ctx context.Conte
 func (r *rentalChargeConfigPostgresRepository) Update(ctx context.Context, config *rental_charge_config.RentalChargeConfig) error {
 	config.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(config)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.rental_charge_configs SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, config.ID, config.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.rental_charge_configs SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), config.ID, config.TenantID)
 	return err
 }
 

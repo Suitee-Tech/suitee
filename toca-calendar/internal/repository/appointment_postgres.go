@@ -27,7 +27,7 @@ func (r *appointmentPostgresRepository) Create(ctx context.Context, appt *appoin
 	appt.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(appt)
 	query := `INSERT INTO calendar.appointments (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, appt.ID, appt.TenantID, metadata).Scan(&appt.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, appt.ID, appt.TenantID, string(metadata)).Scan(&appt.CreatedAt)
 }
 
 func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
@@ -44,7 +44,7 @@ func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) 
 func (r *appointmentPostgresRepository) Update(ctx context.Context, appt *appointment.Appointment) error {
 	appt.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(appt)
-	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, appt.ID, appt.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), appt.ID, appt.TenantID)
 	return err
 }
 
