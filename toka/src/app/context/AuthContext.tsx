@@ -98,6 +98,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  currentCompanyId = firstCompany.id;
  } catch (error) {
  console.error('Auto-select company failed:', error);
+ throw error;
  }
  } else if (currentCompanyId) {
  // Ensure token matches selected company
@@ -108,6 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  console.error('Failed to switch context:', error);
  localStorage.removeItem('current_company_id');
  currentCompanyId = null;
+ throw error;
  }
  }
 
@@ -140,6 +142,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  await fetchUserData(retryCount + 1);
  return; // Important: exit current execution if retrying
  }
+ throw error;
  }
  })().finally(() => {
   fetchInProgress.current = null;
