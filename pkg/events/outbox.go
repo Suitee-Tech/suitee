@@ -108,7 +108,7 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 		LIMIT 50
 	`
 
-	rows, err := b.pgDB.QueryContext(ctx, query)
+	rows, err := b.pgDB.QueryServiceRows(ctx, query)
 	if err != nil {
 		log.Printf("Outbox: find failed: %v", err)
 		return
@@ -132,7 +132,7 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	for _, doc := range pending {
 		err := b.publishRaw(ctx, doc.Event, doc.Payload, doc.TenantID, doc.ID)
 		if err != nil {
-			_, _ = b.pgDB.ExecContext(ctx, `
+			_ = b.pgDB.ExecService(ctx, `
 				UPDATE events.outbox_events 
 				SET attempts = attempts + 1, last_error = $1 
 				WHERE id = $2
@@ -140,7 +140,7 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 			continue
 		}
 
-		_, _ = b.pgDB.ExecContext(ctx, `
+		_ = b.pgDB.ExecService(ctx, `
 			UPDATE events.outbox_events 
 			SET status = 'PUBLISHED', published_at = NOW(), last_error = NULL 
 			WHERE id = $1

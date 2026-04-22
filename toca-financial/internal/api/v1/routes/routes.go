@@ -29,7 +29,7 @@ func SetupRouter(
 ) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()
@@ -71,9 +71,7 @@ func SetupRouter(
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
-	// Passing pgDB.DB.DB (which is *sql.DB) or nil if service accepts something else
-	// For pilot, we might need to adjust RentalChargeConfigService signature. Let's pass nil or ignore mongo
-	rentalConfigService := service.NewRentalChargeConfigService(nil, rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
+	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)

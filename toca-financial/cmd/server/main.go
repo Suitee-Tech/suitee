@@ -81,7 +81,7 @@ func main() {
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
-	rentalConfigService := service.NewRentalChargeConfigService(nil, rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
+	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 
