@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca/pkg/database"
 )
@@ -20,6 +21,9 @@ func NewCredentialPostgresRepository(db *database.PostgresDB) auth.Repository {
 }
 
 func (r *credentialPostgresRepository) Create(ctx context.Context, cred *auth.Credential) error {
+	if cred.ID == "" {
+		cred.ID = uuid.NewString()
+	}
 	cred.CreatedAt = time.Now()
 	cred.UpdatedAt = time.Now()
 

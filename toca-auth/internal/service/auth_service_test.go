@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
+	"github.com/oginoino/toca/pkg/events"
 )
 
 type fakeCredentialRepo struct {
@@ -96,6 +97,8 @@ func (r *fakeAccountRepo) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, e
 type fakeSupabase struct {
 	mu           sync.Mutex
 	sent         []struct{ email, phone, channel string }
+	generated    []struct{ email string }
+	emailOTP     string
 	verifyErr    error
 	verifyEmail  string
 	verifyPhone  string
@@ -132,6 +135,16 @@ func (f *fakeSupabase) Logout(ctx context.Context, accessToken string) error {
 
 func (f *fakeSupabase) LogoutAll(ctx context.Context, accessToken string) error {
 	return errors.New("unexpected LogoutAll")
+}
+
+func (f *fakeSupabase) GenerateEmailOTP(ctx context.Context, email string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.generated = append(f.generated, struct{ email string }{email: email})
+	if f.emailOTP == "" {
+		f.emailOTP = "275123"
+	}
+	return f.emailOTP, nil
 }
 
 func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string) error {
@@ -171,6 +184,23 @@ func (f *fakeSupabase) DeleteUser(ctx context.Context, userID string) error {
 	return nil
 }
 
+type fakeEventBus struct {
+	mu     sync.Mutex
+	events []events.Event
+}
+
+func (b *fakeEventBus) Publish(ctx context.Context, event events.Event) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.events = append(b.events, event)
+	return nil
+}
+
+func (b *fakeEventBus) Subscribe(eventName string, handler events.EventHandler) error { return nil }
+func (b *fakeEventBus) SubscribeWithQueue(queueName string, eventName string, handler events.EventHandler) error {
+	return nil
+}
+
 func newTestAuthService(accRepo account.Repository, credRepo auth.Repository, sb supabaseauth.Client) *AuthService {
 	return &AuthService{
 		accountRepo:    accRepo,
@@ -180,17 +210,24 @@ func newTestAuthService(accRepo account.Repository, credRepo auth.Repository, sb
 	}
 }
 
-func TestRequestOTP_Email_CallsSupabase(t *testing.T) {
+func TestRequestOTP_Email_GeneratesOTPAndPublishesEvent(t *testing.T) {
 	ctx := context.Background()
 	sb := &fakeSupabase{}
-	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
+	accRepo := &fakeAccountRepo{byID: map[string]*account.Account{"acc1": {ID: "acc1"}}}
+	credRepo := &fakeCredentialRepo{byEmail: map[string]*auth.Credential{"client@example.com": {AccountID: "acc1", Email: "client@example.com"}}}
+	svc := newTestAuthService(accRepo, credRepo, sb)
+	bus := &fakeEventBus{}
+	svc.eventBus = bus
 
 	if err := svc.RequestOTP(ctx, "client@example.com", "email"); err != nil {
 		t.Fatalf("RequestOTP error: %v", err)
 	}
 
-	if len(sb.sent) != 1 || sb.sent[0].email != "client@example.com" {
-		t.Fatalf("expected email OTP to be sent")
+	if len(sb.generated) != 1 || sb.generated[0].email != "client@example.com" {
+		t.Fatalf("expected GenerateEmailOTP to be called")
+	}
+	if len(bus.events) != 1 || bus.events[0].Name() != "auth.otp.requested" {
+		t.Fatalf("expected auth.otp.requested event to be published")
 	}
 }
 

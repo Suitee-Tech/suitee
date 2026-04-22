@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
+	domainEvents "github.com/oginoino/toca-auth/internal/domain/events"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
@@ -352,7 +353,25 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 	}
 
 	if method == "email" {
-		return s.supabaseAuth.SendOTP(ctx, contact, "", "")
+		acc, err := s.lookupClientByContact(ctx, contact)
+		if err != nil {
+			return errors.New("failed to process request")
+		}
+		if acc == nil {
+			return nil
+		}
+		if s.eventBus == nil {
+			return errors.New("event bus unavailable, cannot deliver OTP")
+		}
+		code, err := s.supabaseAuth.GenerateEmailOTP(ctx, contact)
+		if err != nil {
+			return err
+		}
+		return s.eventBus.Publish(ctx, domainEvents.OTPRequestedEvent{
+			Contact: contact,
+			Method:  method,
+			Code:    code,
+		})
 	}
 	if method == "whatsapp" {
 		phone := normalizePhone(contact)
@@ -371,7 +390,7 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	var err error
 
 	if strings.Contains(contact, "@") {
-		sess, err = s.supabaseAuth.VerifyOTP(ctx, "email", contact, "", code)
+		sess, err = s.supabaseAuth.VerifyOTP(ctx, "magiclink", contact, "", code)
 	} else {
 		phone := normalizePhone(contact)
 		sess, err = s.supabaseAuth.VerifyOTP(ctx, "whatsapp", "", phone, code)

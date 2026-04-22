@@ -38,7 +38,7 @@ func (r *OTPRequest) Validate() error {
 
 type OTPVerify struct {
 	Contact string `json:"contact" validate:"required"`
-	Code    string `json:"code" validate:"required,len=6"`
+	Code    string `json:"code" validate:"required,numeric,min=6,max=8"`
 }
 
 func (r *OTPVerify) Validate() error {

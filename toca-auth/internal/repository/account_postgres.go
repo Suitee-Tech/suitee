@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca/pkg/database"
 )
@@ -18,6 +19,12 @@ func NewAccountPostgresRepository(db *database.PostgresDB) account.Repository {
 }
 
 func (r *accountPostgresRepository) Create(ctx context.Context, acc *account.Account) error {
+	if acc.ID == "" {
+		acc.ID = uuid.NewString()
+		if acc.Individual != nil && acc.Individual.ID == "" {
+			acc.Individual.ID = acc.ID
+		}
+	}
 	acc.CreatedAt = time.Now()
 	acc.UpdatedAt = time.Now()
 
