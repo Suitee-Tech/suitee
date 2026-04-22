@@ -147,6 +147,7 @@ api.interceptors.response.use(
      originalRequest.headers.Authorization = `Bearer ${data.session.access_token}`;
      return api(originalRequest);
    } catch (err) {
+     await supabase.auth.signOut().catch(() => {});
      localStorage.removeItem('current_company_id');
      window.location.href = '/login';
      return Promise.reject(err);

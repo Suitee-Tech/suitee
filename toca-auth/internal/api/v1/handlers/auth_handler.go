@@ -647,7 +647,8 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 // @Router       /auth/switch-context [post]
 func (h *AuthHandler) SwitchContext(c *gin.Context) {
 	var req struct {
-		CompanyID string `json:"company_id" binding:"required"`
+		CompanyID     string `json:"company_id" binding:"required"`
+		RefreshToken  string `json:"refresh_token"`
 	}
 	if !validation.BindJSON(c, &req) {
 		return
@@ -659,8 +660,11 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 		return
 	}
 
-	refreshToken, ok := getRefreshToken(c, false)
-	if !ok || refreshToken == "" {
+	refreshToken, _ := c.Cookie(refreshTokenCookieName)
+	if refreshToken == "" {
+		refreshToken = req.RefreshToken
+	}
+	if refreshToken == "" {
 		response.Unauthorized(c, "refresh token is required")
 		return
 	}

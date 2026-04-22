@@ -48,9 +48,47 @@ func (w responseBodyWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+func buildDevCorsOrigins(frontendURL string) []string {
+	out := make([]string, 0)
+	seen := map[string]struct{}{}
+	add := func(origin string) {
+		origin = strings.TrimSpace(origin)
+		if origin == "" {
+			return
+		}
+		if _, ok := seen[origin]; ok {
+			return
+		}
+		seen[origin] = struct{}{}
+		out = append(out, origin)
+	}
+
+	add(frontendURL)
+	add("http://localhost:5173")
+	add("http://localhost:5174")
+	add("http://127.0.0.1:5173")
+	add("http://127.0.0.1:5174")
+
+	if frontendURL != "" {
+		if u, err := url.Parse(frontendURL); err == nil {
+			scheme := u.Scheme
+			if scheme == "" {
+				scheme = "http"
+			}
+			host := u.Hostname()
+			if host == "localhost" || host == "127.0.0.1" {
+				add((&url.URL{Scheme: scheme, Host: host + ":5173"}).String())
+				add((&url.URL{Scheme: scheme, Host: host + ":5174"}).String())
+			}
+		}
+	}
+
+	return out
+}
+
 func redisCacheMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if rdb == nil || c.Request.Method != "GET" {
+		if rdb == nil || c.Request.Method != http.MethodGet {
 			c.Next()
 			return
 		}
@@ -91,7 +129,6 @@ func redisCacheMiddleware() gin.HandlerFunc {
 		c.Next()
 
 		if c.Writer.Status() == http.StatusOK {
-			// Cache successful GET responses for 10 seconds
 			rdb.Set(ctx, cacheKey, w.body.String(), 10*time.Second)
 		}
 	}
@@ -107,6 +144,7 @@ func main() {
 	if frontendURL == "" {
 		frontendURL = "http://localhost:5173"
 	}
+	frontendCORSURL := frontendURL
 	if strings.Contains(frontendURL, "localhost") {
 		frontendURL = strings.Replace(frontendURL, "localhost", "host.docker.internal", 1)
 	}
@@ -210,10 +248,8 @@ func main() {
 		corsConfig.AllowOrigins = parsedOrigins
 	} else if len(parsedOrigins) > 0 {
 		corsConfig.AllowOrigins = parsedOrigins
-	} else if frontendURL != "" {
-		corsConfig.AllowOrigins = []string{frontendURL}
 	} else {
-		corsConfig.AllowAllOrigins = true
+		corsConfig.AllowOrigins = buildDevCorsOrigins(frontendCORSURL)
 	}
 	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id"}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
