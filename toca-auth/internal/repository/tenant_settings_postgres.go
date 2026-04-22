@@ -2,10 +2,14 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/oginoino/toca/pkg/database"
 )
+
+const defaultFallbackRole = "corretor"
 
 type tenantSettingsPostgresRepository struct {
 	db *database.PostgresDB
@@ -25,6 +29,9 @@ func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, te
 		LIMIT 1
 	`, tenantID).Scan(&metadata)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return map[string]interface{}{}, nil
+		}
 		return map[string]interface{}{}, nil
 	}
 
@@ -39,5 +46,21 @@ func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, te
 }
 
 func (r *tenantSettingsPostgresRepository) GetDefaultRole(ctx context.Context, tenantID string) (string, error) {
-	return "member", nil // Fallback ou mock temporário para compilar sem o MongoDB
+	var role sql.NullString
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(metadata->>'defaultRole', metadata->>'default_role')
+		FROM core.role_permissions
+		WHERE tenant_id = $1
+		LIMIT 1
+	`, tenantID).Scan(&role)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return defaultFallbackRole, nil
+		}
+		return defaultFallbackRole, nil
+	}
+	if !role.Valid || role.String == "" {
+		return defaultFallbackRole, nil
+	}
+	return role.String, nil
 }
