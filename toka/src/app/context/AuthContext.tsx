@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext } from '../services/auth.service';
-import { setAccessToken } from '../services/api';
+import api, { getAccessToken, setAccessToken } from '../services/api';
 import { notifyApiError } from '../services/errorToast';
-import { supabase } from '../../lib/supabase';
 
 interface AuthContextType {
  user: User | null;
@@ -32,7 +31,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  const performLogout = useCallback(() => {
  if (logoutInProgress.current) return;
  logoutInProgress.current = true;
- supabase.auth.signOut().catch(() => {});
  setAccessToken(null);
  setUser(null);
  setCompanies([]);
@@ -128,7 +126,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const status = error?.response?.status;
   if (status === 401 || status === 404) {
-    await supabase.auth.signOut().catch(() => {});
     performLogout();
     return;
   }
@@ -159,29 +156,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  setIsLoading(false);
  return;
  }
-
- const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-   if (session?.access_token) {
-     setAccessToken(session.access_token);
-     if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
-       try {
-         await fetchUserData();
-       } catch (err) {
-         notifyApiError(err, { context: 'Carregar usuário', silent: true });
-       }
+ (async () => {
+   try {
+     const existing = getAccessToken()
+     if (existing) {
+       await fetchUserData()
+       return
      }
-   } else {
-     setAccessToken(null);
-     setUser(null);
-     setCompanies([]);
-     setIsAuthenticated(false);
-   }
-   setIsLoading(false);
- });
 
- return () => {
-   authListener.subscription.unsubscribe();
- };
+     const r = await api.post<any>('/auth/refresh', {})
+     const data = r.data?.data || r.data
+     const token = data?.access_token
+     if (token) {
+       setAccessToken(token)
+       await fetchUserData()
+     } else {
+       setAccessToken(null)
+     }
+   } catch {
+     setAccessToken(null)
+     setUser(null)
+     setCompanies([])
+     setIsAuthenticated(false)
+   } finally {
+     setIsLoading(false)
+   }
+ })()
  }, []);
 
  const login = async (email: string, password: string) => {

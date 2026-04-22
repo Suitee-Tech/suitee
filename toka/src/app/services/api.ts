@@ -1,5 +1,4 @@
 import axios from 'axios';
-import { supabase } from '../../lib/supabase';
 
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 
@@ -52,9 +51,6 @@ export const unwrapApiData = <T>(input: any): T => {
  return input;
 };
 
-// Access tokens are managed by Supabase now.
-
-
 let cachedAccessToken: string | null = null
 
 export const setAccessToken = (token: string | null) => {
@@ -65,17 +61,9 @@ export const getAccessToken = (): string | null => {
  return cachedAccessToken
 };
 
-const safeGetSession = async (timeoutMs = 1500) => {
-  try {
-    const res = await Promise.race([
-      supabase.auth.getSession(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-    ])
-    if (!res) return null
-    return res.data.session
-  } catch {
-    return null
-  }
+const isAuthEndpoint = (url: string | undefined): boolean => {
+  const u = String(url ?? '')
+  return /\/auth\/(login|register|refresh|otp|reset-password|invitations)\b/i.test(u)
 }
 
 const api = axios.create({
@@ -84,21 +72,14 @@ const api = axios.create({
  timeout: 20000,
 });
 
-// Request interceptor to add auth token from Supabase
 api.interceptors.request.use(
  async (config) => {
  const url = String(config.url ?? '')
- const skipAuthHeader = /\/auth\/(login|register|otp|reset-password|invitations)\b/i.test(url)
+ const skipAuthHeader = isAuthEndpoint(url)
  if (!skipAuthHeader) {
    const token = cachedAccessToken
    if (token) {
      config.headers.Authorization = `Bearer ${token}`
-   } else {
-     const session = await safeGetSession()
-     if (session?.access_token) {
-       cachedAccessToken = session.access_token
-       config.headers.Authorization = `Bearer ${session.access_token}`
-     }
    }
  }
  if (import.meta.env.DEV && import.meta.env.VITE_API_DEBUG === 'true') {
@@ -111,7 +92,6 @@ api.interceptors.request.use(
     if (typeof status === "number" && status >= 400 && status !== 401) {
       console.error("API Error:", status, error?.response?.config?.url);
     }
-    return Promise.reject(error);
     return Promise.reject(error);
   }
 );
@@ -133,21 +113,23 @@ api.interceptors.response.use(
    return Promise.reject(error);
  }
 
- if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login')) {
+ if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint(originalRequest.url)) {
    originalRequest._retry = true;
 
    try {
-     const { data, error: refreshError } = await supabase.auth.refreshSession();
-     if (refreshError || !data.session) {
-       throw refreshError || new Error("No session");
+     const refreshResponse = await api.post<any>('/auth/refresh', {});
+     const refreshData = refreshResponse.data?.data || refreshResponse.data;
+     const newToken = refreshData?.access_token;
+     if (!newToken) {
+       throw new Error("No access token");
      }
 
-     cachedAccessToken = data.session.access_token
+     cachedAccessToken = newToken
      originalRequest.headers = originalRequest.headers ?? {};
-     originalRequest.headers.Authorization = `Bearer ${data.session.access_token}`;
+     originalRequest.headers.Authorization = `Bearer ${newToken}`;
      return api(originalRequest);
    } catch (err) {
-     await supabase.auth.signOut().catch(() => {});
+     cachedAccessToken = null;
      localStorage.removeItem('current_company_id');
      window.location.href = '/login';
      return Promise.reject(err);

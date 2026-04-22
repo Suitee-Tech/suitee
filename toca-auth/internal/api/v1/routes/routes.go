@@ -10,7 +10,6 @@ import (
 	"github.com/oginoino/toca-auth/internal/api/v1/middleware"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
-	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	"github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
@@ -54,16 +53,12 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-auth"})
 	})
 
-	// Dependencies — Redis-backed session management (graceful degradation if Redis unavailable)
-	var sessionStore *session.Store
-	var blacklist *session.Blacklist
+	// Dependencies — Redis (optional). Used for OTP flows.
 	rdb, err := redisclient.New(cfg.Redis.URI)
 	if err != nil {
-		logger.Warn("Redis unavailable — sessions and token blacklist disabled", "error", err)
+		logger.Warn("Redis unavailable", "error", err)
 	} else {
-		sessionStore = session.NewStore(rdb, cfg.JWT.RefreshTokenExpiration)
-		blacklist = session.NewBlacklist(rdb)
-		logger.Info("Redis connected — session management enabled")
+		logger.Info("Redis connected")
 	}
 
 	accountRepo := repository.NewAccountPostgresRepository(pgDB)
@@ -83,7 +78,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		panic(err)
 	}
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, sessionStore, blacklist, rdb, supabaseClient)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient)
 
 	regService := service.NewRegistrationService(
 		accountRepo,
@@ -109,7 +104,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		regService,
 		eventBus,
 		cfg,
-		sessionStore,
 		groupService,
 	)
 

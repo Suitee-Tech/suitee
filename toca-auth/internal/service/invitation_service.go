@@ -16,7 +16,6 @@ import (
 	domainevents "github.com/oginoino/toca-auth/internal/domain/events"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/user"
-	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/events"
@@ -31,7 +30,6 @@ type InvitationService struct {
 	regService     *RegistrationService
 	eventBus       events.EventBus
 	config         *app.Config
-	sessionStore   *session.Store
 	groupService   *GroupService
 }
 
@@ -43,7 +41,6 @@ func NewInvitationService(
 	regSvc *RegistrationService,
 	eventBus events.EventBus,
 	cfg *app.Config,
-	sessionStore *session.Store,
 	groupService *GroupService,
 ) *InvitationService {
 	return &InvitationService{
@@ -54,7 +51,6 @@ func NewInvitationService(
 		regService:     regSvc,
 		eventBus:       eventBus,
 		config:         cfg,
-		sessionStore:   sessionStore,
 		groupService:   groupService,
 	}
 }
@@ -62,16 +58,7 @@ func NewInvitationService(
 const maxInvitationsPerDay = 20
 
 func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, companyID string, req *invitation.CreateInvitationRequest) (*invitation.Invitation, error) {
-	// 0. Rate limit: max invitations per company per day
-	if s.sessionStore != nil {
-		rateLimitKey := fmt.Sprintf("invite_limit:%s", companyID)
-		count, _ := s.sessionStore.IncrInviteCounter(ctx, rateLimitKey)
-		if count > maxInvitationsPerDay {
-			return nil, errors.New("invitation limit exceeded: maximum 20 invitations per day per company")
-		}
-	}
-
-	// 1. Verify Company and Permissions
+	// 0. Verify Company and Permissions
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil {
 		return nil, err
@@ -80,15 +67,35 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 		return nil, errors.New("company not found")
 	}
 
-	isMember := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID {
-			isMember = true
-			break
+	requestorProfile := ""
+	if compAcc.Company.OwnerID == requestorID {
+		requestorProfile = "owner"
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID {
+				requestorProfile = m.Profile
+				break
+			}
 		}
 	}
-	if !isMember {
+	if requestorProfile == "" || (requestorProfile != "owner" && requestorProfile != "admin") {
 		return nil, errors.New("unauthorized")
+	}
+
+	// 1. Rate limit: max invitations per company per day
+	invites, err := s.invitationRepo.ListByCompany(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	count := 0
+	for _, inv := range invites {
+		if inv != nil && inv.CreatedAt.After(cutoff) {
+			count++
+		}
+	}
+	if count >= maxInvitationsPerDay {
+		return nil, errors.New("invitation limit exceeded: maximum 20 invitations per day per company")
 	}
 
 	// 2. Check if user already exists in system
@@ -143,6 +150,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 		Status:    "pending",
 		Token:     token,
 		CreatedBy: requestorID,
+		CreatedAt: time.Now(),
 		ExpiresAt: time.Now().Add(48 * time.Hour),
 	}
 
@@ -152,13 +160,17 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 
 	// Publish event
 	if s.eventBus != nil {
+		base := strings.TrimRight(s.config.FrontendURL, "/")
+		if base == "" {
+			base = s.config.FrontendURL
+		}
 		eventPayload := domainevents.InvitationCreatedEvent{
 			Email:       invite.Email,
 			CompanyID:   invite.CompanyID,
 			CompanyName: compAcc.Company.Name,
 			Role:        invite.Role,
 			Token:       invite.Token,
-			InviteURL:   fmt.Sprintf("%s/invite?token=%s", s.config.FrontendURL, invite.Token),
+			InviteURL:   fmt.Sprintf("%s/accept-invite?token=%s", base, invite.Token),
 		}
 		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
 			logger.Error("Failed to publish invitation created event", "error", err)
@@ -200,14 +212,18 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 		return errors.New("company not found")
 	}
 
-	isMember := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID {
-			isMember = true
-			break
+	requestorProfile := ""
+	if compAcc.Company.OwnerID == requestorID {
+		requestorProfile = "owner"
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID {
+				requestorProfile = m.Profile
+				break
+			}
 		}
 	}
-	if !isMember {
+	if requestorProfile == "" || (requestorProfile != "owner" && requestorProfile != "admin") {
 		return errors.New("unauthorized")
 	}
 
@@ -244,6 +260,7 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 		Status:    "pending",
 		Token:     newToken,
 		CreatedBy: requestorID,
+		CreatedAt: time.Now(),
 		ExpiresAt: time.Now().Add(48 * time.Hour),
 	}
 
@@ -253,13 +270,17 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 	_ = s.invitationRepo.UpdateStatus(ctx, invite.ID, "canceled")
 
 	if s.eventBus != nil {
+		base := strings.TrimRight(s.config.FrontendURL, "/")
+		if base == "" {
+			base = s.config.FrontendURL
+		}
 		eventPayload := domainevents.InvitationCreatedEvent{
 			Email:       newInvite.Email,
 			CompanyID:   newInvite.CompanyID,
 			CompanyName: compAcc.Company.Name,
 			Role:        newInvite.Role,
 			Token:       newInvite.Token,
-			InviteURL:   fmt.Sprintf("%s/invite?token=%s", s.config.FrontendURL, newInvite.Token),
+			InviteURL:   fmt.Sprintf("%s/accept-invite?token=%s", base, newInvite.Token),
 		}
 		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
 			logger.Error("Failed to publish invitation created event", "error", err)

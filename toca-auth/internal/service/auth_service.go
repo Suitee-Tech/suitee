@@ -14,7 +14,6 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
-	"github.com/oginoino/toca-auth/internal/infrastructure/session"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/storage"
@@ -35,8 +34,6 @@ type AuthService struct {
 	storage            storage.Service
 	eventBus           events.EventBus
 	config             *app.Config
-	sessionStore       *session.Store
-	blacklist          *session.Blacklist
 	redis              otpStore
 	supabaseAuth       supabaseauth.Client
 }
@@ -58,8 +55,6 @@ func NewAuthService(
 	storageService storage.Service,
 	eventBus events.EventBus,
 	cfg *app.Config,
-	sessionStore *session.Store,
-	blacklist *session.Blacklist,
 	redis otpStore,
 	supabaseClient supabaseauth.Client,
 ) *AuthService {
@@ -73,8 +68,6 @@ func NewAuthService(
 		storage:            storageService,
 		eventBus:           eventBus,
 		config:             cfg,
-		sessionStore:       sessionStore,
-		blacklist:          blacklist,
 		redis:              redis,
 		supabaseAuth:       supabaseClient,
 	}

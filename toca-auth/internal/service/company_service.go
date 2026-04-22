@@ -141,7 +141,7 @@ func (s *CompanyService) UpdateCompanyAccount(ctx context.Context, companyID str
 
 	acc.Company.Name = req.Name
 	acc.Company.LegalName = req.LegalName
-	acc.Company.TaxID = req.TaxID
+	acc.Company.TaxID = normalizeTaxID(req.TaxID)
 	acc.Company.Email = req.Email
 	acc.Company.Phone = req.Phone
 	acc.Company.Address = req.Address
@@ -276,10 +276,27 @@ func (s *CompanyService) GetUserCompanies(ctx context.Context, userID string) ([
 }
 
 func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string, userID string, req *auth.AddUserRequest) (*account.Account, error) {
-	// Simple implementation
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil {
 		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
+		return nil, errors.New("company not found")
+	}
+
+	isAdmin := false
+	if compAcc.Company.OwnerID == userID {
+		isAdmin = true
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == userID && (m.Profile == "admin" || m.Profile == "owner") {
+				isAdmin = true
+				break
+			}
+		}
+	}
+	if !isAdmin {
+		return nil, errors.New("unauthorized")
 	}
 
 	// Ensure user exists
@@ -288,9 +305,25 @@ func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string,
 		return nil, errors.New("user not found")
 	}
 
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == req.AccountID {
+			return nil, errors.New("user is already a member")
+		}
+	}
+
+	profile := strings.TrimSpace(req.Profile)
+	if profile == "" {
+		profile = "member"
+	}
+	functionalRole := strings.TrimSpace(req.Role)
+	if functionalRole == "" {
+		functionalRole = "corretor"
+	}
+
 	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
-		AccountID: req.AccountID,
-		Profile:   req.Role,
+		AccountID:      req.AccountID,
+		Profile:        profile,
+		FunctionalRole: functionalRole,
 	})
 
 	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
