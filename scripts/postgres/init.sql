@@ -11,6 +11,58 @@ CREATE SCHEMA IF NOT EXISTS financial;
 CREATE SCHEMA IF NOT EXISTS ops;
 CREATE SCHEMA IF NOT EXISTS portal;
 
+CREATE TABLE IF NOT EXISTS comm.channels (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_channels_tenant_id ON comm.channels(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_comm_channels_created_at ON comm.channels(created_at);
+CREATE INDEX IF NOT EXISTS idx_comm_channels_deleted_at ON comm.channels(deleted_at);
+
+CREATE TABLE IF NOT EXISTS comm.messages (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_messages_tenant_id ON comm.messages(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_comm_messages_created_at ON comm.messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_comm_messages_deleted_at ON comm.messages(deleted_at);
+
+CREATE TABLE IF NOT EXISTS comm.templates (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_templates_tenant_id ON comm.templates(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_comm_templates_created_at ON comm.templates(created_at);
+CREATE INDEX IF NOT EXISTS idx_comm_templates_deleted_at ON comm.templates(deleted_at);
+
+CREATE TABLE IF NOT EXISTS comm.inapp_notifications (
+  id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_inapp_notifications_tenant_id ON comm.inapp_notifications(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_comm_inapp_notifications_created_at ON comm.inapp_notifications(created_at);
+CREATE INDEX IF NOT EXISTS idx_comm_inapp_notifications_deleted_at ON comm.inapp_notifications(deleted_at);
+
 CREATE TABLE IF NOT EXISTS toca_auth.accounts (
   id UUID PRIMARY KEY,
   metadata JSONB NOT NULL,
@@ -73,7 +125,11 @@ CREATE TABLE IF NOT EXISTS crm.brokers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE crm.brokers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE crm.brokers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
 CREATE INDEX IF NOT EXISTS idx_crm_brokers_tenant_id ON crm.brokers(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_crm_brokers_deleted_at ON crm.brokers(deleted_at);
 
 CREATE TABLE IF NOT EXISTS crm.leads (
   id UUID PRIMARY KEY,

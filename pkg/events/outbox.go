@@ -61,7 +61,7 @@ func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (stri
 		tid = tenantID
 	}
 
-	err = b.pgDB.QueryRowContext(ctx, query, tid, event.Name(), payloadBytes).Scan(&msgID)
+	err = b.pgDB.QueryRowContext(ctx, query, tid, event.Name(), string(payloadBytes)).Scan(&msgID)
 	if err != nil {
 		return "", fmt.Errorf("failed to insert outbox event: %w", err)
 	}

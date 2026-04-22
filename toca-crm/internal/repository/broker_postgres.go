@@ -28,7 +28,7 @@ func (r *brokerPostgresRepository) Create(ctx context.Context, b *broker.Broker)
 			metadata = EXCLUDED.metadata
 		RETURNING created_at
 	`
-	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, metadata).Scan(&b.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, string(metadata)).Scan(&b.CreatedAt)
 }
 
 func (r *brokerPostgresRepository) GetByID(ctx context.Context, id string) (*broker.Broker, error) {
@@ -45,7 +45,7 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, id string) (*bro
 func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker) error {
 	b.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(b)
-	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1 WHERE id = $2", metadata, b.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1 WHERE id = $2", string(metadata), b.ID)
 	return err
 }
 

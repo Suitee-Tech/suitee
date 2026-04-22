@@ -66,7 +66,7 @@ func (r *inAppNotificationPostgresRepository) Create(ctx context.Context, notif 
 	notif.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(notif)
 	query := `INSERT INTO comm.inapp_notifications (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, notif.ID, notif.TenantID, metadata).Scan(&notif.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, notif.ID, notif.TenantID, string(metadata)).Scan(&notif.CreatedAt)
 }
 
 func (r *inAppNotificationPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*notification.InAppNotification, error) {
@@ -82,7 +82,7 @@ func (r *inAppNotificationPostgresRepository) GetByID(ctx context.Context, tenan
 
 func (r *inAppNotificationPostgresRepository) Update(ctx context.Context, notif *notification.InAppNotification) error {
 	metadata, _ := json.Marshal(notif)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.inapp_notifications SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, notif.ID, notif.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.inapp_notifications SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), notif.ID, notif.TenantID)
 	return err
 }
 
@@ -186,7 +186,7 @@ func (r *messagePostgresRepository) CreateChannel(ctx context.Context, c *messag
 	c.UpdatedAt = c.CreatedAt
 	metadata, _ := json.Marshal(c)
 	query := `INSERT INTO comm.channels (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, c.ID, c.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, c.ID, c.TenantID, string(metadata))
 	return err
 }
 
@@ -314,7 +314,7 @@ func (r *messagePostgresRepository) UpdateChannel(ctx context.Context, id, tenan
 		UPDATE comm.channels
 		SET metadata = $1, updated_at = NOW()
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
-	`, metadata, id, tenantID)
+	`, string(metadata), id, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +346,7 @@ func (r *messagePostgresRepository) UpdateChannelMuted(ctx context.Context, chan
 	}
 	c.UpdatedAt = time.Now()
 	metadata, _ = json.Marshal(&c)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", metadata, channelID)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), channelID)
 	return err
 }
 
@@ -384,7 +384,7 @@ func (r *messagePostgresRepository) UpdateChannelPinned(ctx context.Context, cha
 	}
 	c.UpdatedAt = time.Now()
 	metadata, _ = json.Marshal(&c)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", metadata, channelID)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), channelID)
 	return err
 }
 
@@ -438,7 +438,7 @@ func (r *messagePostgresRepository) UpdateMessageReactions(ctx context.Context, 
 		SET metadata = jsonb_set(metadata, '{reactions}', $1::jsonb, true),
 		    updated_at = NOW()
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
-	`, b, id, tenantID)
+	`, string(b), id, tenantID)
 	return err
 }
 
@@ -452,7 +452,7 @@ func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context
 		SET metadata = jsonb_set(metadata, '{last_message}', $1::jsonb, true),
 		    updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL
-	`, b, channelID)
+	`, string(b), channelID)
 	return err
 }
 
@@ -461,7 +461,7 @@ func (r *messagePostgresRepository) CreateTemplate(ctx context.Context, t *messa
 		t.CreatedAt = time.Now()
 	}
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, `INSERT INTO comm.templates (id, tenant_id, metadata) VALUES ($1, $2, $3)`, t.ID, t.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO comm.templates (id, tenant_id, metadata) VALUES ($1, $2, $3)`, t.ID, t.TenantID, string(metadata))
 	return err
 }
 
@@ -545,7 +545,7 @@ func (r *messagePostgresRepository) ListTemplates(ctx context.Context, tenantID,
 
 func (r *messagePostgresRepository) UpdateTemplate(ctx context.Context, t *message.Template) error {
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, `UPDATE comm.templates SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`, metadata, t.ID, t.TenantID)
+	_, err := r.db.ExecContext(ctx, `UPDATE comm.templates SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`, string(metadata), t.ID, t.TenantID)
 	return err
 }
 
@@ -570,7 +570,7 @@ func (r *messagePostgresRepository) MarkMessagesAsRead(ctx context.Context, chan
 func (r *messagePostgresRepository) SaveMessage(ctx context.Context, msg *message.Message) error {
 	metadata, _ := json.Marshal(msg)
 	query := `INSERT INTO comm.messages (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, msg.ID, msg.TenantID, metadata)
+	_, err := r.db.ExecContext(ctx, query, msg.ID, msg.TenantID, string(metadata))
 	return err
 }
 
@@ -657,7 +657,7 @@ func (r *messagePostgresRepository) GetMessage(ctx context.Context, id, tenantID
 
 func (r *messagePostgresRepository) Update(ctx context.Context, msg *message.Message) error {
 	metadata, _ := json.Marshal(msg)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.messages SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, msg.ID, msg.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE comm.messages SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), msg.ID, msg.TenantID)
 	return err
 }
 
