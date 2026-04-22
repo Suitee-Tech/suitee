@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
@@ -111,7 +112,7 @@ const refreshTokenCookiePath = "/api/v1/auth"
 // setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
 func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string, isPortal bool) {
 	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
-	secure := h.config.AppEnv != "development"
+	secure := h.config.AppEnv != "development" && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
 	c.SetSameSite(http.SameSiteLaxMode)
 
 	cookieName := refreshTokenCookieName
@@ -124,7 +125,7 @@ func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string,
 
 // clearRefreshTokenCookie removes the refresh token cookie.
 func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
-	secure := h.config.AppEnv != "development"
+	secure := h.config.AppEnv != "development" && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
 	c.SetSameSite(http.SameSiteLaxMode)
 
 	cookieName := refreshTokenCookieName
