@@ -111,11 +111,12 @@ func dealForPortal(d *deal.Deal, my *deal.Party) *deal.Deal {
 		parties = append(parties, *p)
 	}
 
-	if my.Role == deal.PartyRoleOwner {
+	switch my.Role {
+	case deal.PartyRoleOwner:
 		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
-	} else if my.Role == deal.PartyRoleTenant || my.Role == deal.PartyRoleBuyer {
+	case deal.PartyRoleTenant, deal.PartyRoleBuyer:
 		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
-	} else {
+	default:
 		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
 		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
 	}
@@ -1746,10 +1747,32 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 
 	appts, err := h.service.GetMyDealAppointments(c.Request.Context(), accountID, email, id)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		response.Success(c, "Appointments temporarily unavailable", []*portal.Appointment{})
 		return
 	}
-	response.Success(c, "Appointments retrieved successfully", appts)
+	out := make([]*portal.Appointment, 0, len(appts))
+	for _, a := range appts {
+		if a == nil {
+			continue
+		}
+		out = append(out, &portal.Appointment{
+			ID:          a.ID,
+			Title:       a.Title,
+			Date:        a.Date,
+			Time:        a.Time,
+			EndTime:     a.EndTime,
+			Type:        a.Type,
+			Status:      a.Status,
+			Description: a.Description,
+			Property:    a.Property,
+			CreatedAt:   a.CreatedAt,
+		})
+	}
+	response.Success(c, "Appointments retrieved successfully", out)
 }
 
 func (h *DealHandler) GetMyDealCharges(c *gin.Context) {

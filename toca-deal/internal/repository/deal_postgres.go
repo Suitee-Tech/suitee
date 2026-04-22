@@ -98,7 +98,7 @@ func (r *dealPostgresRepository) FindBySignerEmail(ctx context.Context, email st
 		SELECT metadata
 		FROM deal.deals
 		WHERE deleted_at IS NULL
-		  AND (metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $1))
+		  AND (metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $1::text))
 	`, email)
 	if err != nil {
 		return nil, err
@@ -133,12 +133,12 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 	argN := 1
 
 	if document != "" {
-		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $%d))", argN))
+		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $%d::text))", argN))
 		args = append(args, document)
 		argN++
 	}
 	if email != "" {
-		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $%d))", argN))
+		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $%d::text))", argN))
 		args = append(args, email)
 		argN++
 	}
@@ -185,8 +185,8 @@ func (r *dealPostgresRepository) FindByPartyAccountID(ctx context.Context, accou
 		FROM deal.deals
 		WHERE deleted_at IS NULL
 		  AND (
-		    (metadata->'parties') @> jsonb_build_array(jsonb_build_object('account_id', $1))
-		    OR (metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $1))
+		    (metadata->'parties') @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
+		    OR (metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
 		  )
 	`, accountID)
 	if err != nil {
@@ -221,8 +221,8 @@ func (r *dealPostgresRepository) FindByPartyEmail(ctx context.Context, email str
 		FROM deal.deals
 		WHERE deleted_at IS NULL
 		  AND (
-		    (metadata->'parties') @> jsonb_build_array(jsonb_build_object('email', $1))
-		    OR (metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $1))
+		    (metadata->'parties') @> jsonb_build_array(jsonb_build_object('email', $1::text))
+		    OR (metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $1::text))
 		  )
 	`, email)
 	if err != nil {
@@ -256,7 +256,7 @@ func (r *dealPostgresRepository) FindByPartyLeadID(ctx context.Context, leadID s
 		SELECT metadata
 		FROM deal.deals
 		WHERE deleted_at IS NULL
-		  AND (metadata->'parties') @> jsonb_build_array(jsonb_build_object('lead_id', $1))
+		  AND (metadata->'parties') @> jsonb_build_array(jsonb_build_object('lead_id', $1::text))
 	`, leadID)
 	if err != nil {
 		return nil, err
