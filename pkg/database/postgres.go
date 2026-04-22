@@ -181,6 +181,37 @@ func (p *PostgresDB) GetPool() *pgxpool.Pool {
 	return p.pool
 }
 
+// QueryServiceRows runs a query on the service-role pool, bypassing RLS. Use
+// for cross-tenant workers (SLA redirects, outbox drain, DLQ replay) where
+// the current request context has no tenant but we still need to see every
+// row. Caller owns closing pgx.Rows.
+func (p *PostgresDB) QueryServiceRows(ctx context.Context, query string, args ...interface{}) (pgx.Rows, error) {
+	pool := p.ServicePool
+	if pool == nil {
+		pool = p.pool
+	}
+	return pool.Query(ctx, query, args...)
+}
+
+// QueryServiceRow runs a single-row query on the service-role pool.
+func (p *PostgresDB) QueryServiceRow(ctx context.Context, query string, args ...interface{}) pgx.Row {
+	pool := p.ServicePool
+	if pool == nil {
+		pool = p.pool
+	}
+	return pool.QueryRow(ctx, query, args...)
+}
+
+// ExecService runs a statement on the service-role pool.
+func (p *PostgresDB) ExecService(ctx context.Context, query string, args ...interface{}) error {
+	pool := p.ServicePool
+	if pool == nil {
+		pool = p.pool
+	}
+	_, err := pool.Exec(ctx, query, args...)
+	return err
+}
+
 // RunInTx executes a function within a SQL transaction using sqlx
 func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) error {
 	tx, err := p.DB.BeginTxx(ctx, nil)
