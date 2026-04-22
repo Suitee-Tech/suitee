@@ -32,6 +32,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  const performLogout = useCallback(() => {
  if (logoutInProgress.current) return;
  logoutInProgress.current = true;
+ supabase.auth.signOut().catch(() => {});
  setAccessToken(null);
  setUser(null);
  setCompanies([]);
@@ -125,6 +126,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const status = error?.response?.status;
   if (status === 401 || status === 404) {
+    await supabase.auth.signOut().catch(() => {});
     performLogout();
     return;
   }
