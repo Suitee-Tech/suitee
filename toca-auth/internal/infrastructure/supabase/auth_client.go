@@ -26,6 +26,7 @@ type Client interface {
 	RefreshToken(ctx context.Context, refreshToken string) (*Session, error)
 	Logout(ctx context.Context, accessToken string) error
 	LogoutAll(ctx context.Context, accessToken string) error
+	GenerateEmailOTP(ctx context.Context, email string) (string, error)
 	SendOTP(ctx context.Context, email, phone, channel string) error
 	VerifyOTP(ctx context.Context, typ, email, phone, token string) (*Session, error)
 	UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error
@@ -160,6 +161,45 @@ func (c *AuthClient) LogoutAll(ctx context.Context, accessToken string) error {
 
 	body, _ := io.ReadAll(res.Body)
 	return fmt.Errorf("supabase logout-all failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+}
+
+func (c *AuthClient) GenerateEmailOTP(ctx context.Context, email string) (string, error) {
+	payload := map[string]interface{}{
+		"type":  "magiclink",
+		"email": email,
+	}
+
+	var resp map[string]interface{}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", payload, &resp); err != nil {
+		return "", err
+	}
+
+	if v, ok := resp["email_otp"].(string); ok && v != "" {
+		return v, nil
+	}
+	if v, ok := resp["emailOtp"].(string); ok && v != "" {
+		return v, nil
+	}
+	if data, ok := resp["data"].(map[string]interface{}); ok {
+		if props, ok := data["properties"].(map[string]interface{}); ok {
+			if v, ok := props["email_otp"].(string); ok && v != "" {
+				return v, nil
+			}
+			if v, ok := props["emailOtp"].(string); ok && v != "" {
+				return v, nil
+			}
+		}
+	}
+	if props, ok := resp["properties"].(map[string]interface{}); ok {
+		if v, ok := props["email_otp"].(string); ok && v != "" {
+			return v, nil
+		}
+		if v, ok := props["emailOtp"].(string); ok && v != "" {
+			return v, nil
+		}
+	}
+
+	return "", fmt.Errorf("supabase generate_link did not return email_otp")
 }
 
 func (c *AuthClient) SendOTP(ctx context.Context, email, phone, channel string) error {
