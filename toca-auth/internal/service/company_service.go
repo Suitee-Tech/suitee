@@ -36,6 +36,21 @@ func NewCompanyService(
 	}
 }
 
+func normalizeTaxID(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	out := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if ch >= '0' && ch <= '9' {
+			out = append(out, ch)
+		}
+	}
+	return string(out)
+}
+
 func (s *CompanyService) GetCompany(ctx context.Context, id string) (*account.Account, error) {
 	acc, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
@@ -48,7 +63,8 @@ func (s *CompanyService) GetCompany(ctx context.Context, id string) (*account.Ac
 }
 
 func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
-	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", req.TaxID)
+	taxID := normalizeTaxID(req.TaxID)
+	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", taxID)
 
 	userAcc, err := s.accountRepo.GetByID(ctx, userID)
 	if err != nil {
@@ -60,29 +76,20 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 		return nil, errors.New("only individual accounts can create companies")
 	}
 
-	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, req.TaxID, req.Email)
+	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, taxID, "")
 	if err != nil {
 		logger.Error("Failed to check for duplicate company", "error", err)
 		return nil, err
 	}
 	if existingComp != nil {
 		existingTaxID := ""
-		existingEmail := ""
-		existingOwner := ""
 		if existingComp.Company != nil {
 			existingTaxID = existingComp.Company.TaxID
-			existingEmail = existingComp.Company.Email
-			existingOwner = existingComp.Company.OwnerID
 		}
 
-		if strings.TrimSpace(existingTaxID) != "" && strings.EqualFold(existingTaxID, strings.TrimSpace(req.TaxID)) {
-			logger.Warn("Duplicate company tax_id found", "tax_id", req.TaxID)
-			return nil, errors.New("company with this tax_id or email already exists")
-		}
-
-		if strings.TrimSpace(existingEmail) != "" && strings.EqualFold(existingEmail, strings.TrimSpace(req.Email)) && existingOwner != userID {
-			logger.Warn("Duplicate company email found", "email", req.Email)
-			return nil, errors.New("company with this tax_id or email already exists")
+		if normalizeTaxID(existingTaxID) == taxID && taxID != "" {
+			logger.Warn("Duplicate company tax_id found", "tax_id", taxID)
+			return nil, errors.New("company with this tax_id already exists")
 		}
 	}
 
@@ -95,7 +102,7 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 			ID:        uuid.NewString(),
 			Name:      req.Name,
 			LegalName: req.LegalName,
-			TaxID:     req.TaxID,
+			TaxID:     taxID,
 			Email:     req.Email,
 			Phone:     req.Phone,
 			Address: company.Address{
