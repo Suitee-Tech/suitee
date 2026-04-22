@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { motion } from "motion/react";
-import InputMask from "react-input-mask";
 import { z } from "zod";
 import {
  Building2,
@@ -15,6 +14,7 @@ import {
 import { clsx } from "clsx";
 import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
+import { formatCep, formatCnpj, formatPhoneBR } from "../utils/masks";
 import suiteeLogo from "../../assets/logo.png";
 // removed suiteeIcon
 
@@ -62,7 +62,7 @@ export function Onboarding() {
 
  useEffect(() => {
   if (!user?.email) return;
-  setFormData(prev => (prev.email === user.email ? prev : { ...prev, email: user.email }));
+  setFormData(prev => (prev.email ? prev : { ...prev, email: user.email }));
  }, [user?.email]);
 
  const handleCreateCompany = async () => {
@@ -70,7 +70,7 @@ export function Onboarding() {
  setError("");
 
  try {
- const validatedData = companySchema.parse({ ...formData, email: user?.email || formData.email });
+ const validatedData = companySchema.parse(formData);
 
  await createCompany({
  name: validatedData.name,
@@ -91,7 +91,12 @@ export function Onboarding() {
  if (err instanceof z.ZodError) {
  setError(err.issues[0].message);
  } else {
+ const status = err?.response?.status;
+ if (status === 409) {
+ setError("Já existe uma empresa cadastrada com esse CNPJ ou e-mail. Ajuste o e-mail da empresa e tente novamente.");
+ } else {
  setError(err.response?.data?.message || err.message || "Falha ao criar empresa. Tente novamente.");
+ }
  }
  } finally {
  setIsLoading(false);
@@ -182,25 +187,35 @@ export function Onboarding() {
  <div className="grid grid-cols-2 gap-4">
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CNPJ</label>
- <InputMask
- mask="99.999.999/9999-99"
- value={formData.tax_id}
- onChange={(e) => updateForm('tax_id', e.target.value)}
- placeholder="00.000.000/0000-00"
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
- />
+  <input
+  type="text"
+  value={formData.tax_id}
+  onChange={(e) => updateForm('tax_id', formatCnpj(e.target.value))}
+  placeholder="00.000.000/0000-00"
+  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  />
  </div>
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone Comercial</label>
- <InputMask
- mask="(99) 99999-9999"
- value={formData.phone}
- onChange={(e) => updateForm('phone', e.target.value)}
- placeholder="(00) 00000-0000"
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
- />
+  <input
+  type="text"
+  value={formData.phone}
+  onChange={(e) => updateForm('phone', formatPhoneBR(e.target.value))}
+  placeholder="(00) 00000-0000"
+  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  />
  </div>
  </div>
+  <div>
+  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail da Empresa</label>
+  <input
+  type="email"
+  value={formData.email}
+  onChange={(e) => updateForm('email', e.target.value)}
+  placeholder="contato@empresa.com"
+  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  />
+  </div>
  </div>
  )}
 
@@ -217,12 +232,13 @@ export function Onboarding() {
  <div className="grid grid-cols-3 gap-4">
  <div className="col-span-1">
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CEP</label>
- <InputMask
- mask="99999-999"
- value={formData.address.zip_code}
- onChange={(e) => updateAddress('zip_code', e.target.value)}
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
- />
+  <input
+  type="text"
+  value={formData.address.zip_code}
+  onChange={(e) => updateAddress('zip_code', formatCep(e.target.value))}
+  placeholder="00000-000"
+  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  />
  </div>
  <div className="col-span-2">
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Rua / Logradouro</label>
