@@ -114,7 +114,6 @@ func (r *partnershipPostgresRepository) List(ctx context.Context, filter map[str
 	if v, ok := filter["status"]; ok {
 		where += fmt.Sprintf(" AND status = $%d", argN)
 		args = append(args, v)
-		argN++
 	}
 
 	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM core.partnerships "+where+" ORDER BY created_at DESC", args...)
