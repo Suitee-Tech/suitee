@@ -1,6 +1,6 @@
 # Suitee Core API
 
-Esta é a API RESTful do projeto Suitee Core, construída em GoLang utilizando o framework Gin e MongoDB.
+Esta é a API RESTful do projeto Suitee Core, construída em GoLang utilizando o framework Gin e Postgres (Supabase).
 
 ## Estrutura do Projeto
 
@@ -9,14 +9,13 @@ O projeto segue uma arquitetura limpa (Clean Architecture) com separação de re
 - **cmd/server**: Ponto de entrada da aplicação.
 - **internal/api**: Camada de apresentação (Handlers, Middlewares, Rotas).
 - **internal/domain**: Definições das entidades de domínio e regras de negócio.
-- **internal/repository**: Camada de acesso a dados (MongoDB).
+- **internal/repository**: Camada de acesso a dados (Postgres).
 - **internal/service**: Camada de serviços (Casos de uso).
 - **pkg**: Pacotes reutilizáveis (Database, Logger).
 
 ## Pré-requisitos
 
-- Go 1.22+
-- MongoDB 6.0+
+- Go 1.25+
 
 ## Configuração
 
@@ -28,14 +27,21 @@ O projeto segue uma arquitetura limpa (Clean Architecture) com separação de re
 | Variável | Descrição | Padrão |
 |----------|-----------|--------|
 | PORT | Porta do servidor HTTP | 8082 |
-| DATABASE_URI | URI de conexão do MongoDB | mongodb://localhost:27017/app |
-| DATABASE_NAME | Nome do banco de dados | tocadb |
+| DATABASE_URI | URI do Postgres | ver `.env.example` na raiz |
+| DATABASE_URI_SERVICE | URI para operações internas (bypass RLS) | ver `.env.example` na raiz |
+| DATABASE_NAME | Schema lógico do serviço | toca_core |
 | APP_ENV | Ambiente (development/production) | development |
 | LOG_LEVEL | Nível de log (debug/info/warn/error) | info |
 
 ## Executando Localmente
 
-Para rodar o servidor localmente:
+Para rodar o serviço como parte da stack local:
+
+```bash
+make run
+```
+
+Para rodar apenas este serviço (modo desenvolvimento):
 
 ```bash
 # Instalar dependências
@@ -66,5 +72,6 @@ O servidor iniciará em `http://localhost:8082`.
 As principais dependências do projeto são:
 
 - [Gin](https://github.com/gin-gonic/gin): Framework Web.
-- [MongoDB Driver](https://go.mongodb.org/mongo-driver/v2): Driver oficial para MongoDB.
+- [pgx](https://github.com/jackc/pgx): Driver/Pool Postgres.
+- [sqlx](https://github.com/jmoiron/sqlx): Helper de SQL.
 - [Validator](https://github.com/go-playground/validator): Validação de dados.

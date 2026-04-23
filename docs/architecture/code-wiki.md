@@ -4,10 +4,10 @@
 Suitee is a robust real estate management platform built upon a microservices architecture. It separates distinct business domains into isolated services, ensuring modularity, scalability, and maintainability.
 
 **Key Architecture Components:**
-- **Microservices (Go):** The backend consists of multiple Go (Golang 1.25+) microservices, using the Gin framework for HTTP routing. Each service manages its own domain and database collections.
+- **Microservices (Go):** The backend consists of multiple Go (Golang 1.25+) microservices, using the Gin framework for HTTP routing. Each service manages its own domain and data in Postgres (schemas/tables with JSONB).
 - **API Gateway (`gateway`):** A single entry point that reverse-proxies requests to the respective microservices based on the URL path, handles CORS, and implements basic rate limiting.
 - **Frontend (`toka`):** A modern Single Page Application built with React 18, TypeScript, and Vite. It utilizes Tailwind CSS and Radix UI for its component system.
-- **Databases & Cache:** MongoDB serves as the primary NoSQL data store, and Redis is used for caching and fast access storage.
+- **Databases & Cache:** Postgres (Supabase) is the system of record, and Redis is used for caching and ephemeral state.
 - **Event-Driven Communication:** RabbitMQ is employed to handle asynchronous inter-service communication via events (e.g., a lead converted in CRM triggers a notification in Comm).
 - **Containerization:** The entire stack is orchestrated using Docker Compose, facilitating easy deployment and local development.
 
@@ -64,7 +64,7 @@ Suitee is a robust real estate management platform built upon a microservices ar
 
 ### Backend Dependencies (`go.mod`)
 - **HTTP Routing:** `github.com/gin-gonic/gin`
-- **Database (MongoDB):** `go.mongodb.org/mongo-driver`
+- **Database (Postgres):** `github.com/jackc/pgx/v5`, `github.com/jmoiron/sqlx`
 - **Caching (Redis):** `github.com/redis/go-redis/v9`
 - **Message Broker (RabbitMQ):** `github.com/rabbitmq/amqp091-go`
 - **Authentication:** `github.com/golang-jwt/jwt/v5`
@@ -93,7 +93,7 @@ cp .env.example .env
 ```
 
 ### Step 2: Running the Backend Stack
-The easiest way to start the entire infrastructure (MongoDB, Redis, RabbitMQ) and all Go microservices is via Docker Compose using the Makefile:
+The easiest way to start the infrastructure (Redis, RabbitMQ, MinIO/imgproxy and observability) and all Go microservices is via Docker Compose using the Makefile:
 ```bash
 make run
 ```
@@ -110,8 +110,8 @@ make dev-mock
 **Option A: Local Development (Recommended for UI work)**
 ```bash
 cd toka
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 *The frontend will be available at `http://localhost:5173`.*
 
