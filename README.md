@@ -8,7 +8,7 @@ O **Suitee** é uma plataforma completa e modular projetada para simplificar a g
 
 ## 🚀 Tecnologias
 
-- **Backend**: Go 1.25+, RabbitMQ, MongoDB, Redis
+- **Backend**: Go 1.25+, RabbitMQ, Postgres (Supabase), Redis
 - **Frontend**: React, Vite, TypeScript, TailwindCSS
 - **Infraestrutura**: Docker, Docker Compose
 
@@ -119,10 +119,10 @@ Serviços de apoio que sobem automaticamente com o `make run`:
 
 | Ferramenta | URL | Usuário / Senha Padrão | Descrição |
 |------------|-----|-------------------------|-----------|
-| **RabbitMQ** | [http://localhost:15672](http://localhost:15672) | `guest` / `guest` | Interface de mensageria |
-| **MongoDB** | `mongodb://localhost:27017` | - | Banco de Dados Principal |
+| **RabbitMQ** | [http://localhost:15672](http://localhost:15672) | `toca_mq_user` / `change-me` | Interface de mensageria |
+| **Postgres (local opcional)** | `postgresql://localhost:5432` | `postgres` / `postgres` | Banco local (use `--profile local-db`) |
 | **Redis** | `localhost:6379` | - | Cache e Filas em Memória |
-| **MinIO** | [http://localhost:9001](http://localhost:9001) | `minioadmin` / `minioadmin` | Armazenamento de Arquivos (S3-compatible) |
+| **MinIO (dev/local)** | [http://localhost:9001](http://localhost:9001) | `minioadmin` / `minioadmin` | S3 compatível (ex.: imgproxy e/ou testes locais) |
 
 ## 🤝 Como Contribuir
 

@@ -1,5 +1,9 @@
 # Plan: Rental Charge Configuration & Auto-Generation System
 
+## Status
+
+Este documento descreve um plano. O repositório atualmente usa Postgres (Supabase) como banco; referências ao banco anterior devem ser consideradas históricas e adaptadas para Postgres/JSONB.
+
 ## Context
 
 Currently, rental charges are created manually via the `NovaCobrancaModal` UI component, one at a time or in simple batches. There's no system to:
@@ -104,9 +108,9 @@ type Repository interface {
 }
 ```
 
-#### 1.2 Create MongoDB Model & Repository
+#### 1.2 Create Postgres Model & Repository
 
-**File:** `/toca-financial/internal/repository/mongodb/rental_charge_config_model.go`
+**File:** `/toca-financial/internal/repository/rental_charge_config_postgres.go` (novo)
 
 ```go
 type RentalChargeConfigModel struct {
@@ -128,7 +132,7 @@ type RentalChargeConfigModel struct {
 // Conversion methods: FromDomain(), ToDomain()
 ```
 
-**File:** `/toca-financial/internal/repository/mongodb/rental_charge_config_repository.go`
+**File:** `/toca-financial/internal/repository/rental_charge_config_postgres.go` (continuação)
 
 Implement Repository interface with CRUD operations + indexes on:
 - tenant_id
@@ -209,7 +213,7 @@ Add new handler:
 
 ```go
 func NewContractSignedEventHandlerForRental(
-    db *mongo.Database,
+    db any,
     rentalConfigService *RentalChargeConfigService,
 ) events.EventHandler {
     return func(ctx context.Context, event events.Event) error {
@@ -241,7 +245,7 @@ if err := rb.SubscribeWithQueue("toca-financial.rental.charges", "contract.signe
 }
 ```
 
-#### 1.5 Add MongoDB Indexes
+#### 1.5 Add Postgres Indexes
 
 **File:** `/toca-financial/cmd/server/main.go` (lines 75-99)
 
@@ -368,7 +372,7 @@ func (s *ChargeService) CreateBatch(
     ctx context.Context,
     charges []*charge.Charge,
 ) error {
-    // Create multiple charges in single MongoDB transaction
+    // Create multiple charges in single transaction
     // Returns error if any fails
 }
 ```
@@ -398,8 +402,7 @@ func (s *ChargeService) MarkPaid(...) {
 |------|--------|----------|
 | `/toca-financial/internal/domain/rental_charge_config/rental_charge_config.go` | Create entity + methods | High |
 | `/toca-financial/internal/domain/rental_charge_config/repository.go` | Define Repository interface | High |
-| `/toca-financial/internal/repository/mongodb/rental_charge_config_model.go` | Create MongoDB model | High |
-| `/toca-financial/internal/repository/mongodb/rental_charge_config_repository.go` | Implement CRUD | High |
+| `/toca-financial/internal/repository/rental_charge_config_postgres.go` | Implement repository | High |
 | `/toca-financial/internal/service/rental_charge_config_service.go` | Business logic + charge generation | High |
 | `/toca-financial/internal/service/event_handler.go` | Add event handler for ContractSignedEvent | High |
 | `/toca-financial/cmd/server/main.go` | Register indexes + event subscriber | High |
