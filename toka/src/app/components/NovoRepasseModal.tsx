@@ -12,14 +12,28 @@ interface NovoRepasseModalProps {
 }
 
 export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModalProps) {
- const [form, setForm] = useState<Partial<CreateTransferDTO>>({
- gross_rent: 0,
- admin_fee: 0,
- irrf: 0,
- other_discounts: 0,
- amount: 0,
+ const [form, setForm] = useState<
+  Partial<CreateTransferDTO> & {
+   admin_fee?: number;
+   irrf?: number;
+   other_discounts?: number;
+   amount?: number;
+   month?: string;
+   description?: string;
+  }
+ >({
+  gross_rent: undefined,
+  admin_fee: undefined,
+  irrf: undefined,
+  other_discounts: undefined,
+  amount: 0,
  });
  const [saving, setSaving] = useState(false);
+ const [touched, setTouched] = useState<Record<string, boolean>>({});
+ const [dirty, setDirty] = useState<Record<string, boolean>>({});
+ const showContractError = !!touched.contract_id && !form.contract_id;
+ const showMonthError = !!touched.month && !form.month;
+ const hasDirty = Object.keys(dirty).length > 0;
 
  const handleSubmit = async (e: React.FormEvent) => {
  e.preventDefault();
@@ -42,13 +56,13 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  return gross - admin - irrf - desc;
  };
 
- const handleUpdateAmount = (field: string, val: number) => {
+ const handleUpdateAmount = (field: string, val: number | undefined) => {
  const updated = { ...form, [field]: val };
  const net = calculateNet(
- updated.gross_rent || 0,
- updated.admin_fee || 0,
- updated.irrf || 0,
- updated.other_discounts || 0
+ (updated as any).gross_rent ?? 0,
+ (updated as any).admin_fee ?? 0,
+ (updated as any).irrf ?? 0,
+ (updated as any).other_discounts ?? 0
  );
  setForm({ ...updated, amount: net });
  };
@@ -76,15 +90,21 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  </button>
  </div>
 
- <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+ <form onSubmit={handleSubmit} data-dirty={hasDirty ? "1" : "0"} className="flex-1 overflow-y-auto p-6 space-y-6">
  <div className="space-y-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Contrato *</label>
  <select
  required
  value={form.contract_id || ''}
- onChange={e => setForm({ ...form, contract_id: e.target.value })}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+  onChange={e => {
+   setDirty((prev) => ({ ...prev, contract_id: true }));
+   setForm({ ...form, contract_id: e.target.value });
+  }}
+  onBlur={() => setTouched((prev) => ({ ...prev, contract_id: true }))}
+  className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
+   showContractError ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+  }`}
  >
  <option value="">Selecione um contrato...</option>
  {contracts.map(c => (
@@ -99,8 +119,14 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  type="month"
  required
  value={form.month || ''}
- onChange={e => setForm({ ...form, month: e.target.value })}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+ onChange={e => {
+  setDirty((prev) => ({ ...prev, month: true }));
+  setForm({ ...form, month: e.target.value });
+ }}
+ onBlur={() => setTouched((prev) => ({ ...prev, month: true }))}
+  className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
+   showMonthError ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+  }`}
  />
  </div>
 
@@ -110,8 +136,17 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  <input
  type="text"
  inputMode="decimal"
- value={formatMoneyBR(form.gross_rent || 0, { withSymbol: false, fractionDigits: 2 })}
- onChange={e => handleUpdateAmount('gross_rent', parseMoneyBR(e.target.value) ?? 0)}
+  value={typeof form.gross_rent === "number" ? formatMoneyBR(form.gross_rent, { withSymbol: false, fractionDigits: 2 }) : ""}
+  onChange={e => {
+   const parsed = parseMoneyBR(e.target.value);
+   setDirty((prev) => ({ ...prev, gross_rent: true }));
+   handleUpdateAmount('gross_rent', parsed ?? undefined);
+  }}
+  onBlur={(e) => {
+   const parsed = parseMoneyBR(e.target.value);
+   setTouched((prev) => ({ ...prev, gross_rent: true }));
+   handleUpdateAmount('gross_rent', parsed ?? undefined);
+  }}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
@@ -120,8 +155,17 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  <input
  type="text"
  inputMode="decimal"
- value={formatMoneyBR(form.admin_fee || 0, { withSymbol: false, fractionDigits: 2 })}
- onChange={e => handleUpdateAmount('admin_fee', parseMoneyBR(e.target.value) ?? 0)}
+  value={typeof form.admin_fee === "number" ? formatMoneyBR(form.admin_fee, { withSymbol: false, fractionDigits: 2 }) : ""}
+  onChange={e => {
+   const parsed = parseMoneyBR(e.target.value);
+   setDirty((prev) => ({ ...prev, admin_fee: true }));
+   handleUpdateAmount('admin_fee', parsed ?? undefined);
+  }}
+  onBlur={(e) => {
+   const parsed = parseMoneyBR(e.target.value);
+   setTouched((prev) => ({ ...prev, admin_fee: true }));
+   handleUpdateAmount('admin_fee', parsed ?? undefined);
+  }}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
@@ -130,8 +174,17 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  <input
  type="text"
  inputMode="decimal"
- value={formatMoneyBR(form.irrf || 0, { withSymbol: false, fractionDigits: 2 })}
- onChange={e => handleUpdateAmount('irrf', parseMoneyBR(e.target.value) ?? 0)}
+  value={typeof form.irrf === "number" ? formatMoneyBR(form.irrf, { withSymbol: false, fractionDigits: 2 }) : ""}
+  onChange={e => {
+   const parsed = parseMoneyBR(e.target.value);
+   setDirty((prev) => ({ ...prev, irrf: true }));
+   handleUpdateAmount('irrf', parsed ?? undefined);
+  }}
+  onBlur={(e) => {
+   const parsed = parseMoneyBR(e.target.value);
+   setTouched((prev) => ({ ...prev, irrf: true }));
+   handleUpdateAmount('irrf', parsed ?? undefined);
+  }}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
@@ -140,8 +193,17 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  <input
  type="text"
  inputMode="decimal"
- value={formatMoneyBR(form.other_discounts || 0, { withSymbol: false, fractionDigits: 2 })}
- onChange={e => handleUpdateAmount('other_discounts', parseMoneyBR(e.target.value) ?? 0)}
+  value={typeof form.other_discounts === "number" ? formatMoneyBR(form.other_discounts, { withSymbol: false, fractionDigits: 2 }) : ""}
+  onChange={e => {
+   const parsed = parseMoneyBR(e.target.value);
+   setDirty((prev) => ({ ...prev, other_discounts: true }));
+   handleUpdateAmount('other_discounts', parsed ?? undefined);
+  }}
+  onBlur={(e) => {
+   const parsed = parseMoneyBR(e.target.value);
+   setTouched((prev) => ({ ...prev, other_discounts: true }));
+   handleUpdateAmount('other_discounts', parsed ?? undefined);
+  }}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
@@ -176,7 +238,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  </button>
  <button
  type="submit"
- disabled={saving || (form.amount || 0) <= 0}
+  disabled={saving || (form.amount || 0) <= 0}
  className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50"
  >
  {saving ? 'Salvando...' : 'Agendar Repasse'}

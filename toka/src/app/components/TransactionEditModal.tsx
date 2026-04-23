@@ -66,6 +66,8 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  const [maintenanceDeductions, setMaintenanceDeductions] = useState("");
  const [utilityDeductions, setUtilityDeductions] = useState("");
  const [saving, setSaving] = useState(false);
+ const [touched, setTouched] = useState<Record<string, boolean>>({});
+ const [dirty, setDirty] = useState<Record<string, boolean>>({});
 
  useEffect(() => {
  if (transaction) {
@@ -93,10 +95,23 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Math.abs(val));
  };
 
+ const normalizeMoney = (raw: string): number | undefined => {
+  const s = (raw || "").trim();
+  if (!s) return undefined;
+  const parsed = parseMoneyBR(s);
+  return parsed === null ? undefined : parsed;
+ };
+
  const handleSave = () => {
  setSaving(true);
 
- const parsedValue = parseMoneyBR(value) ?? 0;
+ const parsedValue = normalizeMoney(value);
+ if (!parsedValue || parsedValue <= 0) {
+  setTouched((prev) => ({ ...prev, value: true }));
+  setSaving(false);
+  toast.error("Valor inválido.");
+  return;
+ }
 
  const updates: Partial<Transaction> = {
  description,
@@ -114,14 +129,14 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
 
  if (mode === "repasse") {
  updates.month = month || undefined;
- updates.adminFee = parseMoneyBR(adminFee) ?? undefined;
- updates.maintenanceDeductions = parseMoneyBR(maintenanceDeductions) ?? undefined;
- updates.utilityDeductions = parseMoneyBR(utilityDeductions) ?? undefined;
+  updates.adminFee = normalizeMoney(adminFee);
+  updates.maintenanceDeductions = normalizeMoney(maintenanceDeductions);
+  updates.utilityDeductions = normalizeMoney(utilityDeductions);
 
  const gross = transaction.grossValue || parsedValue;
- const fee = parseMoneyBR(adminFee) ?? 0;
- const maint = parseMoneyBR(maintenanceDeductions) ?? 0;
- const util = parseMoneyBR(utilityDeductions) ?? 0;
+ const fee = normalizeMoney(adminFee) ?? 0;
+ const maint = normalizeMoney(maintenanceDeductions) ?? 0;
+ const util = normalizeMoney(utilityDeductions) ?? 0;
  updates.value = gross - fee - maint - util;
  updates.grossValue = gross;
  }
@@ -139,8 +154,8 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
 
  const grossValue = transaction.grossValue || Math.abs(transaction.value);
  const computedNet = mode === "repasse"
- ? grossValue - (parseMoneyBR(adminFee) ?? 0) - (parseMoneyBR(maintenanceDeductions) ?? 0) - (parseMoneyBR(utilityDeductions) ?? 0)
- : parseMoneyBR(value) ?? 0;
+ ? grossValue - (normalizeMoney(adminFee) ?? 0) - (normalizeMoney(maintenanceDeductions) ?? 0) - (normalizeMoney(utilityDeductions) ?? 0)
+ : normalizeMoney(value) ?? 0;
 
  return (
  <ExpandableSidePanel
@@ -253,13 +268,29 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <input
  type="text"
  inputMode="decimal"
- value={value ? formatMoneyBR(parseMoneyBR(value) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={e => {
-  const parsed = parseMoneyBR(e.target.value);
-  setValue(parsed === null ? "" : String(parsed));
- }}
+  value={(() => {
+   if (!value) return "";
+   const parsed = parseMoneyBR(value);
+   if (parsed === null) return value;
+   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
+  })()}
+  onChange={(e) => {
+   setDirty((prev) => ({ ...prev, value: true }));
+   setValue(e.target.value);
+  }}
+  onBlur={(e) => {
+   setTouched((prev) => ({ ...prev, value: true }));
+   const parsed = parseMoneyBR(e.target.value);
+   setValue(parsed === null ? "" : String(parsed));
+  }}
  className="w-full pl-9 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
- />
+  "w-full pl-9 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
+  touched.value && (!normalizeMoney(value) || (normalizeMoney(value) ?? 0) <= 0)
+  ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600",
+  dirty.value ? "" : ""
+ </div>
+ </div>
  </div>
  </div>
  <div>
@@ -362,11 +393,21 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <input
  type="text"
  inputMode="decimal"
- value={adminFee ? formatMoneyBR(parseMoneyBR(adminFee) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={e => {
-  const parsed = parseMoneyBR(e.target.value);
-  setAdminFee(parsed === null ? "" : String(parsed));
- }}
+  value={(() => {
+   if (!adminFee) return "";
+   const parsed = parseMoneyBR(adminFee);
+   if (parsed === null) return adminFee;
+   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
+  })()}
+  onChange={(e) => {
+   setDirty((prev) => ({ ...prev, adminFee: true }));
+   setAdminFee(e.target.value);
+  }}
+  onBlur={(e) => {
+   setTouched((prev) => ({ ...prev, adminFee: true }));
+   const parsed = parseMoneyBR(e.target.value);
+   setAdminFee(parsed === null ? "" : String(parsed));
+  }}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
@@ -375,11 +416,21 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <input
  type="text"
  inputMode="decimal"
- value={maintenanceDeductions ? formatMoneyBR(parseMoneyBR(maintenanceDeductions) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={e => {
-  const parsed = parseMoneyBR(e.target.value);
-  setMaintenanceDeductions(parsed === null ? "" : String(parsed));
- }}
+  value={(() => {
+   if (!maintenanceDeductions) return "";
+   const parsed = parseMoneyBR(maintenanceDeductions);
+   if (parsed === null) return maintenanceDeductions;
+   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
+  })()}
+  onChange={(e) => {
+   setDirty((prev) => ({ ...prev, maintenanceDeductions: true }));
+   setMaintenanceDeductions(e.target.value);
+  }}
+  onBlur={(e) => {
+   setTouched((prev) => ({ ...prev, maintenanceDeductions: true }));
+   const parsed = parseMoneyBR(e.target.value);
+   setMaintenanceDeductions(parsed === null ? "" : String(parsed));
+  }}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
@@ -388,11 +439,21 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <input
  type="text"
  inputMode="decimal"
- value={utilityDeductions ? formatMoneyBR(parseMoneyBR(utilityDeductions) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={e => {
-  const parsed = parseMoneyBR(e.target.value);
-  setUtilityDeductions(parsed === null ? "" : String(parsed));
- }}
+  value={(() => {
+   if (!utilityDeductions) return "";
+   const parsed = parseMoneyBR(utilityDeductions);
+   if (parsed === null) return utilityDeductions;
+   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
+  })()}
+  onChange={(e) => {
+   setDirty((prev) => ({ ...prev, utilityDeductions: true }));
+   setUtilityDeductions(e.target.value);
+  }}
+  onBlur={(e) => {
+   setTouched((prev) => ({ ...prev, utilityDeductions: true }));
+   const parsed = parseMoneyBR(e.target.value);
+   setUtilityDeductions(parsed === null ? "" : String(parsed));
+  }}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
@@ -407,15 +468,15 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Taxa Administrativa</span>
- <span className="font-bold text-rose-500">-{formatCurrency(parseMoneyBR(adminFee) ?? 0)}</span>
+ <span className="font-bold text-rose-500">-{formatCurrency(normalizeMoney(adminFee) ?? 0)}</span>
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Manutencao</span>
- <span className="font-bold text-rose-500">-{formatCurrency(parseMoneyBR(maintenanceDeductions) ?? 0)}</span>
+ <span className="font-bold text-rose-500">-{formatCurrency(normalizeMoney(maintenanceDeductions) ?? 0)}</span>
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Consumo</span>
- <span className="font-bold text-rose-500">-{formatCurrency(parseMoneyBR(utilityDeductions) ?? 0)}</span>
+ <span className="font-bold text-rose-500">-{formatCurrency(normalizeMoney(utilityDeductions) ?? 0)}</span>
  </div>
  <div className="h-px bg-muted w-full" />
  <div className="flex justify-between items-center">
