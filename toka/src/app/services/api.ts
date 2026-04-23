@@ -77,7 +77,7 @@ export const getAccessToken = (): string | null => {
 
 const isAuthEndpoint = (url: string | undefined): boolean => {
   const u = String(url ?? '')
-  return /\/auth\/(login|register|refresh|otp|reset-password|invitations)\b/i.test(u)
+  return /\/auth\/(login|register|refresh|otp|forgot-password|reset-password|invitations)\b/i.test(u)
 }
 
 const api = axios.create({
@@ -116,9 +116,11 @@ api.interceptors.response.use(
  const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
  if (!originalRequest) return Promise.reject(error);
  const status = error?.response?.status;
- if (typeof status === "number" && status >= 400 && status !== 401) {
-   console.error("API Error:", status, error?.response?.config?.url);
- }
+  const url = String(error?.response?.config?.url ?? "");
+  const shouldLog = !(status === 400 && /\/auth\/refresh\b/i.test(url));
+  if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
+    console.error("API Error:", status, url);
+  }
 
  const isPortalRoute =
    typeof window !== 'undefined' && window.location.pathname.startsWith('/portal');

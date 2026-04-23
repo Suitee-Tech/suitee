@@ -156,8 +156,8 @@ func LoadBaseConfig() BaseConfig {
 			URI: GetEnv("RABBITMQ_URI", ""),
 		},
 		Email: EmailConfig{
-			ResendAPIKey: GetEnv("RESEND_API_KEY", ""),
-			FromAddress:  GetEnv("RESEND_FROM_ADDRESS", GetEnv("EMAIL_FROM", "update@suitee.com.br")),
+			ResendAPIKey: GetEnv("RESEND_API_KEY", GetEnv("EMAIL_API_KEY", "")),
+			FromAddress:  GetEnv("RESEND_FROM_ADDRESS", GetEnv("EMAIL_FROM", GetEnv("ACME_EMAIL", "update@suitee.com.br"))),
 			FrontendURL:  GetEnv("FRONTEND_URL", ""),
 			PortalURL:    GetEnv("PORTAL_URL", ""),
 		},

@@ -2,32 +2,36 @@ package service
 
 import (
 	"context"
-	"log"
+	"errors"
 	"time"
 
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 )
 
 type NotificationService struct {
-	// In a real implementation, we would inject providers (EmailProvider, SMSProvider) here
+	emailService *EmailService
 }
 
-func NewNotificationService() *NotificationService {
-	return &NotificationService{}
+func NewNotificationService(emailService *EmailService) *NotificationService {
+	return &NotificationService{emailService: emailService}
 }
 
 func (s *NotificationService) Send(ctx context.Context, n *notification.Notification) error {
-	// Simulate sending
-	log.Printf("Sending notification: Type=%s, Recipient=%s, Subject=%s", n.Type, n.Recipient, n.Subject)
-
-	// Simulate processing time
-	time.Sleep(100 * time.Millisecond)
+	if n.Type != notification.TypeEmail {
+		return errors.New("notification type not supported")
+	}
+	if s.emailService == nil {
+		return errors.New("email service not configured")
+	}
+	if err := s.emailService.SendRawEmail(ctx, n.Recipient, n.Subject, n.Content); err != nil {
+		n.Status = notification.StatusFailed
+		n.Error = err.Error()
+		return err
+	}
 
 	// Update status
 	n.Status = notification.StatusSent
 	now := time.Now()
 	n.SentAt = &now
-
-	log.Printf("Notification sent successfully: ID=%s", n.ID)
 	return nil
 }
