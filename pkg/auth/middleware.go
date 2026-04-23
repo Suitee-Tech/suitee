@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MicahParks/keyfunc/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -20,27 +21,64 @@ const (
 	TokenTypeRefresh = "refresh"
 )
 
+type AppMetadata struct {
+	TenantID         string   `json:"tenant_id,omitempty"`
+	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
+	Permission       string   `json:"permission,omitempty"`
+	FunctionalRole   string   `json:"functional_role,omitempty"`
+	Type             string   `json:"type,omitempty"`
+}
+
 // Claims defines the JWT claims structure
 type Claims struct {
 	jwt.RegisteredClaims
-	AccountID        string   `json:"account_id"`
-	Email            string   `json:"email"`
-	Name             string   `json:"name,omitempty"`
-	AvatarURL        string   `json:"avatar_url,omitempty"`
-	Role             string   `json:"role"`
-	Permission       string   `json:"permission"`
-	FunctionalRole   string   `json:"functional_role"` // NOVO (do CompanyMember)
-	Type             string   `json:"type"`            // individual or company
-	TenantID         string   `json:"tenant_id,omitempty"`
-	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
-	TokenType        string   `json:"token_type,omitempty"`  // "access" or "refresh"
-	SessionID        string   `json:"session_id,omitempty"`
-	FamilyID         string   `json:"family_id,omitempty"`
+	AccountID        string       `json:"account_id"` // Legacy
+	Email            string       `json:"email"`
+	Name             string       `json:"name,omitempty"`
+	AvatarURL        string       `json:"avatar_url,omitempty"`
+	Role             string       `json:"role"`
+	Permission       string       `json:"permission"`
+	FunctionalRole   string       `json:"functional_role"`              // NOVO (do CompanyMember)
+	Type             string       `json:"type"`                         // individual or company
+	TenantID         string       `json:"tenant_id,omitempty"`          // Legacy
+	PartnerTenantIDs []string     `json:"partner_tenant_ids,omitempty"` // Legacy
+	TokenType        string       `json:"token_type,omitempty"`         // "access" or "refresh"
+	SessionID        string       `json:"session_id,omitempty"`
+	FamilyID         string       `json:"family_id,omitempty"`
+	AppMetadata      *AppMetadata `json:"app_metadata,omitempty"` // Supabase custom claims
 }
 
 // Config defines the configuration for the auth middleware
 type Config struct {
-	JWTSecret string
+	SupabaseJWKSURL string // NOVO: URL do JWKS do Supabase
+}
+
+var (
+	jwks *keyfunc.JWKS
+)
+
+// InitJWKS initializes the JWKS fetcher (should be called on app startup)
+func InitJWKS(jwksURL string) error {
+	if jwksURL == "" {
+		logger.Warn("JWKS URL is empty, Supabase JWT validation will fail", nil)
+		return nil
+	}
+
+	options := keyfunc.Options{
+		RefreshInterval: time.Hour, // Refresh the JWKS every hour
+		RefreshErrorHandler: func(err error) {
+			logger.Error("Failed to refresh JWKS", map[string]interface{}{"error": err.Error()})
+		},
+	}
+
+	var err error
+	jwks, err = keyfunc.Get(jwksURL, options)
+	if err != nil {
+		return fmt.Errorf("failed to get JWKS from %s: %w", jwksURL, err)
+	}
+
+	logger.Info("JWKS initialized successfully", map[string]interface{}{"url": jwksURL})
+	return nil
 }
 
 // Middleware creates a new auth middleware
@@ -79,11 +117,21 @@ func Middleware(cfg Config) gin.HandlerFunc {
 
 		c.Set("auth_token", tokenString)
 
-		token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-			if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		// Determine validation strategy
+		var token *jwt.Token
+		var err error
+
+		if jwks == nil {
+			response.Unauthorized(c, "auth jwks not initialized")
+			c.Abort()
+			return
+		}
+
+		token, err = jwt.ParseWithClaims(tokenString, &Claims{}, func(t *jwt.Token) (interface{}, error) {
+			if t.Method == nil || (t.Method.Alg() != jwt.SigningMethodRS256.Alg() && t.Method.Alg() != jwt.SigningMethodES256.Alg()) {
+				return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 			}
-			return []byte(cfg.JWTSecret), nil
+			return jwks.Keyfunc(t)
 		})
 
 		if err != nil {
@@ -116,12 +164,6 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				return
 			}
 
-			if claims.FunctionalRole == "cliente" && claims.SessionID == "" {
-				response.Unauthorized(c, "invalid session")
-				c.Abort()
-				return
-			}
-
 			// Check expiration for refresh warning (e.g., if < 5 minutes remaining)
 			if claims.ExpiresAt != nil {
 				timeRemaining := time.Until(claims.ExpiresAt.Time)
@@ -130,8 +172,36 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				}
 			}
 
+			// Extract Supabase claims if available
+			tenantID := claims.TenantID
+			partnerTenantIDs := claims.PartnerTenantIDs
+			accountID := claims.AccountID
+
+			// Handle Supabase default claims (sub is the user id)
+			if accountID == "" && claims.Subject != "" {
+				accountID = claims.Subject
+			}
+
+			if claims.AppMetadata != nil {
+				if claims.AppMetadata.TenantID != "" {
+					tenantID = claims.AppMetadata.TenantID
+				}
+				if len(claims.AppMetadata.PartnerTenantIDs) > 0 {
+					partnerTenantIDs = claims.AppMetadata.PartnerTenantIDs
+				}
+				if claims.AppMetadata.Permission != "" {
+					claims.Permission = claims.AppMetadata.Permission
+				}
+				if claims.AppMetadata.FunctionalRole != "" {
+					claims.FunctionalRole = claims.AppMetadata.FunctionalRole
+				}
+				if claims.AppMetadata.Type != "" {
+					claims.Type = claims.AppMetadata.Type
+				}
+			}
+
 			// Store user info in context
-			c.Set("user_id", claims.AccountID)
+			c.Set("user_id", accountID)
 			c.Set("email", claims.Email)
 			c.Set("name", claims.Name)
 			c.Set("avatar_url", claims.AvatarURL)
@@ -139,8 +209,8 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			c.Set("permission", claims.Permission)
 			c.Set("functional_role", claims.FunctionalRole)
 			c.Set("type", claims.Type)
-			c.Set("tenant_id", claims.TenantID)
-			c.Set("partner_tenant_ids", claims.PartnerTenantIDs)
+			c.Set("tenant_id", tenantID)
+			c.Set("partner_tenant_ids", partnerTenantIDs)
 			if claims.SessionID != "" {
 				c.Set("session_id", claims.SessionID)
 			}
@@ -150,7 +220,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 
 			// Propagate context to request context for use in service/repository layers
 			reqCtx := c.Request.Context()
-			reqCtx = appCtx.WithAccountID(reqCtx, claims.AccountID)
+			reqCtx = appCtx.WithAccountID(reqCtx, accountID)
 			reqCtx = appCtx.WithUserEmail(reqCtx, claims.Email)
 			reqCtx = appCtx.WithUserName(reqCtx, claims.Name)
 			reqCtx = appCtx.WithAvatarURL(reqCtx, claims.AvatarURL)
@@ -158,8 +228,8 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithUserPermission(reqCtx, claims.Permission)
 			reqCtx = appCtx.WithFunctionalRole(reqCtx, claims.FunctionalRole)
 			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
-			reqCtx = appCtx.WithTenantID(reqCtx, claims.TenantID)
-			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, claims.PartnerTenantIDs)
+			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
+			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, partnerTenantIDs)
 			reqCtx = appCtx.WithAuthToken(reqCtx, tokenString)
 			c.Request = c.Request.WithContext(reqCtx)
 
@@ -206,6 +276,47 @@ func RequireInternalKey() gin.HandlerFunc {
 			return
 		}
 		c.Next()
+	}
+}
+
+func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		internalKey := os.Getenv("INTERNAL_API_KEY")
+		if internalKey != "" && c.GetHeader("X-Internal-Key") == internalKey {
+			tenantID := strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
+			if tenantID == "" {
+				response.Unauthorized(c, "missing X-Tenant-Id")
+				c.Abort()
+				return
+			}
+
+			c.Set("user_id", "internal")
+			c.Set("email", "internal@toca")
+			c.Set("name", "Internal Service")
+			c.Set("role", "service")
+			c.Set("permission", "admin")
+			c.Set("functional_role", "service")
+			c.Set("type", "service")
+			c.Set("tenant_id", tenantID)
+			c.Set("partner_tenant_ids", []string{})
+
+			reqCtx := c.Request.Context()
+			reqCtx = appCtx.WithAccountID(reqCtx, "internal")
+			reqCtx = appCtx.WithUserEmail(reqCtx, "internal@toca")
+			reqCtx = appCtx.WithUserName(reqCtx, "Internal Service")
+			reqCtx = appCtx.WithUserRole(reqCtx, "service")
+			reqCtx = appCtx.WithUserPermission(reqCtx, "admin")
+			reqCtx = appCtx.WithFunctionalRole(reqCtx, "service")
+			reqCtx = appCtx.WithUserType(reqCtx, "service")
+			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
+			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, []string{})
+			c.Request = c.Request.WithContext(reqCtx)
+
+			c.Next()
+			return
+		}
+
+		Middleware(cfg)(c)
 	}
 }
 

@@ -10,18 +10,18 @@ import (
 	"os"
 	"time"
 
-	"github.com/sony/gobreaker"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/sony/gobreaker"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 )
 
 // BaseClient handles common HTTP operations for internal service-to-service calls
 type BaseClient struct {
-	BaseURL    string
-	HTTPClient *http.Client
+	BaseURL        string
+	HTTPClient     *http.Client
 	InternalAPIKey string
-	breaker *gobreaker.CircuitBreaker
+	breaker        *gobreaker.CircuitBreaker
 }
 
 // NewBaseClient creates a new base client for internal calls
@@ -46,7 +46,7 @@ func NewBaseClient(baseURL string) *BaseClient {
 			Timeout: 5 * time.Second, // Timeout of 5s
 		},
 		InternalAPIKey: internalAPIKey,
-		breaker: cb,
+		breaker:        cb,
 	}
 }
 

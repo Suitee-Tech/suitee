@@ -112,3 +112,7 @@ resend_mcp.yaml
 test_mongo.go
 jwt_gen.go
 test_login.go
+
+supabase/*
+!supabase/migrations/
+!supabase/migrations/*.sql

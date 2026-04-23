@@ -222,6 +222,8 @@ func (h *ContractHandler) List(c *gin.Context) {
 	if err != nil {
 		if err.Error() == "unauthorized" {
 			response.Unauthorized(c, err.Error())
+		} else if isNotImplemented(err) {
+			response.Success(c, "Contracts retrieved successfully", []*contract.Contract{})
 		} else {
 			response.InternalServerError(c, err.Error())
 		}

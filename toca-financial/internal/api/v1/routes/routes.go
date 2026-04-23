@@ -10,23 +10,28 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
 	"github.com/oginoino/toca/toca-financial/internal/api/v1/handlers"
-	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-financial/internal/repository"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-
 func SetupRouter(
 	cfg config.BaseConfig,
-	db *database.MongoDB,
+	pgDB *database.PostgresDB,
 	eventBus events.EventBus,
 	delinquencyService *service.DelinquencyService,
 ) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -43,40 +48,40 @@ func SetupRouter(
 	})
 
 	// Dependencies
-	fiscalRepo := mongodb.NewFiscalRepository(db.DB)
+	fiscalRepo := repository.NewFiscalPostgresRepository(pgDB)
 	fiscalService := service.NewFiscalService(fiscalRepo)
 	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
 
-	commRepo := mongodb.NewCommissionRepository(db.DB)
+	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo)
 	commHandler := handlers.NewCommissionHandler(commService)
 
-	invRepo := mongodb.NewInvoiceRepository(db.DB)
+	invRepo := repository.NewInvoicePostgresRepository(pgDB)
 	invService := service.NewInvoiceService(invRepo, eventBus)
 	invHandler := handlers.NewInvoiceHandler(invService)
 
-	txRepo := mongodb.NewTransactionRepository(db.DB)
+	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo)
 	txHandler := handlers.NewTransactionHandler(txService)
 
-	paymentRepo := mongodb.NewPaymentRepository(db.DB)
+	paymentRepo := repository.NewPaymentPostgresRepository(pgDB)
 	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
 	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
 	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
-	chargeRepo := mongodb.NewChargeRepository(db.DB)
-	rentalConfigRepo := mongodb.NewRentalChargeConfigRepository(db.DB)
-	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
+	chargeRepo := repository.NewChargePostgresRepository(pgDB)
+	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
+	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 	chargeHandler := handlers.NewChargeHandler(chargeService)
 
-	transferRepo := mongodb.NewTransferRepository(db.DB)
+	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
 	transferHandler := handlers.NewTransferHandler(transferService)
 
-	collectionRepo := mongodb.NewCollectionRepository(db.DB)
+	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
 
@@ -88,7 +93,7 @@ func SetupRouter(
 	v1 := r.Group("/api/v1")
 
 	// Swagger
-	v1.GET("/swagger/*any", auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
+	v1.GET("/swagger/*any", auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	internalFinancial := v1.Group("/financial/internal")
 	internalFinancial.Use(auth.RequireInternalKey())
@@ -97,7 +102,7 @@ func SetupRouter(
 	}
 
 	secured := v1.Group("")
-	secured.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	commissions := secured.Group("/commissions")
 	{

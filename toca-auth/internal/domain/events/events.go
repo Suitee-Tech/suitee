@@ -7,7 +7,7 @@ type UserRegisteredEvent struct {
 	AppURL    string `json:"app_url"`
 }
 
-func (e UserRegisteredEvent) Name() string { return "auth.user.registered" }
+func (e UserRegisteredEvent) Name() string         { return "auth.user.registered" }
 func (e UserRegisteredEvent) Payload() interface{} { return e }
 
 type PasswordResetRequestedEvent struct {
@@ -16,7 +16,7 @@ type PasswordResetRequestedEvent struct {
 	ResetURL string `json:"reset_url"`
 }
 
-func (e PasswordResetRequestedEvent) Name() string { return "auth.password_reset.requested" }
+func (e PasswordResetRequestedEvent) Name() string         { return "auth.password_reset.requested" }
 func (e PasswordResetRequestedEvent) Payload() interface{} { return e }
 
 type InvitationCreatedEvent struct {
@@ -28,7 +28,7 @@ type InvitationCreatedEvent struct {
 	InviteURL   string `json:"invite_url"`
 }
 
-func (e InvitationCreatedEvent) Name() string { return "auth.invitation.created" }
+func (e InvitationCreatedEvent) Name() string         { return "auth.invitation.created" }
 func (e InvitationCreatedEvent) Payload() interface{} { return e }
 
 type OTPRequestedEvent struct {
@@ -37,7 +37,7 @@ type OTPRequestedEvent struct {
 	Code    string `json:"code"`
 }
 
-func (e OTPRequestedEvent) Name() string { return "auth.otp.requested" }
+func (e OTPRequestedEvent) Name() string         { return "auth.otp.requested" }
 func (e OTPRequestedEvent) Payload() interface{} { return e }
 
 func (e InvitationCreatedEvent) EventID() string {

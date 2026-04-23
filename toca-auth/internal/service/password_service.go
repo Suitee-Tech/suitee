@@ -1,184 +1,183 @@
 package service
 
 import (
-"context"
-"crypto/rand"
-"encoding/hex"
-"errors"
-"fmt"
-"time"
+	"context"
+	"errors"
+	"fmt"
+	"time"
 
-"golang.org/x/crypto/bcrypt"
+	"golang.org/x/crypto/bcrypt"
 
-"github.com/oginoino/toca-auth/internal/app"
-"github.com/oginoino/toca-auth/internal/domain/auth"
-domainevents "github.com/oginoino/toca-auth/internal/domain/events"
-"github.com/oginoino/toca/pkg/events"
-"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca-auth/internal/app"
+	"github.com/oginoino/toca-auth/internal/domain/auth"
+	domainevents "github.com/oginoino/toca-auth/internal/domain/events"
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 type PasswordService struct {
-credentialRepo    auth.Repository
-passwordResetRepo auth.PasswordResetRepository
-authService       *AuthService
-eventBus          events.EventBus
-config            *app.Config
+	credentialRepo    auth.Repository
+	passwordResetRepo auth.PasswordResetRepository
+	authService       *AuthService
+	eventBus          events.EventBus
+	config            *app.Config
 }
 
 func NewPasswordService(
-credRepo auth.Repository,
-pwdResetRepo auth.PasswordResetRepository,
-authSvc *AuthService,
-eventBus events.EventBus,
-cfg *app.Config,
+	credRepo auth.Repository,
+	pwdResetRepo auth.PasswordResetRepository,
+	authSvc *AuthService,
+	eventBus events.EventBus,
+	cfg *app.Config,
 ) *PasswordService {
-return &PasswordService{
-credentialRepo:    credRepo,
-passwordResetRepo: pwdResetRepo,
-authService:       authSvc,
-eventBus:          eventBus,
-config:            cfg,
-}
+	return &PasswordService{
+		credentialRepo:    credRepo,
+		passwordResetRepo: pwdResetRepo,
+		authService:       authSvc,
+		eventBus:          eventBus,
+		config:            cfg,
+	}
 }
 
 func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPasswordRequest) error {
-// 1. Check if user exists
-cred, err := s.credentialRepo.GetByEmail(ctx, req.Email)
-if err != nil {
-return err
-}
-if cred == nil {
-// Return nil to avoid email enumeration
-return nil
-}
+	if s.authService == nil || s.authService.supabaseAuth == nil {
+		return nil
+	}
 
-// 2. Generate Token
-tokenBytes := make([]byte, 32)
-if _, err := rand.Read(tokenBytes); err != nil {
-return err
-}
-token := hex.EncodeToString(tokenBytes)
+	redirectTo := ""
+	if s.config.FrontendURL != "" {
+		redirectTo = fmt.Sprintf("%s/login", s.config.FrontendURL)
+	}
 
-// 3. Save Token
-resetToken := &auth.PasswordResetToken{
-Email:     req.Email,
-Token:     token,
-ExpiresAt: time.Now().Add(1 * time.Hour),
-Used:      false,
-}
+	resetURL, err := s.authService.supabaseAuth.GenerateRecoveryLink(ctx, req.Email, redirectTo)
+	if err != nil || resetURL == "" {
+		return nil
+	}
 
-if err := s.passwordResetRepo.Create(ctx, resetToken); err != nil {
-return err
-}
+	logger.Info("Password reset link generated", "email", req.Email)
 
-logger.Info("Password reset token generated", "email", req.Email, "token", token)
+	published := false
+	if s.eventBus != nil {
+		eventPayload := domainevents.PasswordResetRequestedEvent{
+			Email:    req.Email,
+			Token:    "",
+			ResetURL: resetURL,
+		}
+		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
+			logger.Error("Failed to publish password reset event", "error", err)
+		} else {
+			published = true
+		}
+	}
 
-// Publish event
-if s.eventBus != nil {
-eventPayload := domainevents.PasswordResetRequestedEvent{
-Email:    resetToken.Email,
-Token:    resetToken.Token,
-ResetURL: fmt.Sprintf("%s/reset-password?token=%s", s.config.FrontendURL, resetToken.Token),
-}
-if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
-logger.Error("Failed to publish password reset event", "error", err)
-}
-}
+	if !published {
+		html := fmt.Sprintf("<p>Para redefinir sua senha, clique no link abaixo:</p><p><a href=\"%s\" target=\"_blank\" rel=\"noreferrer\">Redefinir senha</a></p><p>Se você não solicitou, ignore este e-mail.</p>", resetURL)
+		comm := clients.NewCommClient()
+		if err := comm.SendNotification(ctx, clients.SendNotificationRequest{
+			Type:      "EMAIL",
+			Recipient: req.Email,
+			Subject:   "Recuperação de senha",
+			Content:   html,
+		}); err != nil {
+			logger.Error("Failed to send password reset email fallback", "error", err)
+		}
+	}
 
-return nil
+	return nil
 }
 
 func (s *PasswordService) ResetPassword(ctx context.Context, req *auth.ResetPasswordRequest) error {
-// 1. Get Token
-resetToken, err := s.passwordResetRepo.GetByToken(ctx, req.Token)
-if err != nil {
-return err
-}
-if resetToken == nil {
-return errors.New("invalid token")
-}
+	// 1. Get Token
+	resetToken, err := s.passwordResetRepo.GetByToken(ctx, req.Token)
+	if err != nil {
+		return err
+	}
+	if resetToken == nil {
+		return errors.New("invalid token")
+	}
 
-// 2. Validate Token
-if resetToken.Used {
-return errors.New("token already used")
-}
-if time.Now().After(resetToken.ExpiresAt) {
-return errors.New("token expired")
-}
+	// 2. Validate Token
+	if resetToken.Used {
+		return errors.New("token already used")
+	}
+	if time.Now().After(resetToken.ExpiresAt) {
+		return errors.New("token expired")
+	}
 
-// 3. Validate password complexity and update
-if err := auth.ValidatePasswordComplexity(req.NewPassword); err != nil {
-return err
-}
-hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), s.config.BcryptCost)
-if err != nil {
-return fmt.Errorf("failed to hash password: %w", err)
-}
+	// 3. Validate password complexity and update
+	if err := auth.ValidatePasswordComplexity(req.NewPassword); err != nil {
+		return err
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), s.config.BcryptCost)
+	if err != nil {
+		return fmt.Errorf("failed to hash password: %w", err)
+	}
 
-if err := s.credentialRepo.UpdatePassword(ctx, resetToken.Email, string(hashedPassword)); err != nil {
-return err
-}
+	if err := s.credentialRepo.UpdatePassword(ctx, resetToken.Email, string(hashedPassword)); err != nil {
+		return err
+	}
 
-// 4. Mark Token as Used
-if err := s.passwordResetRepo.MarkAsUsed(ctx, req.Token); err != nil {
-return err
-}
+	// 4. Mark Token as Used
+	if err := s.passwordResetRepo.MarkAsUsed(ctx, req.Token); err != nil {
+		return err
+	}
 
-// 5. Invalidate all existing sessions (security: password was reset)
-cred, credErr := s.credentialRepo.GetByEmail(ctx, resetToken.Email)
-if credErr == nil && cred != nil {
-_ = s.authService.LogoutAll(ctx, cred.AccountID)
-}
+	// 5. Invalidate all existing sessions (security: password was reset)
+	cred, credErr := s.credentialRepo.GetByEmail(ctx, resetToken.Email)
+	if credErr == nil && cred != nil {
+		_ = s.authService.LogoutAll(ctx, cred.AccountID)
+	}
 
-return nil
+	return nil
 }
 
 func (s *PasswordService) VerifyPasswordResetToken(ctx context.Context, token string) (bool, error) {
-resetReq, err := s.passwordResetRepo.GetByToken(ctx, token)
-if err != nil {
-return false, err
-}
-if resetReq == nil {
-return false, nil
-}
+	resetReq, err := s.passwordResetRepo.GetByToken(ctx, token)
+	if err != nil {
+		return false, err
+	}
+	if resetReq == nil {
+		return false, nil
+	}
 
-if resetReq.ExpiresAt.Before(time.Now()) {
-return false, nil
-}
-if resetReq.Used {
-return false, nil
-}
+	if resetReq.ExpiresAt.Before(time.Now()) {
+		return false, nil
+	}
+	if resetReq.Used {
+		return false, nil
+	}
 
-return true, nil
+	return true, nil
 }
 
 func (s *PasswordService) ChangePassword(ctx context.Context, accountID, currentPwd, newPwd string) error {
-cred, err := s.credentialRepo.GetByAccountID(ctx, accountID)
-if err != nil {
-return err
-}
-if cred == nil {
-return errors.New("credential not found")
-}
+	cred, err := s.credentialRepo.GetByAccountID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if cred == nil {
+		return errors.New("credential not found")
+	}
 
-if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(currentPwd)); err != nil {
-return errors.New("invalid current password")
-}
+	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(currentPwd)); err != nil {
+		return errors.New("invalid current password")
+	}
 
-if err := auth.ValidatePasswordComplexity(newPwd); err != nil {
-return err
-}
+	if err := auth.ValidatePasswordComplexity(newPwd); err != nil {
+		return err
+	}
 
-hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPwd), s.config.BcryptCost)
-if err != nil {
-return fmt.Errorf("failed to hash new password: %w", err)
-}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPwd), s.config.BcryptCost)
+	if err != nil {
+		return fmt.Errorf("failed to hash new password: %w", err)
+	}
 
-if err := s.credentialRepo.UpdatePassword(ctx, cred.Email, string(hashedPassword)); err != nil {
-return err
-}
+	if err := s.credentialRepo.UpdatePassword(ctx, cred.Email, string(hashedPassword)); err != nil {
+		return err
+	}
 
-// Invalidate all sessions after password change
-_ = s.authService.LogoutAll(ctx, accountID)
-return nil
+	// Invalidate all sessions after password change
+	_ = s.authService.LogoutAll(ctx, accountID)
+	return nil
 }

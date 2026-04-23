@@ -1,4 +1,5 @@
 import api, { setAccessToken } from './api';
+import { supabase } from '../../lib/supabase';
 
 export interface Company {
  id: string;
@@ -119,8 +120,12 @@ const tryPost = async <T>(paths: string[], body: unknown): Promise<T> => {
 };
 
 export const login = async (email: string, password: string): Promise<LoginResponse> => {
- const response = await api.post<any>('/auth/login', { email, password });
- return extractData<LoginResponse>(response);
+  const response = await api.post<any>('/auth/login', { email, password }, {
+    headers: { 'X-Auth-Version': 'legacy' },
+  });
+  const data = extractData<LoginResponse>(response);
+  setAccessToken(data.access_token);
+  return data;
 };
 
 export interface RegisterRequest {
@@ -138,18 +143,20 @@ export interface RegisterRequest {
 }
 
 export const register = async (data: RegisterRequest): Promise<RegisterResponse> => {
- const response = await api.post<any>('/auth/register', data);
- return extractData<RegisterResponse>(response);
+  const response = await api.post<any>('/auth/register', data, {
+    headers: { 'X-Auth-Version': 'legacy' },
+  });
+  const tokens = extractData<RegisterResponse>(response);
+  setAccessToken(tokens.access_token);
+  return tokens;
 };
 
 export const logout = async (): Promise<void> => {
- try {
- await api.post('/auth/logout');
- } catch {
- // Best-effort: server may be unreachable
- }
- setAccessToken(null);
- localStorage.removeItem('current_company_id');
+  try {
+    await api.post('/auth/logout-all', {});
+  } catch {}
+  setAccessToken(null);
+  localStorage.removeItem('current_company_id');
 };
 
 export const forgotPassword = async (email: string): Promise<void> => {
@@ -157,7 +164,37 @@ export const forgotPassword = async (email: string): Promise<void> => {
 };
 
 export const resetPassword = async (token: string, password: string): Promise<void> => {
-  await api.post('/auth/reset-password', { token, new_password: password });
+  await api.post('/auth/reset-password', { token, new_password: password, confirm_password: password });
+};
+
+export const resetPasswordWithRecoverySession = async (accessToken: string, refreshToken: string, password: string): Promise<void> => {
+  const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+  if (sessionError) throw sessionError;
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+  await supabase.auth.signOut();
+};
+
+export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string; refreshToken: string } | null> => {
+  const authAny = supabase.auth as any;
+  if (typeof authAny.getSessionFromUrl === 'function') {
+    const { data, error } = await authAny.getSessionFromUrl({ storeSession: false });
+    if (error) throw error;
+    const sess = data?.session;
+    if (sess?.access_token && sess?.refresh_token) {
+      return { accessToken: sess.access_token, refreshToken: sess.refresh_token };
+    }
+  }
+
+  const hash = window.location.hash || '';
+  const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const accessToken = params.get('access_token') || '';
+  const refreshToken = params.get('refresh_token') || '';
+  const type = params.get('type') || '';
+  if (type === 'recovery' && accessToken && refreshToken) {
+    return { accessToken, refreshToken };
+  }
+  return null;
 };
 
 export const verifyResetToken = async (token: string): Promise<boolean> => {
@@ -175,7 +212,9 @@ export const getInvitation = async (token: string): Promise<any> => {
 };
 
 export const acceptPublicInvitation = async (token: string, data?: Partial<RegisterRequest>): Promise<LoginResponse> => {
-  const response = await api.post(`/auth/invitations/${token}/accept`, data || {});
+  const response = await api.post(`/auth/invitations/${token}/accept`, data || {}, {
+    headers: { 'X-Auth-Version': 'legacy' },
+  });
   return extractData<LoginResponse>(response);
 };
 
@@ -188,7 +227,7 @@ export const getUserCompanies = async (currentUserParam?: User): Promise<Company
   // Se o usuário for passado por parâmetro, usamos ele; caso contrário, fazemos a requisição.
   // Isso evita fazer o request `/auth/me` duas vezes em paralelo, mitigando o erro 429 (Too Many Requests).
   const currentUser = currentUserParam || await api.get<any>('/auth/me').then(res => extractData<User>(res));
-  const accounts = await tryGet<AccountResponse[] | any>(['/auth/companies', '/users/me/companies']);
+  const accounts = await tryGet<AccountResponse[] | any>(['/auth/companies']);
 
   if (!Array.isArray(accounts)) return [];
 
@@ -279,13 +318,32 @@ export const getCompany = async (id: string): Promise<Company> => {
 };
 
 export const switchContext = async (companyId: string): Promise<LoginResponse> => {
- return tryPost<LoginResponse>(['/auth/switch-context', '/auth/switch-company'], { company_id: companyId });
+  const body = { company_id: companyId };
+  const paths = ['/auth/switch-context', '/auth/switch-company'];
+  let lastError: any;
+
+  for (const path of paths) {
+    try {
+      const response = await api.post<any>(path, body, {
+        headers: { 'X-Auth-Version': 'legacy' },
+      });
+      const tokens = extractData<LoginResponse>(response);
+      setAccessToken(tokens.access_token);
+      return tokens;
+    } catch (error: any) {
+      lastError = error;
+      if (!shouldFallbackEndpoint(error)) throw error;
+    }
+  }
+  throw lastError;
 };
 
 // Refresh token is sent automatically via HTTP-only cookie — no body needed.
 export const refreshTokenRequest = async (): Promise<LoginResponse> => {
   const response = await api.post<any>('/auth/refresh', {});
-  return extractData<LoginResponse>(response);
+  const data = extractData<LoginResponse>(response);
+  setAccessToken(data.access_token);
+  return data;
 };
 
 export const requestOtp = async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {

@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/api/v1/routes"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
+	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
@@ -42,13 +43,13 @@ func main() {
 	// Load configuration
 	cfg := app.LoadAppConfig()
 
-// Initialize OpenTelemetry
-shutdown, err := tracing.InitProvider("toca-auth")
-if err == nil {
-defer shutdown(context.Background())
-} else {
-logger.Error("Failed to initialize OpenTelemetry", "error", err)
-}
+	// Initialize OpenTelemetry
+	shutdown, err := tracing.InitProvider("toca-auth")
+	if err == nil {
+		defer shutdown(context.Background())
+	} else {
+		logger.Error("Failed to initialize OpenTelemetry", "error", err)
+	}
 
 	// Setup logger
 	logger.Setup(cfg.Logger)
@@ -56,20 +57,15 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 
 	log.Info("Starting application", "app", "toca-auth-service", "env", cfg.AppEnv)
 
-	// Connect to database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
-		log.Error("Failed to connect to database", "error", err)
+		log.Error("Failed to connect to Postgres", "error", err)
 		os.Exit(1)
 	}
-	defer func() {
-		if err := db.Close(context.Background()); err != nil {
-			log.Error("Failed to close database connection", "error", err)
-		}
-	}()
-
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		log.Error("Failed to run migrations", "error", err)
+	defer pgDB.Close()
+	log.Info("Connected to Postgres database", "db", cfg.Database.Name)
+	if err := repository.BootstrapAuthSchema(context.Background(), pgDB); err != nil {
+		log.Error("Failed to bootstrap auth schema", "error", err)
 		os.Exit(1)
 	}
 
@@ -80,7 +76,7 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 	}
 
 	var bus events.EventBus
-	rmqBus, err := events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+	rmqBus, err := events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 	if err != nil {
 		logger.Warn("Failed to connect to RabbitMQ", "error", err)
 	} else {
@@ -88,9 +84,9 @@ logger.Error("Failed to initialize OpenTelemetry", "error", err)
 		defer rmqBus.Close()
 	}
 
-	r := routes.SetupRouter(cfg, db, storageService, bus)
+	r := routes.SetupRouter(cfg, pgDB, storageService, bus)
 	r.Use(tracing.Middleware("toca-auth"))
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rmqBus != nil {
 		readiness.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
 	}

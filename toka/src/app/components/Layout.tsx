@@ -33,7 +33,6 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
-import { Toaster } from "sonner";
 import suiteeLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -45,18 +44,19 @@ import { Button } from "./ui/button";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { getEnv } from "../../lib/runtime-env";
 
 export const getMediaUrl = (url: string | null | undefined) => {
  if (!url) return "";
  if (url.startsWith('http://') || url.startsWith('https://')) {
    if (url.startsWith('http://localhost')) {
-     const mediaUrl = import.meta.env.VITE_MEDIA_URL || 'https://api.suitee.com.br';
+     const mediaUrl = getEnv('VITE_MEDIA_URL') || 'https://api.suitee.com.br';
      return url.replace(/^http:\/\/localhost(:\d+)?/, mediaUrl);
    }
    return url;
  }
  if (url.startsWith('/uploads')) {
-   const mediaUrl = import.meta.env.VITE_MEDIA_URL || 'https://api.suitee.com.br';
+   const mediaUrl = getEnv('VITE_MEDIA_URL') || 'https://api.suitee.com.br';
    return `${mediaUrl}${url}`;
  }
  return url;
@@ -493,7 +493,6 @@ export function Layout() {
         </div>
       </div>
       
-      <Toaster position="bottom-right" richColors closeButton />
     </div>
   );
 }

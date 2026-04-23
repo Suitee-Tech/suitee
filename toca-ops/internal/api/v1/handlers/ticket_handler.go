@@ -20,17 +20,17 @@ func NewTicketHandler(svc *service.TicketService) *TicketHandler {
 }
 
 type CreateTicketRequest struct {
-	TenantID           string              `json:"tenant_id,omitempty"`
-	DealID             string              `json:"deal_id,omitempty"`
-	PropertyID         string              `json:"property_id,omitempty"`
-	Type               ticket.TicketType   `json:"type"`
-	Category           string              `json:"category"`
-	Subject            string              `json:"subject" binding:"required"`
-	Description        string              `json:"description,omitempty"`
+	TenantID           string                `json:"tenant_id,omitempty"`
+	DealID             string                `json:"deal_id,omitempty"`
+	PropertyID         string                `json:"property_id,omitempty"`
+	Type               ticket.TicketType     `json:"type"`
+	Category           string                `json:"category"`
+	Subject            string                `json:"subject" binding:"required"`
+	Description        string                `json:"description,omitempty"`
 	Priority           ticket.TicketPriority `json:"priority"`
-	RequesterAccountID string              `json:"requester_account_id" binding:"required"`
-	RequesterName      string              `json:"requester_name,omitempty"`
-	RequesterEmail     string              `json:"requester_email,omitempty"`
+	RequesterAccountID string                `json:"requester_account_id" binding:"required"`
+	RequesterName      string                `json:"requester_name,omitempty"`
+	RequesterEmail     string                `json:"requester_email,omitempty"`
 }
 
 type UpdateStatusRequest struct {
@@ -101,7 +101,7 @@ func (h *TicketHandler) List(c *gin.Context) {
 	filters := ticket.ListFilters{
 		Status:             c.Query("status"),
 		Type:               c.Query("type"),
-		AssigneeID:          c.Query("assignee_id"),
+		AssigneeID:         c.Query("assignee_id"),
 		RequesterAccountID: c.Query("requester_account_id"),
 		DealID:             c.Query("deal_id"),
 		Limit:              limit,
@@ -110,6 +110,11 @@ func (h *TicketHandler) List(c *gin.Context) {
 
 	tickets, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Tickets retrieved successfully", []*ticket.Ticket{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

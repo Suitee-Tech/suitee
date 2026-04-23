@@ -31,4 +31,5 @@ type RouletteRepository interface {
 
 type RouletteHistoryRepository interface {
 	Create(ctx context.Context, h *RouletteHistory) error
+	List(ctx context.Context, tenantID string, limit, offset int64) ([]*RouletteHistory, int64, error)
 }

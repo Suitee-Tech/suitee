@@ -38,7 +38,9 @@ func (m *storageMock) Delete(ctx context.Context, bucket, filename string) error
 	return nil
 }
 
-func (m *storageMock) GetURL(bucket, filename string) string { return "https://example.com/" + bucket + "/" + filename }
+func (m *storageMock) GetURL(bucket, filename string) string {
+	return "https://example.com/" + bucket + "/" + filename
+}
 
 func (m *storageMock) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
 	return "", nil

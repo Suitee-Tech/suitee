@@ -4,14 +4,21 @@ import (
 	"context"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
-	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 )
 
-type CommissionService struct {
-	repo *mongodb.CommissionRepository
+type CommissionRepository interface {
+	Create(ctx context.Context, c *commission.Commission) error
+	GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error)
+	List(ctx context.Context, tenantID string, limit, offset int64) ([]*commission.Commission, int64, error)
+	UpdateStatus(ctx context.Context, tenantID, id string, status commission.Status) error
+	UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error
 }
 
-func NewCommissionService(repo *mongodb.CommissionRepository) *CommissionService {
+type CommissionService struct {
+	repo CommissionRepository
+}
+
+func NewCommissionService(repo CommissionRepository) *CommissionService {
 	return &CommissionService{repo: repo}
 }
 

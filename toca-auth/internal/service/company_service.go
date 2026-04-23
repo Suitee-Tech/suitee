@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/company"
@@ -36,6 +36,21 @@ func NewCompanyService(
 	}
 }
 
+func normalizeTaxID(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	out := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if ch >= '0' && ch <= '9' {
+			out = append(out, ch)
+		}
+	}
+	return string(out)
+}
+
 func (s *CompanyService) GetCompany(ctx context.Context, id string) (*account.Account, error) {
 	acc, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
@@ -48,7 +63,8 @@ func (s *CompanyService) GetCompany(ctx context.Context, id string) (*account.Ac
 }
 
 func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
-	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", req.TaxID)
+	taxID := normalizeTaxID(req.TaxID)
+	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", taxID)
 
 	userAcc, err := s.accountRepo.GetByID(ctx, userID)
 	if err != nil {
@@ -60,26 +76,33 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 		return nil, errors.New("only individual accounts can create companies")
 	}
 
-	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, req.TaxID, req.Email)
+	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, taxID, "")
 	if err != nil {
 		logger.Error("Failed to check for duplicate company", "error", err)
 		return nil, err
 	}
 	if existingComp != nil {
-		logger.Warn("Duplicate company found", "tax_id", req.TaxID, "email", req.Email)
-		return nil, errors.New("company with this tax_id or email already exists")
+		existingTaxID := ""
+		if existingComp.Company != nil {
+			existingTaxID = existingComp.Company.TaxID
+		}
+
+		if normalizeTaxID(existingTaxID) == taxID && taxID != "" {
+			logger.Warn("Duplicate company tax_id found", "tax_id", taxID)
+			return nil, errors.New("company with this tax_id already exists")
+		}
 	}
 
 	compAcc := &account.Account{
-		ID:        bson.NewObjectID().Hex(),
+		ID:        uuid.New().String(),
 		Type:      account.AccountTypeCompany,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 		Company: &company.Company{
-			ID:        bson.NewObjectID().Hex(),
+			ID:        uuid.NewString(),
 			Name:      req.Name,
 			LegalName: req.LegalName,
-			TaxID:     req.TaxID,
+			TaxID:     taxID,
 			Email:     req.Email,
 			Phone:     req.Phone,
 			Address: company.Address{
@@ -118,7 +141,7 @@ func (s *CompanyService) UpdateCompanyAccount(ctx context.Context, companyID str
 
 	acc.Company.Name = req.Name
 	acc.Company.LegalName = req.LegalName
-	acc.Company.TaxID = req.TaxID
+	acc.Company.TaxID = normalizeTaxID(req.TaxID)
 	acc.Company.Email = req.Email
 	acc.Company.Phone = req.Phone
 	acc.Company.Address = req.Address
@@ -167,7 +190,7 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 		if err != nil || userAcc == nil || userAcc.Individual == nil {
 			continue // Skip if corrupted
 		}
-		
+
 		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
 		email := ""
 		if err == nil && cred != nil {
@@ -253,33 +276,66 @@ func (s *CompanyService) GetUserCompanies(ctx context.Context, userID string) ([
 }
 
 func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string, userID string, req *auth.AddUserRequest) (*account.Account, error) {
-// Simple implementation
-compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-if err != nil {
-return nil, err
-}
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
+		return nil, errors.New("company not found")
+	}
 
-// Ensure user exists
-userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
+	isAdmin := false
+	if compAcc.Company.OwnerID == userID {
+		isAdmin = true
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == userID && (m.Profile == "admin" || m.Profile == "owner") {
+				isAdmin = true
+				break
+			}
+		}
+	}
+	if !isAdmin {
+		return nil, errors.New("unauthorized")
+	}
+
+	// Ensure user exists
+	userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
 	if err != nil || userAcc == nil {
 		return nil, errors.New("user not found")
 	}
 
+	for _, m := range compAcc.Company.Members {
+		if m.AccountID == req.AccountID {
+			return nil, errors.New("user is already a member")
+		}
+	}
+
+	profile := strings.TrimSpace(req.Profile)
+	if profile == "" {
+		profile = "member"
+	}
+	functionalRole := strings.TrimSpace(req.Role)
+	if functionalRole == "" {
+		functionalRole = "corretor"
+	}
+
 	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
-		AccountID: req.AccountID,
-		Profile:   req.Role,
+		AccountID:      req.AccountID,
+		Profile:        profile,
+		FunctionalRole: functionalRole,
 	})
 
-if err := s.accountRepo.Update(ctx, compAcc); err != nil {
-return nil, err
-}
-
-// Add to default group
-if s.groupService != nil {
-	if err := s.groupService.EnsureDefaultGroupForMember(ctx, companyID, req.AccountID); err != nil {
-		logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		return nil, err
 	}
-}
 
-return userAcc, nil
+	// Add to default group
+	if s.groupService != nil {
+		if err := s.groupService.EnsureDefaultGroupForMember(ctx, companyID, req.AccountID); err != nil {
+			logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+		}
+	}
+
+	return userAcc, nil
 }

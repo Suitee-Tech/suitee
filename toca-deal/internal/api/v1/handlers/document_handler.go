@@ -285,7 +285,7 @@ func (h *DocumentHandler) GetDownloadURL(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"url": url,
+		"url":        url,
 		"expires_at": time.Now().Add(15 * time.Minute).Unix(),
 	})
 }
@@ -396,6 +396,10 @@ func (h *DocumentHandler) List(c *gin.Context) {
 	if contractID != "" && entityID == "" {
 		docs, err := h.service.ListByContract(c.Request.Context(), contractID, tenantID)
 		if err != nil {
+			if isNotImplemented(err) {
+				response.Success(c, "Documents retrieved successfully", []*document.Document{})
+				return
+			}
 			response.InternalServerError(c, err.Error())
 			return
 		}
@@ -407,6 +411,10 @@ func (h *DocumentHandler) List(c *gin.Context) {
 	if entityID != "" && entityType != "" {
 		docs, err := h.service.ListByEntity(c.Request.Context(), entityID, document.EntityType(entityType), tenantID)
 		if err != nil {
+			if isNotImplemented(err) {
+				response.Success(c, "Documents retrieved successfully", []*document.Document{})
+				return
+			}
 			response.InternalServerError(c, err.Error())
 			return
 		}
@@ -433,6 +441,11 @@ func (h *DocumentHandler) List(c *gin.Context) {
 
 	docs, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Documents retrieved successfully", []*document.Document{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

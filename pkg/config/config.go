@@ -11,17 +11,17 @@ import (
 
 // BaseConfig holds common configuration for all services
 type BaseConfig struct {
-	AppEnv    string
-	AppMode   string
-	Port      string
+	AppEnv         string
+	AppMode        string
+	Port           string
 	InternalAPIKey string
-	Database  DatabaseConfig
-	Logger    logger.Config
-	CORS      CORSConfig
-	JWT       JWTConfig
-	RateLimit RateLimitConfig
-	RabbitMQ  RabbitMQConfig
-	Email     EmailConfig
+	Database       DatabaseConfig
+	Logger         logger.Config
+	CORS           CORSConfig
+	JWT            JWTConfig
+	RateLimit      RateLimitConfig
+	RabbitMQ       RabbitMQConfig
+	Email          EmailConfig
 }
 
 type EmailConfig struct {
@@ -33,6 +33,7 @@ type EmailConfig struct {
 
 type DatabaseConfig struct {
 	URI         string
+	ServiceURI  string
 	Name        string
 	MaxPoolSize uint64
 	MinPoolSize uint64
@@ -50,7 +51,7 @@ type CORSConfig struct {
 }
 
 type JWTConfig struct {
-	Secret                 string
+	SupabaseJWKSURL        string // NOVO: URL do JWKS do Supabase
 	Issuer                 string
 	Audience               string
 	Expiration             time.Duration
@@ -68,20 +69,30 @@ func LoadBaseConfig() BaseConfig {
 	appEnv := GetEnv("APP_ENV", "development")
 	appMode := GetEnv("APP_MODE", "debug")
 
-	jwtSecret, _ := os.LookupEnv("JWT_SECRET")
-	jwtSecret = strings.TrimSpace(jwtSecret)
+	// Supabase URL e Configurações
+	supabaseJWKSURL := GetEnv("SUPABASE_JWKS_URL", "")
+	if supabaseJWKSURL == "" {
+		supabaseURL := GetEnv("SUPABASE_URL", "")
+		if supabaseURL != "" {
+			supabaseJWKSURL = strings.TrimRight(supabaseURL, "/") + "/auth/v1/.well-known/jwks.json"
+		}
+	}
 
-	if jwtSecret == "" {
-		logger.Error("missing required env var", "key", "JWT_SECRET")
+	if supabaseJWKSURL == "" {
+		logger.Error("missing required env var: SUPABASE_JWKS_URL (or SUPABASE_URL) must be provided")
 		os.Exit(1)
 	}
 
-	if isRelease(appEnv, appMode) {
-		secretLower := strings.ToLower(jwtSecret)
-		if len(jwtSecret) < 32 || secretLower == "secret" || secretLower == "changeme" || secretLower == "change-me" {
-			logger.Error("invalid JWT secret", "reason", "weak_secret")
-			os.Exit(1)
-		}
+	dbURI, _ := os.LookupEnv("DATABASE_URI")
+	dbURI = strings.TrimSpace(dbURI)
+	if dbURI == "" {
+		dbURI = GetEnv("SUPABASE_DB_URL", "postgresql://postgres:postgres@localhost:5432/toca?sslmode=disable")
+	}
+
+	serviceURI, _ := os.LookupEnv("DATABASE_URI_SERVICE")
+	serviceURI = strings.TrimSpace(serviceURI)
+	if serviceURI == "" {
+		serviceURI = dbURI
 	}
 
 	corsAllowedOrigins := splitAndTrim(GetEnv("CORS_ALLOWED_ORIGINS", "*"))
@@ -108,12 +119,13 @@ func LoadBaseConfig() BaseConfig {
 	}
 
 	return BaseConfig{
-		AppEnv:  appEnv,
-		AppMode: appMode,
-		Port:    GetEnv("PORT", "8080"),
+		AppEnv:         appEnv,
+		AppMode:        appMode,
+		Port:           GetEnv("PORT", "8080"),
 		InternalAPIKey: internalAPIKey,
 		Database: DatabaseConfig{
-			URI:         GetEnv("DATABASE_URI", "mongodb://localhost:27017"),
+			URI:         dbURI,
+			ServiceURI:  serviceURI,
 			Name:        GetEnv("DATABASE_NAME", "toca"),
 			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 100)),
 			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 10)),
@@ -129,7 +141,7 @@ func LoadBaseConfig() BaseConfig {
 			AllowCredentials: corsAllowCredentials,
 		},
 		JWT: JWTConfig{
-			Secret:                 jwtSecret,
+			SupabaseJWKSURL:        supabaseJWKSURL,
 			Issuer:                 GetEnv("JWT_ISSUER", "toca-api"),
 			Audience:               GetEnv("JWT_AUDIENCE", "toca-audience"),
 			Expiration:             GetEnvDuration("JWT_EXPIRATION", 24*time.Hour),
@@ -144,8 +156,8 @@ func LoadBaseConfig() BaseConfig {
 			URI: GetEnv("RABBITMQ_URI", ""),
 		},
 		Email: EmailConfig{
-			ResendAPIKey: GetEnv("RESEND_API_KEY", ""),
-			FromAddress:  GetEnv("EMAIL_FROM", "update@suitee.com.br"),
+			ResendAPIKey: GetEnv("RESEND_API_KEY", GetEnv("EMAIL_API_KEY", "")),
+			FromAddress:  GetEnv("RESEND_FROM_ADDRESS", GetEnv("EMAIL_FROM", GetEnv("ACME_EMAIL", "update@suitee.com.br"))),
 			FrontendURL:  GetEnv("FRONTEND_URL", ""),
 			PortalURL:    GetEnv("PORTAL_URL", ""),
 		},

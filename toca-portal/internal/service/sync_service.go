@@ -9,17 +9,16 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	psync "github.com/oginoino/toca/toca-portal/internal/domain/sync"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
 )
 
 type SyncService struct {
-	syncRepo    *mongodb.SyncRepository
-	integRepo   *mongodb.IntegrationRepository
+	syncRepo    psync.Repository
+	integRepo   integration.Repository
 	feedService *FeedService
 	eventBus    events.EventBus
 }
 
-func NewSyncService(syncRepo *mongodb.SyncRepository, integRepo *mongodb.IntegrationRepository, feedService *FeedService, eventBus events.EventBus) *SyncService {
+func NewSyncService(syncRepo psync.Repository, integRepo integration.Repository, feedService *FeedService, eventBus events.EventBus) *SyncService {
 	return &SyncService{
 		syncRepo:    syncRepo,
 		integRepo:   integRepo,
@@ -115,5 +114,5 @@ func (s *SyncService) executeSync(ctx context.Context, integ *integration.Portal
 
 // ListSyncs returns sync history for an integration
 func (s *SyncService) ListSyncs(ctx context.Context, integrationID string, limit, offset int64) ([]*psync.PortalSync, int64, error) {
-	return s.syncRepo.ListByIntegration(ctx, integrationID, limit, offset)
+	return s.syncRepo.ListByIntegrationID(ctx, integrationID, limit, offset)
 }

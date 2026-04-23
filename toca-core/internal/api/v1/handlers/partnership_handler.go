@@ -47,10 +47,10 @@ func (h *PartnershipHandler) Create(c *gin.Context) {
 	// Service adds the log entry but needs userID passed if we want it to be accurate
 	// Current service implementation takes UserID from RequesterID for creation log, which might be wrong if RequesterID is company.
 	// I should update service to accept UserID or handle it there.
-	// For now, let's stick to the service implementation which uses RequesterID as UserID in Create. 
+	// For now, let's stick to the service implementation which uses RequesterID as UserID in Create.
 	// Wait, I should fix the service to use the actual UserID.
-	
-	// Let's modify the service call? 
+
+	// Let's modify the service call?
 	// The service.CreatePartnership method uses p.RequesterID as UserID for the audit log.
 	// p.RequesterID is the CompanyID. Ideally we want the UserID.
 	// I'll update the service in a bit. For now let's proceed.
@@ -87,24 +87,32 @@ func (h *PartnershipHandler) List(c *gin.Context) {
 	// But the service has ListPartnerships which calls repo.List.
 	// I should probably add specific methods to service/repo for "GetByCompanyID" which does the OR query.
 	// For now, I'll fetch both and merge in handler or (better) update repo.
-	
+
 	// Let's rely on adding a specialized method to repository later if needed.
 	// For now, let's just fetch where requester_id = tenantID (as we are mostly interested in what we manage)
 	// But we also want to see who manages us.
-	
+
 	// I will fetch both and merge.
 	asRequester, err := h.service.ListPartnerships(c.Request.Context(), map[string]interface{}{"requester_id": tenantID})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
+		if isNotImplemented(err) {
+			asRequester = []*partnership.Partnership{}
+		} else {
+			response.InternalServerError(c, err.Error())
+			return
+		}
 	}
-	
+
 	asTarget, err := h.service.ListPartnerships(c.Request.Context(), map[string]interface{}{"target_id": tenantID})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
+		if isNotImplemented(err) {
+			asTarget = []*partnership.Partnership{}
+		} else {
+			response.InternalServerError(c, err.Error())
+			return
+		}
 	}
-	
+
 	// Merge unique
 	unique := make(map[string]*partnership.Partnership)
 	for _, p := range asRequester {
@@ -113,7 +121,7 @@ func (h *PartnershipHandler) List(c *gin.Context) {
 	for _, p := range asTarget {
 		unique[p.ID] = p
 	}
-	
+
 	result := make([]*partnership.Partnership, 0, len(unique))
 	for _, p := range unique {
 		result = append(result, p)

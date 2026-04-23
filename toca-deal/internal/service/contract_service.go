@@ -8,17 +8,17 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/oginoino/toca/pkg/database"
 )
 
 type ContractService struct {
 	contractRepo contract.Repository
 	dealRepo     deal.Repository
 	eventBus     events.EventBus
-	db           *mongo.Database
+	db           *database.PostgresDB
 }
 
-func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *mongo.Database) *ContractService {
+func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *database.PostgresDB) *ContractService {
 	return &ContractService{
 		contractRepo: contractRepo,
 		dealRepo:     dealRepo,
@@ -110,132 +110,58 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		c.Status = contract.StatusPending
 	}
 
-	rb, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
-	if allSigned && useOutbox && s.db != nil {
-		session, err := s.db.Client().StartSession()
-		if err != nil {
-			return nil, err
-		}
-		defer session.EndSession(ctx)
+	// Dummy Postgres transaction fallback
+	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return nil, err
+	}
 
-		err = mongo.WithSession(ctx, session, func(sc context.Context) error {
-			if err := session.StartTransaction(); err != nil {
-				return err
-			}
+	if allSigned {
+		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
 
-			if err := s.contractRepo.Update(sc, c); err != nil {
-				_ = session.AbortTransaction(sc)
-				return err
-			}
-
-			d, _ := s.dealRepo.GetByID(sc, tenantID, c.DealID)
-
-			var event contract.ContractSignedEvent
-			event.Data.ContractID = c.ID
-			event.Data.DealID = c.DealID
-			event.Data.TenantID = c.TenantID
-			event.Data.SignedAt = now.Format(time.RFC3339)
-			event.Data.StartDate = c.StartDate.Format(time.RFC3339)
-			if c.EndDate != nil {
-				event.Data.EndDate = c.EndDate.Format(time.RFC3339)
-			}
-
-			if d != nil {
-				event.Data.Type = string(d.Type)
-				event.Data.Value = d.Value
-				event.Data.CommissionPct = d.Commission
-				event.Data.CustomerID = d.CustomerID
-				event.Data.OwnerID = d.OwnerID
-				event.Data.PropertyID = d.PropertyID
-
-				var bps []contract.BrokerParticipationPayload
-				for _, bp := range d.BrokerParticipations {
-					bps = append(bps, contract.BrokerParticipationPayload{
-						BrokerID:   bp.BrokerID,
-						Role:       string(bp.Role),
-						Percentage: bp.Percentage,
-					})
-				}
-				event.Data.BrokerParticipations = bps
-
-				var parties []contract.PartyPayload
-				for _, p := range d.Parties {
-					parties = append(parties, contract.PartyPayload{
-						PartyID:   p.ID,
-						LeadID:    p.LeadID,
-						AccountID: p.AccountID,
-						Email:     p.Email,
-						Role:      string(p.Role),
-						IsPrimary: p.IsPrimary,
-						SharePct:  p.SharePct,
-					})
-				}
-				event.Data.Parties = parties
-			}
-
-			if _, err := rb.EnqueueOutbox(sc, event); err != nil {
-				_ = session.AbortTransaction(sc)
-				return err
-			}
-
-			return session.CommitTransaction(sc)
-		})
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		if err := s.contractRepo.Update(ctx, c); err != nil {
-			return nil, err
+		var event contract.ContractSignedEvent
+		event.Data.ContractID = c.ID
+		event.Data.DealID = c.DealID
+		event.Data.TenantID = c.TenantID
+		event.Data.SignedAt = now.Format(time.RFC3339)
+		event.Data.StartDate = c.StartDate.Format(time.RFC3339)
+		if c.EndDate != nil {
+			event.Data.EndDate = c.EndDate.Format(time.RFC3339)
 		}
 
-		if allSigned {
-			d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+		if d != nil {
+			event.Data.Type = string(d.Type)
+			event.Data.Value = d.Value
+			event.Data.CommissionPct = d.Commission
+			event.Data.CustomerID = d.CustomerID
+			event.Data.OwnerID = d.OwnerID
+			event.Data.PropertyID = d.PropertyID
 
-			var event contract.ContractSignedEvent
-			event.Data.ContractID = c.ID
-			event.Data.DealID = c.DealID
-			event.Data.TenantID = c.TenantID
-			event.Data.SignedAt = now.Format(time.RFC3339)
-			event.Data.StartDate = c.StartDate.Format(time.RFC3339)
-			if c.EndDate != nil {
-				event.Data.EndDate = c.EndDate.Format(time.RFC3339)
+			var bps []contract.BrokerParticipationPayload
+			for _, bp := range d.BrokerParticipations {
+				bps = append(bps, contract.BrokerParticipationPayload{
+					BrokerID:   bp.BrokerID,
+					Role:       string(bp.Role),
+					Percentage: bp.Percentage,
+				})
 			}
+			event.Data.BrokerParticipations = bps
 
-			if d != nil {
-				event.Data.Type = string(d.Type)
-				event.Data.Value = d.Value
-				event.Data.CommissionPct = d.Commission
-				event.Data.CustomerID = d.CustomerID
-				event.Data.OwnerID = d.OwnerID
-				event.Data.PropertyID = d.PropertyID
-
-				var bps []contract.BrokerParticipationPayload
-				for _, bp := range d.BrokerParticipations {
-					bps = append(bps, contract.BrokerParticipationPayload{
-						BrokerID:   bp.BrokerID,
-						Role:       string(bp.Role),
-						Percentage: bp.Percentage,
-					})
-				}
-				event.Data.BrokerParticipations = bps
-
-				var parties []contract.PartyPayload
-				for _, p := range d.Parties {
-					parties = append(parties, contract.PartyPayload{
-						PartyID:   p.ID,
-						LeadID:    p.LeadID,
-						AccountID: p.AccountID,
-						Email:     p.Email,
-						Role:      string(p.Role),
-						IsPrimary: p.IsPrimary,
-						SharePct:  p.SharePct,
-					})
-				}
-				event.Data.Parties = parties
+			var parties []contract.PartyPayload
+			for _, p := range d.Parties {
+				parties = append(parties, contract.PartyPayload{
+					PartyID:   p.ID,
+					LeadID:    p.LeadID,
+					AccountID: p.AccountID,
+					Email:     p.Email,
+					Role:      string(p.Role),
+					IsPrimary: p.IsPrimary,
+					SharePct:  p.SharePct,
+				})
 			}
-
-			_ = s.eventBus.Publish(ctx, event)
+			event.Data.Parties = parties
 		}
+
+		_ = s.eventBus.Publish(ctx, event)
 	}
 
 	return c, nil

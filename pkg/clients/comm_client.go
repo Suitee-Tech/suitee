@@ -99,3 +99,23 @@ func (c *CommClient) PushInAppNotification(ctx context.Context, accountID string
 
 	return nil
 }
+
+type SendNotificationRequest struct {
+	Type      string `json:"type"`
+	Recipient string `json:"recipient"`
+	Subject   string `json:"subject,omitempty"`
+	Content   string `json:"content"`
+}
+
+func (c *CommClient) SendNotification(ctx context.Context, req SendNotificationRequest) error {
+	path := "/api/v1/notifications/send"
+	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("comm service returned status: %d", resp.StatusCode)
+	}
+	return nil
+}

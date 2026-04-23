@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
 import { Lock, AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
-import { resetPassword, verifyResetToken } from '../services/auth.service';
+import { getRecoverySessionFromUrl, resetPassword, resetPasswordWithRecoverySession, verifyResetToken } from '../services/auth.service';
 import suiteeLogo from "../../assets/logo.png";
 
 export const ResetPassword = () => {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
   const navigate = useNavigate();
+  const [recoverySession, setRecoverySession] = useState<{ accessToken: string; refreshToken: string } | null>(null);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -19,16 +20,26 @@ export const ResetPassword = () => {
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (!token) {
-      setVerifying(false);
-      setValidToken(false);
+    if (token) {
+      verifyResetToken(token).then((isValid) => {
+        setValidToken(isValid);
+        setVerifying(false);
+      });
       return;
     }
-
-    verifyResetToken(token).then((isValid) => {
-      setValidToken(isValid);
-      setVerifying(false);
-    });
+    getRecoverySessionFromUrl()
+      .then((sess) => {
+        if (sess) {
+          setRecoverySession(sess);
+          setValidToken(true);
+        } else {
+          setValidToken(false);
+        }
+      })
+      .catch(() => {
+        setValidToken(false);
+      })
+      .finally(() => setVerifying(false));
   }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,9 +56,12 @@ export const ResetPassword = () => {
       if (token) {
         await resetPassword(token, password);
         setSuccess(true);
+      } else if (recoverySession) {
+        await resetPasswordWithRecoverySession(recoverySession.accessToken, recoverySession.refreshToken, password);
+        setSuccess(true);
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Falha ao redefinir a senha');
+      setError(err.response?.data?.message || err.message || 'Falha ao redefinir a senha');
     } finally {
       setLoading(false);
     }

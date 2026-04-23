@@ -7,35 +7,30 @@ import (
 	"log"
 	"time"
 
-	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type outboxEventDoc struct {
-	ID          string     `bson:"_id"`
-	Event       string     `bson:"event"`
-	TenantID    string     `bson:"tenant_id,omitempty"`
-	Payload     []byte     `bson:"payload"`
-	CreatedAt   time.Time  `bson:"created_at"`
-	PublishedAt *time.Time `bson:"published_at,omitempty"`
-	Attempts    int64      `bson:"attempts"`
-	LastError   string     `bson:"last_error,omitempty"`
+	ID          string     `json:"id"`
+	Event       string     `json:"event"`
+	TenantID    string     `json:"tenant_id,omitempty"`
+	Payload     []byte     `json:"payload"`
+	CreatedAt   time.Time  `json:"created_at"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+	Attempts    int        `json:"attempts"`
+	LastError   string     `json:"last_error,omitempty"`
+}
+
+func (b *RabbitMQEventBus) ensureOutboxIndexes() {
+	// Not implemented in postgres pilot
 }
 
 func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (string, error) {
-	if b == nil || b.db == nil {
-		return "", fmt.Errorf("outbox not configured")
+	if b == nil || b.pgDB == nil {
+		return "", fmt.Errorf("outbox not configured or pgDB is nil")
 	}
 	if event == nil {
 		return "", fmt.Errorf("event is nil")
-	}
-
-	msgID := event.EventID()
-	if msgID == "" {
-		msgID = uuid.NewString()
 	}
 
 	payloadBytes, err := json.Marshal(event.Payload())
@@ -54,42 +49,28 @@ func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (stri
 		}
 	}
 
-	doc := outboxEventDoc{
-		ID:        msgID,
-		Event:     event.Name(),
-		TenantID:  tenantID,
-		Payload:   payloadBytes,
-		CreatedAt: time.Now(),
-		Attempts:  0,
+	query := `
+		INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
+		VALUES ($1, $2, $3, 'PENDING')
+		RETURNING id
+	`
+
+	var msgID string
+	var tid interface{} = nil
+	if tenantID != "" {
+		tid = tenantID
 	}
 
-	_, err = b.db.Collection("outbox_events").InsertOne(ctx, doc)
+	err = b.pgDB.QueryRowContext(ctx, query, tid, event.Name(), string(payloadBytes)).Scan(&msgID)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to insert outbox event: %w", err)
 	}
 
 	return msgID, nil
 }
 
-func (b *RabbitMQEventBus) ensureOutboxIndexes() {
-	if b == nil || b.db == nil {
-		return
-	}
-
-	coll := b.db.Collection("outbox_events")
-	_, _ = coll.Indexes().CreateOne(context.Background(), mongo.IndexModel{
-		Keys: bson.D{{Key: "published_at", Value: 1}, {Key: "created_at", Value: 1}},
-	})
-	_, _ = coll.Indexes().CreateOne(context.Background(), mongo.IndexModel{
-		Keys: bson.D{{Key: "event", Value: 1}, {Key: "created_at", Value: 1}},
-	})
-}
-
 func (b *RabbitMQEventBus) startOutboxPublisher() {
-	if b == nil {
-		return
-	}
-	if b.db == nil {
+	if b == nil || b.pgDB == nil {
 		return
 	}
 
@@ -102,13 +83,13 @@ func (b *RabbitMQEventBus) startOutboxPublisher() {
 			case <-b.closeCh:
 				return
 			case <-ticker.C:
-				b.drainOutboxOnce()
+				b.drainOutboxOncePG()
 			}
 		}
 	}()
 }
 
-func (b *RabbitMQEventBus) drainOutboxOnce() {
+func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	b.mu.Lock()
 	ch := b.channel
 	b.mu.Unlock()
@@ -116,41 +97,53 @@ func (b *RabbitMQEventBus) drainOutboxOnce() {
 		return
 	}
 
-	coll := b.db.Collection("outbox_events")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	cur, err := coll.Find(
-		ctx,
-		bson.M{"published_at": bson.M{"$exists": false}},
-		options.Find().SetSort(bson.D{{Key: "created_at", Value: 1}}).SetLimit(50),
-	)
+	query := `
+		SELECT id, tenant_id, event_name, payload, attempts
+		FROM events.outbox_events
+		WHERE status = 'PENDING'
+		ORDER BY created_at ASC
+		LIMIT 50
+	`
+
+	rows, err := b.pgDB.QueryServiceRows(ctx, query)
 	if err != nil {
 		log.Printf("Outbox: find failed: %v", err)
 		return
 	}
-	defer cur.Close(ctx)
+	defer rows.Close()
 
-	for cur.Next(ctx) {
+	var pending []outboxEventDoc
+	for rows.Next() {
 		var doc outboxEventDoc
-		if err := cur.Decode(&doc); err != nil {
-			log.Printf("Outbox: decode failed: %v", err)
-			return
+		var tid *string
+		if err := rows.Scan(&doc.ID, &tid, &doc.Event, &doc.Payload, &doc.Attempts); err != nil {
+			log.Printf("Outbox: scan failed: %v", err)
+			continue
 		}
+		if tid != nil {
+			doc.TenantID = *tid
+		}
+		pending = append(pending, doc)
+	}
 
+	for _, doc := range pending {
 		err := b.publishRaw(ctx, doc.Event, doc.Payload, doc.TenantID, doc.ID)
 		if err != nil {
-			_, _ = coll.UpdateOne(ctx,
-				bson.M{"_id": doc.ID},
-				bson.M{"$inc": bson.M{"attempts": 1}, "$set": bson.M{"last_error": err.Error()}},
-			)
+			_ = b.pgDB.ExecService(ctx, `
+				UPDATE events.outbox_events 
+				SET attempts = attempts + 1, last_error = $1 
+				WHERE id = $2
+			`, err.Error(), doc.ID)
 			continue
 		}
 
-		now := time.Now()
-		_, _ = coll.UpdateOne(ctx,
-			bson.M{"_id": doc.ID},
-			bson.M{"$set": bson.M{"published_at": now, "last_error": ""}},
-		)
+		_ = b.pgDB.ExecService(ctx, `
+			UPDATE events.outbox_events 
+			SET status = 'PUBLISHED', published_at = NOW(), last_error = NULL 
+			WHERE id = $1
+		`, doc.ID)
 	}
 }

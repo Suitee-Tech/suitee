@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -17,7 +17,7 @@ import (
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-portal/internal/app"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-portal/internal/repository"
 	"github.com/oginoino/toca/toca-portal/internal/service"
 )
 
@@ -63,22 +63,18 @@ func main() {
 		feedBaseURL = "http://localhost:8080"
 	}
 
-	// Connect to Database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
-	defer db.Close(context.Background())
-
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
-	}
+	defer pgDB.Close()
+	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Setup EventBus
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v. Using InMemory fallback.", err)
 			eventBus = events.NewInMemoryEventBus()
@@ -93,15 +89,15 @@ func main() {
 	}
 
 	// Repositories
-	integRepo := mongodb.NewIntegrationRepository(db.DB)
-	syncRepo := mongodb.NewSyncRepository(db.DB)
-	leadRepo := mongodb.NewPortalLeadRepository(db.DB)
-	cacheRepo := mongodb.NewFeedCacheRepository(db.DB)
+	integRepo := repository.NewIntegrationPostgresRepository(pgDB)
+	syncRepo := repository.NewSyncPostgresRepository(pgDB)
+	leadRepo := repository.NewPortalLeadPostgresRepository(pgDB)
+	cacheRepo := repository.NewFeedCachePostgresRepository(pgDB)
 
 	// Services
 	integService := service.NewIntegrationService(integRepo, feedBaseURL)
-	feedService := service.NewFeedService(cacheRepo, coreServiceURL, cfg.JWT.Secret)
-	webhookService := service.NewWebhookService(leadRepo, integRepo, eventBus, crmServiceURL, cfg.JWT.Secret)
+	feedService := service.NewFeedService(cacheRepo, coreServiceURL, cfg.InternalAPIKey)
+	webhookService := service.NewWebhookService(leadRepo, integRepo, eventBus, crmServiceURL, cfg.InternalAPIKey)
 	syncService := service.NewSyncService(syncRepo, integRepo, feedService, eventBus)
 
 	// Handlers
@@ -114,7 +110,7 @@ func main() {
 	// Setup Router
 	r := routes.SetupRouter(cfg, integHandler, feedHandler, webhookHandler, syncHandler, statsHandler)
 	r.Use(tracing.Middleware("toca-portal"))
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}

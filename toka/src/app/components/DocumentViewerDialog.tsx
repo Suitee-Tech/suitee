@@ -120,7 +120,8 @@ export function DocumentViewerDialog({
       if (
         u.origin === gatewayOrigin &&
         u.origin !== window.location.origin &&
-        (u.pathname.startsWith("/uploads/") || u.pathname.startsWith("/api/"))
+        gatewayOrigin === window.location.origin &&
+        (u.pathname.startsWith("/uploads/") || u.pathname.startsWith("/api/") || u.pathname.startsWith("/api/v1"))
       ) {
         u.protocol = window.location.protocol;
         u.host = window.location.host;
@@ -141,6 +142,13 @@ export function DocumentViewerDialog({
 
   const [imgOffset, setImgOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; baseX: number; baseY: number } | null>(null);
+
+  const pdfFile = useMemo(() => effectiveUrl, [effectiveUrl]);
+  const pdfOptions = useMemo(() => {
+    const isSupabaseObject = /\/storage\/v1\/object\//i.test(effectiveUrl);
+    if (!isSupabaseObject) return undefined;
+    return { disableRange: true, disableStream: true };
+  }, [effectiveUrl]);
 
   useEffect(() => {
     if (!open) {
@@ -168,7 +176,7 @@ export function DocumentViewerDialog({
     const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(effectiveUrl, { method: "GET", signal: controller.signal, credentials: "include", headers: { Range: "bytes=0-1023" } });
+        const res = await fetch(effectiveUrl, { method: "GET", signal: controller.signal, credentials: "omit", headers: { Range: "bytes=0-1023" } });
         if (!res.ok) return;
 
         const ct = res.headers.get("content-type");
@@ -322,7 +330,8 @@ export function DocumentViewerDialog({
           <div className="h-full w-full overflow-auto" onWheel={handleWheelZoom}>
             <div className="min-h-full w-full flex justify-center px-4 py-6">
               <Document
-                file={effectiveUrl}
+                file={pdfFile}
+                options={pdfOptions}
                 onLoadSuccess={(info) => {
                   setNumPages(info.numPages);
                   setPage((p) => clamp(p, 1, info.numPages));

@@ -10,10 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	amqp "github.com/rabbitmq/amqp091-go"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -38,7 +36,7 @@ type RabbitMQEventBus struct {
 	conn          *amqp.Connection
 	channel       *amqp.Channel
 	uri           string
-	db            *mongo.Database
+	pgDB          *database.PostgresDB // NOVO: Suporte a Postgres
 	mu            sync.Mutex
 	subscriptions []subscription
 	dlqStarted    map[string]struct{}
@@ -46,57 +44,32 @@ type RabbitMQEventBus struct {
 	closeCh       chan struct{}
 }
 
-func (b *RabbitMQEventBus) Channel() *amqp.Channel {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.channel
-}
-
-// NewRabbitMQEventBus creates a new RabbitMQEventBus
-func NewRabbitMQEventBus(uri string, db *mongo.Database) (*RabbitMQEventBus, error) {
+// NewRabbitMQEventBusPG creates a new RabbitMQEventBus using Postgres
+func NewRabbitMQEventBusPG(uri string, pgDB *database.PostgresDB) (*RabbitMQEventBus, error) {
 	bus := &RabbitMQEventBus{
-		uri:     uri,
-		db:      db,
-		closeCh: make(chan struct{}),
+		uri:        uri,
+		pgDB:       pgDB,
+		closeCh:    make(chan struct{}),
 		dlqStarted: make(map[string]struct{}),
 	}
 
 	if err := bus.connect(); err != nil {
 		log.Printf("Warning: failed to connect to RabbitMQ initially: %v. Will retry in background.", err)
-		// We do not return nil here so the app can start without RabbitMQ and retry later
 	}
 
-	// Start reconnect monitor
 	go bus.monitorConnection()
 
-	// Ensure processed_events index for deduplication
-	if db != nil {
-		collection := db.Collection("processed_events")
-		// 7 days TTL index
-		indexModel := mongo.IndexModel{
-			Keys: bson.D{{Key: "processed_at", Value: 1}},
-			Options: options.Index().SetExpireAfterSeconds(int32(7 * 24 * 60 * 60)),
-		}
-		_, err := collection.Indexes().CreateOne(context.Background(), indexModel)
-		if err != nil {
-			log.Printf("Warning: failed to create processed_events TTL index: %v", err)
-		}
-
-		dlqCollection := db.Collection("dlq_events")
-		_, _ = dlqCollection.Indexes().CreateOne(context.Background(), mongo.IndexModel{
-			Keys: bson.D{{Key: "event", Value: 1}, {Key: "replayed_at", Value: 1}, {Key: "received_at", Value: 1}},
-		})
-		_, _ = dlqCollection.Indexes().CreateOne(context.Background(), mongo.IndexModel{
-			Keys: bson.D{{Key: "dlq", Value: 1}, {Key: "message_id", Value: 1}},
-			Options: options.Index().SetUnique(true),
-		})
-
-		bus.ensureOutboxIndexes()
+	if pgDB != nil {
+		bus.startOutboxPublisher()
 	}
 
-	bus.startOutboxPublisher()
-
 	return bus, nil
+}
+
+func (b *RabbitMQEventBus) Channel() *amqp.Channel {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.channel
 }
 
 func (b *RabbitMQEventBus) connect() error {
@@ -281,9 +254,68 @@ func (b *RabbitMQEventBus) Publish(ctx context.Context, event Event) error {
 	return nil
 }
 
-// Subscribe subscribes to an event with a durable named queue and manual ack
 func (b *RabbitMQEventBus) Subscribe(eventName string, handler EventHandler) error {
-	return b.SubscribeWithQueue("", eventName, handler)
+	// Create a temporary, auto-deleted queue for basic subscribe
+	q, err := b.channel.QueueDeclare(
+		"",    // random name
+		false, // not durable
+		true,  // delete when unused
+		true,  // exclusive
+		false, // no-wait
+		nil,   // arguments
+	)
+	if err != nil {
+		return fmt.Errorf("failed to declare queue: %w", err)
+	}
+
+	if err := b.channel.QueueBind(
+		q.Name,
+		eventName,
+		ExchangeName,
+		false,
+		nil,
+	); err != nil {
+		return fmt.Errorf("failed to bind queue: %w", err)
+	}
+
+	msgs, err := b.channel.Consume(
+		q.Name,
+		"",    // consumer tag
+		false, // auto-ack
+		true,  // exclusive
+		false, // no-local
+		false, // no-wait
+		nil,   // args
+	)
+	if err != nil {
+		return fmt.Errorf("failed to register consumer: %w", err)
+	}
+
+	go func() {
+		for msg := range msgs {
+
+			var payload interface{}
+			if err := json.Unmarshal(msg.Body, &payload); err != nil {
+				log.Printf("Error unmarshalling temporary event body: %v", err)
+				_ = msg.Nack(false, true)
+				continue
+			}
+
+			evt := &SimpleEvent{
+				name:    eventName,
+				payload: payload,
+			}
+
+			if err := handler(context.Background(), evt); err != nil {
+				log.Printf("Failed to handle temporary event: %v", err)
+				_ = msg.Nack(false, true) // Requeue
+			} else {
+				_ = msg.Ack(false)
+			}
+		}
+	}()
+
+	return nil
 }
 
 // SubscribeWithQueue subscribes using a specific queue name for durability
@@ -389,20 +421,24 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 		for d := range msgs {
 			msgID := d.MessageId
 
-			if msgID != "" && b.db != nil {
-				collection := b.db.Collection("processed_events")
-				filter := bson.M{"_id": msgID}
-				update := bson.M{"$setOnInsert": bson.M{"processed_at": time.Now()}}
-				opts := options.UpdateOne().SetUpsert(true)
-				res, err := collection.UpdateOne(context.Background(), filter, update, opts)
+			// Postgres implementation needed here for deduplication
+			if msgID != "" && b.pgDB != nil {
+				query := `
+					INSERT INTO events.processed_events (message_id) 
+					VALUES ($1) 
+					ON CONFLICT (message_id) DO NOTHING
+				`
+				res, err := b.pgDB.ExecContext(context.Background(), query, msgID)
 				if err != nil {
 					log.Printf("Error checking deduplication for event %s (ID: %s): %v", eventName, msgID, err)
-					d.Nack(false, true) // Requeue to try again
+					_ = d.Nack(false, true) // Requeue to try again
 					continue
 				}
-				if res.UpsertedID == nil && res.MatchedCount > 0 {
+
+				rowsAffected, _ := res.RowsAffected()
+				if rowsAffected == 0 {
 					log.Printf("Event %s (ID: %s) already processed, skipping", eventName, msgID)
-					d.Ack(false)
+					_ = d.Ack(false)
 					continue
 				}
 			}
@@ -411,7 +447,7 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 			if err := json.Unmarshal(d.Body, &payload); err != nil {
 				log.Printf("Error unmarshalling event body: %v", err)
 				// Reject and send to DLQ
-				d.Nack(false, false)
+				_ = d.Nack(false, false)
 				continue
 			}
 
@@ -426,15 +462,16 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 				ctx = pkgctx.WithTenantID(ctx, tid)
 			}
 
+			// Process message
 			if err := handler(ctx, evt); err != nil {
 				log.Printf("Error handling event %s: %v", eventName, err)
 				// Reject and send to DLQ
-				d.Nack(false, false)
+				_ = d.Nack(false, false)
 				continue
 			}
 
 			// Acknowledge successful processing
-			d.Ack(false)
+			_ = d.Ack(false)
 		}
 	}()
 

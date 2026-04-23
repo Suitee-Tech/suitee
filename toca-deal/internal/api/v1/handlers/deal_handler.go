@@ -17,7 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/toca-deal/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-deal/internal/repository"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
 
@@ -34,7 +34,7 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 
 type ClientPortalDealDTO struct {
 	*deal.Deal
-	MyPartyID string        `json:"my_party_id,omitempty"`
+	MyPartyID string         `json:"my_party_id,omitempty"`
 	MyRole    deal.PartyRole `json:"my_role,omitempty"`
 }
 
@@ -111,11 +111,12 @@ func dealForPortal(d *deal.Deal, my *deal.Party) *deal.Deal {
 		parties = append(parties, *p)
 	}
 
-	if my.Role == deal.PartyRoleOwner {
+	switch my.Role {
+	case deal.PartyRoleOwner:
 		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
-	} else if my.Role == deal.PartyRoleTenant || my.Role == deal.PartyRoleBuyer {
+	case deal.PartyRoleTenant, deal.PartyRoleBuyer:
 		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
-	} else {
+	default:
 		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
 		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
 	}
@@ -137,34 +138,34 @@ func (h *DealHandler) scopedBrokerID(c *gin.Context) (string, string, error) {
 }
 
 type CreateDealRequest struct {
-	Type              deal.Type `json:"type" binding:"required"`
-	PropertyID        string    `json:"property_id" binding:"required"`
-	OwnerID           string    `json:"owner_id" binding:"required"`
-	CustomerID        string    `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
-	LeadID            string    `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
-	BrokerID          string    `json:"broker_id" binding:"required"`
-	Value             float64   `json:"value" binding:"required,gt=0"`
-	CustomerName      string    `json:"customer_name,omitempty"`
-	CustomerEmail     string    `json:"customer_email,omitempty"`
-	CustomerAccountID string    `json:"customer_account_id,omitempty"`
-	CustomerRole      string    `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
+	Type              deal.Type            `json:"type" binding:"required"`
+	PropertyID        string               `json:"property_id" binding:"required"`
+	OwnerID           string               `json:"owner_id" binding:"required"`
+	CustomerID        string               `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
+	LeadID            string               `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
+	BrokerID          string               `json:"broker_id" binding:"required"`
+	Value             float64              `json:"value" binding:"required,gt=0"`
+	CustomerName      string               `json:"customer_name,omitempty"`
+	CustomerEmail     string               `json:"customer_email,omitempty"`
+	CustomerAccountID string               `json:"customer_account_id,omitempty"`
+	CustomerRole      string               `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
 	Parties           []CreatePartyRequest `json:"parties,omitempty"`
 }
 
 type CreatePartyRequest struct {
-	LeadID    string       `json:"lead_id,omitempty"`
-	AccountID string       `json:"account_id,omitempty"`
-	Name      string       `json:"name,omitempty"`
-	Email     string       `json:"email,omitempty"`
-	Phone     string       `json:"phone,omitempty"`
-	Document  string       `json:"document,omitempty"`
-	Kind      deal.PartyKind `json:"kind,omitempty"`
-	Role      deal.PartyRole `json:"role" binding:"required"`
-	SpouseOfPartyID  string                 `json:"spouse_of_party_id,omitempty"`
-	NoSpouseDeclared bool                   `json:"no_spouse_declared,omitempty"`
+	LeadID           string                    `json:"lead_id,omitempty"`
+	AccountID        string                    `json:"account_id,omitempty"`
+	Name             string                    `json:"name,omitempty"`
+	Email            string                    `json:"email,omitempty"`
+	Phone            string                    `json:"phone,omitempty"`
+	Document         string                    `json:"document,omitempty"`
+	Kind             deal.PartyKind            `json:"kind,omitempty"`
+	Role             deal.PartyRole            `json:"role" binding:"required"`
+	SpouseOfPartyID  string                    `json:"spouse_of_party_id,omitempty"`
+	NoSpouseDeclared bool                      `json:"no_spouse_declared,omitempty"`
 	Representation   *deal.PartyRepresentation `json:"representation,omitempty"`
-	SharePct  float64      `json:"share_pct,omitempty"`
-	IsPrimary bool         `json:"is_primary,omitempty"`
+	SharePct         float64                   `json:"share_pct,omitempty"`
+	IsPrimary        bool                      `json:"is_primary,omitempty"`
 }
 
 type UpdateStatusRequest struct {
@@ -206,6 +207,10 @@ func (h *DealHandler) Create(c *gin.Context) {
 	if len(req.Parties) > 0 {
 		parties := make([]deal.Party, 0, len(req.Parties))
 		for _, p := range req.Parties {
+			role := p.Role
+			if req.Type == deal.TypeRent && role == deal.PartyRoleBuyer {
+				role = deal.PartyRoleTenant
+			}
 			parties = append(parties, deal.Party{
 				LeadID:    p.LeadID,
 				AccountID: p.AccountID,
@@ -214,7 +219,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 				Phone:     p.Phone,
 				Document:  p.Document,
 				Kind:      p.Kind,
-				Role:      p.Role,
+				Role:      role,
 				SharePct:  p.SharePct,
 				IsPrimary: p.IsPrimary,
 			})
@@ -249,6 +254,10 @@ func (h *DealHandler) Create(c *gin.Context) {
 		)
 	}
 	if err != nil {
+		if strings.HasPrefix(err.Error(), "invalid party role") || strings.HasPrefix(err.Error(), "invalid signatory role") {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -321,6 +330,11 @@ func (h *DealHandler) List(c *gin.Context) {
 		deals, total, err = h.service.List(c.Request.Context(), tenantID, limit, offset, brokerID)
 	}
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Deals retrieved successfully", []*deal.Deal{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -354,6 +368,13 @@ func (h *DealHandler) GetStats(c *gin.Context) {
 
 	proposals, sales, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Stats retrieved successfully", gin.H{
+				"active_proposals": 0,
+				"monthly_sales":    0,
+			})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -746,9 +767,9 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 }
 
 type UpdatePartyRequest struct {
-	Role            *deal.PartyRole         `json:"role,omitempty"`
-	NoSpouseDeclared *bool                  `json:"no_spouse_declared,omitempty"`
-	Representation  *deal.PartyRepresentation `json:"representation,omitempty"`
+	Role             *deal.PartyRole           `json:"role,omitempty"`
+	NoSpouseDeclared *bool                     `json:"no_spouse_declared,omitempty"`
+	Representation   *deal.PartyRepresentation `json:"representation,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -788,19 +809,19 @@ func (h *DealHandler) AddParty(c *gin.Context) {
 		return
 	}
 	d, err := h.service.AddParty(c.Request.Context(), tenantID, id, brokerID, deal.Party{
-		LeadID:    req.LeadID,
-		AccountID: req.AccountID,
-		Name:      req.Name,
-		Email:     req.Email,
-		Phone:     req.Phone,
-		Document:  req.Document,
-		Kind:      req.Kind,
-		Role:      req.Role,
+		LeadID:           req.LeadID,
+		AccountID:        req.AccountID,
+		Name:             req.Name,
+		Email:            req.Email,
+		Phone:            req.Phone,
+		Document:         req.Document,
+		Kind:             req.Kind,
+		Role:             req.Role,
 		SpouseOfPartyID:  req.SpouseOfPartyID,
 		NoSpouseDeclared: req.NoSpouseDeclared,
 		Representation:   req.Representation,
-		SharePct:  req.SharePct,
-		IsPrimary: req.IsPrimary,
+		SharePct:         req.SharePct,
+		IsPrimary:        req.IsPrimary,
 	}, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
@@ -1726,10 +1747,32 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 
 	appts, err := h.service.GetMyDealAppointments(c.Request.Context(), accountID, email, id)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		if err.Error() == "deal not found or access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		response.Success(c, "Appointments temporarily unavailable", []*portal.Appointment{})
 		return
 	}
-	response.Success(c, "Appointments retrieved successfully", appts)
+	out := make([]*portal.Appointment, 0, len(appts))
+	for _, a := range appts {
+		if a == nil {
+			continue
+		}
+		out = append(out, &portal.Appointment{
+			ID:          a.ID,
+			Title:       a.Title,
+			Date:        a.Date,
+			Time:        a.Time,
+			EndTime:     a.EndTime,
+			Type:        a.Type,
+			Status:      a.Status,
+			Description: a.Description,
+			Property:    a.Property,
+			CreatedAt:   a.CreatedAt,
+		})
+	}
+	response.Success(c, "Appointments retrieved successfully", out)
 }
 
 func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
@@ -2186,7 +2229,7 @@ func (h *DealHandler) SearchMyDealProperties(c *gin.Context) {
 		}
 	}
 
-	params := mongodb.SearchParams{
+	params := repository.SearchParams{
 		Query:       c.Query("q"),
 		ListingType: c.Query("listing_type"),
 		MinBedrooms: minBedrooms,

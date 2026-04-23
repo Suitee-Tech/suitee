@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -10,14 +10,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/api/v1/routes"
-	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-financial/internal/repository"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
 
@@ -63,45 +63,39 @@ func main() {
 	_, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Connect to Database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
-		logger.Error("Failed to connect to database", "error", err)
+		logger.Error("Failed to connect to Postgres", "error", err)
 		os.Exit(1)
 	}
-	logger.Info("Connected to Database")
-	defer db.Close(context.Background())
-
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		logger.Error("Failed to run migrations", "error", err)
-		os.Exit(1)
-	}
+	defer pgDB.Close()
+	logger.Info("Connected to Postgres database", "name", cfg.Database.Name)
 
 	// Setup Services (needed for event handler)
-	commRepo := mongodb.NewCommissionRepository(db.DB)
+	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo)
 
-	paymentRepo := mongodb.NewPaymentRepository(db.DB)
+	paymentRepo := repository.NewPaymentPostgresRepository(pgDB)
 	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
 	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
 
-	chargeRepo := mongodb.NewChargeRepository(db.DB)
-	rentalConfigRepo := mongodb.NewRentalChargeConfigRepository(db.DB)
-	rentalConfigService := service.NewRentalChargeConfigService(db, rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
+	chargeRepo := repository.NewChargePostgresRepository(pgDB)
+	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
+	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 
-	transferRepo := mongodb.NewTransferRepository(db.DB)
+	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
 
-	txRepo := mongodb.NewTransactionRepository(db.DB)
+	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo)
 
 	// RabbitMQ & Events
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {
@@ -117,7 +111,7 @@ func main() {
 				logger.Info("Subscribed to deal.converted")
 			}
 
-			contractSignedHandler := service.NewContractSignedEventHandler(db, chargeService, transferService, txService, rentalConfigService)
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
@@ -135,18 +129,18 @@ func main() {
 		}
 	}
 
-	collectionRepo := mongodb.NewCollectionRepository(db.DB)
+	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig())
 	delinquencyService.Start()
 	defer delinquencyService.Stop()
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, db, eventBus, delinquencyService)
+	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
 	r.Use(tracing.Middleware("toca-financial"))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}

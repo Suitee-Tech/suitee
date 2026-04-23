@@ -1,0 +1,177 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
+)
+
+type brokerPostgresRepository struct {
+	db *database.PostgresDB
+}
+
+func NewBrokerPostgresRepository(db *database.PostgresDB) *brokerPostgresRepository {
+	return &brokerPostgresRepository{db: db}
+}
+
+func (r *brokerPostgresRepository) Create(ctx context.Context, b *broker.Broker) error {
+	metadata, _ := json.Marshal(b)
+	query := `
+		INSERT INTO crm.brokers (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (id) DO UPDATE
+		SET tenant_id = EXCLUDED.tenant_id,
+			metadata = EXCLUDED.metadata
+		RETURNING created_at
+	`
+	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, string(metadata)).Scan(&b.CreatedAt)
+}
+
+func (r *brokerPostgresRepository) GetByID(ctx context.Context, id string) (*broker.Broker, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1", id).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("broker not found: %w", err)
+	}
+	var b broker.Broker
+	json.Unmarshal(metadata, &b)
+	return &b, nil
+}
+
+func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker) error {
+	b.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(b)
+	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1 WHERE id = $2", string(metadata), b.ID)
+	return err
+}
+
+func (r *brokerPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID)
+	return err
+}
+
+func (r *brokerPostgresRepository) List(ctx context.Context, tenantID string) ([]*broker.Broker, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM crm.brokers WHERE tenant_id = $1 ORDER BY created_at DESC", tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var brokers []*broker.Broker
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var b broker.Broker
+		if err := json.Unmarshal(metadata, &b); err != nil {
+			return nil, err
+		}
+		brokers = append(brokers, &b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return brokers, nil
+}
+
+func (r *brokerPostgresRepository) GetPerformance(ctx context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error) {
+	var totalLeads int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedBrokerID') = $2
+	`, tenantID, brokerID).Scan(&totalLeads); err != nil {
+		return nil, err
+	}
+
+	var activeLeads int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedBrokerID') = $2
+		  AND COALESCE(metadata->>'Status','') NOT IN ('CONVERTED','LOST')
+	`, tenantID, brokerID).Scan(&activeLeads); err != nil {
+		return nil, err
+	}
+
+	var convertedLeads int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedBrokerID') = $2
+		  AND (metadata->>'Status') = 'CONVERTED'
+	`, tenantID, brokerID).Scan(&convertedLeads); err != nil {
+		return nil, err
+	}
+
+	conversion := 0.0
+	if totalLeads > 0 {
+		conversion = float64(convertedLeads) / float64(totalLeads)
+	}
+
+	var sales float64
+	_ = r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM((metadata->>'value')::numeric), 0)
+		FROM deal.deals
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'broker_id') = $2
+		  AND (metadata->>'status') = 'CONVERTED'
+	`, tenantID, brokerID).Scan(&sales)
+
+	return &broker.BrokerPerformance{
+		SalesVolume:    sales,
+		ActiveLeads:    int(activeLeads),
+		ConversionRate: conversion,
+	}, nil
+}
+
+func (r *brokerPostgresRepository) GetByIDs(ctx context.Context, tenantID string, ids []string) (map[string]*broker.Broker, error) {
+	if len(ids) == 0 {
+		return map[string]*broker.Broker{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text, metadata
+		FROM crm.brokers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND id::text = ANY($2)
+	`, tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string]*broker.Broker{}
+	for rows.Next() {
+		var id string
+		var metadata []byte
+		if err := rows.Scan(&id, &metadata); err != nil {
+			return nil, err
+		}
+		var b broker.Broker
+		if err := json.Unmarshal(metadata, &b); err != nil {
+			return nil, err
+		}
+		if b.ID == "" {
+			b.ID = id
+		}
+		out[id] = &b
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

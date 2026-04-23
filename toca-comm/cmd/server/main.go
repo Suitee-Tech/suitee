@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -52,23 +52,16 @@ func main() {
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
-	// Connect to MongoDB
-	mongoDB, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
-		log.Fatalf("Failed to connect to MongoDB: %v", err)
+		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
-	defer func() {
-		if err := mongoDB.Close(context.Background()); err != nil {
-			log.Printf("Error closing MongoDB connection: %v", err)
-		}
-	}()
-
-	if err := database.RunMigrations(mongoDB.DB, "migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
-	}
+	defer pgDB.Close()
+	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Dependencies
-	notifService := service.NewNotificationService()
+	emailService := service.NewEmailService(cfg.Email)
+	notifService := service.NewNotificationService(emailService)
 	notifHandler := handlers.NewNotificationHandler(notifService)
 
 	hub := service.NewHub()
@@ -82,11 +75,11 @@ func main() {
 		log.Fatalf("Failed to initialize storage: %v", err)
 	}
 
-	inAppRepo := repository.NewMongoInAppNotificationRepository(mongoDB.DB)
+	inAppRepo := repository.NewInAppNotificationPostgresRepository(pgDB)
 	inAppService := service.NewInAppNotificationService(inAppRepo, hub)
 	inAppHandler := handlers.NewInAppNotificationHandler(inAppService)
 
-	msgRepo := repository.NewMongoMessageRepository(mongoDB.DB)
+	msgRepo := repository.NewMessagePostgresRepository(pgDB)
 	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
 	msgHandler := handlers.NewMessageHandler(msgService)
 
@@ -94,7 +87,7 @@ func main() {
 	var rb *events.RabbitMQEventBus
 	var eventBus events.EventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, mongoDB.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			log.Printf("Warning: Failed to connect to RabbitMQ: %v", err)
 		} else {
@@ -110,7 +103,6 @@ func main() {
 			eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
 
 			// Auth Events
-			emailService := service.NewEmailService(cfg.Email)
 			authEventHandler := service.NewAuthEventHandler(emailService)
 			eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
 			eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
@@ -133,12 +125,12 @@ func main() {
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(mongoDB.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-comm", readiness)
-	
+
 	storageDir := os.Getenv("STORAGE_DIR")
 	if storageDir == "" {
 		storageDir = "./uploads"

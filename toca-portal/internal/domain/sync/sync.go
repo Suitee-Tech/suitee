@@ -17,17 +17,17 @@ const (
 )
 
 type PortalSync struct {
-	ID               string                   `json:"id" bson:"_id"`
-	IntegrationID    string                   `json:"integration_id" bson:"integration_id"`
-	TenantID         string                   `json:"tenant_id" bson:"tenant_id"`
-	Portal           integration.PortalType   `json:"portal" bson:"portal"`
-	Status           SyncStatus               `json:"status" bson:"status"`
-	StartedAt        time.Time                `json:"started_at" bson:"started_at"`
-	CompletedAt      *time.Time               `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
-	PropertiesSynced int                      `json:"properties_synced" bson:"properties_synced"`
-	PropertiesFailed int                      `json:"properties_failed" bson:"properties_failed"`
-	ErrorDetails     []string                 `json:"error_details,omitempty" bson:"error_details,omitempty"`
-	FeedSizeBytes    int64                    `json:"feed_size_bytes" bson:"feed_size_bytes"`
+	ID               string                 `json:"id" bson:"_id"`
+	IntegrationID    string                 `json:"integration_id" bson:"integration_id"`
+	TenantID         string                 `json:"tenant_id" bson:"tenant_id"`
+	Portal           integration.PortalType `json:"portal" bson:"portal"`
+	Status           SyncStatus             `json:"status" bson:"status"`
+	StartedAt        time.Time              `json:"started_at" bson:"started_at"`
+	CompletedAt      *time.Time             `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
+	PropertiesSynced int                    `json:"properties_synced" bson:"properties_synced"`
+	PropertiesFailed int                    `json:"properties_failed" bson:"properties_failed"`
+	ErrorDetails     []string               `json:"error_details,omitempty" bson:"error_details,omitempty"`
+	FeedSizeBytes    int64                  `json:"feed_size_bytes" bson:"feed_size_bytes"`
 }
 
 func NewPortalSync(integrationID, tenantID string, portal integration.PortalType) *PortalSync {

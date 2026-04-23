@@ -14,10 +14,13 @@ export function PortalLogin() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const CODE_LENGTH = 8;
+  const emptyCode = React.useMemo(() => Array.from({ length: CODE_LENGTH }, () => ""), []);
+
   const [step, setStep] = useState<PortalStep>("identify");
   const [method, setMethod] = useState<VerificationMethod>("email");
   const [contact, setContact] = useState("");
-  const [code, setCode] = useState(["", "", "", "", "", ""]);
+  const [code, setCode] = useState<string[]>(emptyCode);
   const codeRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -53,7 +56,7 @@ export function PortalLogin() {
       const via = method === "email" ? "e-mail" : "SMS/WhatsApp";
       toast.success(`Código de verificação enviado via ${via} para ${contact}`);
       setStep("verify");
-      setCode(["", "", "", "", "", ""]);
+      setCode(emptyCode);
       setTimeout(() => codeRefs.current[0]?.focus(), 100);
     } catch (error: any) {
       const message =
@@ -67,6 +70,25 @@ export function PortalLogin() {
     }
   };
 
+  const submitCode = async (fullCode: string) => {
+    setIsSubmitting(true);
+    try {
+      await verifyOtp(contact, fullCode);
+      toast.success("Identidade verificada com sucesso!");
+    } catch (error: any) {
+      const message =
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        error.message ||
+        "Código inválido ou expirado.";
+      toast.error(message);
+      setCode(emptyCode);
+      setTimeout(() => codeRefs.current[0]?.focus(), 10);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleCodeChange = async (index: number, value: string) => {
     if (value.length > 1) value = value.slice(-1);
     if (!/^\d*$/.test(value)) return;
@@ -75,28 +97,12 @@ export function PortalLogin() {
     newCode[index] = value;
     setCode(newCode);
 
-    if (value && index < 5) {
+    if (value && index < CODE_LENGTH - 1) {
       codeRefs.current[index + 1]?.focus();
     }
 
     if (newCode.every(d => d !== "")) {
-      const fullCode = newCode.join("");
-      setIsSubmitting(true);
-      try {
-        await verifyOtp(contact, fullCode);
-        toast.success("Identidade verificada com sucesso!");
-      } catch (error: any) {
-        const message =
-          error.response?.data?.message ||
-          error.response?.data?.error ||
-          error.message ||
-          "Código inválido ou expirado.";
-        toast.error(message);
-        setCode(["", "", "", "", "", ""]);
-        setTimeout(() => codeRefs.current[0]?.focus(), 10);
-      } finally {
-        setIsSubmitting(false);
-      }
+      await submitCode(newCode.join(""));
     }
   };
 
@@ -104,11 +110,38 @@ export function PortalLogin() {
     if (e.key === "Backspace" && !code[index] && index > 0) {
       codeRefs.current[index - 1]?.focus();
     }
+    if (e.key === "Enter") {
+      const full = code.join("");
+      if (full.length >= 6) {
+        submitCode(full);
+      }
+    }
+  };
+
+  const handleCodePaste = async (e: React.ClipboardEvent) => {
+    const raw = e.clipboardData.getData("text");
+    const digits = raw.replace(/\D/g, "").slice(0, CODE_LENGTH);
+    if (!digits) {
+      return;
+    }
+    e.preventDefault();
+
+    const next = [...emptyCode];
+    for (let i = 0; i < digits.length; i++) {
+      next[i] = digits[i];
+    }
+    setCode(next);
+
+    if (digits.length === 6 || digits.length === 8) {
+      await submitCode(digits);
+      return;
+    }
+    codeRefs.current[digits.length]?.focus();
   };
 
   const handleBack = () => {
     setStep("identify");
-    setCode(["", "", "", "", "", ""]);
+    setCode(emptyCode);
   };
 
   return (
@@ -190,7 +223,7 @@ export function PortalLogin() {
                 </button>
 
                 <p className="text-xs text-muted-foreground text-center">
-                  Você receberá um código de 6 dígitos para verificar sua identidade.
+                  Você receberá um código para verificar sua identidade.
                 </p>
               </div>
             ) : (
@@ -210,11 +243,27 @@ export function PortalLogin() {
                       value={digit}
                       onChange={(e) => handleCodeChange(i, e.target.value)}
                       onKeyDown={(e) => handleCodeKeyDown(i, e)}
+                      onPaste={handleCodePaste}
                       disabled={isSubmitting}
                       className="w-12 h-14 text-center text-xl font-bold bg-muted border border-border rounded-xl text-foreground outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all disabled:opacity-70"
                     />
                   ))}
                 </div>
+
+                <button
+                  onClick={() => {
+                    const full = code.join("");
+                    if (full.length < 6) {
+                      toast.error("Informe o código completo.");
+                      return;
+                    }
+                    submitCode(full);
+                  }}
+                  disabled={isSubmitting || code.join("").length < 6}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-70"
+                >
+                  {isSubmitting ? "Verificando..." : "Verificar"}
+                </button>
 
                 <button
                   onClick={handleSendCode}

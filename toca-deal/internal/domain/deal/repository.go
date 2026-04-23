@@ -5,10 +5,19 @@ import "context"
 type Repository interface {
 	Create(ctx context.Context, deal *Deal) error
 	GetByID(ctx context.Context, tenantID, id string) (*Deal, error)
+	GetByIDScoped(ctx context.Context, tenantID, id, accountID string) (*Deal, error)
 	Update(ctx context.Context, deal *Deal) error
 	Delete(ctx context.Context, tenantID, id string) error
+	DeleteScoped(ctx context.Context, tenantID, id, accountID string) error
 	List(ctx context.Context, tenantID string, limit, offset int64) ([]*Deal, int64, error)
+	ListScoped(ctx context.Context, tenantID, accountID string, limit, offset int64) ([]*Deal, int64, error)
 	FindByPartyAccountID(ctx context.Context, accountID string) ([]*Deal, error)
 	FindByPartyEmail(ctx context.Context, email string) ([]*Deal, error)
 	FindByPartyLeadID(ctx context.Context, leadID string) ([]*Deal, error)
+	ListByCustomerIDs(ctx context.Context, tenantID string, customerIDs []string, limit, offset int64) ([]*Deal, int64, error)
+	ListByCustomerIDsScoped(ctx context.Context, tenantID, accountID string, customerIDs []string, limit, offset int64) ([]*Deal, int64, error)
+	FindBySignerEmail(ctx context.Context, email string) ([]*Deal, error)
+	FindBySignerIdentity(ctx context.Context, document, email string) ([]*Deal, error)
+	GetStats(ctx context.Context, tenantID string) (int64, float64, error)
+	GetStatsScoped(ctx context.Context, tenantID, accountID string) (int64, float64, error)
 }

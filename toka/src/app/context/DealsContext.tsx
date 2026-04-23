@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import {
@@ -85,7 +86,7 @@ export function DealsProvider({ children }: { children: ReactNode }) {
     }
     if (!user?.current_company_id || permissionsLoading) return;
     if (can("deals:read")) {
-      fetchDeals().catch(() => {});
+      fetchDeals().catch((e) => notifyApiError(e, { context: 'Carregar negócios' }));
     }
   }, [can, fetchDeals, isAuthenticated, permissionsLoading, user?.current_company_id]);
 

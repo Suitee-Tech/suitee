@@ -10,7 +10,7 @@ import { CHECKLIST_CATEGORY_LABELS } from "../data";
 import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
 import { getPortalAccessToken } from "../services/portal-api";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
-import { toGatewayUrl } from "../services/api";
+import { toGatewayUrl, withGatewayToken } from "../services/api";
 
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
@@ -94,25 +94,35 @@ export function PortalDealDetail() {
     setLoading(true);
     (async () => {
       try {
-        const [, p, c, a] = await Promise.all([
+        const [dealRes, propRes, checklistRes, apptRes] = await Promise.allSettled([
           fetchDeal(id),
           portalService.getDealProperty(id),
           portalService.getDealChecklist(id),
           portalService.getDealAppointments(id),
         ]);
-        setProperty(p);
-        const checklistList = Array.isArray(c) ? c : [];
+
+        if (dealRes.status === "rejected" || propRes.status === "rejected" || checklistRes.status === "rejected") {
+          toast.error("Não foi possível carregar o negócio.");
+          navigate("/portal");
+          return;
+        }
+
+        setProperty(propRes.value);
+
+        const checklistList = Array.isArray(checklistRes.value) ? checklistRes.value : [];
         setChecklist(checklistList);
         updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
-        setAppointments(Array.isArray(a) ? a : []);
-      } catch {
-        toast.error("Não foi possível carregar o negócio.");
-        navigate("/portal");
+
+        if (apptRes.status === "fulfilled") {
+          setAppointments(Array.isArray(apptRes.value) ? apptRes.value : []);
+        } else {
+          setAppointments([]);
+        }
       } finally {
         setLoading(false);
       }
     })();
-  }, [fetchDeal, id, navigate]);
+  }, [fetchDeal, id, navigate, updateDeal]);
 
   useEffect(() => {
     if (deal) {
@@ -795,7 +805,7 @@ function ChecklistRow({
   const [viewerOpen, setViewerOpen] = useState(false);
   const viewerUrl = useMemo(() => {
     if (!item.file_url) return "";
-    return `${toGatewayUrl(item.file_url)}${item.file_url.includes("?") ? "&" : "?"}token=${getPortalAccessToken()}`;
+    return withGatewayToken(toGatewayUrl(item.file_url), getPortalAccessToken());
   }, [item.file_url]);
 
   return (

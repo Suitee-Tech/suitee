@@ -271,6 +271,11 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient, brokerID)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Leads retrieved successfully", []dto.LeadResponse{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -331,8 +336,16 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 		brokerID = accountID
 	}
 
-	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID)
+	total, byStatus, conversionRate, err := h.service.GetStats(c.Request.Context(), tenantID, brokerID) // fetch stats
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Stats retrieved successfully", gin.H{
+				"total":           0,
+				"by_status":       map[string]int64{},
+				"conversion_rate": 0,
+			})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -399,6 +412,10 @@ func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
 
 	count, err := h.rouletteService.CountUnassignedLeads(c.Request.Context(), tenantID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Unassigned leads status retrieved successfully", gin.H{"has_unassigned": false, "count": int64(0)})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

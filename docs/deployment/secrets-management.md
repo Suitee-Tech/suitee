@@ -27,7 +27,7 @@ O GitHub Actions deve seguir o princípio do menor privilégio: ele só guarda s
 - `GHCR_PAT` (pull/login no GHCR)
 
 ### 2.2 Segredos proibidos (não armazenar no GitHub)
-- Qualquer segredo de aplicação: `JWT_SECRET`, `INTERNAL_API_KEY`, `RABBITMQ_DEFAULT_PASS`, `MINIO_*`, `GRAFANA_*`, etc.
+- Qualquer segredo de aplicação: `JWT_SECRET`, `INTERNAL_API_KEY`, `RABBITMQ_DEFAULT_PASS`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `DATABASE_URI_SERVICE`, `GRAFANA_*`, etc.
 - Motivo: o deploy executa `docker compose ...` na VPS, que lê o `.env` local; não há necessidade de transportar segredos pelo Actions.
 
 ### 2.3 Auditoria (deve listar exatamente 4 secrets)

@@ -6,19 +6,18 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-portal/internal/service"
 )
 
 // Scheduler handles periodic sync operations for active integrations
 type Scheduler struct {
-	integRepo   *mongodb.IntegrationRepository
+	integRepo   integration.Repository
 	syncService *service.SyncService
 	stopCh      chan struct{}
 	interval    time.Duration
 }
 
-func NewScheduler(integRepo *mongodb.IntegrationRepository, syncService *service.SyncService) *Scheduler {
+func NewScheduler(integRepo integration.Repository, syncService *service.SyncService) *Scheduler {
 	return &Scheduler{
 		integRepo:   integRepo,
 		syncService: syncService,

@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
-import InputMask from "react-input-mask";
 import {
   ArrowRight,
   ArrowLeft,
@@ -34,7 +33,7 @@ const loginSchema = z.object({
 
 const step1Schema = z.object({
  email: z.string().email("E-mail inválido"),
- phone: z.string().min(10, "Telefone inválido (mínimo 10 dígitos)"),
+ phone: z.string().refine((v) => v.replace(/\D/g, "").length >= 10, "Telefone inválido (mínimo 10 dígitos)"),
 });
 
 const step2Schema = z.object({
@@ -156,13 +155,38 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
 
 export function Login() {
   const navigate = useNavigate();
-  const { login, register } = useAuth();
+  const { login, register, isAuthenticated, isLoading: authLoading, user, companies } = useAuth();
   const { theme: themeSettings } = useTheme();
   const [isLogin, setIsLogin] = useState(true);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
  const [isLoading, setIsLoading] = useState(false);
+
+ useEffect(() => {
+  try {
+    const u = new URL(window.location.href);
+    const hasRecoveryHash = u.hash.includes("type=recovery") && (u.hash.includes("access_token=") || u.hash.includes("refresh_token="));
+    const hasRecoveryCode = u.searchParams.has("code") || u.searchParams.get("type") === "recovery";
+    if (hasRecoveryHash || hasRecoveryCode) {
+      navigate({ pathname: "/reset-password", search: u.search, hash: u.hash }, { replace: true });
+    }
+  } catch {}
+ }, [navigate]);
+
+ useEffect(() => {
+  if (authLoading) return;
+  if (!isAuthenticated) return;
+  if (!companies?.length) {
+    navigate("/onboarding", { replace: true });
+    return;
+  }
+  if (!user?.current_company_id) {
+    navigate("/company-selection", { replace: true });
+    return;
+  }
+  navigate("/", { replace: true });
+ }, [authLoading, companies, isAuthenticated, navigate, user?.current_company_id]);
 
  // Login State
  const [loginEmail, setLoginEmail] = useState("");
@@ -180,6 +204,16 @@ export function Login() {
  password: "",
  confirmPassword: ""
  });
+
+ const formatPhone = (value: string) => {
+   const digits = value.replace(/\D/g, "").slice(0, 11);
+   if (digits.length === 0) return "";
+   const ddd = digits.slice(0, 2);
+   const body = digits.slice(2);
+   if (body.length <= 4) return `(${ddd}) ${body}`;
+   if (body.length <= 8) return `(${ddd}) ${body.slice(0, 4)}-${body.slice(4)}`;
+   return `(${ddd}) ${body.slice(0, 5)}-${body.slice(5, 9)}`;
+ };
 
  const validateLogin = () => {
  try {
@@ -579,10 +613,10 @@ export function Login() {
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone / Celular</label>
  <div className="relative">
  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
- <InputMask
- mask="(99) 99999-9999"
+ <input
+ type="tel"
  value={regData.phone}
- onChange={(e) => updateRegData('phone', e.target.value)}
+ onChange={(e) => updateRegData('phone', formatPhone(e.target.value))}
  placeholder="(00) 00000-0000"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",

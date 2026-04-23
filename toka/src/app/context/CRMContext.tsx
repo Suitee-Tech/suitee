@@ -9,6 +9,7 @@ import { calendarService, ApiAppointment, CreateAppointmentDTO, UpdateAppointmen
 import { brokerService, BrokerDTO } from "../services/broker.service";
 import settingsService from "../services/settings.service";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
 import { useAuth } from "./AuthContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
@@ -858,7 +859,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
            const res = await propertyService.getById(id);
            const dto = unwrapApiData<PropertyDTO>(res);
            if (dto?.id) fetchedProperties.push(mapPropertyDtoToProperty(dto));
-         } catch {}
+         } catch (e) {
+           notifyApiError(e, { context: "Carregar imóvel relacionado", silent: true });
+         }
        }
        if (fetchedProperties.length > 0) {
          const existing = new Set(properties.map(p => p.id));
@@ -883,7 +886,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
             queryFn: () => fetchLead(id),
            });
            if (apiLead?.id) fetchedLeads.push(mapApiLeadToLead(apiLead));
-         } catch {}
+         } catch (e) {
+           notifyApiError(e, { context: "Carregar lead relacionado", silent: true });
+         }
        }
        if (fetchedLeads.length > 0) {
          const existing = new Set(leads.map(l => l.id));

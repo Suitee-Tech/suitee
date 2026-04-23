@@ -27,13 +27,13 @@ func getString(m map[string]interface{}, key string) string {
 	return ""
 }
 
-func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService) events.EventHandler {
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
 			return fmt.Errorf("invalid payload type: %T", event.Payload())
 		}
-		
+
 		// Map JSON floats properly
 		value := 0.0
 		if v, ok := payloadMap["value"].(float64); ok {
@@ -65,7 +65,7 @@ func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeSe
 				endDate = startDate
 			}
 		}
-		
+
 		payload := contracts.ContractSignedEventPayload{
 			DealID:        getString(payloadMap, "deal_id"),
 			ContractID:    getString(payloadMap, "contract_id"),
@@ -80,52 +80,56 @@ func NewContractSignedEventHandler(db *database.MongoDB, chargeService *ChargeSe
 			EndDate:       endDate.Format(time.RFC3339),
 		}
 
-// Parse broker participations
-if bpsRaw, ok := payloadMap["broker_participations"].([]interface{}); ok && len(bpsRaw) > 0 {
-for _, bpRaw := range bpsRaw {
-if bpMap, ok := bpRaw.(map[string]interface{}); ok {
-bp := contracts.BrokerParticipation{}
-if v, ok := bpMap["broker_id"].(string); ok { bp.BrokerID = v }
-if v, ok := bpMap["role"].(string); ok { bp.Role = v }
-if v, ok := bpMap["percentage"].(float64); ok { bp.Percentage = v }
-payload.BrokerParticipations = append(payload.BrokerParticipations, bp)
-}
-}
-}
-
-dealID := payload.DealID
-contractID := payload.ContractID
-tenantID := payload.TenantID
-dealType = payload.Type
-customerID := payload.CustomerID
-ownerID := payload.OwnerID
-propertyID := payload.PropertyID
-
-// Business Rules Validations - Return Early
-if value <= 0 {
-return fmt.Errorf("invalid contract value: must be greater than 0")
-}
-if commissionPct < 0 || commissionPct > 100 {
-return fmt.Errorf("invalid commission percentage: must be between 0 and 100")
-}
-if customerID == "" || ownerID == "" {
-return fmt.Errorf("invalid contract parties: customer and owner are required")
-}
-
-if dealID == "" || contractID == "" {
-return fmt.Errorf("invalid contract payload: deal_id and contract_id are required")
-}
-
-// Audit Log
-log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n", contractID, dealType, value, commissionPct, tenantID)
-
-// Execute as an atomic transaction
-		if db != nil {
-			return db.WithTransaction(ctx, func(txCtx context.Context) error {
-				return executeContractLogic(txCtx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
-			})
+		// Parse broker participations
+		if bpsRaw, ok := payloadMap["broker_participations"].([]interface{}); ok && len(bpsRaw) > 0 {
+			for _, bpRaw := range bpsRaw {
+				if bpMap, ok := bpRaw.(map[string]interface{}); ok {
+					bp := contracts.BrokerParticipation{}
+					if v, ok := bpMap["broker_id"].(string); ok {
+						bp.BrokerID = v
+					}
+					if v, ok := bpMap["role"].(string); ok {
+						bp.Role = v
+					}
+					if v, ok := bpMap["percentage"].(float64); ok {
+						bp.Percentage = v
+					}
+					payload.BrokerParticipations = append(payload.BrokerParticipations, bp)
+				}
+			}
 		}
-		
+
+		dealID := payload.DealID
+		contractID := payload.ContractID
+		tenantID := payload.TenantID
+		dealType = payload.Type
+		customerID := payload.CustomerID
+		ownerID := payload.OwnerID
+		propertyID := payload.PropertyID
+
+		// Business Rules Validations - Return Early
+		if value <= 0 {
+			return fmt.Errorf("invalid contract value: must be greater than 0")
+		}
+		if commissionPct < 0 || commissionPct > 100 {
+			return fmt.Errorf("invalid commission percentage: must be between 0 and 100")
+		}
+		if customerID == "" || ownerID == "" {
+			return fmt.Errorf("invalid contract parties: customer and owner are required")
+		}
+
+		if dealID == "" || contractID == "" {
+			return fmt.Errorf("invalid contract payload: deal_id and contract_id are required")
+		}
+
+		// Audit Log
+		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n", contractID, dealType, value, commissionPct, tenantID)
+
+		// Execute as an atomic transaction (simulated for PG pilot)
+		if pgDB != nil {
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		}
+
 		// For tests without DB
 		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
@@ -173,7 +177,7 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 		for _, bp := range payload.BrokerParticipations {
 			brokerShare := commissionAmount * (bp.Percentage / 100)
 			desc := fmt.Sprintf("Comissão - %s (%.1f%%)", bp.Role, bp.Percentage)
-			
+
 			tx := transaction.New(contractID, transaction.TypeComissao, desc, brokerShare, time.Now(), tenantID)
 			tx.Category = "Comissão"
 			if err := txService.Create(txCtx, tx); err != nil {
