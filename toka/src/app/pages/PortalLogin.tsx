@@ -1,11 +1,10 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { ShieldCheck, Mail, Smartphone, ArrowRight } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useLocation, useNavigate } from "react-router";
-import suiteeLogo from "../../assets/logo.png";
-
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "../components/ui/input-otp";
 type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify";
 
@@ -15,15 +14,13 @@ export function PortalLogin() {
   const navigate = useNavigate();
 
   const CODE_LENGTH = 8;
-  const emptyCode = React.useMemo(() => Array.from({ length: CODE_LENGTH }, () => ""), []);
-
+  const RESEND_COOLDOWN_SECONDS = 30;
   const [step, setStep] = useState<PortalStep>("identify");
   const [method, setMethod] = useState<VerificationMethod>("email");
   const [contact, setContact] = useState("");
-  const [code, setCode] = useState<string[]>(emptyCode);
-  const codeRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [code, setCode] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
+  const [resendCooldown, setResendCooldown] = useState(0);
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     const emailParam = searchParams.get('email');
@@ -56,8 +53,8 @@ export function PortalLogin() {
       const via = method === "email" ? "e-mail" : "SMS/WhatsApp";
       toast.success(`Código de verificação enviado via ${via} para ${contact}`);
       setStep("verify");
-      setCode(emptyCode);
-      setTimeout(() => codeRefs.current[0]?.focus(), 100);
+      setCode("");
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (error: any) {
       const message =
         error.response?.data?.message ||
@@ -82,66 +79,24 @@ export function PortalLogin() {
         error.message ||
         "Código inválido ou expirado.";
       toast.error(message);
-      setCode(emptyCode);
-      setTimeout(() => codeRefs.current[0]?.focus(), 10);
+      setCode("");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleCodeChange = async (index: number, value: string) => {
-    if (value.length > 1) value = value.slice(-1);
-    if (!/^\d*$/.test(value)) return;
-
-    const newCode = [...code];
-    newCode[index] = value;
-    setCode(newCode);
-
-    if (value && index < CODE_LENGTH - 1) {
-      codeRefs.current[index + 1]?.focus();
-    }
-
-    if (newCode.every(d => d !== "")) {
-      await submitCode(newCode.join(""));
-    }
-  };
-
-  const handleCodeKeyDown = (index: number, e: React.KeyboardEvent) => {
-    if (e.key === "Backspace" && !code[index] && index > 0) {
-      codeRefs.current[index - 1]?.focus();
-    }
-    if (e.key === "Enter") {
-      const full = code.join("");
-      if (full.length >= 6) {
-        submitCode(full);
-      }
-    }
-  };
-
-  const handleCodePaste = async (e: React.ClipboardEvent) => {
-    const raw = e.clipboardData.getData("text");
-    const digits = raw.replace(/\D/g, "").slice(0, CODE_LENGTH);
-    if (!digits) {
-      return;
-    }
-    e.preventDefault();
-
-    const next = [...emptyCode];
-    for (let i = 0; i < digits.length; i++) {
-      next[i] = digits[i];
-    }
-    setCode(next);
-
-    if (digits.length === 6 || digits.length === 8) {
-      await submitCode(digits);
-      return;
-    }
-    codeRefs.current[digits.length]?.focus();
-  };
+  useEffect(() => {
+    if (step !== "verify") return;
+    if (resendCooldown <= 0) return;
+    const id = window.setInterval(() => {
+      setResendCooldown((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resendCooldown, step]);
 
   const handleBack = () => {
     setStep("identify");
-    setCode(emptyCode);
+    setCode("");
   };
 
   return (
@@ -150,7 +105,7 @@ export function PortalLogin() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center">
-              <img src={suiteeLogo} alt="suitee Logo" className="w-8 h-8 object-contain" />
+              <img src="/icon.png" alt="suitee" className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-foreground tracking-tight">suitee</span>
           </div>
@@ -232,34 +187,50 @@ export function PortalLogin() {
                   Enviamos um código para <strong className="text-foreground">{contact}</strong>
                 </p>
 
-                <div className="flex justify-center gap-2">
-                  {code.map((digit, i) => (
-                    <input
-                      key={i}
-                      ref={el => { codeRefs.current[i] = el; }}
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={1}
-                      value={digit}
-                      onChange={(e) => handleCodeChange(i, e.target.value)}
-                      onKeyDown={(e) => handleCodeKeyDown(i, e)}
-                      onPaste={handleCodePaste}
-                      disabled={isSubmitting}
-                      className="w-12 h-14 text-center text-xl font-bold bg-muted border border-border rounded-xl text-foreground outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all disabled:opacity-70"
-                    />
-                  ))}
+                <div className="flex justify-center">
+                  <InputOTP
+                    maxLength={CODE_LENGTH}
+                    value={code}
+                    autoFocus
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    onChange={(next) => {
+                      const digits = next.replace(/\D/g, "").slice(0, CODE_LENGTH);
+                      setCode(digits);
+                      if (digits.length === CODE_LENGTH && !isSubmitting) {
+                        submitCode(digits);
+                      }
+                    }}
+                    disabled={isSubmitting}
+                    containerClassName="flex flex-col items-center gap-2 sm:gap-3"
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} className="h-12 w-12 text-lg rounded-xl border border-border bg-muted sm:h-14 sm:w-14 sm:text-xl" />
+                      ))}
+                    </InputOTPGroup>
+                    <InputOTPGroup>
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <InputOTPSlot
+                          key={i}
+                          index={i + 4}
+                          className="h-12 w-12 text-lg rounded-xl border border-border bg-muted sm:h-14 sm:w-14 sm:text-xl"
+                        />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
                 </div>
 
                 <button
                   onClick={() => {
-                    const full = code.join("");
+                    const full = code;
                     if (full.length < 6) {
                       toast.error("Informe o código completo.");
                       return;
                     }
                     submitCode(full);
                   }}
-                  disabled={isSubmitting || code.join("").length < 6}
+                  disabled={isSubmitting || code.length < 6}
                   className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-70"
                 >
                   {isSubmitting ? "Verificando..." : "Verificar"}
@@ -267,10 +238,10 @@ export function PortalLogin() {
 
                 <button
                   onClick={handleSendCode}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || resendCooldown > 0}
                   className="w-full text-sm text-primary-600 font-medium hover:text-primary-800 transition-colors disabled:opacity-70"
                 >
-                  Reenviar código
+                  {resendCooldown > 0 ? `Reenviar código em ${resendCooldown}s` : "Reenviar código"}
                 </button>
 
                 <button
