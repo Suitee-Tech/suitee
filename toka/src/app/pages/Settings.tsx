@@ -75,6 +75,7 @@ import { settingsService, type CompanySettings, type AppearanceSettings, type Cu
 import suiteeLogo from "../../assets/logo.png";
 import { UserAvatar } from "../components/UserAvatar";
 import { CompanyLogo } from "../components/CompanyLogo";
+import { formatCep, formatCnpj, formatPhoneBR, parseCep, parseCnpj, parsePhoneBR } from "../utils/masks";
 // Remove suiteeIcon import
 
 // ============================================================
@@ -615,7 +616,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Telefone</label>
-              <SettingsInput value={profile.phone} onChange={(v) => update("phone", v)} icon={<Phone className="w-4 h-4" />} />
+              <SettingsInput value={formatPhoneBR(profile.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Cargo / Papel</label>
@@ -968,15 +969,15 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           const razaoSocial = currentCompany.legal_name || currentCompany.name;
           const nomeFantasia = currentCompany.name;
           const email = currentCompany.email || "";
-          const cnpj = currentCompany.tax_id || "";
-          const phone = currentCompany.phone || "";
+          const cnpj = parseCnpj(currentCompany.tax_id || "");
+          const phone = parsePhoneBR(currentCompany.phone || "");
           const endereco = currentCompany.address?.street || "";
           const numero = currentCompany.address?.number || "";
           const complemento = currentCompany.address?.complement || "";
           const bairro = currentCompany.address?.district || "";
           const cidade = currentCompany.address?.city || "";
           const estado = currentCompany.address?.state || "";
-          const cep = currentCompany.address?.zip_code || "";
+          const cep = parseCep(currentCompany.address?.zip_code || "");
           
           if (prev.razaoSocial !== razaoSocial || prev.nomeFantasia !== nomeFantasia || prev.email !== email || prev.cnpj !== cnpj) {
             return {
@@ -1253,7 +1254,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CNPJ <span className="text-rose-500">*</span>
               </label>
-              <SettingsInput value={company.cnpj} onChange={(v) => update("cnpj", v)} icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
+              <SettingsInput value={formatCnpj(company.cnpj)} onChange={(v) => update("cnpj", parseCnpj(v))} icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
@@ -1271,7 +1272,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 Telefone <span className="text-rose-500">*</span>
               </label>
-              <SettingsInput value={company.phone} onChange={(v) => update("phone", v)} icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
+              <SettingsInput value={formatPhoneBR(company.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
             </div>
             <div className="space-y-1.5 md:col-span-2">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Website</label>
@@ -1330,7 +1331,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CEP <span className="text-rose-500">*</span>
               </label>
-              <SettingsInput value={company.cep} onChange={(v) => update("cep", v)} error={shouldShowError("cep")} />
+              <SettingsInput value={formatCep(company.cep)} onChange={(v) => update("cep", parseCep(v))} error={shouldShowError("cep")} />
             </div>
           </div>
         </div>
@@ -3100,7 +3101,7 @@ function PortalConfigModal({
   // Form fields
   const [contactName, setContactName] = useState(backendData?.contact_name || "");
   const [contactEmail, setContactEmail] = useState(backendData?.contact_email || "");
-  const [contactPhone, setContactPhone] = useState(backendData?.contact_phone || "");
+  const [contactPhone, setContactPhone] = useState(parsePhoneBR(backendData?.contact_phone || ""));
   const [syncFrequency, setSyncFrequency] = useState(backendData?.sync_frequency || "12h");
   const [publicationType, setPublicationType] = useState(backendData?.publication_type || "STANDARD");
 
@@ -3362,7 +3363,7 @@ function PortalConfigModal({
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-foreground">Telefone</label>
-                      <SettingsInput value={contactPhone} onChange={setContactPhone} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
+                      <SettingsInput value={formatPhoneBR(contactPhone)} onChange={(v) => setContactPhone(parsePhoneBR(v))} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
                     </div>
                   </div>
                 </div>
@@ -3610,7 +3611,7 @@ function PortalConfigModal({
                           <tr key={lead.id} className="border-t border-border">
                             <td className="px-4 py-2.5 text-xs text-foreground font-bold">{lead.name}</td>
                             <td className="px-4 py-2.5 text-xs text-muted-foreground">{lead.email}</td>
-                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{lead.phone}</td>
+                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatPhoneBR(lead.phone)}</td>
                             <td className="px-4 py-2.5">
                               <Badge text={leadStatusLabel(lead.status)} variant={leadStatusVariant(lead.status)} />
                             </td>

@@ -25,6 +25,7 @@ import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
 import { useCan } from "../../lib/permissions/usePermission";
 import { toast } from "sonner";
+import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 
 type ViewMode = "board" | "list";
 
@@ -332,7 +333,7 @@ type LeadFormData = {
 const leadSchema: z.ZodType<LeadFormData> = z.object({
  name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres"),
  email: z.string().email("E-mail inválido"),
- phone: z.string().regex(/^\(\d{2}\)\s\d{4,5}-\d{4}$/, "Telefone deve estar no formato (99) 99999-9999"),
+ phone: z.string().regex(/^\d{10,11}$/, "Telefone deve ter DDD + número (10 ou 11 dígitos)"),
  property: z.string().optional(),
  budget: z.coerce.number().min(0, "O orçamento não pode ser negativo").optional(),
  status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
@@ -645,7 +646,7 @@ function NewLeadPanel({
 
  setValue("name", lead.name || "", { shouldDirty: true, shouldValidate: true });
  setValue("email", lead.email || "", { shouldDirty: true, shouldValidate: true });
- setValue("phone", lead.phone || "", { shouldDirty: true, shouldValidate: true });
+ setValue("phone", parsePhoneBR(lead.phone || ""), { shouldDirty: true, shouldValidate: true });
  setValue("agentId", lead.assigned_broker_id || "", { shouldDirty: true, shouldValidate: true });
 
  const budget = lead.property_interest?.price_range?.max ?? 0;
@@ -727,18 +728,8 @@ function NewLeadPanel({
  }, [watchName, watchEmail, watchPhone, leadMode, selectedExistingLead]);
 
  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
- let value = e.target.value.replace(/\D/g, "");
- if (value.length > 11) value = value.slice(0, 11);
-
- if (value.length > 10) {
- value = value.replace(/^(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
- } else if (value.length > 6) {
- value = value.replace(/^(\d{2})(\d{4})(\d{0,4})/, "($1) $2-$3");
- } else if (value.length > 2) {
- value = value.replace(/^(\d{2})(\d{0,5})/, "($1) $2");
- }
-
- setValue("phone", value, { shouldValidate: true });
+ const digits = parsePhoneBR(e.target.value);
+ setValue("phone", digits, { shouldValidate: true });
  };
 
  const onSubmit = async (data: LeadFormData) => {
@@ -853,7 +844,7 @@ function NewLeadPanel({
  {suggestedLeads.map((lead) => (
  <CommandItem
  key={lead.id}
- value={`${lead.name} ${lead.email} ${lead.phone}`}
+ value={`${lead.name} ${lead.email} ${lead.phone} ${formatPhoneBR(lead.phone)}`}
  onSelect={() => applyExistingLeadToForm(lead)}
  className="cursor-pointer"
  >
@@ -865,7 +856,7 @@ function NewLeadPanel({
  </Avatar>
  <div className="min-w-0">
  <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
- <p className="text-xs text-muted-foreground truncate">{lead.email} • {lead.phone}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email} • {formatPhoneBR(lead.phone)}</p>
  </div>
  </div>
  <Badge variant="secondary" className="shrink-0">{lead.display_id || lead.id.slice(0, 8)}</Badge>
@@ -1089,7 +1080,7 @@ function NewLeadPanel({
  {suggestedLeads.map((lead) => (
  <CommandItem
  key={lead.id}
- value={`${lead.name} ${lead.email} ${lead.phone}`}
+ value={`${lead.name} ${lead.email} ${lead.phone} ${formatPhoneBR(lead.phone)}`}
  onSelect={() => applyExistingLeadToForm(lead)}
  className="cursor-pointer"
  >
@@ -1101,7 +1092,7 @@ function NewLeadPanel({
  </Avatar>
  <div className="min-w-0">
  <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
- <p className="text-xs text-muted-foreground truncate">{lead.email} • {lead.phone}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email} • {formatPhoneBR(lead.phone)}</p>
  </div>
  </div>
  <Badge variant="secondary" className="shrink-0">{lead.display_id || lead.id.slice(0, 8)}</Badge>
@@ -1154,6 +1145,7 @@ function NewLeadPanel({
  <input
  {...register("phone")}
  type="tel"
+ value={formatPhoneBR(watchPhone || "")}
  onChange={handlePhoneChange}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",

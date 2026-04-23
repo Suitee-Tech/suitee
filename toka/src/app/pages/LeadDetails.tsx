@@ -54,6 +54,7 @@ import { ContractStatus } from "../types";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -207,7 +208,7 @@ export function LeadDetails() {
       const apiDto: UpdateLeadDTO = {
         name: lead.name,
         email: lead.email,
-        phone: lead.phone,
+        phone: parsePhoneBR(lead.phone),
         source: lead.source ? (sourceMap[lead.source] || 'MANUAL') as any : undefined,
         assigned_broker_id: lead.agentId ?? "",
         property_interest: editInterest,
@@ -224,7 +225,7 @@ export function LeadDetails() {
       const localUpdates: Partial<Lead> = {
         name: lead.name,
         email: lead.email,
-        phone: lead.phone,
+        phone: parsePhoneBR(lead.phone),
         agentId: lead.agentId,
         source: lead.source,
         leadType: lead.leadType,
@@ -583,18 +584,11 @@ export function LeadDetails() {
                     <div>
                       <Label>Telefone / WhatsApp</Label>
                       {isEditing ? (
-                        <input type="tel" value={lead.phone}
-                          onChange={(e) => {
-                            let value = e.target.value.replace(/\D/g, "");
-                            if (value.length > 11) value = value.slice(0, 11);
-                            if (value.length > 10) value = value.replace(/^(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
-                            else if (value.length > 6) value = value.replace(/^(\d{2})(\d{4})(\d{0,4})/, "($1) $2-$3");
-                            else if (value.length > 2) value = value.replace(/^(\d{2})(\d{0,5})/, "($1) $2");
-                            setLead({ ...lead, phone: value });
-                          }}
+                        <input type="tel" value={formatPhoneBR(lead.phone)}
+                          onChange={(e) => setLead({ ...lead, phone: parsePhoneBR(e.target.value) })}
                           className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                       ) : (
-                        <p className="text-sm font-bold text-foreground">{lead.phone}</p>
+                        <p className="text-sm font-bold text-foreground">{formatPhoneBR(lead.phone)}</p>
                       )}
                     </div>
                     <div>

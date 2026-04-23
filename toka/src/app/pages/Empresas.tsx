@@ -23,7 +23,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
 import { useTheme } from "../context/ThemeContext";
-import { formatCep, formatCnpj, formatPhoneBR } from "../utils/masks";
+import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
 // removed suiteeIcon
 
 const companySchema = z.object({
@@ -120,9 +120,9 @@ export function Empresas() {
  await createCompany({
  name: validated.name,
  legal_name: validated.legal_name || validated.name,
- tax_id: validated.tax_id.replace(/\D/g, ""),
+  tax_id: parseCnpj(validated.tax_id),
   email: validated.email,
- phone: validated.phone.replace(/\D/g, ""),
+  phone: parsePhoneBR(validated.phone),
  address: validated.address,
  type: formData.type,
  });

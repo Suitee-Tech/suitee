@@ -13,7 +13,7 @@ import {
 import { clsx } from "clsx";
 import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
-import { formatCep, formatCnpj, formatPhoneBR } from "../utils/masks";
+import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
 import suiteeLogo from "../../assets/logo.png";
 // removed suiteeIcon
 
@@ -74,9 +74,9 @@ export function Onboarding() {
  await createCompany({
  name: validatedData.name,
  legal_name: validatedData.legal_name || validatedData.name,
- tax_id: validatedData.tax_id.replace(/\D/g, ''), // Remove mask
+  tax_id: parseCnpj(validatedData.tax_id),
   email: ownerEmail,
- phone: validatedData.phone.replace(/\D/g, ''),
+  phone: parsePhoneBR(validatedData.phone),
  address: validatedData.address,
  type: formData.type
  });

@@ -10,6 +10,7 @@ import { notifyApiError } from "../services/errorToast";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLeadsList, leadsListQueryKey } from "../queries/leads";
 import { leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
+import { parsePhoneBR } from "../utils/masks";
 
 type LeadsContextValue = {
   leads: Lead[];
@@ -126,7 +127,7 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       const dto: CreateLeadDTO = {
         name: lead.name,
         email: lead.email,
-        phone: lead.phone,
+        phone: parsePhoneBR(lead.phone),
         avatar: lead.avatar,
         status: leadStatusToApiLeadStatus[lead.status] as any,
         source: lead.source ? (leadSourceToApiLeadSource[lead.source] as any) : ("MANUAL" as any),
@@ -153,14 +154,15 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, ...updates } : lead)));
       try {
         if (apiDto) {
-          await leadService.update(id, apiDto);
+          const normalized = apiDto.phone ? { ...apiDto, phone: parsePhoneBR(apiDto.phone) } : apiDto;
+          await leadService.update(id, normalized);
           return;
         }
 
         const dto: UpdateLeadDTO = {};
         if (updates.name) dto.name = updates.name;
         if (updates.email) dto.email = updates.email;
-        if (updates.phone) dto.phone = updates.phone;
+        if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
         if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
         if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
         if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
