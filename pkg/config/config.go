@@ -127,8 +127,8 @@ func LoadBaseConfig() BaseConfig {
 			URI:         dbURI,
 			ServiceURI:  serviceURI,
 			Name:        GetEnv("DATABASE_NAME", "toca"),
-			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 100)),
-			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 10)),
+			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 5)),
+			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 0)),
 		},
 		Logger: logger.Config{
 			Level:  GetEnv("LOG_LEVEL", "info"),
