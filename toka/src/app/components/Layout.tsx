@@ -41,6 +41,7 @@ import { CompanyLogo } from "./CompanyLogo";
 import { UserAvatar } from "./UserAvatar";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -130,6 +131,7 @@ export function Layout() {
  const [sidebarOpen, setSidebarOpen] = useState(false);
  const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
  const [isScanning, setIsScanning] = useState(false);
+ const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
  const { theme, resolvedMode } = useTheme();
  const { user, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
@@ -338,7 +340,7 @@ export function Layout() {
           "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-40 shrink-0",
           resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border"
         )}>
- <div className="flex items-center gap-4 flex-1">
+ <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
  <button
  className={clsx(
  "lg:hidden p-2 -ml-2 rounded-lg",
@@ -347,6 +349,16 @@ export function Layout() {
  onClick={() => setSidebarOpen(true)}
  >
  <Menu className="w-5 h-5" />
+ </button>
+
+ <button
+ className={clsx(
+ "sm:hidden p-2 rounded-lg",
+ resolvedMode === "dark" ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
+ )}
+ onClick={() => setMobileSearchOpen(true)}
+ >
+ <Search className="w-5 h-5" />
  </button>
 
  <div className="hidden sm:flex items-center max-w-md w-full relative">
@@ -364,7 +376,7 @@ export function Layout() {
  </div>
  </div>
 
- <div className="flex items-center gap-4">
+ <div className="flex items-center gap-2 sm:gap-4">
  <TooltipProvider delayDuration={200}>
  <Tooltip>
  <TooltipTrigger asChild>
@@ -437,6 +449,28 @@ export function Layout() {
  </Button>
  </div>
  </header>
+
+      <Dialog open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Buscar</DialogTitle>
+          </DialogHeader>
+          <div className="relative">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              autoFocus
+              placeholder="Buscar leads, imóveis, contatos..."
+              className={clsx(
+                "w-full pl-10 pr-4 py-2 rounded-lg text-sm outline-none transition-all",
+                resolvedMode === "dark"
+                  ? "bg-slate-700 text-slate-200 placeholder:text-muted-foreground focus:bg-slate-600 focus:ring-2 focus:ring-primary-500/30"
+                  : "bg-muted focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200"
+              )}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
 
  {/* Page Content & AI Chat Wrapper */}
         <div className="flex-1 flex overflow-hidden relative">
