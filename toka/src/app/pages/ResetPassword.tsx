@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
 import { Lock, AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
-import { resetPassword, resetPasswordWithRecoverySession, verifyResetToken } from '../services/auth.service';
+import { getRecoverySessionFromUrl, resetPassword, resetPasswordWithRecoverySession, verifyResetToken } from '../services/auth.service';
 import suiteeLogo from "../../assets/logo.png";
 
 export const ResetPassword = () => {
@@ -27,22 +27,19 @@ export const ResetPassword = () => {
       });
       return;
     }
-
-    const hash = window.location.hash || '';
-    const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
-    const accessToken = params.get('access_token') || '';
-    const refreshToken = params.get('refresh_token') || '';
-    const type = params.get('type') || '';
-
-    if (type === 'recovery' && accessToken && refreshToken) {
-      setRecoverySession({ accessToken, refreshToken });
-      setValidToken(true);
-      setVerifying(false);
-      return;
-    }
-
-    setVerifying(false);
-    setValidToken(false);
+    getRecoverySessionFromUrl()
+      .then((sess) => {
+        if (sess) {
+          setRecoverySession(sess);
+          setValidToken(true);
+        } else {
+          setValidToken(false);
+        }
+      })
+      .catch(() => {
+        setValidToken(false);
+      })
+      .finally(() => setVerifying(false));
   }, [token]);
 
   const handleSubmit = async (e: React.FormEvent) => {

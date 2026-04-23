@@ -164,6 +164,17 @@ export function Login() {
  const [isLoading, setIsLoading] = useState(false);
 
  useEffect(() => {
+  try {
+    const u = new URL(window.location.href);
+    const hasRecoveryHash = u.hash.includes("type=recovery") && (u.hash.includes("access_token=") || u.hash.includes("refresh_token="));
+    const hasRecoveryCode = u.searchParams.has("code") || u.searchParams.get("type") === "recovery";
+    if (hasRecoveryHash || hasRecoveryCode) {
+      navigate({ pathname: "/reset-password", search: u.search, hash: u.hash }, { replace: true });
+    }
+  } catch {}
+ }, [navigate]);
+
+ useEffect(() => {
   if (authLoading) return;
   if (!isAuthenticated) return;
   if (!companies?.length) {
