@@ -44,6 +44,14 @@ export const parseMoneyBR0 = (value: string): number | null => {
   return Math.trunc(n);
 };
 
+export const coerceMoneyBR = (value: unknown): number => {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") return parseMoneyBR(value) ?? 0;
+  const n = Number(value as any);
+  return Number.isFinite(n) ? n : 0;
+};
+
 const toUTCDate = (date: string): Date | null => {
   if (!date) return null;
   const hasTime = date.includes('T');

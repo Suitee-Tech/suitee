@@ -11,6 +11,7 @@ import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
 import { fetchPropertiesList, propertiesListQueryKey } from "../queries/properties";
 import { useLeadsContext } from "./LeadsContext";
+import { coerceMoneyBR } from "../utils/format";
 
 type PropertiesContextValue = {
   properties: Property[];
@@ -66,6 +67,9 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
 
       try {
         const backendType = propertyTypeMap[property.type] || "apartment";
+        const price = coerceMoneyBR((property as any).price);
+        const condominiumFee = coerceMoneyBR((property as any).condominiumFee);
+        const propertyTax = coerceMoneyBR((property as any).propertyTax);
 
         const dto: CreatePropertyDTO = {
           title: property.title,
@@ -90,15 +94,15 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
           } as any,
           pricing: {
             sale_price: {
-              current_amount: property.price,
-              original_amount: property.price,
+              current_amount: price,
+              original_amount: price,
               currency: "BRL",
             },
-            condominium_fee: property.condominiumFee
-              ? { current_amount: property.condominiumFee, original_amount: property.condominiumFee, currency: "BRL" }
+            condominium_fee: condominiumFee > 0
+              ? { current_amount: condominiumFee, original_amount: condominiumFee, currency: "BRL" }
               : undefined,
-            property_tax: property.propertyTax
-              ? { current_amount: property.propertyTax, original_amount: property.propertyTax, currency: "BRL" }
+            property_tax: propertyTax > 0
+              ? { current_amount: propertyTax, original_amount: propertyTax, currency: "BRL" }
               : undefined,
           },
           areas: { total_area_m2: property.area, usable_area_m2: property.area },
@@ -159,6 +163,9 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
       try {
         const oldProp = properties.find((p) => p.id === id);
         if (!oldProp) throw new Error("Property not found");
+        const salePrice = coerceMoneyBR((updates as any).price ?? (oldProp as any).price);
+        const condoPrice = coerceMoneyBR((updates as any).condominiumFee ?? (oldProp as any).condominiumFee);
+        const taxPrice = coerceMoneyBR((updates as any).propertyTax ?? (oldProp as any).propertyTax);
 
         const dto: UpdatePropertyDTO = {
           title: updates.title !== undefined ? updates.title : oldProp.title,
@@ -196,20 +203,20 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
                 countryCode: oldProp.address.countryCode || "BR",
               } as any),
           pricing: {
-            sale_price: { current_amount: updates.price ?? oldProp.price, original_amount: updates.price ?? oldProp.price, currency: "BRL" },
+            sale_price: { current_amount: salePrice, original_amount: salePrice, currency: "BRL" },
             condominium_fee:
               updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined
                 ? {
-                    current_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0,
-                    original_amount: updates.condominiumFee ?? oldProp.condominiumFee ?? 0,
+                    current_amount: condoPrice,
+                    original_amount: condoPrice,
                     currency: "BRL",
                   }
                 : undefined,
             property_tax:
               updates.propertyTax !== undefined || oldProp.propertyTax !== undefined
                 ? {
-                    current_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0,
-                    original_amount: updates.propertyTax ?? oldProp.propertyTax ?? 0,
+                    current_amount: taxPrice,
+                    original_amount: taxPrice,
                     currency: "BRL",
                   }
                 : undefined,
