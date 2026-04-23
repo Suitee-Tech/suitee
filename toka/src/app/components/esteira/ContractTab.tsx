@@ -18,6 +18,7 @@ import { Contract, ContractStatus, CreateContractRequest, FirstChargeType } from
 import { unwrapApiData } from "../../services/api";
 import { fillDocxTemplate, base64ToFile } from "../../utils/docx";
 import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../utils/format";
+import { formatPhoneBR } from "../../utils/masks";
 import { logger } from "../../../lib/logger";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
@@ -1300,7 +1301,7 @@ export function ContractTab({
                                       <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
                                       <p className="text-xs text-muted-foreground truncate">
                                         {lead.email}
-                                        {lead.phone ? ` · ${lead.phone}` : ""}
+                                        {lead.phone ? ` · ${formatPhoneBR(lead.phone)}` : ""}
                                       </p>
                                     </div>
                                   </div>

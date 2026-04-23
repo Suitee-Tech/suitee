@@ -4,6 +4,7 @@ import { Lead } from "../data";
 import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
+import { formatPhoneBR } from "../utils/masks";
 
 interface ListViewProps {
  leads: Lead[];
@@ -106,7 +107,7 @@ export function ListView({ leads }: ListViewProps) {
  </div>
  <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer">
  <Phone className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
- {lead.phone}
+ {formatPhoneBR(lead.phone)}
  </div>
  </div>
  </td>
