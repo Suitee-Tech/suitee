@@ -47,7 +47,7 @@ func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPa
 
 	redirectTo := ""
 	if s.config.FrontendURL != "" {
-		redirectTo = fmt.Sprintf("%s/reset-password", s.config.FrontendURL)
+		redirectTo = fmt.Sprintf("%s/login", s.config.FrontendURL)
 	}
 
 	resetURL, err := s.authService.supabaseAuth.GenerateRecoveryLink(ctx, req.Email, redirectTo)

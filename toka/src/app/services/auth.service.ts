@@ -175,6 +175,28 @@ export const resetPasswordWithRecoverySession = async (accessToken: string, refr
   await supabase.auth.signOut();
 };
 
+export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string; refreshToken: string } | null> => {
+  const authAny = supabase.auth as any;
+  if (typeof authAny.getSessionFromUrl === 'function') {
+    const { data, error } = await authAny.getSessionFromUrl({ storeSession: false });
+    if (error) throw error;
+    const sess = data?.session;
+    if (sess?.access_token && sess?.refresh_token) {
+      return { accessToken: sess.access_token, refreshToken: sess.refresh_token };
+    }
+  }
+
+  const hash = window.location.hash || '';
+  const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const accessToken = params.get('access_token') || '';
+  const refreshToken = params.get('refresh_token') || '';
+  const type = params.get('type') || '';
+  if (type === 'recovery' && accessToken && refreshToken) {
+    return { accessToken, refreshToken };
+  }
+  return null;
+};
+
 export const verifyResetToken = async (token: string): Promise<boolean> => {
   try {
     await api.get(`/auth/reset-password/verify?token=${token}`);
