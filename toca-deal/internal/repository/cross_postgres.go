@@ -227,7 +227,6 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 	if params.MaxPrice != nil {
 		where = append(where, fmt.Sprintf("%s <= $%d", priceExpr, argN))
 		args = append(args, *params.MaxPrice)
-		argN++
 	}
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
