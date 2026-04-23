@@ -23,18 +23,18 @@ type Notifications struct {
 }
 
 type User struct {
-	ID            string         `bson:"_id,omitempty"`
-	FirstName     string         `bson:"firstname" validate:"required"`
-	LastName      string         `bson:"lastname" validate:"required"`
-	FullName      string         `bson:"fullname"`
-	Email         string         `bson:"email" validate:"required,email"`
-	Role          string         `bson:"role"` // Functional role (e.g. broker, staff). NOT a PartyRole (buyer/seller)
-	IsActive      bool           `bson:"is_active"`
-	Phone         string         `bson:"phone"`
-	Bio           string         `bson:"bio"`
-	AvatarURL     string         `bson:"avatar_url"`
-	Address       Address        `bson:"address,omitempty" json:"address,omitempty"`
-	Notifications Notifications  `bson:"notifications,omitempty" json:"notifications,omitempty"`
+	ID            string        `bson:"_id,omitempty"`
+	FirstName     string        `bson:"firstname" validate:"required"`
+	LastName      string        `bson:"lastname" validate:"required"`
+	FullName      string        `bson:"fullname"`
+	Email         string        `bson:"email" validate:"required,email"`
+	Role          string        `bson:"role"` // Functional role (e.g. broker, staff). NOT a PartyRole (buyer/seller)
+	IsActive      bool          `bson:"is_active"`
+	Phone         string        `bson:"phone"`
+	Bio           string        `bson:"bio"`
+	AvatarURL     string        `bson:"avatar_url"`
+	Address       Address       `bson:"address,omitempty" json:"address,omitempty"`
+	Notifications Notifications `bson:"notifications,omitempty" json:"notifications,omitempty"`
 }
 
 func (u *User) Validate() error {

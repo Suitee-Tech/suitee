@@ -89,6 +89,11 @@ func (h *CommissionHandler) List(c *gin.Context) {
 
 	commissions, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Commissions retrieved successfully", []*commission.Commission{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

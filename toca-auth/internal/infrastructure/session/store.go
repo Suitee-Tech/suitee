@@ -35,9 +35,9 @@ func NewStore(redis *redisclient.Client, sessionTTL time.Duration) *Store {
 	return &Store{redis: redis, ttl: sessionTTL}
 }
 
-func sessionKey(id string) string   { return "session:" + id }
-func accountKey(id string) string   { return "sessions:" + id }
-func familyKey(id string) string    { return "token_family:" + id }
+func sessionKey(id string) string { return "session:" + id }
+func accountKey(id string) string { return "sessions:" + id }
+func familyKey(id string) string  { return "token_family:" + id }
 
 // GenerateID creates a cryptographically random session/family ID.
 func GenerateID() (string, error) {

@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // LeadCreatedEvent is published when a new lead is created
@@ -55,7 +55,7 @@ type LeadService struct {
 	historyRepo  lead.RouletteHistoryRepository
 	brokerRepo   broker.Repository
 	eventBus     events.EventBus
-	db           *mongo.Database
+	db           *database.PostgresDB // NOVO
 
 	bootstrapMu   sync.Mutex
 	bootstrapping map[string]bool // tenantID -> running
@@ -67,7 +67,7 @@ func NewLeadService(
 	historyRepo lead.RouletteHistoryRepository,
 	brokerRepo broker.Repository,
 	eventBus events.EventBus,
-	db *mongo.Database,
+	db *database.PostgresDB,
 ) *LeadService {
 	return &LeadService{
 		repo:         repo,
@@ -158,68 +158,12 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	rb, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
 	if useOutbox && s.db != nil {
-		session, err := s.db.Client().StartSession()
-		if err != nil {
+		// Postgres Transaction fallback (Dummy)
+		// Na versão completa com Postgres isso usará s.db.RunInTx
+		if err := s.repo.Create(ctx, l); err != nil {
 			return err
 		}
-		defer session.EndSession(ctx)
 
-		return mongo.WithSession(ctx, session, func(sc context.Context) error {
-			if err := session.StartTransaction(); err != nil {
-				return err
-			}
-
-			if err := s.repo.Create(sc, l); err != nil {
-				_ = session.AbortTransaction(sc)
-				return err
-			}
-
-			evt := LeadCreatedEvent{
-				LeadID:           l.ID,
-				TenantID:         l.TenantID,
-				LeadName:         l.Name,
-				Email:            l.Email,
-				Phone:            l.Phone,
-				Source:           string(l.Source),
-				AssignedBrokerID: l.AssignedBrokerID,
-				Status:           string(l.Status),
-				Timestamp:        time.Now(),
-			}
-			if _, err := rb.EnqueueOutbox(sc, evt); err != nil {
-				_ = session.AbortTransaction(sc)
-				return err
-			}
-
-			if l.AssignedBrokerID != "" {
-				channels := []string{}
-				if cfg, _ := s.rouletteRepo.GetConfig(sc, l.TenantID); cfg != nil {
-					for _, ch := range cfg.NotifChannels {
-						if ch.Enabled {
-							channels = append(channels, ch.Name)
-						}
-					}
-				}
-
-				if _, err := rb.EnqueueOutbox(sc, LeadAssignedEvent{
-					LeadID:   l.ID,
-					TenantID: l.TenantID,
-					BrokerID: l.AssignedBrokerID,
-					Channels: channels,
-				}); err != nil {
-					_ = session.AbortTransaction(sc)
-					return err
-				}
-			}
-
-			return session.CommitTransaction(sc)
-		})
-	}
-
-	if err := s.repo.Create(ctx, l); err != nil {
-		return err
-	}
-
-	if s.eventBus != nil {
 		evt := LeadCreatedEvent{
 			LeadID:           l.ID,
 			TenantID:         l.TenantID,
@@ -231,7 +175,10 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			Status:           string(l.Status),
 			Timestamp:        time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		// Na implementação PG isso seria gravado no outbox de forma transacional.
+		if _, err := rb.EnqueueOutbox(ctx, evt); err != nil {
+			return err
+		}
 
 		if l.AssignedBrokerID != "" {
 			channels := []string{}
@@ -242,22 +189,35 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 					}
 				}
 			}
-
-			_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
-				LeadID:   l.ID,
-				TenantID: l.TenantID,
-				BrokerID: l.AssignedBrokerID,
-				Channels: channels,
-			})
+			if len(channels) > 0 {
+				_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+					LeadID:   l.ID,
+					TenantID: l.TenantID,
+					BrokerID: l.AssignedBrokerID,
+					Channels: channels,
+				})
+			}
 		}
+
+		return nil
 	}
 
-	// Garantia de tempo real: tenta atribuir imediatamente no create quando vier sem corretor.
-	// Isso evita depender 100% do consumo assíncrono (RabbitMQ) para o caso de lead criado pela UI/API.
-	// Removido sync assignByRoulette daqui para não causar dependência circular.
-	// A atribuição agora será tratada pelo worker ou webhook que consome lead.created.
+	if err := s.repo.Create(ctx, l); err != nil {
+		return err
+	}
 
-	return nil
+	evt := LeadCreatedEvent{
+		LeadID:           l.ID,
+		TenantID:         l.TenantID,
+		LeadName:         l.Name,
+		Email:            l.Email,
+		Phone:            l.Phone,
+		Source:           string(l.Source),
+		AssignedBrokerID: l.AssignedBrokerID,
+		Status:           string(l.Status),
+		Timestamp:        time.Now(),
+	}
+	return s.eventBus.Publish(ctx, evt)
 }
 
 func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error) {

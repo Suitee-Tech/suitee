@@ -28,7 +28,7 @@ var rdb *redis.Client
 func initRedis() {
 	redisURI := os.Getenv("REDIS_URI")
 	if redisURI == "" {
-		redisURI = "redis://localhost:6379"
+		redisURI = "redis://redis:6379"
 	}
 	opts, err := redis.ParseURL(redisURI)
 	if err != nil {
@@ -48,9 +48,47 @@ func (w responseBodyWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+func buildDevCorsOrigins(frontendURL string) []string {
+	out := make([]string, 0)
+	seen := map[string]struct{}{}
+	add := func(origin string) {
+		origin = strings.TrimSpace(origin)
+		if origin == "" {
+			return
+		}
+		if _, ok := seen[origin]; ok {
+			return
+		}
+		seen[origin] = struct{}{}
+		out = append(out, origin)
+	}
+
+	add(frontendURL)
+	add("http://localhost:5173")
+	add("http://localhost:5174")
+	add("http://127.0.0.1:5173")
+	add("http://127.0.0.1:5174")
+
+	if frontendURL != "" {
+		if u, err := url.Parse(frontendURL); err == nil {
+			scheme := u.Scheme
+			if scheme == "" {
+				scheme = "http"
+			}
+			host := u.Hostname()
+			if host == "localhost" || host == "127.0.0.1" {
+				add((&url.URL{Scheme: scheme, Host: host + ":5173"}).String())
+				add((&url.URL{Scheme: scheme, Host: host + ":5174"}).String())
+			}
+		}
+	}
+
+	return out
+}
+
 func redisCacheMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if rdb == nil || c.Request.Method != "GET" {
+		if rdb == nil || c.Request.Method != http.MethodGet {
 			c.Next()
 			return
 		}
@@ -91,7 +129,6 @@ func redisCacheMiddleware() gin.HandlerFunc {
 		c.Next()
 
 		if c.Writer.Status() == http.StatusOK {
-			// Cache successful GET responses for 10 seconds
 			rdb.Set(ctx, cacheKey, w.body.String(), 10*time.Second)
 		}
 	}
@@ -107,6 +144,7 @@ func main() {
 	if frontendURL == "" {
 		frontendURL = "http://localhost:5173"
 	}
+	frontendCORSURL := frontendURL
 	if strings.Contains(frontendURL, "localhost") {
 		frontendURL = strings.Replace(frontendURL, "localhost", "host.docker.internal", 1)
 	}
@@ -116,47 +154,47 @@ func main() {
 
 	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
 	if authServiceURL == "" {
-		authServiceURL = "http://localhost:8081"
+		authServiceURL = "http://toca-auth:8081"
 	}
 
 	coreServiceURL := os.Getenv("CORE_SERVICE_URL")
 	if coreServiceURL == "" {
-		coreServiceURL = "http://localhost:8082"
+		coreServiceURL = "http://toca-core:8082"
 	}
 
 	financialServiceURL := os.Getenv("FINANCIAL_SERVICE_URL")
 	if financialServiceURL == "" {
-		financialServiceURL = "http://localhost:8083"
+		financialServiceURL = "http://toca-financial:8083"
 	}
 
 	crmServiceURL := os.Getenv("CRM_SERVICE_URL")
 	if crmServiceURL == "" {
-		crmServiceURL = "http://localhost:8084"
+		crmServiceURL = "http://toca-crm:8084"
 	}
 
 	dealServiceURL := os.Getenv("DEAL_SERVICE_URL")
 	if dealServiceURL == "" {
-		dealServiceURL = "http://localhost:8085"
+		dealServiceURL = "http://toca-deal:8085"
 	}
 
 	commServiceURL := os.Getenv("COMM_SERVICE_URL")
 	if commServiceURL == "" {
-		commServiceURL = "http://localhost:8086"
+		commServiceURL = "http://toca-comm:8086"
 	}
 
 	opsServiceURL := os.Getenv("OPS_SERVICE_URL")
 	if opsServiceURL == "" {
-		opsServiceURL = "http://localhost:8087"
+		opsServiceURL = "http://toca-ops:8087"
 	}
 
 	calendarServiceURL := os.Getenv("CALENDAR_SERVICE_URL")
 	if calendarServiceURL == "" {
-		calendarServiceURL = "http://localhost:8088"
+		calendarServiceURL = "http://toca-calendar:8088"
 	}
 
 	portalServiceURL := os.Getenv("PORTAL_SERVICE_URL")
 	if portalServiceURL == "" {
-		portalServiceURL = "http://localhost:8089"
+		portalServiceURL = "http://toca-portal:8089"
 	}
 
 	// Initialize OpenTelemetry
@@ -210,10 +248,8 @@ func main() {
 		corsConfig.AllowOrigins = parsedOrigins
 	} else if len(parsedOrigins) > 0 {
 		corsConfig.AllowOrigins = parsedOrigins
-	} else if frontendURL != "" {
-		corsConfig.AllowOrigins = []string{frontendURL}
 	} else {
-		corsConfig.AllowAllOrigins = true
+		corsConfig.AllowOrigins = buildDevCorsOrigins(frontendCORSURL)
 	}
 	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id"}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
@@ -386,6 +422,12 @@ func reverseProxy(target string) gin.HandlerFunc {
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
+		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
 	}
 
 	return func(c *gin.Context) {

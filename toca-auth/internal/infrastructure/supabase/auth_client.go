@@ -1,0 +1,413 @@
+package supabase
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/oginoino/toca/pkg/config"
+)
+
+type AuthClient struct {
+	baseURL        string
+	anonKey        string
+	serviceRoleKey string
+	httpClient     *http.Client
+}
+
+type Client interface {
+	SignUp(ctx context.Context, email, password string) (*Session, error)
+	SignInWithPassword(ctx context.Context, email, password string) (*Session, error)
+	RefreshToken(ctx context.Context, refreshToken string) (*Session, error)
+	Logout(ctx context.Context, accessToken string) error
+	LogoutAll(ctx context.Context, accessToken string) error
+	GenerateEmailOTP(ctx context.Context, email string) (string, error)
+	GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error)
+	SendOTP(ctx context.Context, email, phone, channel string) error
+	VerifyOTP(ctx context.Context, typ, email, phone, token string) (*Session, error)
+	UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error
+	DeleteUser(ctx context.Context, userID string) error
+}
+
+type Session struct {
+	AccessToken  string
+	RefreshToken string
+	UserID       string
+	Email        string
+}
+
+func NewAuthClientFromEnv() (*AuthClient, error) {
+	baseURL := strings.TrimRight(config.GetEnv("SUPABASE_URL", ""), "/")
+	anonKey := strings.TrimSpace(config.GetEnv("SUPABASE_ANON_KEY", ""))
+	serviceRoleKey := strings.TrimSpace(config.GetEnv("SUPABASE_SERVICE_ROLE_KEY", ""))
+	if baseURL == "" || anonKey == "" || serviceRoleKey == "" {
+		return nil, fmt.Errorf("missing required supabase env vars")
+	}
+	return &AuthClient{
+		baseURL:        baseURL,
+		anonKey:        anonKey,
+		serviceRoleKey: serviceRoleKey,
+		httpClient: &http.Client{
+			Timeout: 15 * time.Second,
+		},
+	}, nil
+}
+
+func (c *AuthClient) SignUp(ctx context.Context, email, password string) (*Session, error) {
+	payload := map[string]interface{}{
+		"email":         email,
+		"password":      password,
+		"email_confirm": true,
+	}
+
+	var adminResp struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/users", payload, &adminResp); err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "user_already_exists") || strings.Contains(strings.ToLower(msg), "already registered") {
+			sess, signInErr := c.SignInWithPassword(ctx, email, password)
+			if signInErr == nil && sess != nil {
+				return sess, nil
+			}
+			return nil, fmt.Errorf("email already exists")
+		}
+		return nil, err
+	}
+
+	return c.SignInWithPassword(ctx, email, password)
+}
+
+func (c *AuthClient) SignInWithPassword(ctx context.Context, email, password string) (*Session, error) {
+	payload := map[string]interface{}{
+		"email":    email,
+		"password": password,
+	}
+
+	var resp authResponse
+	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/token?grant_type=password", payload, &resp); err != nil {
+		return nil, err
+	}
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
+	}
+	if resp.AccessToken == "" || resp.RefreshToken == "" || resp.User.ID == "" {
+		return nil, fmt.Errorf("supabase login did not return a session")
+	}
+	return nil, fmt.Errorf("supabase login did not return a session")
+}
+
+func (c *AuthClient) RefreshToken(ctx context.Context, refreshToken string) (*Session, error) {
+	payload := map[string]interface{}{
+		"refresh_token": refreshToken,
+	}
+
+	var resp authResponse
+	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/token?grant_type=refresh_token", payload, &resp); err != nil {
+		return nil, err
+	}
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
+	}
+	return nil, fmt.Errorf("supabase refresh did not return a session")
+}
+
+func (c *AuthClient) Logout(ctx context.Context, accessToken string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/auth/v1/logout", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", c.anonKey)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return nil
+	}
+
+	body, _ := io.ReadAll(res.Body)
+	return fmt.Errorf("supabase logout failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+}
+
+func (c *AuthClient) LogoutAll(ctx context.Context, accessToken string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/auth/v1/logout?scope=global", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", c.anonKey)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return nil
+	}
+
+	body, _ := io.ReadAll(res.Body)
+	return fmt.Errorf("supabase logout-all failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+}
+
+func (c *AuthClient) GenerateEmailOTP(ctx context.Context, email string) (string, error) {
+	payload := map[string]interface{}{
+		"type":  "magiclink",
+		"email": email,
+	}
+
+	var resp map[string]interface{}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", payload, &resp); err != nil {
+		return "", err
+	}
+
+	if v, ok := resp["email_otp"].(string); ok && v != "" {
+		return v, nil
+	}
+	if v, ok := resp["emailOtp"].(string); ok && v != "" {
+		return v, nil
+	}
+	if data, ok := resp["data"].(map[string]interface{}); ok {
+		if props, ok := data["properties"].(map[string]interface{}); ok {
+			if v, ok := props["email_otp"].(string); ok && v != "" {
+				return v, nil
+			}
+			if v, ok := props["emailOtp"].(string); ok && v != "" {
+				return v, nil
+			}
+		}
+	}
+	if props, ok := resp["properties"].(map[string]interface{}); ok {
+		if v, ok := props["email_otp"].(string); ok && v != "" {
+			return v, nil
+		}
+		if v, ok := props["emailOtp"].(string); ok && v != "" {
+			return v, nil
+		}
+	}
+
+	return "", fmt.Errorf("supabase generate_link did not return email_otp")
+}
+
+func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error) {
+	payload := map[string]interface{}{
+		"type":  "recovery",
+		"email": email,
+	}
+	if redirectTo != "" {
+		payload["options"] = map[string]interface{}{
+			"redirect_to": redirectTo,
+		}
+	}
+
+	var resp map[string]interface{}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", payload, &resp); err != nil {
+		return "", err
+	}
+
+	if v, ok := resp["action_link"].(string); ok && v != "" {
+		return v, nil
+	}
+	if v, ok := resp["actionLink"].(string); ok && v != "" {
+		return v, nil
+	}
+	if data, ok := resp["data"].(map[string]interface{}); ok {
+		if v, ok := data["action_link"].(string); ok && v != "" {
+			return v, nil
+		}
+		if v, ok := data["actionLink"].(string); ok && v != "" {
+			return v, nil
+		}
+		if props, ok := data["properties"].(map[string]interface{}); ok {
+			if v, ok := props["action_link"].(string); ok && v != "" {
+				return v, nil
+			}
+			if v, ok := props["actionLink"].(string); ok && v != "" {
+				return v, nil
+			}
+		}
+	}
+	if props, ok := resp["properties"].(map[string]interface{}); ok {
+		if v, ok := props["action_link"].(string); ok && v != "" {
+			return v, nil
+		}
+		if v, ok := props["actionLink"].(string); ok && v != "" {
+			return v, nil
+		}
+	}
+
+	return "", fmt.Errorf("supabase generate_link did not return action_link")
+}
+
+func (c *AuthClient) SendOTP(ctx context.Context, email, phone, channel string) error {
+	payload := map[string]interface{}{
+		"create_user": true,
+	}
+	if email != "" {
+		payload["email"] = email
+	}
+	if phone != "" {
+		payload["phone"] = phone
+		if channel != "" {
+			payload["channel"] = channel
+		}
+	}
+
+	return c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/otp", payload, nil)
+}
+
+func (c *AuthClient) VerifyOTP(ctx context.Context, typ, email, phone, token string) (*Session, error) {
+	payload := map[string]interface{}{
+		"type":  typ,
+		"token": token,
+	}
+	if email != "" {
+		payload["email"] = email
+	}
+	if phone != "" {
+		payload["phone"] = phone
+	}
+
+	var resp authResponse
+	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/verify", payload, &resp); err != nil {
+		return nil, err
+	}
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
+	}
+	return nil, fmt.Errorf("supabase verify otp did not return a session")
+}
+
+func (c *AuthClient) UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error {
+	payload := map[string]interface{}{
+		"app_metadata": appMetadata,
+	}
+	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
+}
+
+func (c *AuthClient) ConfirmEmail(ctx context.Context, userID string) error {
+	payload := map[string]interface{}{
+		"email_confirm": true,
+	}
+	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
+}
+
+func (c *AuthClient) DeleteUser(ctx context.Context, userID string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/auth/v1/admin/users/"+userID, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", c.serviceRoleKey)
+	req.Header.Set("Authorization", "Bearer "+c.serviceRoleKey)
+
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return nil
+	}
+
+	body, _ := io.ReadAll(res.Body)
+	return fmt.Errorf("supabase delete user failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+}
+
+type authResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	Session      *struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	} `json:"session"`
+	User struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	} `json:"user"`
+}
+
+func (r *authResponse) toSession() *Session {
+	if r == nil {
+		return nil
+	}
+	access := r.AccessToken
+	refresh := r.RefreshToken
+	if r.Session != nil {
+		if r.Session.AccessToken != "" {
+			access = r.Session.AccessToken
+		}
+		if r.Session.RefreshToken != "" {
+			refresh = r.Session.RefreshToken
+		}
+	}
+	if access == "" || refresh == "" || r.User.ID == "" {
+		return nil
+	}
+	return &Session{
+		AccessToken:  access,
+		RefreshToken: refresh,
+		UserID:       r.User.ID,
+		Email:        r.User.Email,
+	}
+}
+
+func (c *AuthClient) doAnonJSON(ctx context.Context, method, path string, payload interface{}, out interface{}) error {
+	return c.doJSON(ctx, method, path, payload, out, c.anonKey, "")
+}
+
+func (c *AuthClient) doServiceJSON(ctx context.Context, method, path string, payload interface{}, out interface{}) error {
+	return c.doJSON(ctx, method, path, payload, out, c.serviceRoleKey, c.serviceRoleKey)
+}
+
+func (c *AuthClient) doJSON(ctx context.Context, method, path string, payload interface{}, out interface{}, apiKey string, bearer string) error {
+	var body io.Reader
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apikey", apiKey)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		b, _ := io.ReadAll(res.Body)
+		return fmt.Errorf("supabase request failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(b)))
+	}
+
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(res.Body).Decode(out)
+}

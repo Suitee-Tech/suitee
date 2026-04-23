@@ -30,7 +30,7 @@ func (b *InMemoryEventBus) Publish(ctx context.Context, event Event) error {
 	// For simplicity, sequentially for now, but in a separate goroutine to be non-blocking?
 	// Or blocking? Usually Publish is fire-and-forget or strictly consistent.
 	// Let's make it blocking for simplicity and consistency in this monolith phase.
-	
+
 	for _, handler := range handlers {
 		if err := handler(ctx, event); err != nil {
 			// Log error?

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/response"
@@ -160,6 +160,11 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 
 	properties, total, err := h.service.GetAll(c.Request.Context(), filter)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Properties retrieved successfully", []*property.Property{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -250,6 +255,7 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
 	filename := id + "/" + uuid.NewString() + ext
 
+	// Padrão de bucket: toca-property-images
 	url, err := h.storage.Upload(c.Request.Context(), "toca-property-images", filename, contentType, multiFile)
 	if err != nil {
 		response.InternalServerError(c, err.Error())

@@ -50,7 +50,7 @@ test-e2e:
 # Run E2E tests with isolated test databases
 test-e2e-isolated:
 	@echo "Starting test environment..."
-	docker compose -f docker-compose.yml -f docker-compose.test.yml --env-file .env up -d
+	docker compose -f docker-compose.yml -f docker-compose.test.yml --profile local-db --env-file .env up -d
 	@echo "Waiting for services..."
 	@sleep 15
 	@echo "Cleaning test data..."
@@ -58,7 +58,7 @@ test-e2e-isolated:
 	@echo "Running E2E tests..."
 	@cd toka && E2E_API_URL=http://localhost:8080/api/v1 npx playwright test
 	@echo "Stopping test environment..."
-	docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
+	docker compose -f docker-compose.yml -f docker-compose.test.yml --profile local-db down -v
 
 # Frontend dev server (local)
 .PHONY: frontend
@@ -91,29 +91,7 @@ swagger-all:
 	@cd toca-calendar && make swagger
 	@echo "Done!"
 
-# Development with mock data
-.PHONY: dev-mock seed-mock clean-mock
 
-dev-mock: build
-	@echo "Starting development environment with mock data..."
-	$(DOCKER_COMPOSE) up -d --no-build
-	@echo "Waiting for services to be ready..."
-	@sleep 15
-	@echo "Seeding mock data..."
-	@cd scripts/seed-mock-data && go run . --mongo-uri=mongodb://localhost:27017
-	@echo ""
-	@echo "Mock data seeded! Gateway at http://localhost:8080"
-	@echo "Login: admin@mock.toca.dev / mock123"
-
-seed-mock:
-	@echo "Seeding mock data..."
-	@cd scripts/seed-mock-data && go run . --mongo-uri=mongodb://localhost:27017
-	@echo "Mock data seeded!"
-
-clean-mock:
-	@echo "Cleaning mock data..."
-	@cd scripts/seed-mock-data && go run . --mongo-uri=mongodb://localhost:27017 --clean-only
-	@echo "Mock data cleaned!"
 
 # Development helpers
 .PHONY: dev-up dev-down restart-service

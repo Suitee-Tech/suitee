@@ -9,24 +9,22 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
-	"github.com/oginoino/toca/toca-portal/internal/repository/mongodb"
 	"github.com/oginoino/toca/toca-portal/internal/service/mapper"
 )
 
 type FeedService struct {
-	cacheRepo      *mongodb.FeedCacheRepository
+	cacheRepo      integration.FeedCacheRepository
 	coreServiceURL string
-	jwtSecret      string
+	internalKey    string
 	httpClient     *http.Client
 }
 
-func NewFeedService(cacheRepo *mongodb.FeedCacheRepository, coreServiceURL, jwtSecret string) *FeedService {
+func NewFeedService(cacheRepo integration.FeedCacheRepository, coreServiceURL, internalKey string) *FeedService {
 	return &FeedService{
 		cacheRepo:      cacheRepo,
 		coreServiceURL: coreServiceURL,
-		jwtSecret:      jwtSecret,
+		internalKey:    internalKey,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -35,14 +33,14 @@ func NewFeedService(cacheRepo *mongodb.FeedCacheRepository, coreServiceURL, jwtS
 
 // GetCachedFeed returns the cached XML feed for an integration
 func (s *FeedService) GetCachedFeed(ctx context.Context, integ *integration.PortalIntegration) (string, error) {
-	cache, err := s.cacheRepo.GetByIntegrationID(ctx, integ.ID)
+	cache, err := s.cacheRepo.Get(ctx, integ.ID)
 	if err != nil {
 		return "", err
 	}
 	if cache == nil {
-		return "", fmt.Errorf("no cached feed available")
+		return "", nil
 	}
-	return cache.XMLContent, nil
+	return string(cache.Content), nil
 }
 
 // GenerateAndCacheFeed fetches properties from toca-core and generates the VRSync XML feed
@@ -70,19 +68,12 @@ func (s *FeedService) GenerateAndCacheFeed(ctx context.Context, integ *integrati
 	sizeBytes := int64(len(xmlContent))
 
 	// Cache the generated XML
-	cache := &mongodb.FeedCache{
-		ID:            uuid.New().String(),
-		TenantID:      integ.TenantID,
-		Portal:        integ.Portal,
+	cache := &integration.FeedCache{
 		IntegrationID: integ.ID,
-		XMLContent:    xmlContent,
-		GeneratedAt:   time.Now(),
-		SizeBytes:     sizeBytes,
+		Content:       []byte(xmlContent),
+		UpdatedAt:     time.Now(),
 	}
-
-	if err := s.cacheRepo.Upsert(ctx, cache); err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to cache feed: %w", err)
-	}
+	_ = s.cacheRepo.Set(ctx, cache)
 
 	return successCount, failCount, sizeBytes, nil
 }
@@ -112,12 +103,8 @@ func (s *FeedService) fetchProperties(ctx context.Context, integ *integration.Po
 		return nil, err
 	}
 
-	// Generate internal service JWT for auth
-	serviceToken, err := generateServiceJWT(integ.TenantID, s.jwtSecret)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate service token: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+serviceToken)
+	req.Header.Set("X-Internal-Key", s.internalKey)
+	req.Header.Set("X-Tenant-Id", integ.TenantID)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := s.httpClient.Do(req)

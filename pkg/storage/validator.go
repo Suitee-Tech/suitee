@@ -72,7 +72,7 @@ func Validate(bucket string, filename string, size int64, headBytes []byte) (str
 
 	mtype := mimetype.Detect(headBytes)
 	detectedMime := mtype.String()
-	
+
 	// Check if MIME is allowed
 	allowed := false
 	for _, mime := range limit.AllowedMIME {
@@ -81,7 +81,7 @@ func Validate(bucket string, filename string, size int64, headBytes []byte) (str
 			break
 		}
 	}
-	
+
 	// Special case for SVG since mimetype package might detect it as text/xml
 	if !allowed && strings.Contains(detectedMime, "xml") && strings.HasSuffix(strings.ToLower(filename), ".svg") {
 		for _, mime := range limit.AllowedMIME {

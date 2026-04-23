@@ -31,19 +31,19 @@ type Listings struct {
 }
 
 type Listing struct {
-	ListingID       string       `xml:"ListingID"`
-	Title           string       `xml:"Title"`
-	TransactionType string       `xml:"TransactionType"`
-	Location        Location     `xml:"Location"`
-	Details         Details      `xml:"Details"`
-	Media           Media        `xml:"Media"`
-	ContactInfo     ContactInfo  `xml:"ContactInfo"`
-	PublicationType string       `xml:"PublicationType,omitempty"`
-	VirtualTourLink string       `xml:"VirtualTourLink,omitempty"`
+	ListingID       string      `xml:"ListingID"`
+	Title           string      `xml:"Title"`
+	TransactionType string      `xml:"TransactionType"`
+	Location        Location    `xml:"Location"`
+	Details         Details     `xml:"Details"`
+	Media           Media       `xml:"Media"`
+	ContactInfo     ContactInfo `xml:"ContactInfo"`
+	PublicationType string      `xml:"PublicationType,omitempty"`
+	VirtualTourLink string      `xml:"VirtualTourLink,omitempty"`
 }
 
 type Location struct {
-	DisplayAddress string `xml:"displayAddress,attr"`
+	DisplayAddress string  `xml:"displayAddress,attr"`
 	Country        Country `xml:"Country"`
 	State          string  `xml:"State"`
 	City           string  `xml:"City"`
@@ -62,21 +62,21 @@ type Country struct {
 }
 
 type Details struct {
-	PropertyType            string   `xml:"PropertyType"`
-	Description             string   `xml:"Description"`
-	ListPrice               *Price   `xml:"ListPrice,omitempty"`
-	RentalPrice             *Rental  `xml:"RentalPrice,omitempty"`
-	PropertyAdministrationFee *Price `xml:"PropertyAdministrationFee,omitempty"`
-	Iptu                    *Price   `xml:"Iptu,omitempty"`
-	LivingArea              *Area    `xml:"LivingArea,omitempty"`
-	LotArea                 *Area    `xml:"LotArea,omitempty"`
-	Bedrooms                int      `xml:"Bedrooms,omitempty"`
-	Bathrooms               int      `xml:"Bathrooms,omitempty"`
-	Suites                  int      `xml:"Suites,omitempty"`
-	Garage                  int      `xml:"Garage,omitempty"`
-	Floors                  int      `xml:"Floors,omitempty"`
-	UnitFloor               int      `xml:"UnitFloor,omitempty"`
-	Features                *Features `xml:"Features,omitempty"`
+	PropertyType              string    `xml:"PropertyType"`
+	Description               string    `xml:"Description"`
+	ListPrice                 *Price    `xml:"ListPrice,omitempty"`
+	RentalPrice               *Rental   `xml:"RentalPrice,omitempty"`
+	PropertyAdministrationFee *Price    `xml:"PropertyAdministrationFee,omitempty"`
+	Iptu                      *Price    `xml:"Iptu,omitempty"`
+	LivingArea                *Area     `xml:"LivingArea,omitempty"`
+	LotArea                   *Area     `xml:"LotArea,omitempty"`
+	Bedrooms                  int       `xml:"Bedrooms,omitempty"`
+	Bathrooms                 int       `xml:"Bathrooms,omitempty"`
+	Suites                    int       `xml:"Suites,omitempty"`
+	Garage                    int       `xml:"Garage,omitempty"`
+	Floors                    int       `xml:"Floors,omitempty"`
+	UnitFloor                 int       `xml:"UnitFloor,omitempty"`
+	Features                  *Features `xml:"Features,omitempty"`
 }
 
 type Price struct {
@@ -119,19 +119,19 @@ type ContactInfo struct {
 // PropertyData represents the property data fetched from toca-core
 // This is a simplified representation of the toca-core Property model
 type PropertyData struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	PropertyType string `json:"property_type"`
-	ListingType  string `json:"listing_type"`
-	Condition   string  `json:"condition"`
-	Address     AddressData `json:"address"`
-	Pricing     PricingData `json:"pricing"`
-	Areas       AreasData   `json:"areas"`
-	Features    FeaturesData `json:"features"`
-	Amenities   []string `json:"amenities"`
-	Media       MediaData `json:"media"`
-	AvailableFor []string `json:"available_for"`
+	ID           string       `json:"id"`
+	Title        string       `json:"title"`
+	Description  string       `json:"description"`
+	PropertyType string       `json:"property_type"`
+	ListingType  string       `json:"listing_type"`
+	Condition    string       `json:"condition"`
+	Address      AddressData  `json:"address"`
+	Pricing      PricingData  `json:"pricing"`
+	Areas        AreasData    `json:"areas"`
+	Features     FeaturesData `json:"features"`
+	Amenities    []string     `json:"amenities"`
+	Media        MediaData    `json:"media"`
+	AvailableFor []string     `json:"available_for"`
 }
 
 type AddressData struct {
@@ -162,8 +162,8 @@ type MoneyData struct {
 }
 
 type AreasData struct {
-	TotalAreaM2  float64  `json:"total_area_m2"`
-	LandAreaM2   *float64 `json:"land_area_m2"`
+	TotalAreaM2 float64  `json:"total_area_m2"`
+	LandAreaM2  *float64 `json:"land_area_m2"`
 }
 
 type FeaturesData struct {

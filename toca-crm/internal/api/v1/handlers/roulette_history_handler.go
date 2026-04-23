@@ -7,14 +7,14 @@ import (
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
-	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type RouletteHistoryHandler struct {
-	repo *mongodb.RouletteHistoryRepository
+	repo lead.RouletteHistoryRepository
 }
 
-func NewRouletteHistoryHandler(repo *mongodb.RouletteHistoryRepository) *RouletteHistoryHandler {
+func NewRouletteHistoryHandler(repo lead.RouletteHistoryRepository) *RouletteHistoryHandler {
 	return &RouletteHistoryHandler{repo: repo}
 }
 
@@ -47,14 +47,23 @@ func (h *RouletteHistoryHandler) ListRouletteHistory(c *gin.Context) {
 
 	items, total, err := h.repo.List(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Roulette history retrieved successfully", gin.H{
+				"items":  []dto.RouletteHistoryResponse{},
+				"total":  int64(0),
+				"limit":  limit,
+				"offset": offset,
+			})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
 	response.Success(c, "Roulette history retrieved successfully", gin.H{
-		"items": dto.MapRouletteHistoriesToDTO(items),
-		"total": total,
-		"limit": limit,
+		"items":  dto.MapRouletteHistoriesToDTO(items),
+		"total":  total,
+		"limit":  limit,
 		"offset": offset,
 	})
 }

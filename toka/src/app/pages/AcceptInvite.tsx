@@ -56,11 +56,9 @@ export const AcceptInvite = () => {
           lastname: lastName,
           password: password,
         });
-        
-        // Store access token in memory (refresh token is set as HTTP-only cookie by backend)
-        setAccessToken(data.access_token);
 
-        navigate('/'); // go to dashboard
+        setAccessToken(data.access_token);
+        window.location.href = '/';
       }
     } catch (err: any) {
       let errorMessage = err.response?.data?.message || 'Falha ao aceitar convite. Tente novamente mais tarde.';

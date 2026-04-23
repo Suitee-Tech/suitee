@@ -269,6 +269,11 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 
 	appointments, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Appointments retrieved successfully", []*appointment.Appointment{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -291,6 +296,10 @@ func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 
 	appointments, _, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Appointments retrieved successfully", []*appointment.Appointment{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

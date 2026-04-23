@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -15,7 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
-	"github.com/oginoino/toca/toca-ops/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-ops/internal/repository"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
@@ -31,28 +31,24 @@ func main() {
 	// Load configuration
 	cfg := config.LoadBaseConfig()
 
-	// Connect to Database
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
-	defer db.Close(context.Background())
-
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
-	}
+	defer pgDB.Close()
+	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Repositories
-	maintenanceRepo := mongodb.NewMaintenanceRepository(db.DB)
-	keyRepo := mongodb.NewKeyRepository(db.DB)
-	inspectionRepo := mongodb.NewInspectionRepository(db.DB)
-	ticketRepo := mongodb.NewTicketRepository(db.DB)
+	maintenanceRepo := repository.NewMaintenancePostgresRepository(pgDB)
+	keyRepo := repository.NewKeyPostgresRepository(pgDB)
+	inspectionRepo := repository.NewInspectionPostgresRepository(pgDB)
+	ticketRepo := repository.NewTicketPostgresRepository(pgDB)
 
 	// Optional EventBus
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			log.Printf("Failed to connect to RabbitMQ: %v", err)
 		} else {
@@ -71,7 +67,7 @@ func main() {
 	// Setup Router
 	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)
 	r.Use(tracing.Middleware("toca-ops"))
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}

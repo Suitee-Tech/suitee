@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { getEnv } from '../../lib/runtime-env';
 
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
+export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
 export const getGatewayOrigin = (): string => {
  // Suporta API_URL absoluto (http://...) e relativo (/api/v1)
@@ -12,7 +13,7 @@ export const getGatewayOrigin = (): string => {
 };
 
 export const getWsUrl = (): string => {
- const envWs = import.meta.env.VITE_WS_URL;
+ const envWs = getEnv('VITE_WS_URL');
  if (envWs) return envWs;
 
  const apiUrl = new URL(API_URL, window.location.origin);
@@ -41,6 +42,20 @@ export const toGatewayUrl = (resourceUrl: string): string => {
  }
 };
 
+export const withGatewayToken = (resourceUrl: string, token: string | null): string => {
+ if (!resourceUrl || !token) return resourceUrl;
+ try {
+ const gatewayOrigin = getGatewayOrigin();
+ const u = new URL(resourceUrl, gatewayOrigin);
+ if (u.origin !== gatewayOrigin) return resourceUrl;
+ if (u.searchParams.has('token')) return resourceUrl;
+ u.searchParams.set('token', token);
+ return u.toString();
+ } catch {
+ return resourceUrl;
+ }
+};
+
 export const unwrapApiData = <T>(input: any): T => {
  if (input && typeof input === 'object' && 'data' in input) {
  if (input.data && typeof input.data === 'object' && 'data' in input.data) {
@@ -51,53 +66,63 @@ export const unwrapApiData = <T>(input: any): T => {
  return input;
 };
 
-// --- In-memory token management ---
-// Access tokens are NEVER stored in localStorage — only in memory.
-// Refresh tokens are sent via HTTP-only cookie by the backend.
-let accessToken: string | null = null;
+let cachedAccessToken: string | null = null
 
 export const setAccessToken = (token: string | null) => {
- accessToken = token;
+ cachedAccessToken = token
 };
 
-export const getAccessToken = (): string | null => accessToken;
+export const getAccessToken = (): string | null => {
+ return cachedAccessToken
+};
+
+const isAuthEndpoint = (url: string | undefined): boolean => {
+  const u = String(url ?? '')
+  return /\/auth\/(login|register|refresh|otp|forgot-password|reset-password|invitations)\b/i.test(u)
+}
 
 const api = axios.create({
  baseURL: API_URL,
- withCredentials: true, // Send HTTP-only cookies (refresh_token) with every request
+ withCredentials: true,
+ timeout: 20000,
 });
 
-// Request interceptor to add auth token from memory
 api.interceptors.request.use(
- (config) => {
- if (accessToken) {
- config.headers.Authorization = `Bearer ${accessToken}`;
+ async (config) => {
+ const url = String(config.url ?? '')
+ const skipAuthHeader = isAuthEndpoint(url)
+ if (!skipAuthHeader) {
+   const token = cachedAccessToken
+   if (token) {
+     config.headers.Authorization = `Bearer ${token}`
+   }
+ }
+ if (import.meta.env.DEV && getEnv('VITE_API_DEBUG') === 'true') {
+   config.headers['X-Debug'] = 'true';
  }
  return config;
  },
  (error) => {
-    if (error.response) {
-      // Avoid spamming the console with 403 or 404 errors during initial load
-      if (error.response.status !== 403 && error.response.status !== 404) {
-        console.error('API Error:', error.response.status, error.response.config.url);
-      }
+    const status = error?.response?.status;
+    if (typeof status === "number" && status >= 400 && status !== 401) {
+      console.error("API Error:", status, error?.response?.config?.url);
     }
     return Promise.reject(error);
   }
 );
-
-let refreshPromise: Promise<string> | null = null;
 
 api.interceptors.response.use(
  (response) => response,
  async (error) => {
  const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
  if (!originalRequest) return Promise.reject(error);
+ const status = error?.response?.status;
+  const url = String(error?.response?.config?.url ?? "");
+  const shouldLog = !(status === 400 && /\/auth\/refresh\b/i.test(url));
+  if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
+    console.error("API Error:", status, url);
+  }
 
- // Portal routes use a separate axios instance (portal-api.ts) with its own
- // refresh lifecycle. The admin interceptor must not fire on /portal/* or it
- // will race the portal for the shared refresh-token cookie and kill the
- // portal session.
  const isPortalRoute =
    typeof window !== 'undefined' && window.location.pathname.startsWith('/portal');
 
@@ -105,36 +130,27 @@ api.interceptors.response.use(
    return Promise.reject(error);
  }
 
- if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login')) {
- originalRequest._retry = true;
+ if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint(originalRequest.url)) {
+   originalRequest._retry = true;
 
- try {
- if (!refreshPromise) {
- // Refresh token is sent automatically as HTTP-only cookie (withCredentials: true)
- // No need to send it in the body
- refreshPromise = axios
- .post(`${API_URL}/auth/refresh`, {}, { withCredentials: true })
- .then((response) => {
- const data = response.data.data || response.data;
- const newAccessToken = data.access_token;
- setAccessToken(newAccessToken);
- return newAccessToken as string;
- })
- .finally(() => {
- refreshPromise = null;
- });
- }
+   try {
+     const refreshResponse = await api.post<any>('/auth/refresh', {});
+     const refreshData = refreshResponse.data?.data || refreshResponse.data;
+     const newToken = refreshData?.access_token;
+     if (!newToken) {
+       throw new Error("No access token");
+     }
 
- const newToken = await refreshPromise;
- originalRequest.headers = originalRequest.headers ?? {};
- originalRequest.headers.Authorization = `Bearer ${newToken}`;
- return api(originalRequest);
- } catch (refreshError) {
-      setAccessToken(null);
-      localStorage.removeItem('current_company_id');
-      window.location.href = '/login';
-      return Promise.reject(refreshError);
-    }
+     cachedAccessToken = newToken
+     originalRequest.headers = originalRequest.headers ?? {};
+     originalRequest.headers.Authorization = `Bearer ${newToken}`;
+     return api(originalRequest);
+   } catch (err) {
+     cachedAccessToken = null;
+     localStorage.removeItem('current_company_id');
+     window.location.href = '/login';
+     return Promise.reject(err);
+   }
  }
 
  return Promise.reject(error);

@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-calendar/internal/api/v1/handlers"
@@ -11,6 +12,11 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentService) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -44,7 +50,7 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentS
 	}
 
 	// Apply Auth Middleware for external routes
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	appointments := v1.Group("/appointments")
 	{

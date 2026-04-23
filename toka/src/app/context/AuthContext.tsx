@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext, refreshTokenRequest } from '../services/auth.service';
-import { setAccessToken, getAccessToken } from '../services/api';
+import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext } from '../services/auth.service';
+import api, { getAccessToken, setAccessToken } from '../services/api';
+import { notifyApiError } from '../services/errorToast';
 
 interface AuthContextType {
  user: User | null;
@@ -25,6 +26,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
  const [isLoading, setIsLoading] = useState<boolean>(true);
  const logoutInProgress = useRef(false);
+ const fetchInProgress = useRef<Promise<void> | null>(null);
 
  const performLogout = useCallback(() => {
  if (logoutInProgress.current) return;
@@ -51,6 +53,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  }, [performLogout]);
 
  const fetchUserData = async (retryCount = 0) => {
+  if (fetchInProgress.current) return fetchInProgress.current;
+  fetchInProgress.current = (async () => {
     try {
       // Execute os requests sequencialmente ou reduza o número de requests paralelos
       // para evitar o erro 429 (Too Many Requests)
@@ -92,6 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  currentCompanyId = firstCompany.id;
  } catch (error) {
  console.error('Auto-select company failed:', error);
+ throw error;
  }
  } else if (currentCompanyId) {
  // Ensure token matches selected company
@@ -102,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  console.error('Failed to switch context:', error);
  localStorage.removeItem('current_company_id');
  currentCompanyId = null;
+ throw error;
  }
  }
 
@@ -118,23 +124,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  } catch (error: any) {
  console.error('Failed to fetch user data:', error);
 
+  const status = error?.response?.status;
+  if (status === 401 || status === 404) {
+    performLogout();
+    return;
+  }
+
  // Sophisticated retry logic for 429 Too Many Requests
  if (error?.response?.status === 429 && retryCount < 3) {
  // Exponential backoff: wait 1s, 2s, 4s before retrying
  const delay = Math.pow(2, retryCount) * 1000;
  await new Promise(resolve => setTimeout(resolve, delay));
+ fetchInProgress.current = null;
  await fetchUserData(retryCount + 1);
  return; // Important: exit current execution if retrying
  }
+ throw error;
  }
+ })().finally(() => {
+  fetchInProgress.current = null;
+ });
+ return fetchInProgress.current;
  };
 
  useEffect(() => {
- // Portal routes have their own isolated auth context (PortalAuthContext).
- // The admin AuthContext must stay completely dormant on /portal/* to avoid:
- //   1. Consuming the portal's refresh-token cookie (rotation kills the portal session)
- //   2. Succeeding with a client-role JWT and incorrectly setting isAuthenticated=true
- //      (which would let clients through the admin ProtectedRoute)
  if (typeof window !== 'undefined' && typeof window.location?.pathname === 'string' && window.location.pathname.startsWith('/portal')) {
  setAccessToken(null);
  setUser(null);
@@ -143,24 +156,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  setIsLoading(false);
  return;
  }
+ (async () => {
+   try {
+     const existing = getAccessToken()
+     if (existing) {
+       await fetchUserData()
+       return
+     }
 
- const initAuth = async () => {
- // Silent refresh: try to get a new access token using the HTTP-only cookie
- try {
- const { access_token } = await refreshTokenRequest();
- setAccessToken(access_token);
- await fetchUserData();
- } catch {
- // No valid session — user needs to log in
- setAccessToken(null);
- setUser(null);
- setCompanies([]);
- setIsAuthenticated(false);
- }
- setIsLoading(false);
- };
-
- initAuth();
+     const r = await api.post<any>('/auth/refresh', {})
+     const data = r.data?.data || r.data
+     const token = data?.access_token
+     if (token) {
+       setAccessToken(token)
+       await fetchUserData()
+     } else {
+       setAccessToken(null)
+     }
+   } catch {
+     setAccessToken(null)
+     setUser(null)
+     setCompanies([])
+     setIsAuthenticated(false)
+   } finally {
+     setIsLoading(false)
+   }
+ })()
  }, []);
 
  const login = async (email: string, password: string) => {

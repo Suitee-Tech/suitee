@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/google/uuid"
 
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/group"
@@ -56,7 +56,7 @@ func (s *GroupService) EnsureDefaultGroups(ctx context.Context, companyID string
 	for _, dr := range defaultRoles {
 		if !existingRoles[dr.RoleID] {
 			g := &group.Group{
-				ID:          bson.NewObjectID().Hex(),
+				ID:          uuid.New().String(),
 				CompanyID:   companyID,
 				Name:        dr.Name,
 				Description: dr.Desc,
@@ -152,7 +152,7 @@ func (s *GroupService) CreateGroup(ctx context.Context, requestorID, companyID s
 		return nil, err
 	}
 
-	newID := bson.NewObjectID().Hex()
+	newID := uuid.New().String()
 	newGroup := &group.Group{
 		ID:          newID,
 		CompanyID:   companyID,
@@ -276,7 +276,7 @@ func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID st
 			Name      string
 			AvatarURL string
 		})
-		
+
 		for _, m := range compAcc.Company.Members {
 			if acc, err := s.accountRepo.GetByID(ctx, m.AccountID); err == nil && acc != nil && acc.Individual != nil {
 				userDetails[m.AccountID] = struct {

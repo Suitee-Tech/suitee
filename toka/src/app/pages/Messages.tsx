@@ -68,8 +68,9 @@ import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { toast } from "sonner";
 import { useWsSubscription } from "../hooks/useWsSubscription";
-import { toGatewayUrl } from "../services/api";
+import { getAccessToken, toGatewayUrl, withGatewayToken } from "../services/api";
 import { getImgproxyUrl } from "../services/imgproxy";
+import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 
 import { getMediaUrl } from "../components/Layout";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
@@ -281,6 +282,7 @@ export function Messages() {
   const [isSending, setIsSending] = useState(false);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ msg: Message; x: number; y: number } | null>(null);
+  const [viewer, setViewer] = useState<{ url: string; title?: string; contentType?: string | null } | null>(null);
 
   // Autocomplete state
   const [autocomplete, setAutocomplete] = useState<{ type: 'mention' | 'hashtag' | 'command' | null, query: string, position: number, results: any[] }>({ type: null, query: '', position: 0, results: [] });
@@ -844,6 +846,21 @@ export function Messages() {
 
   // Normaliza URLs de anexos para sempre apontarem para o Gateway (suporta portas internas/externas)
   const getAttachmentUrl = (url: string) => toGatewayUrl(url);
+  const resolveAttachmentUrl = useCallback((att: Attachment) => {
+    let rawUrl = att.url || "";
+    if (activeChannelId && /toca-message-attachments/i.test(rawUrl)) {
+      const clean = rawUrl.split("#")[0]?.split("?")[0] || rawUrl;
+      const filename = clean.split("/").pop();
+      if (filename) {
+        rawUrl = `/api/v1/channels/${activeChannelId}/messages/attachments/${encodeURIComponent(filename)}/download`;
+      }
+    }
+    return withGatewayToken(getAttachmentUrl(rawUrl), getAccessToken());
+  }, [activeChannelId]);
+
+  const openAttachment = useCallback((att: Attachment) => {
+    setViewer({ url: resolveAttachmentUrl(att), title: att.name, contentType: att.type || null });
+  }, [resolveAttachmentUrl]);
 
   const handleSendMessage = async () => {
     const text = messageText.trim();
@@ -1901,20 +1918,31 @@ export function Messages() {
                             <div className="mb-2">
                               {msg.attachments.map((att, i) =>
                                 att.type?.startsWith("image/") ? (
-                                  <img
+                                  <button
                                     key={i}
-                                    src={getImgproxyUrl(getAttachmentUrl(att.url), { width: 280, height: 200 })}
-                                    alt={att.name}
-                                    className="rounded-lg max-w-[280px] max-h-[200px] object-cover"
-                                    loading="lazy"
-                                    decoding="async"
-                                  />
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openAttachment(att);
+                                    }}
+                                    className="block rounded-lg overflow-hidden"
+                                  >
+                                    <img
+                                      src={getImgproxyUrl(resolveAttachmentUrl(att), { width: 280, height: 200 })}
+                                      alt={att.name}
+                                      className="rounded-lg max-w-[280px] max-h-[200px] object-cover"
+                                      loading="lazy"
+                                      decoding="async"
+                                    />
+                                  </button>
                                 ) : (
-                                  <a
+                                  <button
                                     key={i}
-                                    href={getAttachmentUrl(att.url)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openAttachment(att);
+                                    }}
                                     className={clsx(
                                       "flex items-center gap-2 px-3 py-2 rounded-lg text-xs",
                                       isMe ? "bg-primary-700/40" : "bg-muted "
@@ -1925,7 +1953,7 @@ export function Messages() {
                                       <div className="font-medium truncate">{att.name}</div>
                                       <div className="text-[10px] opacity-70">{formatFileSize(att.size)}</div>
                                     </div>
-                                  </a>
+                                  </button>
                                 )
                               )}
                             </div>
@@ -2564,6 +2592,16 @@ export function Messages() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {viewer && (
+        <DocumentViewerDialog
+          open={!!viewer}
+          onOpenChange={(o) => !o && setViewer(null)}
+          url={viewer.url}
+          title={viewer.title}
+          contentType={viewer.contentType}
+        />
+      )}
     </div>
   );
 }

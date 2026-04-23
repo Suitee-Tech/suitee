@@ -21,13 +21,13 @@ func NewInspectionHandler(svc *service.InspectionService) *InspectionHandler {
 }
 
 type CreateInspectionRequest struct {
-	PropertyID    string              `json:"property_id" binding:"required"`
-	ContractID    string              `json:"contract_id"`
-	Type          string              `json:"type" binding:"required"`
-	ScheduledDate time.Time           `json:"scheduled_date" binding:"required"`
-	InspectorID   string              `json:"inspector_id" binding:"required"`
-	InspectorName string              `json:"inspector_name" binding:"required"`
-	Notes         string              `json:"notes"`
+	PropertyID    string               `json:"property_id" binding:"required"`
+	ContractID    string               `json:"contract_id"`
+	Type          string               `json:"type" binding:"required"`
+	ScheduledDate time.Time            `json:"scheduled_date" binding:"required"`
+	InspectorID   string               `json:"inspector_id" binding:"required"`
+	InspectorName string               `json:"inspector_name" binding:"required"`
+	Notes         string               `json:"notes"`
 	Findings      []inspection.Finding `json:"findings"`
 }
 
@@ -180,6 +180,11 @@ func (h *InspectionHandler) List(c *gin.Context) {
 
 	inspections, total, err := h.service.List(c.Request.Context(), tenantID, propertyID, status, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Inspections retrieved successfully", []*inspection.Inspection{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

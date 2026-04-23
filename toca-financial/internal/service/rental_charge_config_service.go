@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
-	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -17,7 +16,6 @@ import (
 )
 
 type RentalChargeConfigService struct {
-	db         *database.MongoDB
 	repo       rental_charge_config.Repository
 	chargeRepo rentalChargeConfigChargeRepo
 	paymentSvc *PaymentService
@@ -32,8 +30,8 @@ type rentalChargeConfigChargeRepo interface {
 	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error)
 }
 
-func NewRentalChargeConfigService(db *database.MongoDB, repo rental_charge_config.Repository, chargeRepo rentalChargeConfigChargeRepo, paymentSvc *PaymentService, dealClient *clients.DealClient) *RentalChargeConfigService {
-	return &RentalChargeConfigService{db: db, repo: repo, chargeRepo: chargeRepo, paymentSvc: paymentSvc, dealClient: dealClient}
+func NewRentalChargeConfigService(repo rental_charge_config.Repository, chargeRepo rentalChargeConfigChargeRepo, paymentSvc *PaymentService, dealClient *clients.DealClient) *RentalChargeConfigService {
+	return &RentalChargeConfigService{repo: repo, chargeRepo: chargeRepo, paymentSvc: paymentSvc, dealClient: dealClient}
 }
 
 func (s *RentalChargeConfigService) CreateAndGenerateCharges(
@@ -46,22 +44,6 @@ func (s *RentalChargeConfigService) CreateAndGenerateCharges(
 	monthlyAmount int64,
 ) (*rental_charge_config.RentalChargeConfig, int, error) {
 	startDate, endDate = s.normalizeWithContract(ctx, tenantID, contractID, startDate, endDate)
-
-	if s.db != nil {
-		var outCfg *rental_charge_config.RentalChargeConfig
-		var created int
-		err := s.db.WithTransaction(ctx, func(txCtx context.Context) error {
-			cfg, count, err := s.createAndGenerate(txCtx, contractID, tenantID, tenantPartyID, ownerID, propertyID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
-			if err != nil {
-				return err
-			}
-			outCfg = cfg
-			created = count
-			return nil
-		})
-		return outCfg, created, err
-	}
-
 	return s.createAndGenerate(ctx, contractID, tenantID, tenantPartyID, ownerID, propertyID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
 }
 
@@ -83,16 +65,6 @@ func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, 
 	oldFirstChargeDate := cfg.FirstChargeDate
 	cfg.FirstChargeDate = firstChargeDate
 	cfg.DefaultDueDay = defaultDueDay
-
-	if s.db != nil {
-		err := s.db.WithTransaction(ctx, func(txCtx context.Context) error {
-			if err := s.repo.Update(txCtx, cfg); err != nil {
-				return err
-			}
-			return s.updateChargeDates(txCtx, cfg, oldFirstChargeDate)
-		})
-		return cfg, err
-	}
 
 	if err := s.repo.Update(ctx, cfg); err != nil {
 		return nil, err

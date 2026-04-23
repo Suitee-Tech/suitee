@@ -23,8 +23,7 @@ func LoadAppConfig() *Config {
 		Redis: RedisConfig{
 			URI: config.GetEnv("REDIS_URI", "redis://localhost:6379"),
 		},
-		FrontendURL: config.GetEnv("FRONTEND_URL", "http://localhost:5173"),
+		FrontendURL: config.GetEnv("OPERATOR_FRONTEND_URL", config.GetEnv("FRONTEND_URL", "http://localhost:5173")),
 		BcryptCost:  config.GetEnvInt("BCRYPT_COST", 12),
 	}
 }
-

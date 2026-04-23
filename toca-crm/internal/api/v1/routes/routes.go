@@ -9,17 +9,23 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-crm/docs"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/handlers"
-	"github.com/oginoino/toca/toca-crm/internal/repository/mongodb"
+	"github.com/oginoino/toca/toca-crm/internal/repository"
 	"github.com/oginoino/toca/toca-crm/internal/service"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.EventBus) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus) *gin.Engine {
+	// Initialize JWKS for Supabase JWT validation
+	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+	}
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -35,11 +41,11 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	})
 
 	// Dependencies
-	leadRepo := mongodb.NewLeadRepository(db.DB)
-	rouletteRepo := mongodb.NewRouletteRepository(db.DB)
-	historyRepo := mongodb.NewRouletteHistoryRepository(db.DB)
-	brokerRepo := mongodb.NewBrokerRepository(db.DB)
-	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, db.DB)
+	leadRepo := repository.NewLeadPostgresRepository(pgDB)
+	rouletteRepo := repository.NewRoulettePostgresRepository(pgDB)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(pgDB)
+	brokerRepo := repository.NewBrokerPostgresRepository(pgDB)
+	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, pgDB)
 	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus)
 	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, eventBus)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
@@ -66,7 +72,7 @@ func SetupRouter(cfg config.BaseConfig, db *database.MongoDB, eventBus events.Ev
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Apply Auth Middleware
-	v1.Use(auth.Middleware(auth.Config{JWTSecret: cfg.JWT.Secret}), auth.RejectFunctionalRole("cliente"))
+	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
 	leads := v1.Group("/leads")
 	{

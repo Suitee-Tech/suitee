@@ -95,7 +95,18 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, resetU
 	variables := map[string]interface{}{
 		"SUITEE_URL": resetURL,
 	}
-	return s.sendTemplateEmail(ctx, email, "91bf153d-a3d5-4f84-af68-9e49ee710613", variables)
+	if err := s.sendTemplateEmail(ctx, email, "91bf153d-a3d5-4f84-af68-9e49ee710613", variables); err == nil {
+		return nil
+	}
+
+	htmlContent := s.buildEmailHTML(
+		"Recuperação de senha",
+		"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Recebemos uma solicitação para redefinir sua senha. Clique no botão abaixo para criar uma nova senha.</p>",
+		"Redefinir senha",
+		resetURL,
+		"Se você não solicitou a redefinição de senha, ignore este e-mail.",
+	)
+	return s.SendRawEmail(ctx, email, "Recuperação de senha", htmlContent)
 }
 
 func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyName, inviteURL string) error {
@@ -182,6 +193,22 @@ func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string)
 		return err
 	}
 
+	return nil
+}
+
+func (s *EmailService) SendRawEmail(ctx context.Context, to string, subject string, html string) error {
+	params := &resend.SendEmailRequest{
+		From:    s.cfg.FromAddress,
+		To:      []string{to},
+		Subject: subject,
+		Html:    html,
+	}
+
+	_, err := s.client.Emails.Send(params)
+	if err != nil {
+		logger.Error("Failed to send raw email", "error", err)
+		return err
+	}
 	return nil
 }
 

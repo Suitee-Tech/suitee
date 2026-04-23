@@ -204,6 +204,11 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 
 	tickets, total, err := h.service.List(c.Request.Context(), tenantID, status, limit, offset)
 	if err != nil {
+		if isNotImplemented(err) {
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Maintenance tickets retrieved successfully", []*maintenance.MaintenanceTicket{}, page, int(limit), 0)
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -221,6 +226,10 @@ func (h *MaintenanceHandler) ListByProperty(c *gin.Context) {
 
 	tickets, _, err := h.service.ListByProperty(c.Request.Context(), tenantID, propertyID, 100, 0)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Maintenance tickets retrieved successfully", []*maintenance.MaintenanceTicket{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { portalService } from "../services/portal.service";
 import type { DealDTO } from "../services/deal.service";
+import { notifyApiError } from "../services/errorToast";
 import { usePortalAuth } from "./PortalAuthContext";
 
 interface PortalDealsContextType {
@@ -57,7 +58,12 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   const [activeDealId, setActiveDealIdState] = useState<string | null>(() => {
     return safeStorageGet(STORAGE_KEY);
   });
+  const activeDealIdRef = useRef<string | null>(activeDealId);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    activeDealIdRef.current = activeDealId;
+  }, [activeDealId]);
 
   const upsertDeal = useCallback((deal: DealDTO) => {
     setDealCache((prev) => {
@@ -89,25 +95,28 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
         return next;
       });
 
-      const current = activeDealId ? list.find((d) => d.id === activeDealId) : null;
+      const currentID = activeDealIdRef.current;
+      const current = currentID ? list.find((d) => d.id === currentID) : null;
       if (current) return;
 
       const fallback = pickDefaultDeal(list);
       if (fallback?.id) {
         setActiveDealIdState(fallback.id);
+        activeDealIdRef.current = fallback.id;
         safeStorageSet(STORAGE_KEY, fallback.id);
       } else {
         setActiveDealIdState(null);
+        activeDealIdRef.current = null;
         safeStorageRemove(STORAGE_KEY);
       }
     } finally {
       setIsLoading(false);
     }
-  }, [activeDealId]);
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    refreshDeals().catch(() => {});
+    refreshDeals().catch((e) => notifyApiError(e, { context: 'Carregar negócios do portal' }));
   }, [isAuthenticated, refreshDeals]);
 
   useEffect(() => {
@@ -169,12 +178,12 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   const updateDeal = useCallback(
     (id: string, updater: (prev: DealDTO) => DealDTO) => {
       if (!id) return;
-      const current = getDeal(id);
+      const current = dealCacheRef.current[id];
       if (!current) return;
       const next = updater(current);
       upsertDeal(next);
     },
-    [getDeal, upsertDeal]
+    [upsertDeal]
   );
 
   const activeDeal = useMemo(() => {

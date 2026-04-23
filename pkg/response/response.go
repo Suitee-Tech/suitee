@@ -55,7 +55,7 @@ func Paginated(c *gin.Context, message string, data interface{}, page, limit int
 		limit = 50
 	}
 	totalPages := int((total + int64(limit) - 1) / int64(limit))
-	
+
 	c.JSON(http.StatusOK, Response{
 		Success:    true,
 		Message:    message,

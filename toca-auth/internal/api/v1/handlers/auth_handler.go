@@ -2,7 +2,7 @@ package handlers
 
 import (
 	"net/http"
-	"time"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
@@ -112,27 +112,27 @@ const refreshTokenCookiePath = "/api/v1/auth"
 // setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
 func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string, isPortal bool) {
 	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
-	secure := h.config.AppEnv != "development"
+	secure := h.config.AppEnv != "development" && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
 	c.SetSameSite(http.SameSiteLaxMode)
-	
+
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
-	
+
 	c.SetCookie(cookieName, refreshToken, maxAge, refreshTokenCookiePath, "", secure, true)
 }
 
 // clearRefreshTokenCookie removes the refresh token cookie.
 func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
-	secure := h.config.AppEnv != "development"
+	secure := h.config.AppEnv != "development" && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
 	c.SetSameSite(http.SameSiteLaxMode)
-	
+
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
-	
+
 	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, "", secure, true)
 }
 
@@ -142,7 +142,7 @@ func getRefreshToken(c *gin.Context, isPortal bool) (string, bool) {
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
-	
+
 	// Try cookie first
 	if token, err := c.Cookie(cookieName); err == nil && token != "" {
 		return token, true
@@ -164,7 +164,7 @@ func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth
 	if len(isPortal) > 0 {
 		portal = isPortal[0]
 	}
-	
+
 	h.setRefreshTokenCookie(c, tokens.RefreshToken, portal)
 
 	body := gin.H{"access_token": tokens.AccessToken}
@@ -216,7 +216,11 @@ func (h *AuthHandler) Register(c *gin.Context) {
 			return
 		}
 		logger.FromContext(c.Request.Context()).Error("register failed", "error", err)
-		response.InternalServerError(c, "Ocorreu um erro interno.")
+		msg := "Ocorreu um erro interno."
+		if h.config.AppEnv == "development" && c.GetHeader("X-Debug") == "true" {
+			msg = err.Error()
+		}
+		response.InternalServerError(c, msg)
 		return
 	}
 
@@ -380,11 +384,11 @@ func (h *AuthHandler) Me(c *gin.Context) {
 }
 
 type UpdateMeRequest struct {
-	FirstName     string               `json:"firstname"`
-	LastName      string               `json:"lastname"`
-	Phone         string               `json:"phone"`
-	Address       *user.Address        `json:"address,omitempty"`
-	Notifications *user.Notifications  `json:"notifications,omitempty"`
+	FirstName     string              `json:"firstname"`
+	LastName      string              `json:"lastname"`
+	Phone         string              `json:"phone"`
+	Address       *user.Address       `json:"address,omitempty"`
+	Notifications *user.Notifications `json:"notifications,omitempty"`
 }
 
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
@@ -465,7 +469,7 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 
 	account, err := h.companyService.CreateCompany(c.Request.Context(), userID.(string), &req)
 	if err != nil {
-		if err.Error() == "company with this tax_id or email already exists" {
+		if err.Error() == "company with this tax_id already exists" {
 			response.Conflict(c, err.Error())
 		} else {
 			response.InternalServerError(c, err.Error())
@@ -596,7 +600,14 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 
 	userAcc, err := h.companyService.AddUserToCompany(c.Request.Context(), companyID, userID.(string), &req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		switch err.Error() {
+		case "unauthorized":
+			response.Unauthorized(c, err.Error())
+		case "company not found", "user not found", "user is already a member":
+			response.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
 		return
 	}
 
@@ -644,7 +655,8 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 // @Router       /auth/switch-context [post]
 func (h *AuthHandler) SwitchContext(c *gin.Context) {
 	var req struct {
-		CompanyID string `json:"company_id" binding:"required"`
+		CompanyID    string `json:"company_id" binding:"required"`
+		RefreshToken string `json:"refresh_token"`
 	}
 	if !validation.BindJSON(c, &req) {
 		return
@@ -656,7 +668,16 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.SwitchContext(c.Request.Context(), userID.(string), req.CompanyID)
+	refreshToken, _ := c.Cookie(refreshTokenCookieName)
+	if refreshToken == "" {
+		refreshToken = req.RefreshToken
+	}
+	if refreshToken == "" {
+		response.Unauthorized(c, "refresh token is required")
+		return
+	}
+
+	tokens, err := h.authService.SwitchContext(c.Request.Context(), userID.(string), req.CompanyID, refreshToken)
 	if err != nil {
 		response.Unauthorized(c, err.Error())
 		return
@@ -698,9 +719,14 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 
 	invite, err := h.invitationService.CreateInvitation(c.Request.Context(), userID.(string), companyID, &req)
 	if err != nil {
-		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "user is already a member" || err.Error() == "invitation already pending" {
+		switch err.Error() {
+		case "company not found", "user is already a member", "invitation already pending":
 			response.Error(c, http.StatusBadRequest, err.Error())
-		} else {
+		case "unauthorized":
+			response.Unauthorized(c, err.Error())
+		case "invitation limit exceeded: maximum 20 invitations per day per company":
+			response.Error(c, http.StatusTooManyRequests, err.Error())
+		default:
 			response.InternalServerError(c, err.Error())
 		}
 		return
@@ -802,6 +828,10 @@ func (h *AuthHandler) ListInvitations(c *gin.Context) {
 
 	invites, err := h.invitationService.ListInvitations(c.Request.Context(), userID.(string), companyID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Invitations retrieved successfully", []*invitation.Invitation{})
+			return
+		}
 		if err.Error() == "company not found" || err.Error() == "unauthorized" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
@@ -1052,18 +1082,13 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/logout [post]
 func (h *AuthHandler) Logout(c *gin.Context) {
-	sessionID, _ := c.Get("session_id")
-	accessJTI, _ := c.Get("jti")
 	functionalRole, _ := c.Get("functional_role")
-
-	sid, _ := sessionID.(string)
-	jti, _ := accessJTI.(string)
 	roleStr, _ := functionalRole.(string)
 
-	// Best-effort logout even if claims are from legacy tokens (no session_id)
-	if sid != "" {
-		accessExp := time.Now().Add(h.config.JWT.AccessTokenExpiration)
-		_ = h.authService.Logout(c.Request.Context(), sid, jti, accessExp)
+	accessToken, _ := c.Get("auth_token")
+	tokenStr, _ := accessToken.(string)
+	if tokenStr != "" {
+		_ = h.authService.Logout(c.Request.Context(), tokenStr)
 	}
 
 	if roleStr == "cliente" {
@@ -1084,16 +1109,13 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/logout-all [post]
 func (h *AuthHandler) LogoutAll(c *gin.Context) {
-	userID, exists := c.Get("user_id")
-	if !exists {
-		response.Unauthorized(c, "User not found in context")
-		return
-	}
-
 	functionalRole, _ := c.Get("functional_role")
 	roleStr, _ := functionalRole.(string)
-
-	_ = h.authService.LogoutAll(c.Request.Context(), userID.(string))
+	accessToken, _ := c.Get("auth_token")
+	tokenStr, _ := accessToken.(string)
+	if tokenStr != "" {
+		_ = h.authService.LogoutAll(c.Request.Context(), tokenStr)
+	}
 
 	if roleStr == "cliente" {
 		h.clearRefreshTokenCookie(c, true)

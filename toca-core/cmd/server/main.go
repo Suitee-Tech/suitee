@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/oginoino/toca/pkg/tracing"
 	"context"
+	"github.com/oginoino/toca/pkg/tracing"
 	"log"
 	"net/http"
 	"os"
@@ -15,9 +15,9 @@ import (
 	"github.com/oginoino/toca-core/internal/repository"
 	"github.com/oginoino/toca-core/internal/service"
 	"github.com/oginoino/toca/pkg/database"
-	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -54,22 +54,13 @@ func main() {
 	logger.Setup(cfg.Logger)
 	logger.Info("Starting application", "app", "toca-core-api", "env", cfg.AppEnv)
 
-	db, err := database.NewMongoDB(cfg.Database.URI, cfg.Database.Name, cfg.Database.MaxPoolSize, cfg.Database.MinPoolSize)
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
-		logger.Error("Failed to connect to database", "error", err)
+		logger.Error("Failed to connect to Postgres", map[string]interface{}{"error": err.Error()})
 		os.Exit(1)
 	}
-	defer func() {
-		if err := db.Close(context.Background()); err != nil {
-			logger.Error("Failed to close database connection", "error", err)
-		}
-	}()
-	logger.Info("Connected to database", "name", cfg.Database.Name)
-
-	if err := database.RunMigrations(db.DB, "migrations"); err != nil {
-		logger.Error("Failed to run migrations", "error", err)
-		os.Exit(1)
-	}
+	defer pgDB.Close()
+	logger.Info("Connected to Postgres database", "name", cfg.Database.Name)
 
 	storageService, err := storage.NewFromEnv()
 	if err != nil {
@@ -77,24 +68,26 @@ func main() {
 	}
 
 	// Services
-	propertyRepo := repository.NewPropertyRepository(db.DB)
+	logger.Info("Using Postgres Repository for Properties", nil)
+	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
 	propertyService := service.NewPropertyService(propertyRepo)
 
-	partnershipRepo := repository.NewPartnershipRepository(db.DB)
+	partnershipRepo := repository.NewPartnershipPostgresRepository(pgDB)
 	partnershipService := service.NewPartnershipService(partnershipRepo)
 
-	companyRepo := repository.NewCompanySettingsRepository(db.DB)
-	appearanceRepo := repository.NewAppearanceRepository(db.DB)
-	permissionsRepo := repository.NewPermissionsRepository(db.DB)
-	notificationsRepo := repository.NewNotificationSettingsRepository(db.DB)
-	webhookRepo := repository.NewWebhookRepository(db.DB)
-	apiKeyRepo := repository.NewAPIKeyRepository(db.DB)
+	companyRepo := repository.NewCompanySettingsPostgresRepository(pgDB)
+	appearanceRepo := repository.NewAppearancePostgresRepository(pgDB)
+	permissionsRepo := repository.NewPermissionsPostgresRepository(pgDB)
+	notificationsRepo := repository.NewNotificationSettingsPostgresRepository(pgDB)
+	webhookRepo := repository.NewWebhookPostgresRepository(pgDB)
+	apiKeyRepo := repository.NewAPIKeyPostgresRepository(pgDB)
+
 	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo, storageService)
 
 	// RabbitMQ & Events
 	var rb *events.RabbitMQEventBus
 	if cfg.RabbitMQ.URI != "" {
-		rb, err = events.NewRabbitMQEventBus(cfg.RabbitMQ.URI, db.DB)
+		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
 			logger.Error("Failed to connect to RabbitMQ", "error", err)
 		} else {
@@ -120,7 +113,7 @@ func main() {
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(router, rb)
 	}
-	readiness := health.NewReadinessChecker(health.NewMongoChecker(db.Client))
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}

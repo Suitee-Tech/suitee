@@ -6,14 +6,40 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
-	"github.com/oginoino/toca/toca-financial/internal/repository/mongodb"
 )
 
-type FiscalService struct {
-	repo *mongodb.FiscalRepository
+type FiscalRepository interface {
+	CreateDimob(ctx context.Context, d *fiscal.DimobReport) error
+	GetDimobByID(ctx context.Context, tenantID, id string) (*fiscal.DimobReport, error)
+	ListDimob(ctx context.Context, tenantID string) ([]*fiscal.DimobReport, error)
+	GetDimobByYear(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error)
+	UpdateDimob(ctx context.Context, d *fiscal.DimobReport) error
+	SaveDimob(ctx context.Context, d *fiscal.DimobReport) error
+
+	CreateNfse(ctx context.Context, n *fiscal.Nfse) error
+	SaveNfse(ctx context.Context, n *fiscal.Nfse) error
+	ListNfse(ctx context.Context, tenantID, status, referenceMonth string, limit, offset int64) ([]*fiscal.Nfse, int64, error)
+
+	CreateInforme(ctx context.Context, i *fiscal.Informe) error
+	SaveInforme(ctx context.Context, i *fiscal.Informe) error
+	ListInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error)
+
+	ListDeadlines(ctx context.Context, tenantID string) ([]*fiscal.FiscalDeadline, error)
+	GetCalendar(ctx context.Context, tenantID string, year int) ([]*fiscal.FiscalDeadline, error)
+
+	AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error
+	SaveReport(ctx context.Context, h *fiscal.ReportHistory) error
+	ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error)
+	GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error)
+
+	CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error)
 }
 
-func NewFiscalService(repo *mongodb.FiscalRepository) *FiscalService {
+type FiscalService struct {
+	repo FiscalRepository
+}
+
+func NewFiscalService(repo FiscalRepository) *FiscalService {
 	return &FiscalService{repo: repo}
 }
 
@@ -175,7 +201,7 @@ func (s *FiscalService) ListReports(ctx context.Context, tenantID string, limit,
 	if limit <= 0 {
 		limit = 20
 	}
-	return s.repo.ListReports(ctx, tenantID, limit, offset)
+	return s.repo.ListReportHistory(ctx, tenantID, limit, offset)
 }
 
 func (s *FiscalService) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {

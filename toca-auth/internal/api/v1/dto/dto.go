@@ -38,7 +38,7 @@ func (r *OTPRequest) Validate() error {
 
 type OTPVerify struct {
 	Contact string `json:"contact" validate:"required"`
-	Code    string `json:"code" validate:"required,len=6"`
+	Code    string `json:"code" validate:"required,numeric,min=6,max=8"`
 }
 
 func (r *OTPVerify) Validate() error {
@@ -63,18 +63,18 @@ func (r *UpdateCompanyRequest) Validate() error {
 
 // UserResponse represents the DTO for user.User
 type UserResponse struct {
-	ID            string               `json:"id"`
-	FirstName     string               `json:"firstname"`
-	LastName      string               `json:"lastname"`
-	FullName      string               `json:"fullname"`
-	Email         string               `json:"email"`
-	Role          string               `json:"role"`
-	IsActive      bool                 `json:"is_active"`
-	Phone         string               `json:"phone"`
-	Bio           string               `json:"bio"`
-	AvatarURL     string               `json:"avatar_url"`
-	Address       *user.Address        `json:"address,omitempty"`
-	Notifications *user.Notifications  `json:"notifications,omitempty"`
+	ID            string              `json:"id"`
+	FirstName     string              `json:"firstname"`
+	LastName      string              `json:"lastname"`
+	FullName      string              `json:"fullname"`
+	Email         string              `json:"email"`
+	Role          string              `json:"role"`
+	IsActive      bool                `json:"is_active"`
+	Phone         string              `json:"phone"`
+	Bio           string              `json:"bio"`
+	AvatarURL     string              `json:"avatar_url"`
+	Address       *user.Address       `json:"address,omitempty"`
+	Notifications *user.Notifications `json:"notifications,omitempty"`
 }
 
 // CompanyResponse represents the DTO for company.Company
@@ -133,7 +133,7 @@ func MapCompanyToDTO(c *company.Company) *CompanyResponse {
 	if c == nil {
 		return nil
 	}
-	
+
 	members := make([]CompanyMember, len(c.Members))
 	for i, m := range c.Members {
 		members[i] = CompanyMember{

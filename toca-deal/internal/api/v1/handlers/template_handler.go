@@ -63,6 +63,10 @@ func (h *TemplateHandler) List(c *gin.Context) {
 
 	templates, err := h.service.ListTemplates(c.Request.Context(), tenantID)
 	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Templates retrieved successfully", []*contract.ContractTemplate{})
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

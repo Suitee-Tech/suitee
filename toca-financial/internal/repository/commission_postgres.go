@@ -1,0 +1,104 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+)
+
+// O arquivo repository.go para commission não foi lido e não parece ter interface explícita clara.
+// Vou criar a struct baseada nas conventions do mongodb repository do projeto
+
+type commissionPostgresRepository struct {
+	db *database.PostgresDB
+}
+
+func NewCommissionPostgresRepository(db *database.PostgresDB) *commissionPostgresRepository {
+	return &commissionPostgresRepository{db: db}
+}
+
+func (r *commissionPostgresRepository) Create(ctx context.Context, c *commission.Commission) error {
+	c.CreatedAt = time.Now()
+	metadata, _ := json.Marshal(c)
+	query := `INSERT INTO financial.commissions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
+	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
+}
+
+func (r *commissionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.commissions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("commission not found: %w", err)
+	}
+	var c commission.Commission
+	json.Unmarshal(metadata, &c)
+	return &c, nil
+}
+
+func (r *commissionPostgresRepository) Update(ctx context.Context, c *commission.Commission) error {
+	c.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(c)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
+	return err
+}
+
+func (r *commissionPostgresRepository) List(ctx context.Context, tenantID string, limit, offset int64) ([]*commission.Commission, int64, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM financial.commissions
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`, tenantID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.commissions
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`, tenantID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*commission.Commission, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var c commission.Commission
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func (r *commissionPostgresRepository) UpdateStatus(ctx context.Context, tenantID, id string, status commission.Status) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
+	return err
+}
+
+func (r *commissionPostgresRepository) UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE metadata->>'deal_id' = $2 AND tenant_id = $3", status, dealID, tenantID)
+	return err
+}

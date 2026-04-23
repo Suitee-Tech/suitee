@@ -6,6 +6,7 @@ import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { leadService, type ApiLead, type CreateLeadDTO, type UpdateLeadDTO } from "../services/lead.service";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLeadsList, leadsListQueryKey } from "../queries/leads";
 import { leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
@@ -55,14 +56,14 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
     if (can("leads:read")) {
-      fetchLeads().catch(() => {});
+      fetchLeads().catch((e) => notifyApiError(e, { context: 'Carregar leads' }));
     }
   }, [can, fetchLeads, isAuthenticated, permissionsLoading]);
 
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
     if (can("leads:configure_roulette")) {
-      fetchRouletteConfig().catch(() => {});
+      fetchRouletteConfig().catch((e) => notifyApiError(e, { context: 'Carregar roleta', silent: true }));
     }
   }, [can, fetchRouletteConfig, isAuthenticated, permissionsLoading]);
 
@@ -92,8 +93,9 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
           enabled,
           assign_unassigned_leads: enabled ? options?.assignUnassignedLeads : undefined,
         });
-      } catch {
-        fetchRouletteConfig().catch(() => {});
+      } catch (err) {
+        notifyApiError(err, { context: 'Atualizar roleta' });
+        fetchRouletteConfig().catch((e) => notifyApiError(e, { context: 'Recarregar roleta', silent: true }));
       }
     },
     [fetchRouletteConfig],
@@ -103,8 +105,9 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
     (action) => {
       setActiveRouletteAgentsState((prev) => {
         const next = typeof action === "function" ? action(prev) : action;
-        leadService.updateRouletteConfig({ active_brokers: next }).catch(() => {
-          fetchRouletteConfig().catch(() => {});
+        leadService.updateRouletteConfig({ active_brokers: next }).catch((err) => {
+          notifyApiError(err, { context: 'Atualizar corretores da roleta' });
+          fetchRouletteConfig().catch((e) => notifyApiError(e, { context: 'Recarregar roleta', silent: true }));
         });
         return next;
       });
@@ -188,8 +191,9 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
         }
 
         await leadService.update(id, dto);
-      } catch {
-        fetchLeads().catch(() => {});
+      } catch (err) {
+        notifyApiError(err, { context: 'Atualizar lead' });
+        fetchLeads().catch((e) => notifyApiError(e, { context: 'Recarregar leads', silent: true }));
       }
     },
     [fetchLeads, leads],
@@ -200,8 +204,9 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
       try {
         await leadService.updateStatus(id, (leadStatusToApiLeadStatus[status] || "NEW") as any);
-      } catch {
-        fetchLeads().catch(() => {});
+      } catch (err) {
+        notifyApiError(err, { context: 'Atualizar status do lead' });
+        fetchLeads().catch((e) => notifyApiError(e, { context: 'Recarregar leads', silent: true }));
       }
     },
     [fetchLeads],
