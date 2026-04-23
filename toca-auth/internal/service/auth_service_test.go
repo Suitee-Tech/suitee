@@ -147,6 +147,10 @@ func (f *fakeSupabase) GenerateEmailOTP(ctx context.Context, email string) (stri
 	return f.emailOTP, nil
 }
 
+func (f *fakeSupabase) GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error) {
+	return redirectTo + "#access_token=access&refresh_token=refresh&type=recovery", nil
+}
+
 func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

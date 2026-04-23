@@ -154,47 +154,47 @@ func main() {
 
 	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
 	if authServiceURL == "" {
-		authServiceURL = "http://localhost:8081"
+		authServiceURL = "http://toca-auth:8081"
 	}
 
 	coreServiceURL := os.Getenv("CORE_SERVICE_URL")
 	if coreServiceURL == "" {
-		coreServiceURL = "http://localhost:8082"
+		coreServiceURL = "http://toca-core:8082"
 	}
 
 	financialServiceURL := os.Getenv("FINANCIAL_SERVICE_URL")
 	if financialServiceURL == "" {
-		financialServiceURL = "http://localhost:8083"
+		financialServiceURL = "http://toca-financial:8083"
 	}
 
 	crmServiceURL := os.Getenv("CRM_SERVICE_URL")
 	if crmServiceURL == "" {
-		crmServiceURL = "http://localhost:8084"
+		crmServiceURL = "http://toca-crm:8084"
 	}
 
 	dealServiceURL := os.Getenv("DEAL_SERVICE_URL")
 	if dealServiceURL == "" {
-		dealServiceURL = "http://localhost:8085"
+		dealServiceURL = "http://toca-deal:8085"
 	}
 
 	commServiceURL := os.Getenv("COMM_SERVICE_URL")
 	if commServiceURL == "" {
-		commServiceURL = "http://localhost:8086"
+		commServiceURL = "http://toca-comm:8086"
 	}
 
 	opsServiceURL := os.Getenv("OPS_SERVICE_URL")
 	if opsServiceURL == "" {
-		opsServiceURL = "http://localhost:8087"
+		opsServiceURL = "http://toca-ops:8087"
 	}
 
 	calendarServiceURL := os.Getenv("CALENDAR_SERVICE_URL")
 	if calendarServiceURL == "" {
-		calendarServiceURL = "http://localhost:8088"
+		calendarServiceURL = "http://toca-calendar:8088"
 	}
 
 	portalServiceURL := os.Getenv("PORTAL_SERVICE_URL")
 	if portalServiceURL == "" {
-		portalServiceURL = "http://localhost:8089"
+		portalServiceURL = "http://toca-portal:8089"
 	}
 
 	// Initialize OpenTelemetry
@@ -422,6 +422,12 @@ func reverseProxy(target string) gin.HandlerFunc {
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
+		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
 	}
 
 	return func(c *gin.Context) {

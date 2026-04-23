@@ -27,6 +27,7 @@ type Client interface {
 	Logout(ctx context.Context, accessToken string) error
 	LogoutAll(ctx context.Context, accessToken string) error
 	GenerateEmailOTP(ctx context.Context, email string) (string, error)
+	GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error)
 	SendOTP(ctx context.Context, email, phone, channel string) error
 	VerifyOTP(ctx context.Context, typ, email, phone, token string) (*Session, error)
 	UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error
@@ -200,6 +201,56 @@ func (c *AuthClient) GenerateEmailOTP(ctx context.Context, email string) (string
 	}
 
 	return "", fmt.Errorf("supabase generate_link did not return email_otp")
+}
+
+func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error) {
+	payload := map[string]interface{}{
+		"type":  "recovery",
+		"email": email,
+	}
+	if redirectTo != "" {
+		payload["options"] = map[string]interface{}{
+			"redirect_to": redirectTo,
+		}
+	}
+
+	var resp map[string]interface{}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", payload, &resp); err != nil {
+		return "", err
+	}
+
+	if v, ok := resp["action_link"].(string); ok && v != "" {
+		return v, nil
+	}
+	if v, ok := resp["actionLink"].(string); ok && v != "" {
+		return v, nil
+	}
+	if data, ok := resp["data"].(map[string]interface{}); ok {
+		if v, ok := data["action_link"].(string); ok && v != "" {
+			return v, nil
+		}
+		if v, ok := data["actionLink"].(string); ok && v != "" {
+			return v, nil
+		}
+		if props, ok := data["properties"].(map[string]interface{}); ok {
+			if v, ok := props["action_link"].(string); ok && v != "" {
+				return v, nil
+			}
+			if v, ok := props["actionLink"].(string); ok && v != "" {
+				return v, nil
+			}
+		}
+	}
+	if props, ok := resp["properties"].(map[string]interface{}); ok {
+		if v, ok := props["action_link"].(string); ok && v != "" {
+			return v, nil
+		}
+		if v, ok := props["actionLink"].(string); ok && v != "" {
+			return v, nil
+		}
+	}
+
+	return "", fmt.Errorf("supabase generate_link did not return action_link")
 }
 
 func (c *AuthClient) SendOTP(ctx context.Context, email, phone, channel string) error {

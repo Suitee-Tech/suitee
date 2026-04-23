@@ -60,7 +60,8 @@ func main() {
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Dependencies
-	notifService := service.NewNotificationService()
+	emailService := service.NewEmailService(cfg.Email)
+	notifService := service.NewNotificationService(emailService)
 	notifHandler := handlers.NewNotificationHandler(notifService)
 
 	hub := service.NewHub()
@@ -102,7 +103,6 @@ func main() {
 			eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
 
 			// Auth Events
-			emailService := service.NewEmailService(cfg.Email)
 			authEventHandler := service.NewAuthEventHandler(emailService)
 			eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
 			eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)

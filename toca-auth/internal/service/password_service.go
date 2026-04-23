@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -13,6 +11,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	domainevents "github.com/oginoino/toca-auth/internal/domain/events"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 )
@@ -42,46 +41,46 @@ func NewPasswordService(
 }
 
 func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPasswordRequest) error {
-	// 1. Check if user exists
-	cred, err := s.credentialRepo.GetByEmail(ctx, req.Email)
-	if err != nil {
-		return err
-	}
-	if cred == nil {
-		// Return nil to avoid email enumeration
+	if s.authService == nil || s.authService.supabaseAuth == nil {
 		return nil
 	}
 
-	// 2. Generate Token
-	tokenBytes := make([]byte, 32)
-	if _, err := rand.Read(tokenBytes); err != nil {
-		return err
-	}
-	token := hex.EncodeToString(tokenBytes)
-
-	// 3. Save Token
-	resetToken := &auth.PasswordResetToken{
-		Email:     req.Email,
-		Token:     token,
-		ExpiresAt: time.Now().Add(1 * time.Hour),
-		Used:      false,
+	redirectTo := ""
+	if s.config.FrontendURL != "" {
+		redirectTo = fmt.Sprintf("%s/reset-password", s.config.FrontendURL)
 	}
 
-	if err := s.passwordResetRepo.Create(ctx, resetToken); err != nil {
-		return err
+	resetURL, err := s.authService.supabaseAuth.GenerateRecoveryLink(ctx, req.Email, redirectTo)
+	if err != nil || resetURL == "" {
+		return nil
 	}
 
-	logger.Info("Password reset token generated", "email", req.Email, "token", token)
+	logger.Info("Password reset link generated", "email", req.Email)
 
-	// Publish event
+	published := false
 	if s.eventBus != nil {
 		eventPayload := domainevents.PasswordResetRequestedEvent{
-			Email:    resetToken.Email,
-			Token:    resetToken.Token,
-			ResetURL: fmt.Sprintf("%s/reset-password?token=%s", s.config.FrontendURL, resetToken.Token),
+			Email:    req.Email,
+			Token:    "",
+			ResetURL: resetURL,
 		}
 		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
 			logger.Error("Failed to publish password reset event", "error", err)
+		} else {
+			published = true
+		}
+	}
+
+	if !published {
+		html := fmt.Sprintf("<p>Para redefinir sua senha, clique no link abaixo:</p><p><a href=\"%s\" target=\"_blank\" rel=\"noreferrer\">Redefinir senha</a></p><p>Se você não solicitou, ignore este e-mail.</p>", resetURL)
+		comm := clients.NewCommClient()
+		if err := comm.SendNotification(ctx, clients.SendNotificationRequest{
+			Type:      "EMAIL",
+			Recipient: req.Email,
+			Subject:   "Recuperação de senha",
+			Content:   html,
+		}); err != nil {
+			logger.Error("Failed to send password reset email fallback", "error", err)
 		}
 	}
 

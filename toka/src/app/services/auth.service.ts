@@ -160,15 +160,19 @@ export const logout = async (): Promise<void> => {
 };
 
 export const forgotPassword = async (email: string): Promise<void> => {
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: window.location.origin + '/reset-password',
-  });
-  if (error) throw error;
+  await api.post('/auth/forgot-password', { email });
 };
 
 export const resetPassword = async (token: string, password: string): Promise<void> => {
+  await api.post('/auth/reset-password', { token, new_password: password, confirm_password: password });
+};
+
+export const resetPasswordWithRecoverySession = async (accessToken: string, refreshToken: string, password: string): Promise<void> => {
+  const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+  if (sessionError) throw sessionError;
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw error;
+  await supabase.auth.signOut();
 };
 
 export const verifyResetToken = async (token: string): Promise<boolean> => {
