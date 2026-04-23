@@ -1,7 +1,8 @@
 import api from './api';
 import { Invoice } from '../types';
+import { getEnv } from '../../lib/runtime-env';
 
-const INVOICE_SERVICE_URL = import.meta.env.VITE_INVOICE_API_URL || '/invoices';
+const INVOICE_SERVICE_URL = getEnv('VITE_INVOICE_API_URL') || '/invoices';
 
 export const invoiceService = {
  list: async (status?: string, reference_id?: string): Promise<Invoice[]> => {
