@@ -11,6 +11,8 @@ import { useState, useMemo, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import { PropertyMediaSection } from "./PropertyMediaSection";
 import { propertyService } from "../services/property.service";
+import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
+import { formatCep, parseCep } from "../utils/masks";
 
 interface PropertyModalProps {
  isOpen: boolean;
@@ -108,6 +110,14 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
 
  const availableFor = watch("availableFor");
+ const postalCode = watch("address.postalCode");
+ const price = watch("price");
+ const condominiumFee = watch("condominiumFee");
+ const propertyTax = watch("propertyTax");
+ const postalCodeField = register("address.postalCode", { required: "CEP é obrigatório" });
+ const priceField = register("price", { min: 0 });
+ const condominiumFeeField = register("condominiumFee", { min: 0 });
+ const propertyTaxField = register("propertyTax", { min: 0 });
 
  if (!isOpen) return null;
 
@@ -236,7 +246,10 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  </div>
  <div className="col-span-2">
  <input
- {...register("address.postalCode", { required: "CEP é obrigatório" })}
+ {...postalCodeField}
+ value={formatCep(postalCode || "")}
+ inputMode="numeric"
+ onChange={(e) => setValue("address.postalCode", parseCep(e.target.value), { shouldDirty: true, shouldValidate: true })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="CEP"
  />
@@ -249,8 +262,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <DollarSign className="w-4 h-4 text-muted-foreground" /> Valor (R$)
  </label>
  <input 
- type="number"
- {...register("price", { valueAsNumber: true, min: 0 })}
+ {...priceField}
+ type="text"
+ inputMode="numeric"
+ value={formatCurrencyBRL0(typeof price === "number" ? price : 0)}
+ onChange={(e) => setValue("price", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldDirty: true, shouldValidate: true })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  />
  </div>
@@ -338,8 +354,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  Condomínio (R$)
  </label>
  <input 
- type="number"
- {...register("condominiumFee", { valueAsNumber: true, min: 0 })}
+ {...condominiumFeeField}
+ type="text"
+ inputMode="numeric"
+ value={formatMoneyBR0(typeof condominiumFee === "number" ? condominiumFee : 0)}
+ onChange={(e) => setValue("condominiumFee", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldDirty: true, shouldValidate: true })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  />
  </div>
@@ -348,8 +367,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  IPTU (R$)
  </label>
  <input 
- type="number"
- {...register("propertyTax", { valueAsNumber: true, min: 0 })}
+ {...propertyTaxField}
+ type="text"
+ inputMode="numeric"
+ value={formatMoneyBR0(typeof propertyTax === "number" ? propertyTax : 0)}
+ onChange={(e) => setValue("propertyTax", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldDirty: true, shouldValidate: true })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  />
  </div>
