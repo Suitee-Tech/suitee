@@ -57,7 +57,11 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const watchType = watch("type");
  const watchValue = watch("value");
- const valueField = register("value", { required: true, valueAsNumber: true, min: 0 });
+ const valueField = register("value", {
+  required: "Valor é obrigatório",
+  valueAsNumber: true,
+  min: { value: 1, message: "Informe um valor maior que zero." },
+ });
  const partyRoleOptions = useMemo(() => {
   if (watchType === 'Venda') return ['buyer', 'owner', 'guarantor', 'witness'] as const;
   return ['tenant', 'owner', 'guarantor', 'witness'] as const;
@@ -308,9 +312,13 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
          type="text"
          inputMode="numeric"
          value={typeof watchValue === "number" ? formatCurrencyBRL0(watchValue) : ""}
-         onChange={(e) => setValue("value", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldValidate: true })}
+         onChange={(e) => setValue("value", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true })}
+         onBlur={(e) => {
+          const parsed = parseMoneyBR0(e.target.value);
+          setValue("value", (parsed ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
+         }}
        />
-       {errors.value && <div className="text-xs text-destructive">Informe um valor maior que zero.</div>}
+       {errors.value && <div className="text-xs text-destructive">{errors.value.message}</div>}
       </div>
      </div>
 

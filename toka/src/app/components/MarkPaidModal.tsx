@@ -13,11 +13,15 @@ interface MarkPaidModalProps {
 }
 
 export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: MarkPaidModalProps) {
- const [form, setForm] = useState<MarkPaidDTO>({
+ const [form, setForm] = useState<Omit<MarkPaidDTO, "paid_amount"> & { paid_amount?: number }>({
  payment_method: 'pix',
  paid_amount: defaultAmount,
  });
  const [saving, setSaving] = useState(false);
+ const [touched, setTouched] = useState<Record<string, boolean>>({});
+ const [dirty, setDirty] = useState<Record<string, boolean>>({});
+ const showPaidAmountError = !!touched.paid_amount && (!form.paid_amount || form.paid_amount <= 0);
+ const isPaidAmountDirty = !!dirty.paid_amount;
 
  const handleSubmit = async (e: React.FormEvent) => {
  e.preventDefault();
@@ -27,7 +31,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  }
  setSaving(true);
  try {
- await onSave(chargeId, form);
+ await onSave(chargeId, form as MarkPaidDTO);
  onClose();
  } catch (err) {
  console.error(err);
@@ -86,9 +90,17 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  value={typeof form.paid_amount === "number" ? formatMoneyBR(form.paid_amount, { withSymbol: false, fractionDigits: 2 }) : ''}
  onChange={e => {
   const parsed = parseMoneyBR(e.target.value);
-  setForm({ ...form, paid_amount: parsed ?? 0 });
+  setDirty((prev) => ({ ...prev, paid_amount: true }));
+  setForm({ ...form, paid_amount: parsed ?? undefined });
  }}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all outline-none"
+ onBlur={(e) => {
+  setTouched((prev) => ({ ...prev, paid_amount: true }));
+  const parsed = parseMoneyBR(e.target.value);
+  setForm({ ...form, paid_amount: parsed ?? undefined });
+ }}
+  className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
+   showPaidAmountError ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500" : "border-border focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+  } ${isPaidAmountDirty ? "" : ""}`}
  />
  </div>
  
