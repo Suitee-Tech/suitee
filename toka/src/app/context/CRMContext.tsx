@@ -1305,10 +1305,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
 
  try {
+ const ownerId = property.ownerId || property.owners?.[0]?.id;
+ if (!ownerId) {
+  toast.error("Imóvel sem proprietário vinculado. Cadastre um proprietário antes de criar o negócio.");
+  return;
+ }
+ if (!deal.value || deal.value <= 0) {
+  toast.error("O valor do negócio precisa ser maior que zero.");
+  return;
+ }
  const dto: CreateDealDTO = {
       type: deal.type === 'Venda' ? 'SALE' : 'RENT',
       property_id: property.id,
-      owner_id: property.ownerId || 'unknown',
+      owner_id: ownerId,
       customer_id: client.id,
       broker_id: user?.id || 'unknown',
       value: deal.value,

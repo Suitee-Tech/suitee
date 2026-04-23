@@ -339,7 +339,18 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
   z.string().regex(/^\d{10,11}$/, "Telefone deve ter DDD + número (10 ou 11 dígitos)"),
  ),
  property: z.string().optional(),
- budget: z.coerce.number().min(0, "O orçamento não pode ser negativo").optional(),
+ budget: z.preprocess(
+  (value) => {
+   if (value === null || value === undefined) return undefined;
+   if (typeof value === "string") {
+    const s = value.trim();
+    if (!s) return undefined;
+    return parseMoneyBR0(s) ?? undefined;
+   }
+   return value;
+  },
+  z.number().int().min(0, "O orçamento não pode ser negativo").optional(),
+ ),
  status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"]),
  agentId: z.string().optional(),
@@ -740,7 +751,7 @@ function NewLeadPanel({
 
  const handleBudgetChange = (e: React.ChangeEvent<HTMLInputElement>) => {
   const parsed = parseMoneyBR0(e.target.value);
-  setValue("budget", (parsed ?? undefined) as any, { shouldValidate: true });
+  setValue("budget", (parsed ?? undefined) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
  };
 
  const onSubmit = async (data: LeadFormData) => {
@@ -1310,8 +1321,19 @@ function NewLeadPanel({
  {...budgetField}
  type="text"
  inputMode="numeric"
- value={typeof watchBudget === "number" ? formatCurrencyBRL0(watchBudget) : ""}
+ value={(() => {
+  if (typeof watchBudget === "number") return formatCurrencyBRL0(watchBudget);
+  if (typeof watchBudget === "string") {
+   const parsed = parseMoneyBR0(watchBudget);
+   return parsed === null ? "" : formatCurrencyBRL0(parsed);
+  }
+  return "";
+ })()}
  onChange={handleBudgetChange}
+ onBlur={(e) => {
+  const parsed = parseMoneyBR0(e.target.value);
+  setValue("budget", (parsed ?? undefined) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
+ }}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
  errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
