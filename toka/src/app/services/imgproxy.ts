@@ -1,4 +1,6 @@
-const IMGPROXY_URL = import.meta.env.VITE_IMGPROXY_URL as string | undefined
+import { getEnv } from '../../lib/runtime-env'
+
+const IMGPROXY_URL = getEnv('VITE_IMGPROXY_URL')
 
 export interface ImgproxyOptions {
   width?: number
@@ -53,4 +55,3 @@ export function getImgproxyUrl(rawUrl: string, options: ImgproxyOptions = {}): s
 
   return `${base}/insecure/${opts}/plain/${s3Path}@webp`
 }
-

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getEnv } from '../../lib/runtime-env';
 
 /**
  * Isolated axios instance for the client portal.
@@ -10,7 +11,7 @@ import axios from 'axios';
  *    token lifecycle is independent on the frontend)
  */
 
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
+export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
 // ── Isolated token management ──
 

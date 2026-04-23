@@ -15,7 +15,7 @@ A plataforma foi migrada de uma arquitetura complexa na AWS (VPC, ALB, ECS, Docu
 - **IP**: `<IP_DA_SUA_VPS>`
 - **Domínio**: `suitee.com.br`
 
-Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, 10 microsserviços Go, MongoDB, Redis e RabbitMQ em um único host.
+Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, 10 microsserviços Go, Redis e RabbitMQ em um único host, usando **Supabase Postgres + Supabase Storage** como infraestrutura gerenciada.
 
 ---
 
@@ -26,7 +26,7 @@ Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, 
 - **Frontend (React/Vite):** container Nginx, servido no subdomínio `app.*`.
 - **API Gateway (Go):** recebe requisições de `api.*` e roteia internamente para microsserviços.
 - **Microsserviços (Go):** 10 serviços isolados (`toca-auth`, `toca-core`, `toca-financial`, `toca-mcp`, etc.) comunicando-se apenas pela rede interna Docker, sem exposição pública.
-- **Bancos e Filas:** MongoDB (com ReplicaSet), Redis e RabbitMQ em containers na rede interna.
+- **Bancos, Storage e Filas:** Supabase Postgres + Supabase Storage (externos), Redis e RabbitMQ em containers na rede interna.
 
 ### Vantagens vs. Arquitetura AWS anterior
 - **Sem overhead de VPC:** todos os serviços em um único host via Docker bridge interna. Elimina latência de NAT Gateway e ALB.
@@ -95,7 +95,7 @@ O deploy é automatizado via `.github/workflows/deploy-hostinger.yml`.
 ### Fluxo de Deploy
 1. **Build:** GitHub Actions compila o código e constrói imagens Docker (frontend + microsserviços).
 2. **Push:** imagens são enviadas para o **GitHub Container Registry (GHCR)**.
-3. **Deploy:** Actions conecta via SSH no VPS, transfere o `docker-compose.prod.yml`, gera `.env` com secrets, faz login no GHCR, baixa as novas imagens (`docker compose pull`) e reinicia os containers (`docker compose up -d`).
+3. **Deploy:** Actions conecta via SSH no VPS, transfere o `docker-compose.prod.yml`, valida a existência de `~/toca/.env`, faz login no GHCR, baixa as novas imagens (`docker compose pull`) e reinicia os containers (`docker compose up -d`).
 
 ### Secrets Necessários (GitHub Secrets)
 Cadastre os seguintes **Repository Secrets** em `Settings > Secrets and variables > Actions`:
@@ -108,14 +108,7 @@ Cadastre os seguintes **Repository Secrets** em `Settings > Secrets and variable
 **Autenticação Docker (GHCR):**
 - `GHCR_PAT` — Personal Access Token do GitHub (Classic) com escopo `read:packages`. Necessário para o VPS baixar imagens privadas.
 
-**Variáveis da Aplicação (.env):**
-- `JWT_SECRET` — chave para assinatura de tokens
-- `CORS_ALLOWED_ORIGINS` — origens permitidas (CORS) para o Gateway e validação em `APP_MODE=release`
-- `RABBITMQ_PASS` — senha do RabbitMQ
-- `PAYMENT_GATEWAY_API_KEY` — chave de API financeira
-- `EMAIL_API_KEY` — chave do Resend (e-mail)
-- `ACME_EMAIL` — email para notificações Let's Encrypt
-- `MINIO_*` — credenciais MinIO (storage de objetos)
+As variáveis de aplicação ficam exclusivamente no `~/toca/.env` da VPS (não no GitHub). Referência: `docs/deployment/secrets-management.md`.
 
 ---
 
@@ -124,7 +117,8 @@ Cadastre os seguintes **Repository Secrets** em `Settings > Secrets and variable
 No VPS, todos os serviços se comunicam via rede Docker interna — não há URLs públicas entre serviços:
 
 ```env
-DATABASE_URI=mongodb://mongo:27017/?replicaSet=rs0
+SUPABASE_DB_URL=postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true
+DATABASE_URI_SERVICE=postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
 RABBITMQ_URI=amqp://guest:guest@rabbitmq:5672/
 REDIS_URI=redis://redis:6379/
 FRONTEND_URL=https://app.suitee.com.br
@@ -155,13 +149,9 @@ Essa otimização é opcional e não está implementada no deploy atual — o fr
 
 ### Persistência de Dados e Backups
 Os volumes Docker precisam estar mapeados para diretórios persistentes no host:
-- `mongo_data` — dados MongoDB
 - `redis_data` — snapshots Redis
 - `rabbitmq_data` — filas e exchanges
-- `uploads_data` — arquivos enviados (se não usar MinIO)
 - `letsencrypt_data` — certificados SSL do Traefik
-
-Para backup do MinIO: `scripts/backup-minio.sh`.
 
 ---
 

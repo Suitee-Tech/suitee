@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { getEnv } from '../../lib/runtime-env';
 
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
+export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
 export const getGatewayOrigin = (): string => {
  // Suporta API_URL absoluto (http://...) e relativo (/api/v1)
@@ -12,7 +13,7 @@ export const getGatewayOrigin = (): string => {
 };
 
 export const getWsUrl = (): string => {
- const envWs = import.meta.env.VITE_WS_URL;
+ const envWs = getEnv('VITE_WS_URL');
  if (envWs) return envWs;
 
  const apiUrl = new URL(API_URL, window.location.origin);
@@ -96,7 +97,7 @@ api.interceptors.request.use(
      config.headers.Authorization = `Bearer ${token}`
    }
  }
- if (import.meta.env.DEV && import.meta.env.VITE_API_DEBUG === 'true') {
+ if (import.meta.env.DEV && getEnv('VITE_API_DEBUG') === 'true') {
    config.headers['X-Debug'] = 'true';
  }
  return config;
