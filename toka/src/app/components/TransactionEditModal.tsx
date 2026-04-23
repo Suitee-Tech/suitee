@@ -292,7 +292,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  />
  </div>
  </div>
- </div>
+ <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Vencimento</label>
  <div className="relative">
  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
