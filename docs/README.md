@@ -10,9 +10,11 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas e as interações entre os componentes.
 
 - **[Visão Geral do Sistema](./architecture/system-overview.md)**: Entenda a topologia dos microsserviços, gateway e fluxo de dados.
-- **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Detalhes sobre a modelagem multi-tenant no MongoDB, Redis e armazenamento S3/MinIO.
+- **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Postgres (Supabase) com JSONB + RLS e armazenamento via Supabase Storage (MinIO opcional em dev/local).
+- **[Permissões (RBAC)](./architecture/permissions.md)**: Como o catálogo de permissões e o middleware se conectam.
 - **[Code Wiki (Glossário)](./architecture/code-wiki.md)**: Dicionário de termos técnicos e de negócio utilizados no código.
 - **[Plano de Refatoração Frontend](./architecture/frontend-refactoring-plan.md)**: Guias de padronização e estruturação do frontend.
+- **[Planos e Especificações](./architecture/plans/README.md)**: RFCs e planos de trabalho (podem não estar implementados).
 - **Diagramas de Entidades:**
   - [Visão Geral das Entidades](./architecture/diagrams/entities.md)
   - [Entidades em Detalhe](./architecture/diagrams/entities-detailed.md)
@@ -25,6 +27,18 @@ Guias focados na infraestrutura de produção e implantação.
 - **[Otimização de Dockerfile](./deployment/dockerfile-optimization.md)**: Práticas adotadas para reduzir o tamanho e acelerar o build das imagens Docker.
 - **[Gestão Segura de Segredos (ENV e GitHub Secrets)](./deployment/secrets-management.md)**: Plano de ação, boas práticas locais, CI/CD e proteção de senhas no servidor.
 
+### 🔐 Supabase
+Documentos de referência para configuração de Auth/DB/Storage no Supabase.
+
+- **[Guia de Integração com Supabase](./supabase/migration.md)**: Configuração de ambiente, bancos e storage, alinhado ao `.env.example`.
+- **[Status e Referências](./supabase/status.md)**: Ponteiros para variáveis, migrations e validações.
+- **[Buckets e Convenções de Storage](./supabase/storage_buckets.md)**: Buckets, paths e regras recomendadas.
+
+### 🧰 Operações
+Guias para o dia-a-dia de produção (acesso, troubleshooting, rotinas operacionais).
+
+- **[Acesso à Produção (SSH, túneis e observabilidade)](./operations/access-production.md)**: Como acessar serviços internos e ferramentas (Grafana, Prometheus, RabbitMQ, etc.).
+
 ### 💻 Desenvolvimento e Testes
 Instruções para quem vai colocar a mão no código.
 
@@ -36,6 +50,7 @@ Instruções para quem vai colocar a mão no código.
 Documentação sobre as regras de negócio e o produto em si.
 
 - **[Visão Geral do Produto](../docs/product/plataforma-suite-imobiliarias.md)**: O que é a plataforma Suitee, qual o público-alvo e as principais funcionalidades.
+- **[Funcionalidades (Implementado)](./product/features/README.md)**: Documentação de features já implementadas.
 - **[Roleta de Leads](./domain/leads-roulette.md)**: Regras de distribuição automática de leads para corretores.
 - **[Refatoração Financeira](./domain/financial-refactor.md)**: Modelagem e fluxos do serviço de faturamento e comissionamento.
 - **[Envio de Emails (Resend)](./domain/email-resend.md)**: Estratégias e configurações para disparo de notificações e e-mails transacionais.

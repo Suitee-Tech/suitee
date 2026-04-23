@@ -6,7 +6,7 @@ Este documento detalha o plano de implementação para integrar o frontend `suit
 
 ### 1.1 Princípios Arquiteturais
 *   **API Gateway Pattern**: O serviço `gateway` atua como ponto único de entrada, gerenciando roteamento, rate limiting e autenticação preliminar.
-*   **Database-per-Service**: Cada microserviço possui seu próprio banco de dados (MongoDB para documentos flexíveis, PostgreSQL para dados relacionais estritos se necessário), garantindo desacoplamento.
+*   **Database-per-Service**: Cada microserviço persiste seus dados em Postgres (Supabase), tipicamente com JSONB para flexibilidade, garantindo desacoplamento.
 *   **Comunicação Híbrida**:
     *   **Síncrona (Frontend → Backend)**: REST sobre HTTP/JSON.
     *   **Assíncrona (Backend ↔ Backend)**: Event-Driven Architecture (RabbitMQ/NATS) para consistência eventual e processos em background.

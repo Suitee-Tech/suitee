@@ -143,4 +143,4 @@ O fluxo de convite garante que o cliente seja notificado e que seu registro (Lea
 - **JWT**: O token gerado no `verifyOtp` conterá o `Role: cliente`. Os middlewares (`permission_adapter.go` em outros serviços) devem garantir que usuários com este role só acessem dados (Leads, Deals, Documentos) onde o e-mail deles conste nos signatários ou leads, garantindo isolamento multitenant.
 - **TTL do Código**: Estrito a 10 minutos para evitar ataques de replay.
 - **Rate-Limiting**: Evita que usuários mal intencionados enviem SMS/E-mail infinitos para um mesmo alvo, causando custos de infraestrutura.
-- **Prevenção de Duplicidade**: A consulta atômica no MongoDB (por `email` ou `phone`) garante que apenas um Account exista para cada cliente. O método `FindOne` e `InsertOne` ou `FindOneAndUpdate` com upsert podem ser utilizados.
+- **Prevenção de Duplicidade**: Use UPSERT no Postgres (ex.: `INSERT ... ON CONFLICT`) para garantir unicidade por `email`/`phone` e evitar duplicação de Accounts.

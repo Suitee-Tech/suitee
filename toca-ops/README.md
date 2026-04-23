@@ -10,7 +10,7 @@ Service responsible for Operations management in the Suitee ecosystem.
 ## Stack
 - Go 1.25+
 - Gin Web Framework
-- MongoDB
+- Postgres (Supabase)
 - Docker
 
 ## Running

@@ -2,7 +2,7 @@
 
 ## Context
 
-O Suitee é uma plataforma de gestão imobiliária em monorepo: 10 microsserviços Go (gateway + toca-auth, toca-core, toca-crm, toca-deal, toca-financial, toca-comm, toca-ops, toca-calendar, toca-portal) + toca-mcp (experimental) + frontend React/Vite/TS em `toka/`. Infra: MongoDB (replset), Redis, RabbitMQ, MinIO, Prometheus/Loki/Grafana. Pacotes compartilhados em `pkg/` (12 subpacotes, todos ativos).
+O Suitee é uma plataforma de gestão imobiliária em monorepo: 10 microsserviços Go (gateway + toca-auth, toca-core, toca-crm, toca-deal, toca-financial, toca-comm, toca-ops, toca-calendar, toca-portal) + toca-mcp (experimental) + frontend React/Vite/TS em `toka/`. Infra: Supabase (Postgres), Redis, RabbitMQ, Prometheus/Loki/Grafana (MinIO pode existir em dev/local para compatibilidade S3 e imgproxy). Pacotes compartilhados em `pkg/` (12 subpacotes, todos ativos).
 
 **Motivação da análise:** o projeto **não tem usuários reais**; breaking changes são aceitáveis. O objetivo é atacar dívida técnica acumulada, remover legado e fechar gaps operacionais antes de escalar. O código é funcional e bem estruturado, mas acumulou scripts one-off, mega-componentes no frontend, gaps de observabilidade e inconsistências entre serviços que prejudicam manutenção.
 
@@ -47,11 +47,11 @@ Remover:
 
 **Esforço:** 5 min · **Risco:** baixo
 
-### 1.4 Mover `spec/*.md` → `docs/product/features/`
+### 1.4 Mover `spec/*.md` → `docs/architecture/plans/`
 10 specs de produto no diretório errado (`spec/` sugere API spec, induz confusão).
 
 Tocar:
-- `spec/*.md` (10 arquivos) → `docs/product/features/`
+- `spec/*.md` (10 arquivos) → `docs/architecture/plans/`
 - `README.md` — atualizar qualquer link para `spec/`
 
 **Esforço:** 15 min · **Risco:** baixo
@@ -410,7 +410,7 @@ Setup: `vitest` + `@testing-library/react`. Escopo:
 - `check.py`, `cookies.txt`, `fix.sh`, `fix_main_go.py`, `patch_finance.js`, `patch_tracing.py`, `run.sh`, `update_docker_compose.py`
 - `scripts/migrations/` (22 arquivos)
 - `postman/`
-- `spec/*.md` (mover para `docs/product/features/`)
+- `spec/*.md` (mover para `docs/architecture/plans/`)
 
 ---
 

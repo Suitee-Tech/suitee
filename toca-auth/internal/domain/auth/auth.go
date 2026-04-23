@@ -85,6 +85,14 @@ func (l *LoginRequest) Validate() error {
 	return validate.Struct(l)
 }
 
+type OAuthLoginRequest struct {
+	RefreshToken string `json:"refresh_token" validate:"required"`
+}
+
+func (r *OAuthLoginRequest) Validate() error {
+	return validate.Struct(r)
+}
+
 type RefreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token" validate:"required"`
 }

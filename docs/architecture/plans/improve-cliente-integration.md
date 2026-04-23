@@ -1,5 +1,9 @@
 # Plano: Interface do Cliente End-to-End
 
+## Status
+
+Este documento é um plano. O repositório atualmente usa Postgres (Supabase) como banco; referências ao banco anterior devem ser adaptadas para Postgres/JSONB.
+
 ## Contexto
 
 A plataforma Suitee/TOCA tem a maioria das funcionalidades estruturadas (models, routes, páginas), mas muitas **não funcionam ponta a ponta** entre operador e cliente. O objetivo é fazer todas as features funcionarem bidirecionalmente, com comunicação assíncrona via eventos (RabbitMQ) e atualizações em tempo real (WebSocket).
@@ -102,7 +106,7 @@ Comment {
 
 **Arquivo:** `toca-ops/internal/domain/ticket/repository.go` (novo) — interface do repositório
 
-**Arquivo:** `toca-ops/internal/repository/mongodb/ticket_repository.go` (novo) — implementação MongoDB
+**Arquivo:** `toca-ops/internal/repository/ticket_postgres.go` (novo) — implementação Postgres
 
 ### 2.2 Service layer
 
