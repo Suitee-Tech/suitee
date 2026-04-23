@@ -29,6 +29,7 @@ import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLead, leadQueryKey } from "../queries/leads";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
+import { coerceMoneyBR } from "../utils/format";
 
 export interface Agent {
  id: string;
@@ -1163,7 +1164,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  contract_id: t.contractId,
  type: t.type,
  description: t.description,
- value: t.value,
+ value: coerceMoneyBR((t as any).value),
  date: new Date(t.date).toISOString(),
  status: t.status,
  due_date: t.dueDate ? new Date(t.dueDate).toISOString() : undefined,
@@ -1171,10 +1172,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  payment_method: t.paymentMethod || undefined,
  category: t.category,
  month: t.month,
- gross_value: t.grossValue,
- admin_fee: t.adminFee,
- maintenance_deductions: t.maintenanceDeductions,
- utility_deductions: t.utilityDeductions,
+ gross_value: t.grossValue !== undefined ? coerceMoneyBR((t as any).grossValue) : undefined,
+ admin_fee: t.adminFee !== undefined ? coerceMoneyBR((t as any).adminFee) : undefined,
+ maintenance_deductions: t.maintenanceDeductions !== undefined ? coerceMoneyBR((t as any).maintenanceDeductions) : undefined,
+ utility_deductions: t.utilityDeductions !== undefined ? coerceMoneyBR((t as any).utilityDeductions) : undefined,
  };
  const response = await transactionService.create(dto);
  const created = unwrapApiData<TransactionDTO>(response);
@@ -1205,7 +1206,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const dto: UpdateTransactionDTO = {};
  if (updates.type !== undefined) dto.type = updates.type;
  if (updates.description !== undefined) dto.description = updates.description;
- if (updates.value !== undefined) dto.value = updates.value;
+ if (updates.value !== undefined) dto.value = coerceMoneyBR((updates as any).value);
  if (updates.date !== undefined) dto.date = updates.date;
  if (updates.status !== undefined) dto.status = updates.status;
  if (updates.dueDate !== undefined) dto.due_date = updates.dueDate;
@@ -1213,10 +1214,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  if (updates.paymentMethod !== undefined) dto.payment_method = updates.paymentMethod;
  if (updates.category !== undefined) dto.category = updates.category;
  if (updates.month !== undefined) dto.month = updates.month;
- if (updates.grossValue !== undefined) dto.gross_value = updates.grossValue;
- if (updates.adminFee !== undefined) dto.admin_fee = updates.adminFee;
- if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = updates.maintenanceDeductions;
- if (updates.utilityDeductions !== undefined) dto.utility_deductions = updates.utilityDeductions;
+ if (updates.grossValue !== undefined) dto.gross_value = coerceMoneyBR((updates as any).grossValue);
+ if (updates.adminFee !== undefined) dto.admin_fee = coerceMoneyBR((updates as any).adminFee);
+ if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = coerceMoneyBR((updates as any).maintenanceDeductions);
+ if (updates.utilityDeductions !== undefined) dto.utility_deductions = coerceMoneyBR((updates as any).utilityDeductions);
 
  await transactionService.update(id, dto);
 
@@ -1730,7 +1731,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addCharge = async (data: CreateChargeDTO) => {
  try {
- const response = await chargeService.create(data);
+ const normalized: CreateChargeDTO = {
+  ...data,
+  amount: coerceMoneyBR((data as any).amount),
+  discount: data.discount !== undefined ? coerceMoneyBR((data as any).discount) : undefined,
+ };
+ const response = await chargeService.create(normalized);
  const newCharge = unwrapApiData<Charge>(response);
  setCharges(prev => [newCharge, ...prev]);
  toast.success("Cobrança criada com sucesso!");
@@ -1742,7 +1748,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const markChargePaid = async (id: string, data: MarkPaidDTO) => {
  try {
- const response = await chargeService.markPaid(id, data);
+ const normalized: MarkPaidDTO = { ...data, paid_amount: coerceMoneyBR((data as any).paid_amount) };
+ const response = await chargeService.markPaid(id, normalized);
  const updated = unwrapApiData<Charge>(response);
  setCharges(prev => prev.map(c => c.id === id ? updated : c));
  setOverdueCharges(prev => prev.filter(c => c.id !== id));
@@ -1766,7 +1773,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addTransfer = async (data: CreateTransferDTO) => {
  try {
- const response = await transferService.create(data);
+ const normalized: CreateTransferDTO = {
+  ...data,
+  gross_rent: coerceMoneyBR((data as any).gross_rent),
+  admin_fee_percent: Number((data as any).admin_fee_percent) || 0,
+  maintenance_deductions:
+    data.maintenance_deductions !== undefined ? coerceMoneyBR((data as any).maintenance_deductions) : undefined,
+  other_deductions: data.other_deductions !== undefined ? coerceMoneyBR((data as any).other_deductions) : undefined,
+  deduction_details: data.deduction_details?.map((d) => ({ ...d, amount: coerceMoneyBR((d as any).amount) })),
+ };
+ const response = await transferService.create(normalized);
  const newTransfer = unwrapApiData<OwnerTransfer>(response);
  setTransfers(prev => [newTransfer, ...prev]);
  toast.success("Repasse criado com sucesso!");
@@ -1813,7 +1829,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const addCollection = async (data: CreateCollectionDTO) => {
  try {
- const response = await collectionService.create(data);
+ const normalized: CreateCollectionDTO = {
+  ...data,
+  total_debt: coerceMoneyBR((data as any).total_debt),
+ };
+ const response = await collectionService.create(normalized);
  const newCollection = unwrapApiData<Collection>(response);
  setCollections(prev => [newCollection, ...prev]);
  toast.success("Caso de inadimplência criado!");
@@ -1825,7 +1845,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const updateCollectionFn = async (id: string, data: UpdateCollectionDTO) => {
  try {
- const response = await collectionService.update(id, data);
+ const normalized: UpdateCollectionDTO = {
+  ...data,
+  total_debt: data.total_debt !== undefined ? coerceMoneyBR((data as any).total_debt) : undefined,
+  negotiated_amount: data.negotiated_amount !== undefined ? coerceMoneyBR((data as any).negotiated_amount) : undefined,
+ };
+ const response = await collectionService.update(id, normalized);
  const updated = unwrapApiData<Collection>(response);
  setCollections(prev => prev.map(c => c.id === id ? updated : c));
  toast.success("Inadimplência atualizada!");
