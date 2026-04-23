@@ -32,6 +32,7 @@ import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { useFocusMode } from "../context/FocusModeContext";
+import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
@@ -57,12 +58,16 @@ export function Maintenance() {
  const [requesterSearchOpen, setRequesterSearchOpen] = useState(false);
 
  // Form states for Cobrança
- const [cobrancaValor, setCobrancaValor] = useState('');
+ const [cobrancaValor, setCobrancaValor] = useState<number | null>(null);
  const [cobrancaDesc, setCobrancaDesc] = useState('');
 
  const openModal = (type: ModalState, item?: MaintenanceTicket) => {
  if (item) setSelectedItem(item);
  if (type === 'nova') setSelectedItem(null);
+ if (type === 'cobranca') {
+  setCobrancaValor(null);
+  setCobrancaDesc('');
+ }
  setActiveModal(type);
  };
 
@@ -72,16 +77,14 @@ export function Maintenance() {
  };
 
  const handleCreateCobranca = () => {
- if (!selectedItem || !cobrancaValor) return;
- const val = parseFloat(cobrancaValor.replace(',', '.'));
- if (isNaN(val)) return;
+ if (!selectedItem || cobrancaValor === null) return;
 
  addTransaction({
  id: `TR-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`,
  contractId: selectedItem.contract_id,
  type: 'despesa',
  description: cobrancaDesc || `Serviço de ${selectedItem.category} - OS ${selectedItem.id}`,
- value: val,
+  value: cobrancaValor,
  date: new Date().toISOString().split('T')[0],
  status: 'Pendente'
  });
@@ -747,8 +750,9 @@ export function Maintenance() {
  <input
  type="text"
  placeholder="0,00"
- value={cobrancaValor}
- onChange={(e) => setCobrancaValor(e.target.value)}
+ inputMode="decimal"
+ value={cobrancaValor !== null ? formatMoneyBR(cobrancaValor, { withSymbol: false, fractionDigits: 2 }) : ""}
+ onChange={(e) => setCobrancaValor(parseMoneyBR(e.target.value))}
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
  </div>

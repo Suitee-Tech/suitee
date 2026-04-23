@@ -1,7 +1,9 @@
 export const onlyDigits = (value: string) => value.replace(/\D/g, "");
 
+export const parseCnpj = (value: string) => onlyDigits(value).slice(0, 14);
+
 export const formatCnpj = (value: string) => {
-  const digits = onlyDigits(value).slice(0, 14);
+  const digits = parseCnpj(value);
   const p1 = digits.slice(0, 2);
   const p2 = digits.slice(2, 5);
   const p3 = digits.slice(5, 8);
@@ -16,8 +18,26 @@ export const formatCnpj = (value: string) => {
   return out;
 };
 
+export const parseCpf = (value: string) => onlyDigits(value).slice(0, 11);
+
+export const formatCpf = (value: string) => {
+  const digits = parseCpf(value);
+  const p1 = digits.slice(0, 3);
+  const p2 = digits.slice(3, 6);
+  const p3 = digits.slice(6, 9);
+  const p4 = digits.slice(9, 11);
+
+  let out = p1;
+  if (digits.length > 3) out += "." + p2;
+  if (digits.length > 6) out += "." + p3;
+  if (digits.length > 9) out += "-" + p4;
+  return out;
+};
+
+export const parsePhoneBR = (value: string) => onlyDigits(value).slice(0, 11);
+
 export const formatPhoneBR = (value: string) => {
-  const digits = onlyDigits(value).slice(0, 11);
+  const digits = parsePhoneBR(value);
   const ddd = digits.slice(0, 2);
   const isMobile = digits.length > 10;
   const p1 = isMobile ? digits.slice(2, 7) : digits.slice(2, 6);
@@ -29,8 +49,10 @@ export const formatPhoneBR = (value: string) => {
   return `(${ddd}) ${p1}-${p2}`;
 };
 
+export const parseCep = (value: string) => onlyDigits(value).slice(0, 8);
+
 export const formatCep = (value: string) => {
-  const digits = onlyDigits(value).slice(0, 8);
+  const digits = parseCep(value);
   const p1 = digits.slice(0, 5);
   const p2 = digits.slice(5, 8);
   if (digits.length <= 5) return p1;

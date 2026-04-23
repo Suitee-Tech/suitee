@@ -29,7 +29,8 @@ export interface Address {
  state: string;
  state_code?: string;
  stateCode?: string;
- postal_code: string;
+ postal_code?: string;
+ postalCode?: string;
  country?: string;
  country_code?: string;
  countryCode?: string;

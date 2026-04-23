@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import portalApi from "../services/portal-api";
 import { toast } from "sonner";
+import { formatCep, formatPhoneBR, parseCep, parsePhoneBR } from "../utils/masks";
 
 const profileSchema = z.object({
   firstname: z.string().min(2, "Nome é obrigatório"),
@@ -39,7 +40,7 @@ export function PortalProfile() {
     defaultValues: {
       firstname: user?.firstname || user?.name?.split(' ')[0] || "",
       lastname: user?.lastname || user?.name?.split(' ').slice(1).join(' ') || "",
-      phone: user?.phone || "",
+      phone: parsePhoneBR(user?.phone || ""),
       address: {
         street: user?.address?.street || "",
         number: user?.address?.number || "",
@@ -47,7 +48,7 @@ export function PortalProfile() {
         district: user?.address?.district || "",
         city: user?.address?.city || "",
         state: user?.address?.state || "",
-        zip_code: user?.address?.zip_code || "",
+        zip_code: parseCep(user?.address?.zip_code || ""),
       },
       notifications: {
         email: user?.notifications?.email ?? true,
@@ -56,6 +57,10 @@ export function PortalProfile() {
       },
     },
   });
+  const phoneValue = form.watch("phone");
+  const zipValue = form.watch("address.zip_code");
+  const phoneField = form.register("phone");
+  const zipField = form.register("address.zip_code");
 
   const onSubmit = async (data: ProfileFormValues) => {
     try {
@@ -88,7 +93,13 @@ export function PortalProfile() {
           </div>
           <div>
             <label className="text-sm font-bold text-slate-700">Telefone</label>
-            <input className="w-full border p-2 rounded" {...form.register("phone")} />
+            <input
+              className="w-full border p-2 rounded"
+              {...phoneField}
+              type="tel"
+              value={formatPhoneBR(phoneValue || "")}
+              onChange={(e) => form.setValue("phone", parsePhoneBR(e.target.value), { shouldDirty: true })}
+            />
           </div>
 
           <div className="border-t pt-4 mt-2">
@@ -125,7 +136,13 @@ export function PortalProfile() {
             </div>
             <div className="mt-3">
               <label className="text-xs font-bold text-slate-700">CEP</label>
-              <input className="w-full border p-2 rounded" {...form.register("address.zip_code")} />
+              <input
+                className="w-full border p-2 rounded"
+                {...zipField}
+                inputMode="numeric"
+                value={formatCep(zipValue || "")}
+                onChange={(e) => form.setValue("address.zip_code", parseCep(e.target.value), { shouldDirty: true })}
+              />
             </div>
           </div>
 
@@ -182,7 +199,7 @@ export function PortalProfile() {
                 </div>
                 <div>
                   <p className="text-sm text-slate-500 font-medium">Telefone</p>
-                  <p className="text-base font-bold text-slate-800">{user?.phone || "Não informado"}</p>
+                  <p className="text-base font-bold text-slate-800">{user?.phone ? formatPhoneBR(user.phone) : "Não informado"}</p>
                 </div>
               </div>
               
@@ -209,6 +226,9 @@ export function PortalProfile() {
                     <p className="text-sm text-slate-500">
                       {user.address.district}, {user.address.city} - {user.address.state}
                     </p>
+                    {user.address.zip_code && (
+                      <p className="text-sm text-slate-500">CEP {formatCep(user.address.zip_code)}</p>
+                    )}
                   </div>
                 </div>
               )}

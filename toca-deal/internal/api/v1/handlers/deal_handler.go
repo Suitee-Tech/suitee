@@ -279,8 +279,14 @@ func (h *DealHandler) Create(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /deals [get]
 func (h *DealHandler) List(c *gin.Context) {
-	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
-	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, err := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	if err != nil || limit <= 0 {
+		limit = 10
+	}
+	offset, err := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if err != nil || offset < 0 {
+		offset = 0
+	}
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {

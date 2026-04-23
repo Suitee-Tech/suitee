@@ -1,6 +1,10 @@
 package address
 
-import "github.com/oginoino/toca/pkg/validation"
+import (
+	"encoding/json"
+
+	"github.com/oginoino/toca/pkg/validation"
+)
 
 var validate = validation.New()
 
@@ -25,6 +29,34 @@ type Address struct {
 	// TODO: Implement address verification
 
 	// TODO: Implement address unification
+}
+
+func (a *Address) UnmarshalJSON(data []byte) error {
+	type Alias Address
+	aux := struct {
+		Alias
+		PostalCodeSnake  string `json:"postal_code"`
+		StateCodeSnake   string `json:"state_code"`
+		CountryCodeSnake string `json:"country_code"`
+	}{}
+
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+
+	*a = Address(aux.Alias)
+
+	if a.PostalCode == "" && aux.PostalCodeSnake != "" {
+		a.PostalCode = aux.PostalCodeSnake
+	}
+	if a.StateCode == "" && aux.StateCodeSnake != "" {
+		a.StateCode = aux.StateCodeSnake
+	}
+	if a.CountryCode == "" && aux.CountryCodeSnake != "" {
+		a.CountryCode = aux.CountryCodeSnake
+	}
+
+	return nil
 }
 
 // Validate validates the address struct

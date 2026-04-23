@@ -295,6 +295,7 @@ func (r *dealPostgresRepository) list(ctx context.Context, tenantID string, brok
 	if brokerID != "" {
 		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
 		args = append(args, brokerID)
+		argN++
 	}
 	if len(customerIDs) > 0 {
 		where += fmt.Sprintf(" AND (metadata->>'customer_id') = ANY($%d)", argN)
@@ -308,7 +309,7 @@ func (r *dealPostgresRepository) list(ctx context.Context, tenantID string, brok
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM deal.deals %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", where, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM deal.deals %s ORDER BY created_at DESC LIMIT $%d::bigint OFFSET $%d::bigint", where, argN, argN+1)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -340,6 +341,7 @@ func (r *dealPostgresRepository) getStats(ctx context.Context, tenantID string, 
 	if brokerID != "" {
 		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
 		args = append(args, brokerID)
+		argN++
 	}
 
 	var proposals int64

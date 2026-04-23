@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, DollarSign } from 'lucide-react';
 import { CreateChargeDTO } from '../services/charge.service';
 import { toast } from 'sonner';
+import { formatMoneyBR, parseMoneyBR } from '../utils/format';
 
 interface NovaCobrancaModalProps {
  onClose: () => void;
@@ -78,12 +79,14 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Valor (R$) *</label>
  <input
- type="number"
+ type="text"
+ inputMode="decimal"
  required
- min="0.01"
- step="0.01"
- value={form.amount || ''}
- onChange={e => setForm({ ...form, amount: parseFloat(e.target.value) })}
+ value={typeof form.amount === "number" ? formatMoneyBR(form.amount, { withSymbol: false, fractionDigits: 2 }) : ''}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  setForm({ ...form, amount: parsed === null ? undefined : parsed });
+ }}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
  placeholder="0.00"
  />

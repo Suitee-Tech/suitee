@@ -54,6 +54,8 @@ import { ContractStatus } from "../types";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
+import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -207,7 +209,7 @@ export function LeadDetails() {
       const apiDto: UpdateLeadDTO = {
         name: lead.name,
         email: lead.email,
-        phone: lead.phone,
+        phone: parsePhoneBR(lead.phone),
         source: lead.source ? (sourceMap[lead.source] || 'MANUAL') as any : undefined,
         assigned_broker_id: lead.agentId ?? "",
         property_interest: editInterest,
@@ -224,7 +226,7 @@ export function LeadDetails() {
       const localUpdates: Partial<Lead> = {
         name: lead.name,
         email: lead.email,
-        phone: lead.phone,
+        phone: parsePhoneBR(lead.phone),
         agentId: lead.agentId,
         source: lead.source,
         leadType: lead.leadType,
@@ -583,18 +585,11 @@ export function LeadDetails() {
                     <div>
                       <Label>Telefone / WhatsApp</Label>
                       {isEditing ? (
-                        <input type="tel" value={lead.phone}
-                          onChange={(e) => {
-                            let value = e.target.value.replace(/\D/g, "");
-                            if (value.length > 11) value = value.slice(0, 11);
-                            if (value.length > 10) value = value.replace(/^(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
-                            else if (value.length > 6) value = value.replace(/^(\d{2})(\d{4})(\d{0,4})/, "($1) $2-$3");
-                            else if (value.length > 2) value = value.replace(/^(\d{2})(\d{0,5})/, "($1) $2");
-                            setLead({ ...lead, phone: value });
-                          }}
+                        <input type="tel" value={formatPhoneBR(lead.phone)}
+                          onChange={(e) => setLead({ ...lead, phone: parsePhoneBR(e.target.value) })}
                           className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                       ) : (
-                        <p className="text-sm font-bold text-foreground">{lead.phone}</p>
+                        <p className="text-sm font-bold text-foreground">{formatPhoneBR(lead.phone)}</p>
                       )}
                     </div>
                     <div>
@@ -661,8 +656,11 @@ export function LeadDetails() {
                         <div>
                           <Label>Valor Pretendido pelo Proprietario</Label>
                           {isEditing ? (
-                            <input type="number" value={editInterest.price_range?.max || ''}
-                              onChange={(e) => setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                            <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                              onChange={(e) => {
+                                const parsed = parseMoneyBR0(e.target.value);
+                                setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                              }}
                               placeholder="Valor de venda ou aluguel pretendido"
                               className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500" />
                           ) : (
@@ -856,8 +854,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.min || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: Number(e.target.value), max: editInterest.price_range?.max || 0 } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.min === "number" ? formatCurrencyBRL0(editInterest.price_range.min) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: parsed ?? 0, max: editInterest.price_range?.max || 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
                             ) : (
@@ -867,8 +868,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Maximo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.max || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
                             ) : (
@@ -982,8 +986,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.min || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: Number(e.target.value), max: editInterest.price_range?.max || 0 } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.min === "number" ? formatCurrencyBRL0(editInterest.price_range.min) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: parsed ?? 0, max: editInterest.price_range?.max || 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
                             ) : (
@@ -993,8 +1000,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Maximo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.max || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
                             ) : (
@@ -1090,8 +1100,11 @@ export function LeadDetails() {
                       <div>
                         <Label>Orcamento</Label>
                         {isEditing ? (
-                          <input type="number" value={editInterest.price_range?.max || ''}
-                            onChange={(e) => setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                          <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                            onChange={(e) => {
+                              const parsed = parseMoneyBR0(e.target.value);
+                              setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                            }}
                             className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
                         ) : (
                           <p className="text-lg font-black text-foreground flex items-center gap-1">

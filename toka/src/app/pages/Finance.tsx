@@ -46,6 +46,7 @@ import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
+import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
  let bg = "bg-muted";
@@ -685,9 +686,10 @@ export function Finance() {
  Valor Total (R$) <span className="text-rose-500">*</span>
  </label>
  <input
- type="number"
- value={baseValue || ''}
- onChange={(e) => setBaseValue(Number(e.target.value) || 0)}
+ type="text"
+ inputMode="decimal"
+ value={baseValue ? formatMoneyBR(baseValue, { withSymbol: false, fractionDigits: 2 }) : ''}
+ onChange={(e) => setBaseValue(parseMoneyBR(e.target.value) ?? 0)}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
  className={clsx(
@@ -903,9 +905,10 @@ export function Finance() {
  Base de Calculo (R$) <span className="text-rose-500">*</span>
  </label>
  <input
- type="number"
- value={baseValue || ''}
- onChange={(e) => setBaseValue(Number(e.target.value) || 0)}
+ type="text"
+ inputMode="decimal"
+ value={baseValue ? formatMoneyBR(baseValue, { withSymbol: false, fractionDigits: 2 }) : ''}
+ onChange={(e) => setBaseValue(parseMoneyBR(e.target.value) ?? 0)}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
  className={clsx(
