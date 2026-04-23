@@ -28,7 +28,7 @@ var rdb *redis.Client
 func initRedis() {
 	redisURI := os.Getenv("REDIS_URI")
 	if redisURI == "" {
-		redisURI = "redis://localhost:6379"
+		redisURI = "redis://redis:6379"
 	}
 	opts, err := redis.ParseURL(redisURI)
 	if err != nil {

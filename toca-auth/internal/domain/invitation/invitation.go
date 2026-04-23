@@ -27,7 +27,7 @@ func (i *Invitation) Validate() error {
 
 type CreateInvitationRequest struct {
 	Email    string   `json:"email" validate:"required,email"`
-	Role     string   `json:"role" validate:"required"`
+	Role     string   `json:"role" validate:"omitempty"`
 	GroupIDs []string `json:"group_ids"`
 }
 
