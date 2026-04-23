@@ -623,10 +623,6 @@ func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID
 		return "", err
 	}
 
-	if tenantID == "" {
-		tenantID = ch.TenantID
-	}
-
 	storageURL, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", attachmentID, 15*time.Minute)
 	if err != nil {
 		return "", err
