@@ -26,6 +26,7 @@ import { Can } from "../../lib/permissions/Can";
 import { useCan } from "../../lib/permissions/usePermission";
 import { toast } from "sonner";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
+import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 
 type ViewMode = "board" | "list";
 
@@ -574,7 +575,7 @@ function NewLeadPanel({
  email: "",
  phone: "",
  property: "",
- budget: 0,
+ budget: undefined,
  status: "Novo",
  source: "Manual",
  agentId: ""
@@ -608,6 +609,8 @@ function NewLeadPanel({
  const watchName = watch("name");
  const watchEmail = watch("email");
  const watchPhone = watch("phone");
+ const watchBudget = watch("budget");
+ const budgetField = register("budget");
 
  const roleToLeadTypeMap: Record<string, LeadType> = {
  owner: "captacao",
@@ -730,6 +733,11 @@ function NewLeadPanel({
  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
  const digits = parsePhoneBR(e.target.value);
  setValue("phone", digits, { shouldValidate: true });
+ };
+
+ const handleBudgetChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const parsed = parseMoneyBR0(e.target.value);
+  setValue("budget", (parsed ?? undefined) as any, { shouldValidate: true });
  };
 
  const onSubmit = async (data: LeadFormData) => {
@@ -1296,8 +1304,11 @@ function NewLeadPanel({
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">{budgetLabel}</label>
  <input
- {...register("budget")}
- type="number"
+ {...budgetField}
+ type="text"
+ inputMode="numeric"
+ value={typeof watchBudget === "number" ? formatCurrencyBRL0(watchBudget) : ""}
+ onChange={handleBudgetChange}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
  errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"

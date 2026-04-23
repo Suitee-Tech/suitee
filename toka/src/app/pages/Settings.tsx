@@ -76,6 +76,7 @@ import suiteeLogo from "../../assets/logo.png";
 import { UserAvatar } from "../components/UserAvatar";
 import { CompanyLogo } from "../components/CompanyLogo";
 import { formatCep, formatCnpj, formatPhoneBR, parseCep, parseCnpj, parsePhoneBR } from "../utils/masks";
+import { formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 // Remove suiteeIcon import
 
 // ============================================================
@@ -3474,11 +3475,11 @@ function PortalConfigModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-foreground">Preco minimo (R$)</label>
-                      <SettingsInput value={minPrice} onChange={setMinPrice} placeholder="0" type="number" icon={<span className="text-xs font-bold">R$</span>} />
+                      <SettingsInput value={minPrice ? formatMoneyBR0(Number(minPrice)) : ""} onChange={(v) => setMinPrice((parseMoneyBR0(v) ?? "").toString())} placeholder="0" icon={<span className="text-xs font-bold">R$</span>} />
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-foreground">Preco maximo (R$)</label>
-                      <SettingsInput value={maxPrice} onChange={setMaxPrice} placeholder="Sem limite" type="number" icon={<span className="text-xs font-bold">R$</span>} />
+                      <SettingsInput value={maxPrice ? formatMoneyBR0(Number(maxPrice)) : ""} onChange={(v) => setMaxPrice((parseMoneyBR0(v) ?? "").toString())} placeholder="Sem limite" icon={<span className="text-xs font-bold">R$</span>} />
                     </div>
                   </div>
                 </div>

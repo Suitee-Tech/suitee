@@ -55,6 +55,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
+import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -655,8 +656,11 @@ export function LeadDetails() {
                         <div>
                           <Label>Valor Pretendido pelo Proprietario</Label>
                           {isEditing ? (
-                            <input type="number" value={editInterest.price_range?.max || ''}
-                              onChange={(e) => setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                            <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                              onChange={(e) => {
+                                const parsed = parseMoneyBR0(e.target.value);
+                                setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                              }}
                               placeholder="Valor de venda ou aluguel pretendido"
                               className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500" />
                           ) : (
@@ -850,8 +854,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.min || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: Number(e.target.value), max: editInterest.price_range?.max || 0 } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.min === "number" ? formatCurrencyBRL0(editInterest.price_range.min) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: parsed ?? 0, max: editInterest.price_range?.max || 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
                             ) : (
@@ -861,8 +868,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Maximo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.max || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
                             ) : (
@@ -976,8 +986,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.min || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: Number(e.target.value), max: editInterest.price_range?.max || 0 } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.min === "number" ? formatCurrencyBRL0(editInterest.price_range.min) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: parsed ?? 0, max: editInterest.price_range?.max || 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
                             ) : (
@@ -987,8 +1000,11 @@ export function LeadDetails() {
                           <div>
                             <span className="text-[10px] text-muted-foreground font-bold">Maximo</span>
                             {isEditing ? (
-                              <input type="number" value={editInterest.price_range?.max || ''}
-                                onChange={(e) => setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                              <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                                onChange={(e) => {
+                                  const parsed = parseMoneyBR0(e.target.value);
+                                  setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                                }}
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
                             ) : (
@@ -1084,8 +1100,11 @@ export function LeadDetails() {
                       <div>
                         <Label>Orcamento</Label>
                         {isEditing ? (
-                          <input type="number" value={editInterest.price_range?.max || ''}
-                            onChange={(e) => setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: Number(e.target.value) } })}
+                          <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
+                            onChange={(e) => {
+                              const parsed = parseMoneyBR0(e.target.value);
+                              setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
+                            }}
                             className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
                         ) : (
                           <p className="text-lg font-black text-foreground flex items-center gap-1">

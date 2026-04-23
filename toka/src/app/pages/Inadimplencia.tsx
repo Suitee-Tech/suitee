@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 const STATUS_MAP: Record<string, string> = {
  'ACTIVE': 'Em Cobrança',
@@ -53,18 +54,17 @@ export function Inadimplencia() {
  const [actionType, setActionType] = useState('Ligação Telefônica');
  const [actionDesc, setActionDesc] = useState('');
  const [loading, setLoading] = useState(false);
- const [negotiatedValue, setNegotiatedValue] = useState('');
+ const [negotiatedValue, setNegotiatedValue] = useState<number | null>(null);
  const [negotiationNotes, setNegotiationNotes] = useState('');
 
  const handleNegotiation = async () => {
- if (!selectedItem || !negotiatedValue) {
+ if (!selectedItem || negotiatedValue === null) {
  toast.error("Informe o valor negociado.");
  return;
  }
  setLoading(true);
  try {
- // Remove currency formatting if any
- const amount = parseFloat(negotiatedValue.replace(/[^\d.,]/g, '').replace(',', '.'));
+ const amount = negotiatedValue;
 
  await updateCollection(selectedItem.collectionId, {
  status: 'NEGOTIATED',
@@ -73,7 +73,7 @@ export function Inadimplencia() {
  });
  toast.success("Negociação registrada com sucesso!");
  closeModal();
- setNegotiatedValue('');
+ setNegotiatedValue(null);
  setNegotiationNotes('');
  } catch (error) {
  console.error(error);
@@ -551,7 +551,7 @@ export function Inadimplencia() {
  <div className="h-px bg-muted w-full my-2"></div>
  <div className="flex justify-between items-center">
  <span className="font-bold text-foreground">Valor Negociado:</span>
- <span className="text-xl font-bold text-primary-600">{negotiatedValue ? formatCurrency(parseFloat(negotiatedValue)) : 'R$ 0,00'}</span>
+ <span className="text-xl font-bold text-primary-600">{negotiatedValue !== null ? formatCurrency(negotiatedValue) : 'R$ 0,00'}</span>
  </div>
  </div>
 
@@ -563,9 +563,10 @@ export function Inadimplencia() {
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor Negociado *</label>
  <input
- type="number"
- value={negotiatedValue}
- onChange={(e) => setNegotiatedValue(e.target.value)}
+ type="text"
+ inputMode="decimal"
+ value={negotiatedValue !== null ? formatMoneyBR(negotiatedValue, { withSymbol: false, fractionDigits: 2 }) : ""}
+ onChange={(e) => setNegotiatedValue(parseMoneyBR(e.target.value))}
  placeholder="0,00"
  className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
