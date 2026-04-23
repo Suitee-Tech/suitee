@@ -10,6 +10,7 @@ import { Check, ChevronsUpDown, Loader2, X } from "lucide-react";
 import type { Lead } from "../data";
 import type { CreatePartyDTO, PartyRole, DealType } from "../services/deal.service";
 import { leadService } from "../services/lead.service";
+import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 
 const roleOptionsByDealType: Record<DealType, PartyRole[]> = {
   RENT: ["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"],
@@ -77,7 +78,7 @@ export function AddPartyDialog({
     setSelectedLeadLabel(lead.name || lead.email || lead.id);
     setName(lead.name ?? "");
     setEmail(lead.email ?? "");
-    setPhone(lead.phone ?? "");
+    setPhone(parsePhoneBR(lead.phone ?? ""));
     setLeadComboOpen(false);
   };
 
@@ -251,7 +252,7 @@ export function AddPartyDialog({
           </div>
           <div className="space-y-1">
             <Label>Telefone</Label>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(00) 00000-0000" />
+            <Input value={formatPhoneBR(phone)} onChange={(e) => setPhone(parsePhoneBR(e.target.value))} placeholder="(00) 00000-0000" />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

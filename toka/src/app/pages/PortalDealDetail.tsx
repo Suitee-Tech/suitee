@@ -21,6 +21,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Button } from "../components/ui/button";
 import { FileDropzone } from "../components/portal/FileDropzone";
 import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
+import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 const STAGES: Array<{ key: DealStatus; label: string }> = [
   { key: "NEGOTIATION", label: "Em Negociação" },
@@ -182,7 +183,7 @@ export function PortalDealDetail() {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
-  const [rejectCounterValue, setRejectCounterValue] = useState("");
+  const [rejectCounterValue, setRejectCounterValue] = useState<number | null>(null);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [isSubmittingProposal, setIsSubmittingProposal] = useState(false);
 
@@ -207,7 +208,7 @@ export function PortalDealDetail() {
   const handleRejectClick = (proposalId: string) => {
     setSelectedProposalId(proposalId);
     setRejectReason("");
-    setRejectCounterValue("");
+    setRejectCounterValue(null);
     setRejectModalOpen(true);
   };
 
@@ -217,21 +218,7 @@ export function PortalDealDetail() {
       toast.error("O motivo é obrigatório.");
       return;
     }
-    let counterValue: number | undefined;
-    if (rejectCounterValue.trim()) {
-      const normalized = rejectCounterValue
-        .trim()
-        .replace(/\s/g, "")
-        .replace(/[Rr]\$/g, "")
-        .replace(/\./g, "")
-        .replace(",", ".");
-      const n = Number(normalized);
-      if (!Number.isFinite(n) || n <= 0) {
-        toast.error("Informe um valor válido para a contraproposta.");
-        return;
-      }
-      counterValue = n;
-    }
+    const counterValue = rejectCounterValue === null ? undefined : rejectCounterValue;
     try {
       setIsSubmittingProposal(true);
       await portalService.rejectProposal(id, selectedProposalId, rejectReason, counterValue);
@@ -467,8 +454,9 @@ export function PortalDealDetail() {
             <div className="mb-3">
               <label className="text-[12px] font-bold text-slate-700">Valor da contraproposta (opcional)</label>
               <input
-                value={rejectCounterValue}
-                onChange={(e) => setRejectCounterValue(e.target.value)}
+                inputMode="decimal"
+                value={rejectCounterValue !== null ? formatMoneyBR(rejectCounterValue, { withSymbol: true, fractionDigits: 2 }) : ""}
+                onChange={(e) => setRejectCounterValue(parseMoneyBR(e.target.value))}
                 placeholder="R$ 0,00"
                 className="mt-2 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm outline-none bg-white"
               />

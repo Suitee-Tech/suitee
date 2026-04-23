@@ -50,6 +50,7 @@ import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "./ui/command";
 import { leadService, ApiLead } from "../services/lead.service";
+import { formatPhoneBR } from "../utils/masks";
 
 // --- Constants ---
 const CATEGORY_LABELS: Record<DocumentCategory, string> = {
@@ -904,7 +905,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
  <div className="truncate">
  <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
- <p className="text-xs text-muted-foreground truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email}{lead.phone ? ` · ${formatPhoneBR(lead.phone)}` : ''}</p>
  </div>
  </div>
  <div className="flex items-center gap-1.5 shrink-0 ml-2">

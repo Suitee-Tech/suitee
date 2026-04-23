@@ -61,6 +61,7 @@ import { leadService, ApiLead } from "../services/lead.service";
 import { propertyService } from "../services/property.service";
 import { dealService, DealDTO } from "../services/deal.service";
 import { PropertyDTO } from "../services/property.service";
+import { formatPhoneBR } from "../utils/masks";
 
 // ====== CONFIG ======
 type ViewMode = "mes" | "semana" | "dia" | "lista";
@@ -1426,7 +1427,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <Check className={clsx("w-4 h-4 shrink-0", selectedLead && (selectedLead as any).id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
  <div className="truncate">
  <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
- <p className="text-xs text-muted-foreground truncate">{lead.email}{lead.phone ? ` · ${lead.phone}` : ''}</p>
+ <p className="text-xs text-muted-foreground truncate">{lead.email}{lead.phone ? ` · ${formatPhoneBR(lead.phone)}` : ''}</p>
  </div>
  </div>
  <div className="flex items-center gap-1.5 shrink-0 ml-2">

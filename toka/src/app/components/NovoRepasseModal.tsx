@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { X, Hand } from 'lucide-react';
 import { CreateTransferDTO } from '../services/transfer.service';
 import { toast } from 'sonner';
+import { formatMoneyBR, parseMoneyBR } from '../utils/format';
 
 interface NovoRepasseModalProps {
  onClose: () => void;
@@ -107,44 +108,40 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Valor Bruto (R$)</label>
  <input
- type="number"
- min="0"
- step="0.01"
- value={form.gross_rent || 0}
- onChange={e => handleUpdateAmount('gross_rent', parseFloat(e.target.value) || 0)}
+ type="text"
+ inputMode="decimal"
+ value={formatMoneyBR(form.gross_rent || 0, { withSymbol: false, fractionDigits: 2 })}
+ onChange={e => handleUpdateAmount('gross_rent', parseMoneyBR(e.target.value) ?? 0)}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Taxa Admin (R$)</label>
  <input
- type="number"
- min="0"
- step="0.01"
- value={form.admin_fee || 0}
- onChange={e => handleUpdateAmount('admin_fee', parseFloat(e.target.value) || 0)}
+ type="text"
+ inputMode="decimal"
+ value={formatMoneyBR(form.admin_fee || 0, { withSymbol: false, fractionDigits: 2 })}
+ onChange={e => handleUpdateAmount('admin_fee', parseMoneyBR(e.target.value) ?? 0)}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">IRRF (R$)</label>
  <input
- type="number"
- min="0"
- step="0.01"
- value={form.irrf || 0}
- onChange={e => handleUpdateAmount('irrf', parseFloat(e.target.value) || 0)}
+ type="text"
+ inputMode="decimal"
+ value={formatMoneyBR(form.irrf || 0, { withSymbol: false, fractionDigits: 2 })}
+ onChange={e => handleUpdateAmount('irrf', parseMoneyBR(e.target.value) ?? 0)}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Outros Desc. (R$)</label>
  <input
- type="number"
- min="0"
- step="0.01"
- value={form.other_discounts || 0}
- onChange={e => handleUpdateAmount('other_discounts', parseFloat(e.target.value) || 0)}
+ type="text"
+ inputMode="decimal"
+ value={formatMoneyBR(form.other_discounts || 0, { withSymbol: false, fractionDigits: 2 })}
+ onChange={e => handleUpdateAmount('other_discounts', parseMoneyBR(e.target.value) ?? 0)}
  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
  />
  </div>
@@ -153,7 +150,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  <div className="p-4 bg-muted rounded-xl border border-border flex justify-between items-center">
  <span className="font-bold text-foreground">Repasse Líquido</span>
  <span className="text-lg font-bold text-indigo-600">
- {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(form.amount || 0)}
+ {formatMoneyBR(form.amount || 0, { withSymbol: true, fractionDigits: 2 })}
  </span>
  </div>
 

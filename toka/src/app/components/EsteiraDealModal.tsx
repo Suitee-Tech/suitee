@@ -9,6 +9,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 
 interface EsteiraDealModalProps {
  open: boolean;
@@ -55,6 +56,8 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  });
 
  const watchType = watch("type");
+ const watchValue = watch("value");
+ const valueField = register("value", { required: true, valueAsNumber: true, min: 0 });
  const partyRoleOptions = useMemo(() => {
   if (watchType === 'Venda') return ['buyer', 'owner', 'guarantor', 'witness'] as const;
   return ['tenant', 'owner', 'guarantor', 'witness'] as const;
@@ -300,7 +303,13 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
       <div className="space-y-1">
        <Label>Valor (R$)</Label>
-       <Input type="number" {...register("value", { required: true, valueAsNumber: true, min: 0 })} />
+       <Input
+         {...valueField}
+         type="text"
+         inputMode="numeric"
+         value={typeof watchValue === "number" ? formatCurrencyBRL0(watchValue) : ""}
+         onChange={(e) => setValue("value", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldValidate: true })}
+       />
        {errors.value && <div className="text-xs text-destructive">Informe um valor maior que zero.</div>}
       </div>
      </div>

@@ -21,6 +21,7 @@ import {
 import { clsx } from "clsx";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 
 import suiteeLogo from "../../assets/logo.png";
 // removed suiteeIcon
@@ -204,16 +205,6 @@ export function Login() {
  password: "",
  confirmPassword: ""
  });
-
- const formatPhone = (value: string) => {
-   const digits = value.replace(/\D/g, "").slice(0, 11);
-   if (digits.length === 0) return "";
-   const ddd = digits.slice(0, 2);
-   const body = digits.slice(2);
-   if (body.length <= 4) return `(${ddd}) ${body}`;
-   if (body.length <= 8) return `(${ddd}) ${body.slice(0, 4)}-${body.slice(4)}`;
-   return `(${ddd}) ${body.slice(0, 5)}-${body.slice(5, 9)}`;
- };
 
  const validateLogin = () => {
  try {
@@ -615,8 +606,8 @@ export function Login() {
  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
  type="tel"
- value={regData.phone}
- onChange={(e) => updateRegData('phone', formatPhone(e.target.value))}
+ value={formatPhoneBR(regData.phone)}
+ onChange={(e) => updateRegData('phone', parsePhoneBR(e.target.value))}
  placeholder="(00) 00000-0000"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",
@@ -748,7 +739,7 @@ export function Login() {
  </div>
  <div className="flex justify-between items-center text-sm">
  <span className="text-muted-foreground">Telefone:</span>
- <span className="font-medium text-foreground">{regData.phone}</span>
+ <span className="font-medium text-foreground">{formatPhoneBR(regData.phone)}</span>
  </div>
  </div>
  <div className="bg-emerald-50 text-emerald-700 text-xs font-medium p-3 rounded-lg flex items-start gap-2 mt-4">

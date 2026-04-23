@@ -18,6 +18,7 @@ import { Contract, ContractStatus, CreateContractRequest, FirstChargeType } from
 import { unwrapApiData } from "../../services/api";
 import { fillDocxTemplate, base64ToFile } from "../../utils/docx";
 import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../utils/format";
+import { formatPhoneBR } from "../../utils/masks";
 import { logger } from "../../../lib/logger";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
@@ -242,8 +243,9 @@ export function ContractTab({
 
     let formattedAddress = "N/A";
     if (property?.address) {
-      const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
-      formattedAddress = `${street}, ${number}${complement ? " - " + complement : ""}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
+      const { street, number, complement, neighborhood, city, state } = property.address;
+      const postal = (property.address as any).postalCode ?? (property.address as any).postal_code ?? "";
+      formattedAddress = `${street}, ${number}${complement ? " - " + complement : ""}, ${neighborhood}, ${city} - ${state}, CEP ${postal}`;
     }
 
     const parties = dealDetails.parties || [];
@@ -486,7 +488,7 @@ export function ContractTab({
       property_neighborhood: property?.address?.neighborhood || "",
       property_city: property?.address?.city || "",
       property_state: property?.address?.state || "",
-      property_zip: property?.address?.postal_code || "",
+      property_zip: (property?.address as any)?.postalCode || (property?.address as any)?.postal_code || "",
       property_registration: PLACEHOLDER,
       property_area: property?.areas?.total_area_m2?.toString() || "",
       property_rooms: property?.features?.bedrooms?.toString() || "",
@@ -1300,7 +1302,7 @@ export function ContractTab({
                                       <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
                                       <p className="text-xs text-muted-foreground truncate">
                                         {lead.email}
-                                        {lead.phone ? ` · ${lead.phone}` : ""}
+                                        {lead.phone ? ` · ${formatPhoneBR(lead.phone)}` : ""}
                                       </p>
                                     </div>
                                   </div>
