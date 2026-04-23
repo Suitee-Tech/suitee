@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { useIsMobile } from "../components/ui/use-mobile";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 const STATUS_MAP: Record<string, string> = {
@@ -45,6 +46,7 @@ type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisa
 export function Inadimplencia() {
  const { collections, addCollectionAction, updateCollection, processDelinquency } = useCRM();
  const { focusMode } = useFocusMode();
+ const isMobile = useIsMobile();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
  const [selectedItem, setSelectedItem] = useState<DisplayItem | null>(null);
  const [searchTerm, setSearchTerm] = useState('');
@@ -379,6 +381,51 @@ export function Inadimplencia() {
  </div>
 
  <div className="overflow-x-auto">
+ {isMobile ? (
+ <div className="divide-y divide-border">
+ {inadimplentesData.map((item) => (
+ <div key={item.id} className="p-4">
+ <div className="flex items-start justify-between gap-3">
+ <div className="min-w-0">
+ <div className="flex items-center gap-2 min-w-0">
+ <span className="text-sm font-bold text-foreground">{item.id}</span>
+ <span className={clsx("px-2.5 py-1 text-[10px] font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
+ {item.status}
+ </span>
+ </div>
+ <div className="mt-2 space-y-1">
+ <div className="text-sm font-medium text-foreground truncate" title={item.inquilino}>{item.inquilino}</div>
+ <div className="text-xs text-muted-foreground truncate" title={item.imovel}>{item.imovel}</div>
+ </div>
+ <div className="mt-2 flex items-center justify-between gap-3">
+ <div className="text-sm font-bold text-rose-600">{formatCurrency(item.valor)}</div>
+ <span className="px-2 py-0.5 bg-rose-600 text-white text-[10px] font-bold rounded-full whitespace-nowrap">
+ {item.dias} dias
+ </span>
+ </div>
+ </div>
+ </div>
+ <div className="mt-3 flex items-center justify-end gap-2">
+ <button onClick={() => openModal('procedimento', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Procedimento de Cobrança">
+ <Phone className="w-4 h-4" />
+ </button>
+ <button onClick={() => openModal('negociacao', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Negociação de Dívida">
+ <DollarSign className="w-4 h-4" />
+ </button>
+ <button onClick={() => openModal('garantia', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Acionamento de Garantia">
+ <Shield className="w-4 h-4" />
+ </button>
+ <button onClick={() => openModal('rescisao', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Rescisão de Contrato">
+ <FileText className="w-4 h-4" />
+ </button>
+ <button onClick={() => openModal('judicial', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Processo Judicial">
+ <Gavel className="w-4 h-4" />
+ </button>
+ </div>
+ </div>
+ ))}
+ </div>
+ ) : (
  <table className="w-full text-left border-collapse min-w-[1000px]">
  <thead>
  <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
@@ -431,6 +478,7 @@ export function Inadimplencia() {
  ))}
  </tbody>
  </table>
+ )}
  </div>
  </div>
  </div>
@@ -478,7 +526,7 @@ export function Inadimplencia() {
  </div>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Data do Contato *</label>
  <div className="relative">
@@ -555,7 +603,7 @@ export function Inadimplencia() {
  </div>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor Original *</label>
  <input type="text" defaultValue={formatCurrency(selectedItem.valor)} className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm outline-none text-muted-foreground" readOnly />
@@ -636,7 +684,7 @@ export function Inadimplencia() {
  </div>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor a Acionar *</label>
  <input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
@@ -695,7 +743,7 @@ export function Inadimplencia() {
  </div>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Número do Processo</label>
  <input type="text" placeholder="0000000-00.0000.0.00.0000" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
@@ -834,7 +882,7 @@ export function Inadimplencia() {
  </div>
 
  {/* Rescisão Form */}
- <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border">
  <div className="col-span-2">
  <label className="block text-sm font-bold text-foreground mb-1.5">Tipo de Rescisão *</label>
  <div className="relative">

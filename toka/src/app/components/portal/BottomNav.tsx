@@ -13,7 +13,7 @@ export function PortalBottomNav() {
   const { pathname } = useLocation();
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 bg-card border-t border-border z-30">
+    <nav className="fixed bottom-0 inset-x-0 bg-card border-t border-border z-30 pb-[env(safe-area-inset-bottom)]">
       <div className="flex items-center justify-around h-14 max-w-lg mx-auto">
         {NAV_ITEMS.map(item => {
           const isActive = item.exact

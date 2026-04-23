@@ -69,6 +69,7 @@ import { FUNCTIONAL_ROLES, ROLE_LABELS, PERMISSION_CATALOG, DEFAULT_MATRIX, type
 import { Can } from "../../lib/permissions/Can";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { useIsMobile } from "../components/ui/use-mobile";
 import { useAuth } from "../context/AuthContext";
 import { getMediaUrl } from "../components/Layout";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
@@ -2078,8 +2079,10 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
 // ============================================================
 
 const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
+  const isMobile = useIsMobile();
   const [permissions, setPermissions] = useState<Record<string, Record<FunctionalRole, boolean>>>(DEFAULT_MATRIX);
   const [defaultRole, setDefaultRole] = useState<string>("corretor");
+  const [mobileRole, setMobileRole] = useState<FunctionalRole>("corretor");
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
   const [showAddRole, setShowAddRole] = useState(false);
   const [newRoleName, setNewRoleName] = useState("");
@@ -2200,42 +2203,74 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                         animate={{ height: "auto", opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
                         transition={{ duration: 0.2 }}
-                        className="overflow-hidden overflow-x-auto"
+                        className={clsx("overflow-hidden", !isMobile && "overflow-x-auto")}
                       >
-                        <table className="w-full text-sm min-w-[800px]">
-                          <thead>
-                            <tr className="border-b border-border bg-card">
-                              <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">Permissao</th>
-                              {FUNCTIONAL_ROLES.map(role => (
-                                <th key={role} className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider min-w-[100px]">{ROLE_LABELS[role]}</th>
+                        {isMobile ? (
+                          <div className="p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Editar perfil</div>
+                              <div className="w-44">
+                                <SettingsSelect
+                                  value={mobileRole}
+                                  onChange={(v) => setMobileRole(v as FunctionalRole)}
+                                  options={FUNCTIONAL_ROLES.map(role => ({ value: role, label: ROLE_LABELS[role] }))}
+                                />
+                              </div>
+                            </div>
+                            <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+                              {modulePerms.map((perm) => (
+                                <div key={perm.id} className="flex items-center justify-between gap-3 p-3 bg-muted/40 rounded-xl border border-border">
+                                  <div className="text-sm font-medium text-foreground min-w-0">{perm.label}</div>
+                                  <button onClick={() => togglePermission(perm.id, mobileRole)} className="shrink-0">
+                                    <div className={clsx(
+                                      "w-6 h-6 rounded-md flex items-center justify-center transition-colors",
+                                      permissions[perm.id]?.[mobileRole]
+                                        ? "bg-emerald-500 text-white"
+                                        : "bg-muted text-slate-300 hover:bg-muted"
+                                    )}>
+                                      {permissions[perm.id]?.[mobileRole] && <Check className="w-3.5 h-3.5" />}
+                                    </div>
+                                  </button>
+                                </div>
                               ))}
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-                            {modulePerms.map((perm) => (
-                              <tr key={perm.id} className="hover:bg-muted/50 transition-colors">
-                                <td className="px-4 py-3 text-foreground text-sm sticky left-0 bg-card/90 backdrop-blur-sm z-10">{perm.label}</td>
-                                {FUNCTIONAL_ROLES.map((role) => (
-                                  <td key={role} className="px-3 py-3 text-center">
-                                    <button
-                                      onClick={() => togglePermission(perm.id, role)}
-                                      className="mx-auto flex justify-center"
-                                    >
-                                      <div className={clsx(
-                                        "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
-                                        permissions[perm.id]?.[role]
-                                          ? "bg-emerald-500 text-white"
-                                          : "bg-muted text-slate-300 hover:bg-muted"
-                                      )}>
-                                        {permissions[perm.id]?.[role] && <Check className="w-3 h-3" />}
-                                      </div>
-                                    </button>
-                                  </td>
+                            </div>
+                          </div>
+                        ) : (
+                          <table className="w-full text-sm min-w-[800px]">
+                            <thead>
+                              <tr className="border-b border-border bg-card">
+                                <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">Permissao</th>
+                                {FUNCTIONAL_ROLES.map(role => (
+                                  <th key={role} className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider min-w-[100px]">{ROLE_LABELS[role]}</th>
                                 ))}
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                              {modulePerms.map((perm) => (
+                                <tr key={perm.id} className="hover:bg-muted/50 transition-colors">
+                                  <td className="px-4 py-3 text-foreground text-sm sticky left-0 bg-card/90 backdrop-blur-sm z-10">{perm.label}</td>
+                                  {FUNCTIONAL_ROLES.map((role) => (
+                                    <td key={role} className="px-3 py-3 text-center">
+                                      <button
+                                        onClick={() => togglePermission(perm.id, role)}
+                                        className="mx-auto flex justify-center"
+                                      >
+                                        <div className={clsx(
+                                          "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
+                                          permissions[perm.id]?.[role]
+                                            ? "bg-emerald-500 text-white"
+                                            : "bg-muted text-slate-300 hover:bg-muted"
+                                        )}>
+                                          {permissions[perm.id]?.[role] && <Check className="w-3 h-3" />}
+                                        </div>
+                                      </button>
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
                       </motion.div>
                     )}
                   </AnimatePresence>
