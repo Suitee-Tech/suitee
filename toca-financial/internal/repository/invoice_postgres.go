@@ -87,7 +87,6 @@ func (r *invoicePostgresRepository) List(ctx context.Context, tenantID string, s
 	if referenceID != nil && *referenceID != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'reference_id') = $%d", argN))
 		args = append(args, *referenceID)
-		argN++
 	}
 
 	query := "SELECT metadata FROM financial.invoices WHERE " + strings.Join(where, " AND ") + " ORDER BY created_at DESC"

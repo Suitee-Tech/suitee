@@ -194,7 +194,6 @@ func (r *leadPostgresRepository) GetStats(ctx context.Context, tenantID string, 
 	if brokerID != "" {
 		where += fmt.Sprintf(" AND (metadata->>'AssignedBrokerID') = $%d", argN)
 		args = append(args, brokerID)
-		argN++
 	}
 
 	var total int64

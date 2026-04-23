@@ -140,7 +140,6 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 	if email != "" {
 		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $%d::text))", argN))
 		args = append(args, email)
-		argN++
 	}
 
 	query := "SELECT metadata FROM deal.deals WHERE deleted_at IS NULL AND (" + strings.Join(conds, " OR ") + ")"
@@ -296,7 +295,6 @@ func (r *dealPostgresRepository) list(ctx context.Context, tenantID string, brok
 	if brokerID != "" {
 		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
 		args = append(args, brokerID)
-		argN++
 	}
 	if len(customerIDs) > 0 {
 		where += fmt.Sprintf(" AND (metadata->>'customer_id') = ANY($%d)", argN)
@@ -342,7 +340,6 @@ func (r *dealPostgresRepository) getStats(ctx context.Context, tenantID string, 
 	if brokerID != "" {
 		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
 		args = append(args, brokerID)
-		argN++
 	}
 
 	var proposals int64
