@@ -1,5 +1,9 @@
 # Plano: Refinamento End-to-End da Experiência Cliente ↔ Operador
 
+## Status
+
+Este documento é um plano e pode não refletir a implementação atual em todos os pontos. O projeto atualmente usa Postgres (Supabase) como banco e Supabase Storage como padrão.
+
 ## Contexto
 
 A **Suitee Platform** é um SaaS B2B de gestão imobiliária em microsserviços Go (gateway + 10 serviços) + SPA React (`toka`) que abriga **dois frontends isolados na mesma aplicação**:
@@ -9,14 +13,14 @@ A **Suitee Platform** é um SaaS B2B de gestão imobiliária em microsserviços 
 
 A exploração (frontend, backend, infraestrutura) e a validação arquitetural apontaram que a experiência end-to-end está **funcionalmente quebrada em pontos críticos** — não por ausência de features, mas por **violação de limites de serviço no backend** e **lacunas específicas de UI no portal do cliente e no operador**. Em particular:
 
-1. `toca-deal` acessa coleções MongoDB alheias (`toca_financial`, `toca_ops`, `toca_calendar`, `toca_core`) em vez de chamar os serviços donos desses domínios, resultando em (a) dados inconsistentes, (b) zero notificação ao operador quando o cliente cria tickets/visitas, (c) risco de vazamento de cobranças entre locatário e proprietário pelo filtro $or, e (d) schemas duplicados fora de sincronização.
+1. `toca-deal` acessa dados de outros domínios diretamente no banco em vez de chamar os serviços donos desses domínios, resultando em (a) dados inconsistentes, (b) zero notificação ao operador quando o cliente cria tickets/visitas, (c) risco de vazamento de cobranças e (d) schemas duplicados fora de sincronização.
 2. `PortalMessages.tsx` é um chatbot simulado — o cliente **nunca conversa de verdade** com seu corretor, mesmo com toda a infraestrutura de `toca-comm` (channels, typing, reactions, read receipts) pronta do lado do operador.
 3. `toca-comm.ListChannels` exige `tenant_id` não-nulo, mas o JWT do portal tem `tenant_id=""` (cliente pode estar em múltiplas imobiliárias), então qualquer tentativa de o portal consumir `/api/v1/channels` falha em 2 camadas.
 4. Cliente abre chamado em `PortalChamados.tsx`, o ticket grava em `toca_ops` diretamente, e o operador **não tem página correspondente** — `Maintenance.tsx` lista inspeções/vistorias, não tickets de manutenção.
 5. `PortalProfile.tsx` tem botão "Editar dados" desabilitado ("Em breve"). Cliente não pode atualizar telefone, endereço, preferências.
 6. `CRMContext.tsx` tem 2.623 linhas gerindo leads, deals, properties, appointments, charges, transfers, collections, keys, inspections em um único contexto. Toda página do operador é refém desse mega-estado sem cache, sem invalidation, sem React Query.
 7. Zero observabilidade (sem OTEL/Jaeger/Prometheus/Grafana/Loki) — impossível validar que um fluxo end-to-end passa corretamente por gateway → deal → financial → comm.
-8. MinIO está documentado no README mas **não existe no `docker-compose.yml`**; uploads usam volume local (`./uploads`), o que significa perda de dados em rebuild de container.
+8. No ambiente local, MinIO/imgproxy podem existir como infraestrutura auxiliar; em produção o storage padrão é Supabase Storage. Tratar uploads via provider configurado (`STORAGE_PROVIDER`).
 
 O objetivo desta entrega é **reparar essas inconsistências** em ordem de prioridade para que o fluxo cliente → portal → backend → operador seja **consistente, observável e testável** ponta a ponta, seguindo as melhores práticas de microsserviços (limites bem definidos, comunicação explícita, eventos para side-effects, BFF para agregação, um único estado canônico por domínio).
 
@@ -109,7 +113,7 @@ Em `toca-financial`: criar handler que recebe `dealID + customerAccountID + role
 1. `make run` + `make seed-mock`
 2. Login cliente: `POST /api/v1/auth/otp/request` + `/verify` com email semeado
 3. `GET /api/v1/client-portal/deals` retorna deals do cliente
-4. `POST /api/v1/client-portal/deals/:id/maintenance` cria ticket — verificar no MongoDB `toca_ops.maintenance_tickets` e checar RabbitMQ que `client.ticket.created` foi publicado
+4. `POST /api/v1/client-portal/deals/:id/maintenance` cria ticket — verificar persistência no domínio ops e checar RabbitMQ que `client.ticket.created` foi publicado
 5. Login operador (outra aba): `GET /api/v1/notifications/inapp` retorna notificação do ticket criado
 6. `POST /api/v1/client-portal/deals/:id/appointments` cria visita — idem
 7. `GET /api/v1/client-portal/deals/:id/charges` como inquilino retorna apenas charges do `tenant_party_id` — testar com dados de proprietário na mesma propriedade para confirmar que não vazam

@@ -17,13 +17,13 @@ A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo e
 - **Gerenciamento de Estado & Requisições:** Context API, Axios, React Router
 
 ### Backend (Microsserviços)
-- **Linguagem:** Go (Golang) 1.22+
+- **Linguagem:** Go (Golang) 1.25+
 - **Framework Web:** Gin Web Framework
-- **Banco de Dados:** MongoDB (Armazenamento NoSQL por serviço/domínio)
+- **Banco de Dados:** Postgres (Supabase) com JSONB + RLS (isolamento multi-tenant)
 - **Mensageria/Eventos:** RabbitMQ (Comunicação assíncrona entre serviços)
 - **Cache & Sessão:** Redis
-- **Storage (Arquivos):** MinIO / AWS S3 (Armazenamento de avatares, logos, documentos e contratos)
-- **Formatos:** JSON, BSON (MongoDB)
+- **Storage (Arquivos):** Supabase Storage (MinIO opcional em dev/local)
+- **Formatos:** JSON (HTTP) e JSONB (Postgres)
 
 ### Infraestrutura & Deploy
 - **Orquestração:** Docker & Docker Compose
@@ -45,8 +45,8 @@ O ecossistema backend é fragmentado em 11 serviços especialistas e um Gateway,
 | **toca-crm** | `:8084` | Gestão de Leads, Funil de Vendas (Kanban), Roleta de Distribuição, Histórico de interações. |
 | **toca-deal** | `:8085` | Propostas, Contratos (Locação/Venda), Assinaturas Digitais, Documentos (Checklists). |
 | **toca-comm** | `:8086` | Comunicações omnicanal, Mensagens internas, Notificações, Disparos de E-mail (Resend) e SMS. |
-| **toca-calendar**| `:8087` | Agendamento de visitas, Compromissos, Gestão de Agenda e Integração com calendários externos. |
-| **toca-ops** | `:8088` | Operações de manutenção, Tickets de reparo, Laudos de Vistoria (Entrada/Saída). |
+| **toca-ops** | `:8087` | Operações de manutenção, Tickets de reparo, Laudos de Vistoria (Entrada/Saída). |
+| **toca-calendar**| `:8088` | Agendamento de visitas, Compromissos, Gestão de Agenda e Integração com calendários externos. |
 | **toca-portal** | `:8089` | Backend específico para a visão do "Portal do Cliente" (Inquilinos/Proprietários). |
 | **toca-mcp** | `:8090` | Model Context Protocol (Integrações com IA, automações e agentes). |
 
@@ -65,14 +65,14 @@ O ecossistema backend é fragmentado em 11 serviços especialistas e um Gateway,
 
 ### 4.3. Upload de Arquivos (Storage)
 - O upload de imagens, avatares e PDFs vai do Frontend (Multipart/Form-Data) pelo Gateway até o serviço de destino (Ex: `toca-auth` para avatares, `toca-deal` para documentos).
-- O serviço valida a integridade/tipo do arquivo e o envia diretamente ao **MinIO/S3**, salvando apenas a URL (ou identificador) no MongoDB.
+- O serviço valida a integridade/tipo do arquivo e o envia ao provider configurado (`STORAGE_PROVIDER=supabase`), persistindo apenas a referência no Postgres (JSONB).
 
 ---
 
 ## 5. Arquitetura de Banco de Dados
 
-- **Isolamento Lógico:** Para evitar forte acoplamento e dependência cruzada (Monolithic Database), o projeto utiliza uma instância única de MongoDB, mas separa rigorosamente os dados através de **coleções isoladas** (ex: `auth_users`, `crm_leads`, `deal_contracts`) ou bancos de dados lógicos.
-- **Multitenancy (Multi-Inquilino):** O SaaS atende múltiplas imobiliárias. Para garantir a segurança dos dados, quase todas as entidades possuem um campo `tenant_id` atrelado ao registro (Logical Separation). Cada requisição validada pelo Auth Middleware injeta o `tenant_id` logado no contexto da requisição (`ctx`).
+- **Fonte de verdade:** Postgres (Supabase). Cada domínio usa schemas (ex.: `auth`, `core`, `crm`, `deal`, `financial`) com tabelas padronizadas em JSONB.
+- **Multitenancy (Multi-Inquilino):** O SaaS atende múltiplas imobiliárias. O isolamento é aplicado via RLS (Row Level Security) no Supabase e reforçado pelo middleware, que injeta `tenant_id` no contexto da requisição.
 
 ---
 

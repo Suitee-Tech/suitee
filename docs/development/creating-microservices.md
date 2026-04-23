@@ -17,7 +17,7 @@ toca-marketing/
 │   │   ├── middlewares/      # Middlewares locais (se aplicável)
 │   │   └── routes/           # Definição das rotas
 │   ├── domain/               # Entidades de negócio e Interfaces
-│   ├── repository/           # Implementação de acesso a dados (MongoDB)
+│   ├── repository/           # Implementação de acesso a dados (Postgres/JSONB)
 │   └── service/              # Casos de uso (Regras de negócio)
 ├── Dockerfile                # Arquivo para containerização
 ├── go.mod                    # Gerenciador de dependências Go
@@ -45,7 +45,7 @@ Para que o frontend consiga acessar o seu serviço, ele deve estar mapeado no **
 ### 2.3. Dependências Comuns
 Geralmente você precisará dos seguintes pacotes no `go.mod`:
 - `github.com/gin-gonic/gin` (Framework Web)
-- `go.mongodb.org/mongo-driver` (Banco de Dados)
+- `github.com/jackc/pgx/v5` + `github.com/jmoiron/sqlx` (Postgres)
 - Pacotes internos: adicione ao `go.work` na raiz do projeto para desenvolvimento local.
 
 ### 2.4. Integração com Docker Compose
@@ -59,7 +59,10 @@ Adicione o novo serviço aos arquivos `docker-compose.yml` (local) e `docker-com
     environment:
       - PORT=8091
       - DATABASE_URI=${DATABASE_URI}
-      - JWT_SECRET=${JWT_SECRET}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
     networks:
       - toca-network
 ```
@@ -74,6 +77,6 @@ strategy:
 
 ## 3. Boas Práticas
 
-- **Isolamento de Banco de Dados**: Seu serviço deve ter sua própria coleção no MongoDB (ex: `marketing_campaigns`) ou um banco de dados lógico separado. Não acesse coleções de outros serviços diretamente.
+- **Isolamento de Banco de Dados**: Seu serviço deve persistir seus dados no schema/tabelas do seu domínio (ex.: `marketing.*`) e respeitar o isolamento por `tenant_id` (RLS no Supabase). Evite acessar tabelas de outros domínios diretamente.
 - **Comunicação Assíncrona**: Se precisar de dados de outro serviço (ex: listar usuários), use mensageria via **RabbitMQ** ou chame o serviço via requisição HTTP interna.
-- **Autenticação**: Utilize o middleware de validação de JWT para proteger as rotas do seu serviço, injetando o `tenant_id` no contexto para manter o isolamento multitenant.
+- **Autenticação**: Utilize o middleware de validação de JWT (JWKS do Supabase) para proteger as rotas do seu serviço e obter `tenant_id` via claims.

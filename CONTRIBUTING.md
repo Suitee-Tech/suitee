@@ -13,7 +13,7 @@ Antes de iniciar qualquer desenvolvimento, é fundamental que você se familiari
 
 Lá você encontrará informações valiosas, como:
 - Visão geral da arquitetura de microsserviços.
-- Modelagem de banco de dados (MongoDB) e storage (S3/MinIO).
+- Modelagem de banco de dados (Postgres/Supabase) e storage (Supabase Storage / MinIO em dev).
 - Fluxos de CI/CD e deploy na Hostinger.
 - Guias práticos para criar novos serviços e escrever testes.
 
@@ -21,7 +21,7 @@ Lá você encontrará informações valiosas, como:
 
 ## 🛠️ Stack Tecnológico Principal
 
-- **Backend**: Go 1.25+, Gin Framework, MongoDB, RabbitMQ, Redis, MinIO/S3.
+- **Backend**: Go 1.25+, Gin Framework, Postgres (Supabase), RabbitMQ, Redis.
 - **Frontend**: React 18, Vite, Tailwind CSS, TypeScript, Shadcn UI.
 - **Infraestrutura**: Docker, Docker Compose, Nginx/Gateway.
 

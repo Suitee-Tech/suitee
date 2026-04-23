@@ -27,7 +27,7 @@ Antes de aplicar o algoritmo de distribuição, o motor deve filtrar o pool de c
 Após o filtro, aplica-se a estratégia definida na configuração (`RouletteConfig` em [roulette.go](file:///Users/macbookair/toca/toca-crm/internal/domain/lead/roulette.go)):
 
 - **`sequential` (Round-Robin)**: 
-  - Utiliza o `LastIndex` do tenant (ou `StageLastIndex[stage]`) armazenado no MongoDB.
+  - Utiliza o `LastIndex` do tenant (ou `StageLastIndex[stage]`) persistido no banco (Postgres/JSONB).
   - O próximo corretor é `Pool[ (LastIndex + 1) % len(Pool) ]`.
   - Atualiza o `LastIndex` atomicamente.
 - **`load_balance` (Balanceamento de Carga)**:

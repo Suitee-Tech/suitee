@@ -1,5 +1,9 @@
 # Esteira digital multi-partes — plano de reestruturação
 
+## Status
+
+Este documento é um plano de reestruturação. O projeto atualmente usa Postgres (Supabase) como banco; referências históricas ao banco anterior (ou paths `*/mongodb/*`) devem ser adaptadas para o layer Postgres/JSONB.
+
 ## Contexto
 
 Hoje um `Deal` tem apenas um `CustomerID` e um `OwnerID` (singletons). A esteira digital precisa comportar múltiplas partes por transação:
@@ -11,7 +15,7 @@ Cada parte precisa de: solicitação de documentos, análise de crédito ("intel
 
 ## Decisões confirmadas
 
-1. **Modelagem**: estender `Signer` → `Party` (campo unificado `Deal.Parties[]`). Preserva índices MongoDB, roles e helpers existentes.
+1. **Modelagem**: estender `Signer` → `Party` (campo unificado `Deal.Parties[]`). Preserva roles e helpers existentes.
 2. **Faseamento**: 6 PRs sequenciais, cada uma deploy-safe e reversível.
 3. **Aceite de proposta**: só parties `is_primary=true` por role (primary tenant/buyer + primary owner). Fiador não aceita proposta comercial.
 4. **Templates DOCX**: expor loops (`{#tenants}{name}{/tenants}`), lista concatenada (`tenants_names_list`), e sufixos numéricos até 5 (`tenant_name`, `tenant_2_name`, ...) para compat com templates legados.
@@ -25,7 +29,7 @@ Cada parte precisa de: solicitação de documentos, análise de crédito ("intel
 
 - [internal/domain/deal/deal.go](../../../toca/toca-deal/internal/domain/deal/deal.go) — adicionar `PartyRole`, `PartyKind`, struct `Party`, campo `Deal.Parties []Party`, helpers `AddParty/RemoveParty/SetPrimaryParty/PartiesByRole/PrimaryByRole`. Refatorar `AddSigner` para delegar a `AddParty` com role traduzida. Preservar assinaturas públicas.
 - [internal/domain/deal/repository.go](../../../toca/toca-deal/internal/domain/deal/repository.go) — novas assinaturas `FindByPartyAccountID`, `FindByPartyEmail`, `FindByPartyLeadID`.
-- [internal/repository/mongodb/deal_repository.go](../../../toca/toca-deal/internal/repository/mongodb/deal_repository.go) — criar índices `parties.account_id`, `parties.email`, `parties.lead_id` no constructor; implementar as queries novas; manter `FindBySignerAccountID` como wrapper que delega.
+- [deal_postgres.go](file:///Users/macbookair/toca/toca-deal/internal/repository/deal_postgres.go) — implementar as queries novas e manter compatibilidade com os endpoints existentes.
 - [internal/service/deal_service.go](../../../toca/toca-deal/internal/service/deal_service.go) — `Create`/`Update` populam `Parties[]` **e** `OwnerID`/`CustomerID` (derivados do primary). Leitura prefere `Parties[]`, com fallback sintetizado a partir de `OwnerID`/`CustomerID`/`Signers[]` para deals antigos.
 - **Novo**: `cmd/migrate/backfill_parties.go` — script idempotente que para cada deal sem `Parties[]`, sintetiza a partir de `OwnerID` + `CustomerID` + `Signers[]` + `Property.Owners[]`.
 
@@ -114,7 +118,7 @@ type Party struct {
 
 ### Mudanças
 
-- Portal já usa `FindBySignerAccountID` (funciona com `Parties[]` após fase 1). Renomear para `FindByPartyAccountID` em [internal/repository/mongodb/deal_repository.go](../../../toca/toca-deal/internal/repository/mongodb/deal_repository.go), manter wrapper.
+- Portal já usa `FindBySignerAccountID` (funciona com `Parties[]` após fase 1). Renomear para `FindByPartyAccountID` em [deal_postgres.go](file:///Users/macbookair/toca/toca-deal/internal/repository/deal_postgres.go), mantendo wrapper por compatibilidade.
 - Portal DTO de deal retorna `my_role: PartyRole` e `my_party_id: string` (computado por request).
 - [src/app/pages/PortalDashboard.tsx](../../../toca/toka/src/app/pages/PortalDashboard.tsx) e `ClientPortalLegacy.tsx` — badge "Você é: Fiador/Comprador/Proprietário" por deal.
 - Portal filtra `checklist` client-side: mostrar itens onde `party_id === my_party_id` ou `party_id == null`.
