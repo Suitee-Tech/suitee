@@ -292,7 +292,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 		return err
 	}
 
-	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
+	msg, err := s.repo.GetMessage(ctx, messageID, tenantID, senderID)
 	if err != nil {
 		return err
 	}
@@ -543,7 +543,7 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 		})
 	}
 
-	if err := s.repo.UpdateMessageReactions(ctx, messageID, channelID, tenantID, msg.Reactions); err != nil {
+	if err := s.repo.UpdateMessageReactions(ctx, messageID, tenantID, userID, msg.Reactions); err != nil {
 		return err
 	}
 
@@ -880,9 +880,15 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 		return err
 	}
 
-	msg, err := s.repo.GetMessage(ctx, messageID, channelID, tenantID)
+	msg, err := s.repo.GetMessage(ctx, messageID, tenantID, userID)
 	if err != nil {
 		return err
+	}
+	if msg.ChannelID != channelID {
+		return errors.New("message not found")
+	}
+	if msg.ChannelID != channelID {
+		return errors.New("message not found")
 	}
 
 	for i, r := range msg.Reactions {
@@ -903,7 +909,7 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 		}
 	}
 
-	if err := s.repo.UpdateMessageReactions(ctx, messageID, channelID, tenantID, msg.Reactions); err != nil {
+	if err := s.repo.UpdateMessageReactions(ctx, messageID, tenantID, userID, msg.Reactions); err != nil {
 		return err
 	}
 

@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -433,13 +435,25 @@ func (r *messagePostgresRepository) UpdateMessageReactions(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `
+	res, err := r.db.ExecContext(ctx, `
 		UPDATE comm.messages
 		SET metadata = jsonb_set(metadata, '{reactions}', $1::jsonb, true),
 		    updated_at = NOW()
-		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
-	`, string(b), id, tenantID)
-	return err
+		WHERE tenant_id = $2
+		  AND deleted_at IS NULL
+		  AND (id::text = $3 OR (metadata->>'id') = $3)
+	`, string(b), tenantID, id)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return errors.New("message not found")
+	}
+	return nil
 }
 
 func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error {
@@ -643,10 +657,16 @@ func (r *messagePostgresRepository) GetMessage(ctx context.Context, id, tenantID
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM comm.messages
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-	`, id, tenantID).Scan(&metadata)
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (id::text = $2 OR (metadata->>'id') = $2)
+		LIMIT 1
+	`, tenantID, id).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("message not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errors.New("message not found")
+		}
+		return nil, err
 	}
 	var m message.Message
 	if err := json.Unmarshal(metadata, &m); err != nil {
