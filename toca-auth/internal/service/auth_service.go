@@ -164,6 +164,57 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	}, nil
 }
 
+func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginRequest) (*auth.TokenPair, error) {
+	if s.supabaseAuth == nil {
+		return nil, errors.New("supabase auth not configured")
+	}
+
+	session, err := s.supabaseAuth.RefreshToken(ctx, req.RefreshToken)
+	if err != nil {
+		return nil, err
+	}
+
+	acc, err := s.accountRepo.GetByID(ctx, session.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		acc = &account.Account{
+			ID:        session.UserID,
+			Type:      account.AccountTypeIndividual,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			Individual: &user.User{
+				ID:       session.UserID,
+				Email:    session.Email,
+				Role:     "user",
+				IsActive: true,
+			},
+		}
+		if err := s.accountRepo.Create(ctx, acc); err != nil {
+			return nil, err
+		}
+	}
+
+	appMeta := map[string]interface{}{
+		"tenant_id": acc.ID,
+		"type":      string(acc.Type),
+	}
+	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
+		return nil, err
+	}
+
+	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
+	if err != nil {
+		return nil, err
+	}
+
+	return &auth.TokenPair{
+		AccessToken:  refreshed.AccessToken,
+		RefreshToken: refreshed.RefreshToken,
+	}, nil
+}
+
 // RefreshToken generates a new token pair from a valid refresh token.
 // isPortal specifies if the request is coming from the portal endpoint.
 func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, isPortal ...bool) (*auth.TokenPair, error) {

@@ -258,6 +258,26 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	h.respondWithTokens(c, "Login successful", tokens, http.StatusOK)
 }
 
+func (h *AuthHandler) OAuthLogin(c *gin.Context) {
+	var req auth.OAuthLoginRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	if validation.RespondIfValidationError(c, req.Validate()) {
+		return
+	}
+
+	tokens, err := h.authService.OAuthLogin(c.Request.Context(), &req)
+	if err != nil {
+		logger.FromContext(c.Request.Context()).Warn("oauth login failed", "error", err)
+		response.Unauthorized(c, "Falha ao autenticar")
+		return
+	}
+
+	h.respondWithTokens(c, "Login successful", tokens, http.StatusOK)
+}
+
 // RefreshToken godoc
 // @Summary      Refresh access token
 // @Description  Get a new access token using a refresh token
