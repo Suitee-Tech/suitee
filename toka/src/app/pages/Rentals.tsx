@@ -52,6 +52,7 @@ import { DocumentsTab } from "../components/DocumentsTab";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
+import { useIsMobile } from "../components/ui/use-mobile";
 
 // --- RC: ResizeObserver-based chart wrapper (replaces ResponsiveContainer) ---
 function RC({ height, children }: { height: number; children: React.ReactElement }) {
@@ -117,6 +118,7 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 export function Rentals() {
  const { contracts, deals, properties, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
  const { focusMode } = useFocusMode();
+ const isMobile = useIsMobile();
 
  // State for filtering
  const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao'>('Todos');
@@ -1025,6 +1027,56 @@ export function Rentals() {
 
  {/* Table */}
  <div className="overflow-x-auto">
+ {isMobile ? (
+ <div className="divide-y divide-border">
+ {filteredContracts.map(contract => (
+ <div key={contract.id} className="p-4">
+ <div className="flex items-start gap-3">
+ <div className={clsx(
+ "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-border",
+ contract.type === 'venda' ? "bg-emerald-50 text-emerald-700" : "bg-primary-50 text-primary-700"
+ )}>
+ {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
+ </div>
+ <div className="min-w-0 flex-1">
+ <div className="flex items-center gap-2 min-w-0">
+ <span className="text-xs font-bold text-foreground">
+ {contract.display_id || contract.id.substring(0, 8)}
+ </span>
+ {(contract as any).isDeal && (
+ <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] uppercase tracking-wider whitespace-nowrap">
+ Negócio
+ </span>
+ )}
+ <span className="ml-auto px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wider rounded-md border border-emerald-100 whitespace-nowrap">
+ {contract.status}
+ </span>
+ </div>
+ <div className="mt-1 text-sm font-medium text-foreground truncate" title={contract.client}>{contract.client}</div>
+ <div className="mt-0.5 text-xs text-muted-foreground truncate" title={contract.property_title}>{contract.property_title}</div>
+ <div className="mt-2 flex items-center justify-between gap-3">
+ <span className="text-sm font-bold text-foreground">{formatCurrency(contract.value || 0)}</span>
+ <span className="text-xs text-muted-foreground whitespace-nowrap">Reajuste: {contract.nextAdjustment || '-'}</span>
+ </div>
+ </div>
+ </div>
+ <div className="mt-3 flex flex-wrap gap-2">
+ <button onClick={() => openModal('cobrancas', contract)} className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors">
+ <Settings className="w-3.5 h-3.5" /> Cobrancas
+ </button>
+ {contract.type === 'locacao' && (
+ <button onClick={() => openModal('reajuste', contract)} className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors">
+ <TrendingUp className="w-3.5 h-3.5" /> Reajustar
+ </button>
+ )}
+ <button onClick={() => viewDetail(contract)} className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors">
+ <Eye className="w-3.5 h-3.5" /> Ver
+ </button>
+ </div>
+ </div>
+ ))}
+ </div>
+ ) : (
  <table className="w-full text-left border-collapse min-w-[1000px]">
  <thead>
  <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
@@ -1087,6 +1139,7 @@ export function Rentals() {
  ))}
  </tbody>
  </table>
+ )}
  </div>
  </div>
  </div>
