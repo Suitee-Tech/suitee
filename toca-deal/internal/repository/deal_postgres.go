@@ -341,7 +341,6 @@ func (r *dealPostgresRepository) getStats(ctx context.Context, tenantID string, 
 	if brokerID != "" {
 		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
 		args = append(args, brokerID)
-		argN++
 	}
 
 	var proposals int64
