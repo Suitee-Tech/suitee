@@ -268,32 +268,31 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <input
  type="text"
  inputMode="decimal"
-  value={(() => {
-   if (!value) return "";
-   const parsed = parseMoneyBR(value);
-   if (parsed === null) return value;
-   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
-  })()}
-  onChange={(e) => {
-   setDirty((prev) => ({ ...prev, value: true }));
-   setValue(e.target.value);
-  }}
-  onBlur={(e) => {
-   setTouched((prev) => ({ ...prev, value: true }));
-   const parsed = parseMoneyBR(e.target.value);
-   setValue(parsed === null ? "" : String(parsed));
-  }}
- className="w-full pl-9 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+ value={(() => {
+  if (!value) return "";
+  const parsed = parseMoneyBR(value);
+  if (parsed === null) return value;
+  return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
+ })()}
+ onChange={(e) => {
+  setDirty((prev) => ({ ...prev, value: true }));
+  setValue(e.target.value);
+ }}
+ onBlur={(e) => {
+  setTouched((prev) => ({ ...prev, value: true }));
+  const parsed = parseMoneyBR(e.target.value);
+  setValue(parsed === null ? "" : String(parsed));
+ }}
+ className={clsx(
   "w-full pl-9 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
   touched.value && (!normalizeMoney(value) || (normalizeMoney(value) ?? 0) <= 0)
-  ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600",
-  dirty.value ? "" : ""
+   ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+   : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600",
+ )}
+ />
  </div>
  </div>
  </div>
- </div>
- <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Vencimento</label>
  <div className="relative">
  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
