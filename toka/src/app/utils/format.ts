@@ -3,6 +3,47 @@ export const formatCurrencyBRL = (value: number | null | undefined): string => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
 };
 
+export const formatMoneyBR = (
+  value: number | null | undefined,
+  options?: { withSymbol?: boolean; fractionDigits?: 0 | 2 },
+): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  const withSymbol = options?.withSymbol !== false;
+  const fractionDigits = options?.fractionDigits ?? 2;
+  const nf = new Intl.NumberFormat("pt-BR", {
+    style: withSymbol ? "currency" : "decimal",
+    currency: withSymbol ? "BRL" : undefined,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  return nf.format(value);
+};
+
+export const formatCurrencyBRL0 = (value: number | null | undefined): string =>
+  formatMoneyBR(value, { withSymbol: true, fractionDigits: 0 });
+
+export const formatMoneyBR0 = (value: number | null | undefined): string =>
+  formatMoneyBR(value, { withSymbol: false, fractionDigits: 0 });
+
+export const parseMoneyBR = (value: string): number | null => {
+  const s = (value || "").trim();
+  if (!s) return null;
+  const hasComma = s.includes(",");
+  const cleaned = s.replace(/[^\d,.-]/g, "");
+  const normalized = hasComma
+    ? cleaned.replace(/\./g, "").replace(",", ".")
+    : (/^-?\d+\.\d{1,2}$/.test(cleaned) ? cleaned : cleaned.replace(/\./g, ""));
+  const n = Number.parseFloat(normalized);
+  return Number.isFinite(n) ? n : null;
+};
+
+export const parseMoneyBR0 = (value: string): number | null => {
+  const n = parseMoneyBR(value);
+  if (n === null) return null;
+  return Math.trunc(n);
+};
+
 const toUTCDate = (date: string): Date | null => {
   if (!date) return null;
   const hasTime = date.includes('T');
@@ -139,4 +180,3 @@ export const currencyToWordsBRL = (value: number): string => {
   const signed = value < 0 ? `menos ${joined}` : joined;
   return capitalizeFirst(signed);
 };
-

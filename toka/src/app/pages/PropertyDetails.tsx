@@ -67,6 +67,8 @@ const statuses: PropertyStatus[] = [
 ];
 
 import { useCRM } from "../context/CRMContext";
+import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
+import { formatCep, parseCep } from "../utils/masks";
 
 export function PropertyDetails() {
  const { id } = useParams();
@@ -297,7 +299,7 @@ export function PropertyDetails() {
  <input type="text" value={property.address.neighborhood} onChange={(e) => setProperty({ ...property, address: { ...property.address, neighborhood: e.target.value } })} className="col-span-3 text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Bairro" />
  <input type="text" value={property.address.city} onChange={(e) => setProperty({ ...property, address: { ...property.address, city: e.target.value } })} className="col-span-3 text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Cidade" />
  <input type="text" value={property.address.stateCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, stateCode: e.target.value } })} className="col-span-1 text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none uppercase" placeholder="UF" maxLength={2} />
- <input type="text" value={property.address.postalCode} onChange={(e) => setProperty({ ...property, address: { ...property.address, postalCode: e.target.value } })} className="col-span-2 text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="CEP" />
+ <input type="text" inputMode="numeric" value={formatCep(property.address.postalCode)} onChange={(e) => setProperty({ ...property, address: { ...property.address, postalCode: parseCep(e.target.value) } })} className="col-span-2 text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="CEP" />
  </div>
  </div>
 
@@ -339,9 +341,10 @@ export function PropertyDetails() {
  <div>
  <label className="block text-xs font-bold text-muted-foreground uppercase mb-1">Valor de Venda (R$)</label>
  <input
- type="number"
- value={property.price}
- onChange={(e) => setProperty({ ...property, price: Number(e.target.value) })}
+ type="text"
+ inputMode="numeric"
+ value={formatCurrencyBRL0(property.price)}
+ onChange={(e) => setProperty({ ...property, price: parseMoneyBR0(e.target.value) ?? 0 })}
  className="w-full text-sm font-bold text-primary-700 bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
  />
  </div>
@@ -517,9 +520,10 @@ export function PropertyDetails() {
  <div className="mt-1 flex items-center gap-2">
  <span className="text-muted-foreground font-bold">R$</span>
  <input
- type="number"
- value={property.condominiumFee || 0}
- onChange={(e) => setProperty({ ...property, condominiumFee: Number(e.target.value) })}
+ type="text"
+ inputMode="numeric"
+ value={formatMoneyBR0(property.condominiumFee || 0)}
+ onChange={(e) => setProperty({ ...property, condominiumFee: parseMoneyBR0(e.target.value) ?? 0 })}
  className="w-full text-lg font-bold text-foreground bg-card border border-border rounded-lg px-2 py-1 focus:ring-2 focus:ring-primary-500 outline-none"
  />
  </div>
@@ -535,9 +539,10 @@ export function PropertyDetails() {
  <div className="mt-1 flex items-center gap-2">
  <span className="text-muted-foreground font-bold">R$</span>
  <input
- type="number"
- value={property.propertyTax || 0}
- onChange={(e) => setProperty({ ...property, propertyTax: Number(e.target.value) })}
+ type="text"
+ inputMode="numeric"
+ value={formatMoneyBR0(property.propertyTax || 0)}
+ onChange={(e) => setProperty({ ...property, propertyTax: parseMoneyBR0(e.target.value) ?? 0 })}
  className="w-full text-lg font-bold text-foreground bg-card border border-border rounded-lg px-2 py-1 focus:ring-2 focus:ring-primary-500 outline-none"
  />
  </div>

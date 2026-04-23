@@ -243,8 +243,9 @@ export function ContractTab({
 
     let formattedAddress = "N/A";
     if (property?.address) {
-      const { street, number, complement, neighborhood, city, state, postal_code } = property.address;
-      formattedAddress = `${street}, ${number}${complement ? " - " + complement : ""}, ${neighborhood}, ${city} - ${state}, CEP ${postal_code}`;
+      const { street, number, complement, neighborhood, city, state } = property.address;
+      const postal = (property.address as any).postalCode ?? (property.address as any).postal_code ?? "";
+      formattedAddress = `${street}, ${number}${complement ? " - " + complement : ""}, ${neighborhood}, ${city} - ${state}, CEP ${postal}`;
     }
 
     const parties = dealDetails.parties || [];
@@ -487,7 +488,7 @@ export function ContractTab({
       property_neighborhood: property?.address?.neighborhood || "",
       property_city: property?.address?.city || "",
       property_state: property?.address?.state || "",
-      property_zip: property?.address?.postal_code || "",
+      property_zip: (property?.address as any)?.postalCode || (property?.address as any)?.postal_code || "",
       property_registration: PLACEHOLDER,
       property_area: property?.areas?.total_area_m2?.toString() || "",
       property_rooms: property?.features?.bedrooms?.toString() || "",

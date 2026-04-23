@@ -6,6 +6,7 @@ import { useWsSubscription } from "../../hooks/useWsSubscription";
 import type { EsteiraDeal } from "../../context/CRMContext";
 import type { DealDTO } from "../../services/deal.service";
 import { useDealsContext } from "../../context/DealsContext";
+import { formatCurrencyBRL0, parseMoneyBR0 } from "../../utils/format";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -44,9 +45,6 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
     REJECTED: { label: "Recusada", className: "bg-red-100 text-red-700" },
     COUNTER_OFFER: { label: "Contraproposta", className: "bg-amber-100 text-amber-700" },
   } as const;
-
-  const formatCurrency = (value: number) =>
-    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
   useWsSubscription("proposal_update", (event) => {
     if (event?.payload?.deal_id === contract.id) {
@@ -104,7 +102,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-xs text-muted-foreground">Valor Ofertado</p>
-                <p className="text-lg font-bold text-foreground">{formatCurrency(latestProposal.value)}</p>
+                <p className="text-lg font-bold text-foreground">{formatCurrencyBRL0(latestProposal.value)}</p>
                 <span
                   className={clsx(
                     "inline-flex mt-1 text-[10px] font-bold px-2 py-1 rounded-lg",
@@ -124,7 +122,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
               {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
                 <div className="col-span-2">
                   <p className="text-xs text-muted-foreground">Contraproposta do cliente</p>
-                  <p className="text-lg font-bold text-amber-600">{formatCurrency(latestProposal.counter_value)}</p>
+                  <p className="text-lg font-bold text-amber-600">{formatCurrencyBRL0(latestProposal.counter_value)}</p>
                   {latestProposal.notes && (
                     <p className="text-xs text-muted-foreground italic">"{latestProposal.notes}"</p>
                   )}
@@ -220,9 +218,10 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                 <div>
                   <label className="text-xs font-medium text-foreground">Valor</label>
                   <input
-                    type="number"
-                    value={newValue}
-                    onChange={(e) => setNewValue(Number(e.target.value))}
+                    type="text"
+                    inputMode="numeric"
+                    value={formatCurrencyBRL0(newValue)}
+                    onChange={(e) => setNewValue(parseMoneyBR0(e.target.value) ?? 0)}
                     className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 </div>
@@ -317,7 +316,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                   <div key={p.id} className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl bg-muted">
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground">
-                        {formatCurrency(p.value)}{" "}
+                        {formatCurrencyBRL0(p.value)}{" "}
                         <span className="text-[10px] text-muted-foreground">
                           • {new Date(p.created_at).toLocaleDateString()}
                         </span>

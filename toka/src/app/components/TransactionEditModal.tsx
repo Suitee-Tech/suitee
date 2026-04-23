@@ -15,6 +15,7 @@ import { clsx } from "clsx";
 import { useCRM, Transaction } from "../context/CRMContext";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 const CATEGORIES = [
  "Aluguel",
@@ -95,7 +96,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  const handleSave = () => {
  setSaving(true);
 
- const parsedValue = parseFloat(value) || 0;
+ const parsedValue = parseMoneyBR(value) ?? 0;
 
  const updates: Partial<Transaction> = {
  description,
@@ -113,14 +114,14 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
 
  if (mode === "repasse") {
  updates.month = month || undefined;
- updates.adminFee = parseFloat(adminFee) || undefined;
- updates.maintenanceDeductions = parseFloat(maintenanceDeductions) || undefined;
- updates.utilityDeductions = parseFloat(utilityDeductions) || undefined;
+ updates.adminFee = parseMoneyBR(adminFee) ?? undefined;
+ updates.maintenanceDeductions = parseMoneyBR(maintenanceDeductions) ?? undefined;
+ updates.utilityDeductions = parseMoneyBR(utilityDeductions) ?? undefined;
 
  const gross = transaction.grossValue || parsedValue;
- const fee = parseFloat(adminFee) || 0;
- const maint = parseFloat(maintenanceDeductions) || 0;
- const util = parseFloat(utilityDeductions) || 0;
+ const fee = parseMoneyBR(adminFee) ?? 0;
+ const maint = parseMoneyBR(maintenanceDeductions) ?? 0;
+ const util = parseMoneyBR(utilityDeductions) ?? 0;
  updates.value = gross - fee - maint - util;
  updates.grossValue = gross;
  }
@@ -138,8 +139,8 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
 
  const grossValue = transaction.grossValue || Math.abs(transaction.value);
  const computedNet = mode === "repasse"
- ? grossValue - (parseFloat(adminFee) || 0) - (parseFloat(maintenanceDeductions) || 0) - (parseFloat(utilityDeductions) || 0)
- : parseFloat(value) || 0;
+ ? grossValue - (parseMoneyBR(adminFee) ?? 0) - (parseMoneyBR(maintenanceDeductions) ?? 0) - (parseMoneyBR(utilityDeductions) ?? 0)
+ : parseMoneyBR(value) ?? 0;
 
  return (
  <ExpandableSidePanel
@@ -250,9 +251,13 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <input
- type="number"
- value={value}
- onChange={e => setValue(e.target.value)}
+ type="text"
+ inputMode="decimal"
+ value={value ? formatMoneyBR(parseMoneyBR(value) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  setValue(parsed === null ? "" : String(parsed));
+ }}
  className="w-full pl-9 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  </div>
@@ -355,27 +360,39 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Taxa Admin. (R$)</label>
  <input
- type="number"
- value={adminFee}
- onChange={e => setAdminFee(e.target.value)}
+ type="text"
+ inputMode="decimal"
+ value={adminFee ? formatMoneyBR(parseMoneyBR(adminFee) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  setAdminFee(parsed === null ? "" : String(parsed));
+ }}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Manutencao (R$)</label>
  <input
- type="number"
- value={maintenanceDeductions}
- onChange={e => setMaintenanceDeductions(e.target.value)}
+ type="text"
+ inputMode="decimal"
+ value={maintenanceDeductions ? formatMoneyBR(parseMoneyBR(maintenanceDeductions) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  setMaintenanceDeductions(parsed === null ? "" : String(parsed));
+ }}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Consumo (R$)</label>
  <input
- type="number"
- value={utilityDeductions}
- onChange={e => setUtilityDeductions(e.target.value)}
+ type="text"
+ inputMode="decimal"
+ value={utilityDeductions ? formatMoneyBR(parseMoneyBR(utilityDeductions) ?? 0, { withSymbol: false, fractionDigits: 2 }) : ""}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  setUtilityDeductions(parsed === null ? "" : String(parsed));
+ }}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
@@ -390,15 +407,15 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Taxa Administrativa</span>
- <span className="font-bold text-rose-500">-{formatCurrency(parseFloat(adminFee) || 0)}</span>
+ <span className="font-bold text-rose-500">-{formatCurrency(parseMoneyBR(adminFee) ?? 0)}</span>
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Manutencao</span>
- <span className="font-bold text-rose-500">-{formatCurrency(parseFloat(maintenanceDeductions) || 0)}</span>
+ <span className="font-bold text-rose-500">-{formatCurrency(parseMoneyBR(maintenanceDeductions) ?? 0)}</span>
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Consumo</span>
- <span className="font-bold text-rose-500">-{formatCurrency(parseFloat(utilityDeductions) || 0)}</span>
+ <span className="font-bold text-rose-500">-{formatCurrency(parseMoneyBR(utilityDeductions) ?? 0)}</span>
  </div>
  <div className="h-px bg-muted w-full" />
  <div className="flex justify-between items-center">

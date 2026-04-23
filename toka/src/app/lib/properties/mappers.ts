@@ -71,7 +71,7 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       city: dto.address.city || "",
       state: dto.address.state || "",
       stateCode: dto.address.state_code || dto.address.stateCode || "",
-      postalCode: dto.address.postal_code || "",
+      postalCode: dto.address.postalCode || dto.address.postal_code || "",
       country: dto.address.country || "Brasil",
       countryCode: dto.address.country_code || dto.address.countryCode || "BR",
     },
@@ -105,4 +105,3 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     condition: dto.condition || "used",
   };
 };
-
