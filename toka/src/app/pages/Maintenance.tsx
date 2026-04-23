@@ -26,6 +26,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
+import { useIsMobile } from "../components/ui/use-mobile";
 import { useCRM } from "../context/CRMContext";
 import type { MaintenanceTicket } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
@@ -39,6 +40,7 @@ type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 export function Maintenance() {
  const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
  const { focusMode } = useFocusMode();
+ const isMobile = useIsMobile();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
  const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
@@ -325,6 +327,58 @@ export function Maintenance() {
 
  {!ticketsError && !(isTicketsLoading && tickets.length === 0) && (
  <>
+ {isMobile ? (
+ <div className="divide-y divide-border">
+ {filteredTickets.map((item) => (
+ <div key={item.id} className="p-4">
+ <div className="flex items-start justify-between gap-3">
+ <div className="min-w-0">
+ <div className="flex items-center gap-2 min-w-0">
+ {getPriorityIcon(item.priority)}
+ <span className="text-sm font-bold text-foreground">{item.id}</span>
+ <span className={clsx("px-2.5 py-1 text-[10px] font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
+ {item.status}
+ </span>
+ </div>
+ <div className="text-xs text-muted-foreground mt-1">{item.type} • {item.category}</div>
+ <div className="mt-2">
+ <div className="text-sm font-medium text-foreground truncate" title={item.property_title}>{item.property_title}</div>
+ <div className="text-xs text-primary-600 font-bold mt-0.5">{item.contract_id}</div>
+ </div>
+ <div className="mt-2 text-xs text-muted-foreground">{item.requester} • {item.profile}</div>
+ <div className="text-xs text-muted-foreground mt-0.5">{item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR') : ''}</div>
+ </div>
+ </div>
+ <div className="mt-3 flex items-center justify-end gap-2">
+ <button onClick={() => openModal('chat', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Atendimento / Mensagens">
+ <MessageSquare className="w-4 h-4" />
+ </button>
+ <button onClick={() => openModal('agendamento', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Gestão da Locação / Agendar">
+ <Calendar className="w-4 h-4" />
+ </button>
+ <button onClick={() => openModal('cobranca', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-rose-600 hover:bg-rose-50 transition-colors" title="Financeiro / Gerar Cobrança">
+ <DollarSign className="w-4 h-4" />
+ </button>
+ <button
+ onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(`${item.id} - ${item.category}`); }}
+ className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted transition-colors"
+ title="Historico de alteracoes"
+ >
+ <History className="w-4 h-4" />
+ </button>
+ </div>
+ </div>
+ ))}
+ {filteredTickets.length === 0 && (
+ <EmptyState
+ icon={Search}
+ message="Nenhuma solicitação encontrada."
+ className="border-none bg-transparent my-6"
+ />
+ )}
+ </div>
+ ) : (
+ <>
  <table className="w-full text-left border-collapse min-w-[1000px]">
  <thead>
  <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
@@ -396,6 +450,8 @@ export function Maintenance() {
  message="Nenhuma solicitação encontrada."
  className="border-none bg-transparent my-6"
  />
+ )}
+ </>
  )}
  </>
  )}
@@ -477,7 +533,7 @@ export function Maintenance() {
  </div>
 
  <div className="flex-1 overflow-y-auto p-6 space-y-6">
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Tipo *</label>
  <select name="type" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
@@ -548,7 +604,7 @@ export function Maintenance() {
  </Popover>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Contrato Referência</label>
  <Popover open={contractSearchOpen} onOpenChange={setContractSearchOpen}>
@@ -606,7 +662,7 @@ export function Maintenance() {
  </div>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div className="col-span-2">
  <label className="block text-sm font-bold text-foreground mb-1.5">Nome do Solicitante *</label>
  <Popover open={requesterSearchOpen} onOpenChange={setRequesterSearchOpen}>
@@ -828,7 +884,7 @@ export function Maintenance() {
  </button>
  </div>
 
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div className="col-span-2">
  <label className="block text-sm font-bold text-foreground mb-1.5">Profissional / Fornecedor *</label>
  <div className="relative">

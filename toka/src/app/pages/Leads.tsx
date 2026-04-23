@@ -334,7 +334,10 @@ type LeadFormData = {
 const leadSchema: z.ZodType<LeadFormData> = z.object({
  name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres"),
  email: z.string().email("E-mail inválido"),
- phone: z.string().regex(/^\d{10,11}$/, "Telefone deve ter DDD + número (10 ou 11 dígitos)"),
+ phone: z.preprocess(
+  (value) => (typeof value === "string" ? parsePhoneBR(value) : value),
+  z.string().regex(/^\d{10,11}$/, "Telefone deve ter DDD + número (10 ou 11 dígitos)"),
+ ),
  property: z.string().optional(),
  budget: z.coerce.number().min(0, "O orçamento não pode ser negativo").optional(),
  status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
@@ -732,7 +735,7 @@ function NewLeadPanel({
 
  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
  const digits = parsePhoneBR(e.target.value);
- setValue("phone", digits, { shouldValidate: true });
+ setValue("phone", digits, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
  };
 
  const handleBudgetChange = (e: React.ChangeEvent<HTMLInputElement>) => {
