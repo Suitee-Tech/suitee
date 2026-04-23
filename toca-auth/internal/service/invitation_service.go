@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
@@ -143,6 +144,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	}
 
 	invite := &invitation.Invitation{
+		ID:        uuid.New().String(),
 		Email:     req.Email,
 		CompanyID: companyID,
 		Role:      role,
@@ -170,7 +172,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 			CompanyName: compAcc.Company.Name,
 			Role:        invite.Role,
 			Token:       invite.Token,
-			InviteURL:   fmt.Sprintf("%s/accept-invite?token=%s", base, invite.Token),
+			InviteURL:   fmt.Sprintf("%s/invite?token=%s", base, invite.Token),
 		}
 		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
 			logger.Error("Failed to publish invitation created event", "error", err)
@@ -254,6 +256,7 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 	newToken := hex.EncodeToString(tokenBytes)
 
 	newInvite := &invitation.Invitation{
+		ID:        uuid.New().String(),
 		Email:     invite.Email,
 		CompanyID: companyID,
 		Role:      invite.Role,
@@ -280,7 +283,7 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 			CompanyName: compAcc.Company.Name,
 			Role:        newInvite.Role,
 			Token:       newInvite.Token,
-			InviteURL:   fmt.Sprintf("%s/accept-invite?token=%s", base, newInvite.Token),
+			InviteURL:   fmt.Sprintf("%s/invite?token=%s", base, newInvite.Token),
 		}
 		if err := s.eventBus.Publish(ctx, eventPayload); err != nil {
 			logger.Error("Failed to publish invitation created event", "error", err)

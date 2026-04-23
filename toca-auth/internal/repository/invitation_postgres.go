@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca/pkg/database"
 )
@@ -18,6 +19,9 @@ func NewInvitationPostgresRepository(db *database.PostgresDB) invitation.Reposit
 }
 
 func (r *invitationPostgresRepository) Create(ctx context.Context, invite *invitation.Invitation) error {
+	if invite.ID == "" {
+		invite.ID = uuid.New().String()
+	}
 	invite.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(invite)
 	query := `INSERT INTO toca_auth.invitations (id, company_id, email, token, status, metadata) VALUES ($1, $2, $3, $4, $5, $6)`
