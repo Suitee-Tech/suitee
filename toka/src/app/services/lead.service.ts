@@ -2,8 +2,10 @@ import api, { unwrapApiData } from './api';
 
 export type LeadStatus =
  | 'NEW'
+ | 'PENDING_ACCEPTANCE'
  | 'CONTACTED'
  | 'QUALIFIED'
+ | 'VISIT_SCHEDULED'
  | 'PROPOSAL'
  | 'NEGOTIATION'
  | 'CONVERTED'
@@ -295,7 +297,7 @@ class LeadService {
  }
 
  async update(id: string, data: UpdateLeadDTO) {
- const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data);
+ const response = await api.patch<ApiLead>(`${this.baseUrl}/${id}`, data);
  return response.data;
  }
 

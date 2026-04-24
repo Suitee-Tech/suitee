@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { Lead, LeadStatus } from "../data";
@@ -11,6 +11,7 @@ import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLeadsList, leadsListQueryKey } from "../queries/leads";
 import { apiLeadStatusToLeadStatus, leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
 import { parsePhoneBR } from "../utils/masks";
+import { wsManager } from "../lib/ws/wsManager";
 
 type LeadsContextValue = {
   leads: Lead[];
@@ -40,6 +41,16 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
   const role = (user?.permission ?? user?.role ?? "").toLowerCase();
   const isAdmin = role.includes("admin") || role.includes("owner") || role.includes("gestor") || role.includes("operacoes");
 
+  const pendingLeadRefreshes = useRef<Map<string, number[]>>(new Map());
+
+  const clearPendingRefresh = useCallback((leadId: string) => {
+    const timers = pendingLeadRefreshes.current.get(leadId);
+    if (timers && timers.length) {
+      timers.forEach((t) => window.clearTimeout(t));
+    }
+    pendingLeadRefreshes.current.delete(leadId);
+  }, []);
+
   const fetchLeads = useCallback(async () => {
     const res = await queryClient.fetchQuery({
       queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }),
@@ -52,12 +63,31 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
   const upsertLeadFromApi = useCallback(
     (apiLead: ApiLead) => {
       const mapped = mapApiLeadToLead(apiLead);
-      queryClient.setQueryData(["lead", apiLead.id], apiLead);
+      queryClient.setQueryData(["lead", apiLead.id], (prev: any) => {
+        const current = prev && typeof prev === "object" ? prev : null;
+        if (!current) return apiLead;
+        const nextAssigned = (apiLead as any)?.assigned_broker_id;
+        const prevAssigned = (current as any)?.assigned_broker_id;
+        if ((nextAssigned === undefined || nextAssigned === null || String(nextAssigned) === "") && prevAssigned) {
+          return { ...apiLead, assigned_broker_id: prevAssigned };
+        }
+        return apiLead;
+      });
       queryClient.setQueryData(leadsListQueryKey({ limit: 1000, offset: 0 }), (prev: any) => {
         const current = prev && typeof prev === "object" ? prev : null;
         const data: ApiLead[] = Array.isArray(current?.data) ? current.data : [];
         const exists = data.some((l) => l.id === apiLead.id);
-        const nextData = exists ? data.map((l) => (l.id === apiLead.id ? apiLead : l)) : [apiLead, ...data];
+        const nextData = exists
+          ? data.map((l) => {
+              if (l.id !== apiLead.id) return l;
+              const nextAssigned = (apiLead as any)?.assigned_broker_id;
+              const prevAssigned = (l as any)?.assigned_broker_id;
+              if ((nextAssigned === undefined || nextAssigned === null || String(nextAssigned) === "") && prevAssigned) {
+                return { ...apiLead, assigned_broker_id: prevAssigned };
+              }
+              return apiLead;
+            })
+          : [apiLead, ...data];
         if (!current) {
           return { data: nextData, total: nextData.length, page: 1, limit: 1000 };
         }
@@ -67,7 +97,15 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
 
       setLeads((prev) => {
         const exists = prev.some((l) => l.id === mapped.id);
-        return exists ? prev.map((l) => (l.id === mapped.id ? { ...l, ...mapped } : l)) : [mapped, ...prev];
+        if (!exists) return [mapped, ...prev];
+        return prev.map((l) => {
+          if (l.id !== mapped.id) return l;
+          const next = { ...l, ...mapped };
+          if ((!mapped.agentId || String(mapped.agentId).trim() === "") && l.agentId) {
+            next.agentId = l.agentId;
+          }
+          return next;
+        });
       });
     },
     [queryClient],
@@ -80,6 +118,31 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       setActiveRouletteAgentsState(config.active_brokers || []);
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const [leadId] of pendingLeadRefreshes.current.entries()) {
+        clearPendingRefresh(leadId);
+      }
+    };
+  }, [clearPendingRefresh]);
+
+  useEffect(() => {
+    if (!isAuthenticated || permissionsLoading) return;
+    const prevConnected = { current: wsManager.getIsConnected() };
+    const id = wsManager.subscribeStatus((connected) => {
+      if (connected && !prevConnected.current) {
+        if (can("leads:read")) {
+          fetchLeads().catch(() => {});
+        }
+        if (can("leads:configure_roulette")) {
+          fetchRouletteConfig().catch(() => {});
+        }
+      }
+      prevConnected.current = connected;
+    });
+    return () => wsManager.unsubscribeStatus(id);
+  }, [can, fetchLeads, fetchRouletteConfig, isAuthenticated, permissionsLoading]);
 
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
@@ -108,6 +171,8 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       const stage = (payload as { stage?: unknown; status?: unknown }).stage ?? (payload as { stage?: unknown; status?: unknown }).status;
       if (typeof leadId !== "string" || typeof brokerId !== "string") return;
 
+      clearPendingRefresh(leadId);
+
       const nextStatus =
         typeof stage === "string" && apiLeadStatusToLeadStatus[stage]
           ? apiLeadStatusToLeadStatus[stage]
@@ -134,7 +199,7 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
           .catch(() => {});
       }
     },
-    [isAuthenticated, isAdmin, leads, queryClient, upsertLeadFromApi, user?.id],
+    [clearPendingRefresh, isAuthenticated, isAdmin, leads, queryClient, upsertLeadFromApi, user?.id],
   );
 
   useWsSubscription("lead_assigned", handleLeadAssigned);
@@ -156,12 +221,33 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       if (!isAdmin && typeof assignedBrokerID === "string" && assignedBrokerID !== user?.id) return;
       if (leads.some((l) => l.id === leadId)) return;
 
-      leadService
-        .getById(leadId)
-        .then((apiLead) => upsertLeadFromApi(apiLead))
-        .catch(() => {});
+      clearPendingRefresh(leadId);
+      const timers: number[] = [];
+      const schedule = (attempt: number) => {
+        const delay = Math.min(10_000, 700 * 2 ** attempt);
+        const t = window.setTimeout(() => {
+          leadService
+            .getById(leadId)
+            .then((apiLead) => {
+              upsertLeadFromApi(apiLead);
+              const assigned = (apiLead as any)?.assigned_broker_id;
+              if (assigned) {
+                clearPendingRefresh(leadId);
+                return;
+              }
+              if (attempt < 5) schedule(attempt + 1);
+            })
+            .catch(() => {
+              if (attempt < 5) schedule(attempt + 1);
+            });
+        }, delay);
+        timers.push(t);
+        pendingLeadRefreshes.current.set(leadId, timers);
+      };
+
+      schedule(0);
     },
-    [can, isAdmin, isAuthenticated, leads, upsertLeadFromApi, user?.id],
+    [can, clearPendingRefresh, isAdmin, isAuthenticated, leads, upsertLeadFromApi, user?.id],
   );
 
   useWsSubscription("lead_created", handleLeadCreated);

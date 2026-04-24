@@ -10,6 +10,7 @@ type Repository interface {
 	GetByID(ctx context.Context, id string) (*Lead, error)
 	ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*Lead, error)
 	Update(ctx context.Context, l *Lead) error
+	Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*Lead, bool, error)
 	AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error)
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*Lead, int64, error)

@@ -17,6 +17,7 @@ const (
 	LeadStatusPendingAcceptance LeadStatus = "PENDING_ACCEPTANCE"
 	LeadStatusContacted         LeadStatus = "CONTACTED"
 	LeadStatusQualified         LeadStatus = "QUALIFIED"
+	LeadStatusVisitScheduled    LeadStatus = "VISIT_SCHEDULED"
 	LeadStatusProposal          LeadStatus = "PROPOSAL"
 	LeadStatusNegotiation       LeadStatus = "NEGOTIATION"
 	LeadStatusConverted         LeadStatus = "CONVERTED"

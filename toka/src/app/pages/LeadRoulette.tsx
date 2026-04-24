@@ -48,6 +48,7 @@ const LEAD_STAGES = [
   { value: "PENDING_ACCEPTANCE", label: "Pendente Aceite" },
   { value: "CONTACTED", label: "Contatado" },
   { value: "QUALIFIED", label: "Qualificado" },
+  { value: "VISIT_SCHEDULED", label: "Visita Agendada" },
   { value: "PROPOSAL", label: "Proposta" },
   { value: "NEGOTIATION", label: "Negociação" },
   { value: "CONVERTED", label: "Convertido" },
@@ -67,6 +68,7 @@ export function LeadRoulette() {
  const [stageBrokerPoolsMap, setStageBrokerPoolsMap] = useState<Record<string, string[]>>({});
  const [queueStage, setQueueStage] = useState<string>('NEW');
  const [stageLastIndexMap, setStageLastIndexMap] = useState<Record<string, number>>({});
+ const queueStageLockedRef = useRef(false);
 
  const handleToggleRoulette = useCallback(async () => {
   if (isRouletteEnabled) {
@@ -147,13 +149,64 @@ const [simSeed, setSimSeed] = useState<number>(0);
           if (key && ids.length > 0) mapped[key] = ids;
         });
         setStageBrokerPoolsMap(mapped);
+
+        const stageIdx = (cfg as any)?.stage_last_index || {};
+        const stageMapped: Record<string, number> = {};
+        Object.entries(stageIdx).forEach(([stage, idx]) => {
+          const key = String(stage || '').toUpperCase();
+          if (!key) return;
+          if (typeof idx === 'number') stageMapped[key] = idx;
+        });
+        setStageLastIndexMap(stageMapped);
       })
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (queueStageLockedRef.current) return;
+
+    const stageKeys = new Set<string>();
+    Object.keys(stageBrokerPoolsMap || {}).forEach((k) => stageKeys.add(String(k).toUpperCase()));
+    Object.keys(stageLastIndexMap || {}).forEach((k) => stageKeys.add(String(k).toUpperCase()));
+
+    if (stageKeys.size === 0) return;
+
+    const preferred = ["NEW", "PENDING_ACCEPTANCE", "CONTACTED", "QUALIFIED", "VISIT_SCHEDULED", "PROPOSAL", "NEGOTIATION", "CONVERTED", "LOST"];
+
+    const hasUsefulPool = (stage: string) => {
+      const pool = stageBrokerPoolsMap[stage];
+      if (!Array.isArray(pool) || pool.length === 0) return false;
+      const active = new Set(activeRouletteAgents || []);
+      return pool.some((id) => active.has(id));
+    };
+
+    let candidate = preferred.find((s) => stageKeys.has(s) && (hasUsefulPool(s) || stageLastIndexMap[s] !== undefined));
+    if (!candidate) {
+      let bestStage = "";
+      let bestScore = -1;
+      const active = new Set(activeRouletteAgents || []);
+      for (const s of stageKeys) {
+        const pool = stageBrokerPoolsMap[s];
+        if (!Array.isArray(pool) || pool.length === 0) continue;
+        const score = pool.reduce((acc, id) => acc + (active.has(id) ? 1 : 0), 0);
+        if (score > bestScore) {
+          bestScore = score;
+          bestStage = s;
+        }
+      }
+      candidate = bestStage || Array.from(stageKeys)[0];
+    }
+
+    const next = String(candidate || "NEW").toUpperCase();
+    if (next && next !== String(queueStage || "").toUpperCase()) {
+      setQueueStage(next);
+    }
+  }, [activeRouletteAgents, queueStage, stageBrokerPoolsMap, stageLastIndexMap]);
+
   const loadBrokerDetails = useCallback(async () => {
     try {
-      const all = await brokerService.getAll();
+      const res = await brokerService.getAll();
+      const all = res.data?.data ?? [];
       const map: Record<string, any> = {};
       for (const b of all) map[b.id] = b;
       setBrokerDetails(map);
@@ -207,6 +260,14 @@ const [simSeed, setSimSeed] = useState<number>(0);
   if (key && ids.length > 0) mapped[key] = ids;
  });
  setStageBrokerPoolsMap(mapped);
+ const stageIdx = (cfg as any)?.stage_last_index || {};
+ const stageMapped: Record<string, number> = {};
+ Object.entries(stageIdx).forEach(([stage, idx]) => {
+  const key = String(stage || '').toUpperCase();
+  if (!key) return;
+  if (typeof idx === 'number') stageMapped[key] = idx;
+ });
+ setStageLastIndexMap(stageMapped);
  const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
  stage: String(stage || '').toUpperCase(),
  brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
@@ -297,6 +358,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
    }, ...curr].slice(0, 100));
  
    const stageKey = String(stage || 'NEW').toUpperCase();
+   queueStageLockedRef.current = true;
    setQueueStage(stageKey);
    const pool = (stageBrokerPoolsMap[stageKey]?.length ? stageBrokerPoolsMap[stageKey] : activeRouletteAgents) || [];
    const idx = pool.indexOf(brokerId);
@@ -606,7 +668,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  "rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold flex-shrink-0",
  liveViewMode === 'cards' ? "w-10 h-10" : "w-8 h-8 text-xs"
  )}>
- {broker.name.split(' ').map(n => n[0]).join('')}
+ {broker.name.split(' ').map((n: string) => n[0]).join('')}
  </div>
  )}
  <div className="min-w-0">
@@ -615,7 +677,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  {index === 0 && <span className={clsx("bg-primary-100 text-primary-700 rounded-full uppercase tracking-wider font-bold", liveViewMode === 'cards' ? "px-2 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[9px]")}>Próximo</span>}
  </div>
  <div className="text-xs text-muted-foreground mt-0.5 flex flex-wrap gap-1">
- {broker.specialty.slice(0, liveViewMode === 'list' ? 1 : undefined).map(s => <span key={s} className="bg-muted px-1.5 py-0.5 rounded text-[10px] truncate">{s}</span>)}
+ {broker.specialty.slice(0, liveViewMode === 'list' ? 1 : undefined).map((s: string) => <span key={s} className="bg-muted px-1.5 py-0.5 rounded text-[10px] truncate">{s}</span>)}
  {liveViewMode === 'list' && broker.specialty.length > 1 && <span className="text-[10px] text-muted-foreground">+{broker.specialty.length - 1}</span>}
  </div>
  </div>
@@ -963,6 +1025,14 @@ const [simSeed, setSimSeed] = useState<number>(0);
   if (key && ids.length > 0) mappedObj[key] = ids;
  });
  setStageBrokerPoolsMap(mappedObj);
+ const stageIdx = (cfg as any)?.stage_last_index || {};
+ const stageMapped: Record<string, number> = {};
+ Object.entries(stageIdx).forEach(([stage, idx]) => {
+  const key = String(stage || '').toUpperCase();
+  if (!key) return;
+  if (typeof idx === 'number') stageMapped[key] = idx;
+ });
+ setStageLastIndexMap(stageMapped);
  const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
  stage: String(stage || '').toUpperCase(),
  brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
