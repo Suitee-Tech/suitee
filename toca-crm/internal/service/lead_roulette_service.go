@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -176,10 +178,10 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 	}
 
 	if cfg.Enabled && assignUnassigned {
-		_, err := s.AssignUnassignedLeads(ctx, tenantID, 1000)
-		if err != nil {
-			return nil, err
-		}
+		go func() {
+			bg := pkgctx.WithTenantID(context.Background(), tenantID)
+			_, _ = s.AssignUnassignedLeads(bg, tenantID, 1000)
+		}()
 	}
 
 	return cfg, nil
@@ -241,6 +243,7 @@ func poolForStage(cfg *lead.RouletteConfig, stage string) []string {
 	if cfg == nil {
 		return nil
 	}
+	stage = strings.ToUpper(strings.TrimSpace(stage))
 	if stage != "" && cfg.StageBrokerPools != nil {
 		if p, ok := cfg.StageBrokerPools[stage]; ok && len(p) > 0 {
 			return p
@@ -253,6 +256,7 @@ func currentIndex(cfg *lead.RouletteConfig, stage string) int {
 	if cfg == nil {
 		return -1
 	}
+	stage = strings.ToUpper(strings.TrimSpace(stage))
 	if stage != "" && cfg.StageLastIndex != nil {
 		if v, ok := cfg.StageLastIndex[stage]; ok {
 			return v
@@ -280,7 +284,7 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 		return "", -1, "", nil
 	}
 
-	stage := string(l.Status)
+	stage := strings.ToUpper(string(l.Status))
 	pool := poolForStage(cfg, stage)
 	if len(pool) == 0 {
 		return "", -1, cfg.DistMethod, nil
@@ -320,7 +324,7 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 		leadTags := l.DeriveTags()
 
 		if cfg.RespectSpecialty {
-			if !hasIntersection(b.Specialties, leadTags) {
+			if len(b.Specialties) > 0 && !hasIntersection(b.Specialties, leadTags) {
 				return false
 			}
 		}
@@ -330,7 +334,7 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 			if l.PropertyInterest != nil {
 				loc = l.PropertyInterest.PreferredLocation
 			}
-			if !regionMatches(b.Regions, loc) {
+			if len(b.Regions) > 0 && loc != "" && !regionMatches(b.Regions, loc) {
 				return false
 			}
 		}
@@ -486,6 +490,7 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	if stage == "" {
 		stage = string(lead.LeadStatusNew)
 	}
+	stage = strings.ToUpper(stage)
 
 	var brokerID string
 	var method lead.DistMethod

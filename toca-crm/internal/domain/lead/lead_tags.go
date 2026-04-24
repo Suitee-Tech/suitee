@@ -27,6 +27,17 @@ func (l *Lead) DeriveTags() []string {
 
 	add(string(l.Source))
 	add(string(l.Role))
+	switch strings.ToLower(string(l.Role)) {
+	case "buyer":
+		add("COMPRA_VENDA")
+		add("COMPRA E VENDA")
+	case "tenant":
+		add("LOCACAO")
+		add("LOCAÇÃO")
+	case "owner":
+		add("CAPTACAO")
+		add("CAPTAÇÃO")
+	}
 
 	if l.PropertyInterest != nil {
 		add(string(l.PropertyInterest.Type))

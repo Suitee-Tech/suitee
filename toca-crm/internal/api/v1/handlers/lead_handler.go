@@ -66,6 +66,10 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if req.Status != "" {
+		req.Status = lead.LeadStatus(strings.ToUpper(string(req.Status)))
+	}
+
 	// Try to get tenant ID from context
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	// Observação: o middleware sempre injeta a chave tenant_id no contexto (mesmo vazia).
@@ -162,7 +166,7 @@ func (h *LeadHandler) Update(c *gin.Context) {
 	}
 	if req.Status != nil && *req.Status != l.Status {
 		oldStatus := l.Status
-		l.Status = *req.Status
+		l.Status = lead.LeadStatus(strings.ToUpper(string(*req.Status)))
 
 		// Get user ID for history (AccountID is the User ID)
 		userID, _ := context.GetAccountID(c.Request.Context())
