@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -156,50 +157,83 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 }
 
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
-	rb, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
+	_, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
 	if useOutbox && s.db != nil {
-		// Postgres Transaction fallback (Dummy)
-		// Na versão completa com Postgres isso usará s.db.RunInTx
-		if err := s.repo.Create(ctx, l); err != nil {
-			return err
-		}
+		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			if l.ID == "" {
+				return fmt.Errorf("lead ID is required")
+			}
+			if l.TenantID == "" {
+				return fmt.Errorf("tenant ID is required")
+			}
 
-		evt := LeadCreatedEvent{
-			LeadID:           l.ID,
-			TenantID:         l.TenantID,
-			LeadName:         l.Name,
-			Email:            l.Email,
-			Phone:            l.Phone,
-			Source:           string(l.Source),
-			AssignedBrokerID: l.AssignedBrokerID,
-			Status:           string(l.Status),
-			Timestamp:        time.Now(),
-		}
-		// Na implementação PG isso seria gravado no outbox de forma transacional.
-		if _, err := rb.EnqueueOutbox(ctx, evt); err != nil {
-			return err
-		}
+			metadata, _ := json.Marshal(l)
+			if err := tx.QueryRowContext(ctx, `INSERT INTO crm.leads (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`, l.ID, l.TenantID, string(metadata)).Scan(&l.CreatedAt); err != nil {
+				return err
+			}
+			l.UpdatedAt = l.CreatedAt
 
-		if l.AssignedBrokerID != "" {
-			channels := []string{}
-			if cfg, _ := s.rouletteRepo.GetConfig(ctx, l.TenantID); cfg != nil {
-				for _, ch := range cfg.NotifChannels {
-					if ch.Enabled {
-						channels = append(channels, ch.Name)
+			evt := LeadCreatedEvent{
+				LeadID:           l.ID,
+				TenantID:         l.TenantID,
+				LeadName:         l.Name,
+				Email:            l.Email,
+				Phone:            l.Phone,
+				Source:           string(l.Source),
+				AssignedBrokerID: l.AssignedBrokerID,
+				Status:           string(l.Status),
+				Timestamp:        time.Now(),
+			}
+			payloadBytes, err := json.Marshal(evt.Payload())
+			if err != nil {
+				return err
+			}
+
+			var tid interface{} = nil
+			if l.TenantID != "" {
+				tid = l.TenantID
+			}
+			var msgID string
+			if err := tx.QueryRowContext(ctx, `
+				INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
+				VALUES ($1, $2, $3, 'PENDING')
+				RETURNING id
+			`, tid, evt.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
+				return err
+			}
+
+			if l.AssignedBrokerID != "" {
+				channels := []string{}
+				if cfg, _ := s.rouletteRepo.GetConfig(ctx, l.TenantID); cfg != nil {
+					for _, ch := range cfg.NotifChannels {
+						if ch.Enabled {
+							channels = append(channels, ch.Name)
+						}
+					}
+				}
+				if len(channels) > 0 {
+					assignedEvt := LeadAssignedEvent{
+						LeadID:   l.ID,
+						TenantID: l.TenantID,
+						BrokerID: l.AssignedBrokerID,
+						Channels: channels,
+					}
+					assignedPayload, err := json.Marshal(assignedEvt.Payload())
+					if err != nil {
+						return err
+					}
+					if err := tx.QueryRowContext(ctx, `
+						INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
+						VALUES ($1, $2, $3, 'PENDING')
+						RETURNING id
+					`, tid, assignedEvt.Name(), string(assignedPayload)).Scan(&msgID); err != nil {
+						return err
 					}
 				}
 			}
-			if len(channels) > 0 {
-				_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
-					LeadID:   l.ID,
-					TenantID: l.TenantID,
-					BrokerID: l.AssignedBrokerID,
-					Channels: channels,
-				})
-			}
-		}
 
-		return nil
+			return nil
+		})
 	}
 
 	if err := s.repo.Create(ctx, l); err != nil {
