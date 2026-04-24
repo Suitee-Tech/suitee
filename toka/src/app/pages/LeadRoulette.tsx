@@ -48,6 +48,7 @@ const LEAD_STAGES = [
   { value: "PENDING_ACCEPTANCE", label: "Pendente Aceite" },
   { value: "CONTACTED", label: "Contatado" },
   { value: "QUALIFIED", label: "Qualificado" },
+  { value: "VISIT_SCHEDULED", label: "Visita Agendada" },
   { value: "PROPOSAL", label: "Proposta" },
   { value: "NEGOTIATION", label: "Negociação" },
   { value: "CONVERTED", label: "Convertido" },
@@ -147,6 +148,15 @@ const [simSeed, setSimSeed] = useState<number>(0);
           if (key && ids.length > 0) mapped[key] = ids;
         });
         setStageBrokerPoolsMap(mapped);
+
+        const stageIdx = (cfg as any)?.stage_last_index || {};
+        const stageMapped: Record<string, number> = {};
+        Object.entries(stageIdx).forEach(([stage, idx]) => {
+          const key = String(stage || '').toUpperCase();
+          if (!key) return;
+          if (typeof idx === 'number') stageMapped[key] = idx;
+        });
+        setStageLastIndexMap(stageMapped);
       })
       .catch(() => {});
   }, []);
@@ -207,6 +217,14 @@ const [simSeed, setSimSeed] = useState<number>(0);
   if (key && ids.length > 0) mapped[key] = ids;
  });
  setStageBrokerPoolsMap(mapped);
+ const stageIdx = (cfg as any)?.stage_last_index || {};
+ const stageMapped: Record<string, number> = {};
+ Object.entries(stageIdx).forEach(([stage, idx]) => {
+  const key = String(stage || '').toUpperCase();
+  if (!key) return;
+  if (typeof idx === 'number') stageMapped[key] = idx;
+ });
+ setStageLastIndexMap(stageMapped);
  const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
  stage: String(stage || '').toUpperCase(),
  brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
@@ -963,6 +981,14 @@ const [simSeed, setSimSeed] = useState<number>(0);
   if (key && ids.length > 0) mappedObj[key] = ids;
  });
  setStageBrokerPoolsMap(mappedObj);
+ const stageIdx = (cfg as any)?.stage_last_index || {};
+ const stageMapped: Record<string, number> = {};
+ Object.entries(stageIdx).forEach(([stage, idx]) => {
+  const key = String(stage || '').toUpperCase();
+  if (!key) return;
+  if (typeof idx === 'number') stageMapped[key] = idx;
+ });
+ setStageLastIndexMap(stageMapped);
  const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
  stage: String(stage || '').toUpperCase(),
  brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
