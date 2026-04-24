@@ -348,6 +348,10 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 		return "", -1, cfg.DistMethod, err
 	}
 
+	respectSpecialty := cfg.RespectSpecialty
+	respectRegion := cfg.RespectRegion
+	respectSchedule := cfg.RespectSchedule
+
 	eligible := func(brokerID string) bool {
 		if brokerID == "" {
 			return false
@@ -372,13 +376,13 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 
 		leadTags := l.DeriveTags()
 
-		if cfg.RespectSpecialty {
+		if respectSpecialty {
 			if len(b.Specialties) > 0 && !hasIntersection(b.Specialties, leadTags) {
 				return false
 			}
 		}
 
-		if cfg.RespectRegion {
+		if respectRegion {
 			loc := ""
 			if l.PropertyInterest != nil {
 				loc = l.PropertyInterest.PreferredLocation
@@ -388,7 +392,7 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 			}
 		}
 
-		if cfg.RespectSchedule {
+		if respectSchedule {
 			bh := b.BusinessHours
 			if bh == nil {
 				bh = cfg.GlobalBusinessHours
@@ -399,6 +403,28 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 		}
 
 		return true
+	}
+
+	countEligible := func() int {
+		n := 0
+		for _, id := range pool {
+			if eligible(id) {
+				n++
+			}
+		}
+		return n
+	}
+
+	if countEligible() == 0 {
+		if respectSpecialty {
+			respectSpecialty = false
+		}
+		if countEligible() == 0 && respectRegion {
+			respectRegion = false
+		}
+		if countEligible() == 0 && respectSchedule {
+			respectSchedule = false
+		}
 	}
 
 	start := currentIndex(cfg, stage)
