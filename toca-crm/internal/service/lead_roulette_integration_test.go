@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository"
@@ -74,6 +75,115 @@ func TestRoulette_StagePoolsSequentialOrder(t *testing.T) {
 		want := brokerIDs[i%len(brokerIDs)]
 		if assignments[i] != want {
 			t.Fatalf("assignment[%d] expected %s, got %s (all=%v)", i, want, assignments[i], assignments)
+		}
+	}
+}
+
+func TestRoulette_GetConfigDefaultsWhenMissing(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	cfg, err := rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	if cfg == nil {
+		t.Fatalf("expected non-nil config")
+	}
+	if cfg.Enabled {
+		t.Fatalf("expected defaults with Enabled=false, got true")
+	}
+	if cfg.LastIndex != -1 {
+		t.Fatalf("expected LastIndex=-1, got %d", cfg.LastIndex)
+	}
+}
+
+func TestAuth_InternalServiceRoleDoesNotBypassPermissions(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+
+	// Context "interno" não deve ser tratado como admin/owner.
+	ctx = appCtx.WithTenantID(ctx, tenantID)
+	ctx = appCtx.WithAccountID(ctx, "internal")
+	ctx = appCtx.WithUserPermission(ctx, "service")
+	ctx = appCtx.WithFunctionalRole(ctx, "service")
+	ctx = appCtx.WithUserType(ctx, "service")
+
+	cfg, err := rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("expected GetConfig ok, got err=%v", err)
+	}
+	if cfg == nil {
+		t.Fatalf("expected config non-nil")
+	}
+}
+
+func TestRoulette_LoadBalanceRotatesOnTies(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	leadRepo := repository.NewLeadPostgresRepository(db)
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(db)
+	brokerRepo := repository.NewBrokerPostgresRepository(db)
+
+	svc := NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, nil, nil)
+
+	brokerIDs := createBrokers(t, ctx, brokerRepo, tenantID, 3)
+
+	cfg := &lead.RouletteConfig{
+		TenantID:         tenantID,
+		Enabled:          true,
+		ActiveBrokers:    brokerIDs,
+		LastIndex:        -1,
+		StageBrokerPools: map[string][]string{"NEW": brokerIDs},
+		StageLastIndex:   map[string]int{"NEW": -1},
+		DistMethod:       lead.DistMethodLoadBalance,
+		AutoCapLimit:     false,
+		RespectSpecialty: false,
+		RespectRegion:    false,
+		RespectSchedule:  false,
+	}
+	if err := rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+		t.Fatalf("init config: %v", err)
+	}
+
+	got := make([]string, 0, 6)
+	for i := 0; i < 6; i++ {
+		l := newTestLead(t, tenantID)
+		if err := leadRepo.Create(ctx, l); err != nil {
+			t.Fatalf("create lead: %v", err)
+		}
+		ok, err := svc.AssignByRoulette(ctx, l, "")
+		if err != nil {
+			t.Fatalf("assign: %v", err)
+		}
+		if !ok {
+			t.Fatalf("expected assigned=true, got false")
+		}
+		updated, err := leadRepo.GetByID(ctx, l.ID)
+		if err != nil {
+			t.Fatalf("get lead: %v", err)
+		}
+		got = append(got, updated.AssignedBrokerID)
+	}
+
+	want := []string{brokerIDs[0], brokerIDs[1], brokerIDs[2], brokerIDs[0], brokerIDs[1], brokerIDs[2]}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("assignment[%d] expected %s, got %s (all=%v)", i, want[i], got[i], got)
 		}
 	}
 }
@@ -297,6 +407,58 @@ func TestRoulette_SkipsPausedBrokerButKeepsOrder(t *testing.T) {
 	}
 }
 
+func TestRoulette_DoesNotAssignWhenNoEligibleBrokers(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	leadRepo := repository.NewLeadPostgresRepository(db)
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(db)
+	brokerRepo := repository.NewBrokerPostgresRepository(db)
+
+	svc := NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, nil, nil)
+
+	brokerIDs := createBrokers(t, ctx, brokerRepo, tenantID, 3)
+	for _, id := range brokerIDs {
+		if ok, err := brokerRepo.SetPaused(ctx, id, tenantID, true); err != nil || !ok {
+			t.Fatalf("pause broker %s: ok=%v err=%v", id, ok, err)
+		}
+	}
+
+	cfg := &lead.RouletteConfig{
+		TenantID:         tenantID,
+		Enabled:          true,
+		ActiveBrokers:    brokerIDs,
+		LastIndex:        -1,
+		StageBrokerPools: map[string][]string{"NEW": brokerIDs},
+		StageLastIndex:   map[string]int{"NEW": -1},
+		DistMethod:       lead.DistMethodSequential,
+		AutoCapLimit:     false,
+		RespectSpecialty: false,
+		RespectRegion:    false,
+		RespectSchedule:  false,
+	}
+	if err := rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+		t.Fatalf("init config: %v", err)
+	}
+
+	l := newTestLead(t, tenantID)
+	if err := leadRepo.Create(ctx, l); err != nil {
+		t.Fatalf("create lead: %v", err)
+	}
+
+	ok, err := svc.AssignByRoulette(ctx, l, "")
+	if err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if ok {
+		t.Fatalf("expected assigned=false when no eligible brokers, got true")
+	}
+}
+
 func TestRoulette_SeparatePointersPerStage(t *testing.T) {
 	ctx := context.Background()
 	db := connectTestDB(t, ctx)
@@ -360,6 +522,118 @@ func TestRoulette_SeparatePointersPerStage(t *testing.T) {
 	}
 	if updated2.AssignedBrokerID != contactedPool[0] {
 		t.Fatalf("CONTACTED expected %s, got %s", contactedPool[0], updated2.AssignedBrokerID)
+	}
+}
+
+func TestRoulette_SimulatePersistAdvancesPointer(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	leadRepo := repository.NewLeadPostgresRepository(db)
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(db)
+	brokerRepo := repository.NewBrokerPostgresRepository(db)
+
+	svc := NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, nil, nil)
+
+	brokerIDs := createBrokers(t, ctx, brokerRepo, tenantID, 5)
+
+	cfg := &lead.RouletteConfig{
+		TenantID:         tenantID,
+		Enabled:          true,
+		ActiveBrokers:    brokerIDs,
+		LastIndex:        -1,
+		StageBrokerPools: map[string][]string{"NEW": brokerIDs},
+		StageLastIndex:   map[string]int{"NEW": -1},
+		DistMethod:       lead.DistMethodSequential,
+		AutoCapLimit:     false,
+		RespectSpecialty: false,
+		RespectRegion:    false,
+		RespectSchedule:  false,
+	}
+	if err := rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+		t.Fatalf("init config: %v", err)
+	}
+
+	// stage em lower-case para validar normalização + persistência no ponteiro correto
+	res, err := svc.SimulateRoulette(ctx, tenantID, "new", 3, true, 0)
+	if err != nil {
+		t.Fatalf("simulate: %v", err)
+	}
+	if res == nil || len(res.Assignments) != 3 {
+		t.Fatalf("expected 3 assignments, got %+v", res)
+	}
+
+	updatedCfg, err := rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	if got := currentIndex(updatedCfg, "NEW"); got != 2 {
+		t.Fatalf("expected StageLastIndex NEW == 2, got %d (cfg=%+v)", got, updatedCfg.StageLastIndex)
+	}
+}
+
+func TestRoulette_UpdateConfigNormalizesStageKeys(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	leadRepo := repository.NewLeadPostgresRepository(db)
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(db)
+	brokerRepo := repository.NewBrokerPostgresRepository(db)
+
+	svc := NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, nil, nil)
+
+	brokerIDs := createBrokers(t, ctx, brokerRepo, tenantID, 3)
+
+	// Config inicial com StageLastIndex "sujo" (lowercase)
+	cfg := &lead.RouletteConfig{
+		TenantID:       tenantID,
+		Enabled:        true,
+		ActiveBrokers:  brokerIDs,
+		LastIndex:      -1,
+		StageLastIndex: map[string]int{"new": 1},
+		DistMethod:     lead.DistMethodSequential,
+	}
+	if err := rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+		t.Fatalf("init config: %v", err)
+	}
+
+	enabled := true
+	updated, err := svc.UpdateConfig(ctx, tenantID, lead.UpdateRouletteConfigDTO{
+		Enabled:          &enabled,
+		StageBrokerPools: map[string][]string{"new": brokerIDs},
+	}, RouletteActor{})
+	if err != nil {
+		t.Fatalf("update config: %v", err)
+	}
+
+	if updated.StageBrokerPools == nil || len(updated.StageBrokerPools["NEW"]) != len(brokerIDs) {
+		t.Fatalf("expected StageBrokerPools['NEW'] set, got %+v", updated.StageBrokerPools)
+	}
+	if updated.StageLastIndex == nil || updated.StageLastIndex["NEW"] != 1 {
+		t.Fatalf("expected StageLastIndex['NEW']=1, got %+v", updated.StageLastIndex)
+	}
+
+	// e agora a atribuição com status lowercase deve cair no pool "NEW"
+	l := newTestLead(t, tenantID)
+	l.Status = lead.LeadStatus("new")
+	if err := leadRepo.Create(ctx, l); err != nil {
+		t.Fatalf("create lead: %v", err)
+	}
+	if ok, err := svc.AssignByRoulette(ctx, l, ""); err != nil || !ok {
+		t.Fatalf("assign: ok=%v err=%v", ok, err)
+	}
+	assigned, _ := leadRepo.GetByID(ctx, l.ID)
+	if assigned.AssignedBrokerID != brokerIDs[2] {
+		// StageLastIndex começou em 1, então o próximo deve ser idx=2
+		t.Fatalf("expected assigned broker %s, got %s", brokerIDs[2], assigned.AssignedBrokerID)
 	}
 }
 

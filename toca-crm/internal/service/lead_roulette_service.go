@@ -52,6 +52,38 @@ type RouletteActor struct {
 	Email string
 }
 
+func normalizeStageKey(k string) string {
+	return strings.ToUpper(strings.TrimSpace(k))
+}
+
+func normalizeStageBrokerPools(in map[string][]string) map[string][]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(in))
+	for k, v := range in {
+		nk := normalizeStageKey(k)
+		out[nk] = v
+	}
+	return out
+}
+
+func normalizeStageLastIndex(in map[string]int) map[string]int {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]int, len(in))
+	for k, v := range in {
+		nk := normalizeStageKey(k)
+		// Se colidir após normalização, preserva o índice "mais avançado"
+		if cur, ok := out[nk]; ok && cur > v {
+			continue
+		}
+		out[nk] = v
+	}
+	return out
+}
+
 func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string, req lead.UpdateRouletteConfigDTO, actor RouletteActor) (*lead.RouletteConfig, error) {
 	cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
 	if err != nil {
@@ -73,7 +105,7 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 		cfg.ActiveBrokers = req.ActiveBrokers
 	}
 	if req.StageBrokerPools != nil {
-		cfg.StageBrokerPools = req.StageBrokerPools
+		cfg.StageBrokerPools = normalizeStageBrokerPools(req.StageBrokerPools)
 	}
 	if req.DistMethod != nil {
 		cfg.DistMethod = *req.DistMethod
@@ -108,6 +140,10 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 	if req.SimulationSeed != nil {
 		cfg.SimulationSeed = *req.SimulationSeed
 	}
+
+	// Garante consistência de chaves no storage (evita "NEW" vs "new" quebrar pool/ponteiro).
+	cfg.StageBrokerPools = normalizeStageBrokerPools(cfg.StageBrokerPools)
+	cfg.StageLastIndex = normalizeStageLastIndex(cfg.StageLastIndex)
 
 	if actor.Email != "" {
 		cfg.UpdatedBy = actor.Email
@@ -410,20 +446,34 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 	}
 
 	if cfg.DistMethod == lead.DistMethodLoadBalance {
+		// 1) encontra a menor carga entre elegíveis
+		minLoad := int(^uint(0) >> 1)
+		for _, id := range pool {
+			if !eligible(id) {
+				continue
+			}
+			if loads[id] < minLoad {
+				minLoad = loads[id]
+			}
+		}
+		if minLoad == int(^uint(0)>>1) {
+			// ninguém elegível
+			return "", -1, lead.DistMethodLoadBalance, nil
+		}
+
+		// 2) tie-break: percorre em ordem a partir do ponteiro e pega o primeiro com minLoad
 		bestID := ""
 		bestIdx := -1
-		bestLoad := int(^uint(0) >> 1)
 		for i := 1; i <= len(pool); i++ {
 			idx := (start + i) % len(pool)
 			id := pool[idx]
 			if !eligible(id) {
 				continue
 			}
-			l := loads[id]
-			if l < bestLoad {
-				bestLoad = l
+			if loads[id] == minLoad {
 				bestID = id
 				bestIdx = idx
+				break
 			}
 		}
 		if bestID != "" {
@@ -482,7 +532,10 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	}
 
 	cfg, err := s.rouletteRepo.GetConfig(ctx, l.TenantID)
-	if err != nil || cfg == nil || !cfg.Enabled {
+	if err != nil {
+		return false, err
+	}
+	if cfg == nil || !cfg.Enabled {
 		return false, nil
 	}
 
@@ -490,18 +543,40 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	if stage == "" {
 		stage = string(lead.LeadStatusNew)
 	}
-	stage = strings.ToUpper(stage)
+	stage = normalizeStageKey(stage)
 
 	var brokerID string
 	var method lead.DistMethod
-	maxAttempts := 3
+	maxAttempts := 10
 
 	for attempts := 0; attempts < maxAttempts; attempts++ {
+		// Sempre usa config "fresh" para evitar ficar preso em ponteiro antigo quando há contensão.
+		if attempts > 0 {
+			cfg, err = s.rouletteRepo.GetConfig(ctx, l.TenantID)
+			if err != nil {
+				return false, err
+			}
+			if cfg == nil || !cfg.Enabled {
+				return false, nil
+			}
+		}
+
 		chosenID, idx, m, err := s.pickBroker(ctx, l.TenantID, cfg, l, excludeBrokerID)
 		if err != nil {
 			return false, err
 		}
 		if chosenID == "" || idx < 0 {
+			if s.auditRepo != nil {
+				_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
+					ID:        uuid.New().String(),
+					TenantID:  l.TenantID,
+					ActorID:   "system",
+					Action:    "lead.unassigned",
+					TargetID:  l.ID,
+					Diff:      map[string]interface{}{"reason": "no_eligible_brokers", "stage": stage, "tags": l.DeriveTags()},
+					CreatedAt: time.Now(),
+				})
+			}
 			return false, nil
 		}
 
@@ -515,18 +590,21 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			method = m
 			break
 		}
-		// Refetch config se CAS falhou
-		cfg, _ = s.rouletteRepo.GetConfig(ctx, l.TenantID)
 	}
 
 	if brokerID == "" {
-		// Fallback robusto do repo
-		fb, err := s.rouletteRepo.NextBroker(ctx, l.TenantID, stage)
-		if err != nil || fb == "" {
-			return false, err
+		if s.auditRepo != nil {
+			_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
+				ID:        uuid.New().String(),
+				TenantID:  l.TenantID,
+				ActorID:   "system",
+				Action:    "lead.unassigned",
+				TargetID:  l.ID,
+				Diff:      map[string]interface{}{"reason": "cas_exhausted", "stage": stage, "tags": l.DeriveTags()},
+				CreatedAt: time.Now(),
+			})
 		}
-		brokerID = fb
-		method = lead.DistMethodSequential
+		return false, nil
 	}
 
 	// Apply assignment via repo (idempotent)
@@ -633,6 +711,8 @@ func (s *LeadRouletteService) SimulateRoulette(ctx context.Context, tenantID str
 		count = 1
 	}
 
+	stageKey := strings.ToUpper(strings.TrimSpace(stage))
+
 	cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -668,7 +748,7 @@ func (s *LeadRouletteService) SimulateRoulette(ctx context.Context, tenantID str
 	l := &lead.Lead{
 		ID:       uuid.New().String(),
 		TenantID: tenantID,
-		Status:   lead.LeadStatus(stage),
+		Status:   lead.LeadStatus(stageKey),
 	}
 
 	var rng *rand.Rand
@@ -681,26 +761,64 @@ func (s *LeadRouletteService) SimulateRoulette(ctx context.Context, tenantID str
 	}
 
 	for i := 0; i < count; i++ {
-		chosenID, idx, _, err := s.pickBrokerWithRng(ctx, tenantID, cfg, l, "", rng)
-		if err != nil || chosenID == "" {
+		// Para persist=true, a simulação precisa refletir o ponteiro real em banco.
+		// Então: escolhe candidato baseado na config atual, tenta CAS com o "expected" anterior;
+		// se falhar, refaz com config atualizada e tenta novamente (com limite).
+		attempts := 1
+		if persist {
+			attempts = 5
+		}
+
+		var chosenID string
+		var idx int
+		for a := 0; a < attempts; a++ {
+			expectedBefore := currentIndex(cfg, stageKey)
+
+			var err error
+			chosenID, idx, _, err = s.pickBrokerWithRng(ctx, tenantID, cfg, l, "", rng)
+			if err != nil {
+				return res, err
+			}
+			if chosenID == "" {
+				// Sem elegíveis
+				return res, nil
+			}
+
+			if !persist {
+				break
+			}
+
+			ok, err := s.rouletteRepo.SetIndexCAS(ctx, tenantID, stageKey, expectedBefore, idx)
+			if err != nil {
+				return res, err
+			}
+			if ok {
+				break
+			}
+
+			// CAS falhou: refetch config e tenta novamente este mesmo item
+			cfg, err = s.rouletteRepo.GetConfig(ctx, tenantID)
+			if err != nil {
+				return res, err
+			}
+			chosenID = ""
+		}
+
+		if chosenID == "" {
+			// não conseguiu persistir avanço do ponteiro
 			break
 		}
 
 		res.Assignments = append(res.Assignments, RouletteSimulationItem{Number: i + 1, BrokerID: chosenID})
 
-		// Advance index locally
+		// Advance index localmente (dry-run) ou para manter consistência no retorno (persist com CAS ok)
 		if cfg.StageLastIndex == nil {
 			cfg.StageLastIndex = make(map[string]int)
 		}
-		if stage != "" {
-			cfg.StageLastIndex[stage] = idx
+		if stageKey != "" {
+			cfg.StageLastIndex[stageKey] = idx
 		} else {
 			cfg.LastIndex = idx
-		}
-
-		if persist {
-			expected := currentIndex(cfg, stage)
-			_, _ = s.rouletteRepo.SetIndexCAS(ctx, tenantID, stage, expected, idx)
 		}
 	}
 
@@ -730,7 +848,13 @@ func (s *LeadRouletteService) HandleLeadCreatedAssign(ctx context.Context, event
 		return nil
 	}
 
-	l, err := s.leadRepo.GetByID(ctx, leadID)
+	// IMPORTANTE: em ambientes com Supabase RLS, as queries dependem do tenant_id
+	// estar presente no contexto (request.jwt.claims). Em fluxos assíncronos (event bus),
+	// o ctx pode vir "sem tenant", fazendo SELECT/UPDATE falharem silenciosamente e o
+	// ponteiro da roleta nunca avançar.
+	tenantCtx := pkgctx.WithTenantID(ctx, tenantID)
+
+	l, err := s.leadRepo.GetByID(tenantCtx, leadID)
 	if err != nil || l == nil {
 		return err
 	}
@@ -739,6 +863,6 @@ func (s *LeadRouletteService) HandleLeadCreatedAssign(ctx context.Context, event
 		return nil // already assigned
 	}
 
-	_, err = s.AssignByRoulette(ctx, l, "")
+	_, err = s.AssignByRoulette(tenantCtx, l, "")
 	return err
 }
