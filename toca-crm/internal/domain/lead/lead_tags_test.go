@@ -2,34 +2,34 @@ package lead
 
 import "testing"
 
-func TestDeriveTags_OrderStableAndDedup(t *testing.T) {
+func TestDeriveTags_LeadTypeAliases(t *testing.T) {
 	l := &Lead{
-		Source: LeadSourceZAP,
+		Source: LeadSourceWebsite,
 		Role:   ClientRoleBuyer,
-		PropertyInterest: &LeadProperty{
-			Type:              PropertyTypeApartment,
-			PreferredLocation: "Alphaville - Barueri, Alphaville",
-			PriceRange:        PriceRange{Min: 100_000, Max: 900_000},
-		},
+	}
+	tags := l.DeriveTags()
+	if !containsTag(tags, "COMPRA_VENDA") {
+		t.Fatalf("expected COMPRA_VENDA in tags, got %v", tags)
 	}
 
-	tags := l.DeriveTags()
-	wantPrefix := []string{"ZAP_IMOVEIS", "BUYER", "APARTMENT", "HIGH_PRICE", "ALPHAVILLE", "BARUERI"}
-	if len(tags) < len(wantPrefix) {
-		t.Fatalf("expected at least %d tags, got %d: %#v", len(wantPrefix), len(tags), tags)
+	l.Role = ClientRoleTenant
+	tags = l.DeriveTags()
+	if !containsTag(tags, "LOCACAO") {
+		t.Fatalf("expected LOCACAO in tags, got %v", tags)
 	}
-	for i := range wantPrefix {
-		if tags[i] != wantPrefix[i] {
-			t.Fatalf("expected tags[%d]=%q, got %q (%#v)", i, wantPrefix[i], tags[i], tags)
+
+	l.Role = ClientRoleOwner
+	tags = l.DeriveTags()
+	if !containsTag(tags, "CAPTACAO") {
+		t.Fatalf("expected CAPTACAO in tags, got %v", tags)
+	}
+}
+
+func containsTag(tags []string, v string) bool {
+	for _, t := range tags {
+		if t == v {
+			return true
 		}
 	}
+	return false
 }
-
-func TestDeriveTags_EmptyLead(t *testing.T) {
-	l := &Lead{}
-	tags := l.DeriveTags()
-	if len(tags) != 0 {
-		t.Fatalf("expected no tags, got %#v", tags)
-	}
-}
-

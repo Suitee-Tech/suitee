@@ -4,6 +4,11 @@
 
 MONGO_URI="${1:-mongodb://localhost:27017}"
 
+if ! command -v mongosh >/dev/null 2>&1; then
+  echo "mongosh not found; skipping mongo seed step (ok for Postgres-based E2E)"
+  exit 0
+fi
+
 echo "Seeding test data to $MONGO_URI..."
 
 # Seed auth database

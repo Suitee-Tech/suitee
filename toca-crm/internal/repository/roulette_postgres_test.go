@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"os"
 	"sync"
 	"testing"
 
@@ -14,14 +15,19 @@ import (
 )
 
 func TestSetIndexCAS_Concurrent(t *testing.T) {
+	uri := os.Getenv("DATABASE_URI_TEST")
+	if uri == "" {
+		uri = "postgres://postgres:postgres@localhost:5432/toca_test?sslmode=disable"
+	}
+
 	cfg := config.DatabaseConfig{
-		URI: "postgres://postgres:postgres@localhost:5432/toca_test?sslmode=disable",
+		URI: uri,
 	}
 
 	ctx := context.Background()
 	db, err := database.ConnectPostgres(ctx, cfg)
 	if err != nil {
-		t.Fatalf("Failed to connect: %v", err)
+		t.Skipf("skipping integration test: failed to connect to postgres: %v", err)
 	}
 	defer db.Close()
 

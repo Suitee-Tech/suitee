@@ -1,6 +1,7 @@
 package lead
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -157,6 +158,7 @@ func NewLeadWithOptionalTenant(name, email, phone string, avatar string, source 
 	if status == "" {
 		status = LeadStatusNew
 	}
+	status = LeadStatus(strings.ToUpper(string(status)))
 
 	l := &Lead{
 		ID:               uuid.New().String(),
