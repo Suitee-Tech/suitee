@@ -295,7 +295,7 @@ class LeadService {
  }
 
  async update(id: string, data: UpdateLeadDTO) {
- const response = await api.put<ApiLead>(`${this.baseUrl}/${id}`, data);
+ const response = await api.patch<ApiLead>(`${this.baseUrl}/${id}`, data);
  return response.data;
  }
 

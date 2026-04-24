@@ -3,6 +3,7 @@ package handlers
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -102,6 +103,7 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
+	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
 	response.Created(c, "Lead created successfully", dto.MapLeadToDTO(l))
 }
 
@@ -139,10 +141,49 @@ type ConvertToClientRequest struct {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/{id} [put]
 func (h *LeadHandler) Update(c *gin.Context) {
+	h.applyLeadPatch(c)
+}
+
+func (h *LeadHandler) Patch(c *gin.Context) {
+	h.applyLeadPatch(c)
+}
+
+func parseIfMatchUpdatedAt(v string) *time.Time {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "W/") {
+		s = strings.TrimSpace(strings.TrimPrefix(s, "W/"))
+	}
+	s = strings.Trim(s, "\"")
+	if s == "" {
+		return nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return &t
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return &t
+	}
+	return nil
+}
+
+func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateLeadRequest
 	if !validation.BindJSON(c, &req) {
 		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
 	}
 
 	l, err := h.service.GetByID(c.Request.Context(), id)
@@ -151,50 +192,61 @@ func (h *LeadHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// Update fields if present
+	updates := map[string]interface{}{}
+
 	if req.Name != nil {
-		l.Name = *req.Name
+		updates["Name"] = *req.Name
 	}
 	if req.Email != nil {
-		l.Email = *req.Email
+		updates["Email"] = *req.Email
 	}
 	if req.Phone != nil {
-		l.Phone = *req.Phone
+		updates["Phone"] = *req.Phone
 	}
 	if req.Source != nil {
-		l.Source = *req.Source
+		updates["Source"] = *req.Source
 	}
 	if req.Status != nil && *req.Status != l.Status {
 		oldStatus := l.Status
 		l.Status = lead.LeadStatus(strings.ToUpper(string(*req.Status)))
-
-		// Get user ID for history (AccountID is the User ID)
 		userID, _ := context.GetAccountID(c.Request.Context())
 		l.AddHistory(lead.LeadActionStatusChanged, userID, "", &oldStatus, &l.Status)
+		updates["Status"] = l.Status
+		updates["History"] = l.History
 	}
 	if req.AssignedBrokerID != nil {
-		l.AssignedBrokerID = *req.AssignedBrokerID
+		updates["AssignedBrokerID"] = *req.AssignedBrokerID
 	}
 	if req.PropertyInterest != nil {
-		l.PropertyInterest = req.PropertyInterest
+		updates["PropertyInterest"] = req.PropertyInterest
 	}
 	if req.Role != nil {
-		l.Role = *req.Role
+		updates["Role"] = *req.Role
 	}
 	if req.CaptacaoPropertyID != nil {
-		l.CaptacaoPropertyID = *req.CaptacaoPropertyID
+		updates["CaptacaoPropertyID"] = *req.CaptacaoPropertyID
 	}
 	if req.OwnerLeadID != nil {
-		l.OwnerLeadID = *req.OwnerLeadID
+		updates["OwnerLeadID"] = *req.OwnerLeadID
 	}
 
-	preserveAssignment := req.AssignedBrokerID == nil
-	if err := h.service.UpdatePreservingAssignment(c.Request.Context(), l, preserveAssignment); err != nil {
+	expected := parseIfMatchUpdatedAt(c.GetHeader("If-Match"))
+	updated, ok, err := h.service.Patch(c.Request.Context(), id, tenantID, expected, updates)
+	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
+	if !ok {
+		if expected != nil {
+			response.Conflict(c, "Lead foi atualizado por outra pessoa. Recarregue e tente novamente.")
+			return
+		}
+		response.NotFound(c, "Lead not found")
+		return
+	}
 
-	response.Success(c, "Lead updated successfully", dto.MapLeadToDTO(l))
+	c.Header("ETag", updated.UpdatedAt.Format(time.RFC3339Nano))
+	response.Success(c, "Lead updated successfully", dto.MapLeadToDTO(updated))
 }
 
 // List godoc
@@ -307,6 +359,7 @@ func (h *LeadHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, err.Error())
 		return
 	}
+	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
