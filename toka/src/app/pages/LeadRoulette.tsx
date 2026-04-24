@@ -249,7 +249,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
  const handleLeadAssigned = useCallback((event: any) => {
    const leadId = event.payload?.lead_id as string | undefined;
    const brokerId = event.payload?.broker_id as string | undefined;
-   const status = event.payload?.status as string | undefined;
+   // Backend publica `stage` (não `status`) no payload de lead.assigned.
+   const stage = (event.payload?.stage ?? event.payload?.status) as string | undefined;
    if (!leadId || !brokerId) return;
 
    const leadObj = leads.find((l) => l.id === leadId);
@@ -261,9 +262,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
      id: leadObj?.displayId || leadId.slice(0, 8),
      uniqueKey,
      name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
-     intent: leadObj?.property || '—',
+     intent: leadObj?.property || stage || '—',
      broker: brokerObj?.name || brokerId.slice(0, 6),
-     status: status || '',
+     status: stage || '',
      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
    }, ...curr].slice(0, 100));
  }, [agents, leads]);
