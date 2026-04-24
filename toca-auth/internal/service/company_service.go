@@ -214,6 +214,45 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 	return details, nil
 }
 
+func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, companyID string) ([]CompanyMemberDetail, error) {
+	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+		return nil, errors.New("company not found")
+	}
+
+	var details []CompanyMemberDetail
+	for _, m := range compAcc.Company.Members {
+		userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+		if err != nil || userAcc == nil || userAcc.Individual == nil {
+			continue
+		}
+
+		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
+		email := ""
+		if err == nil && cred != nil {
+			email = cred.Email
+		}
+
+		role := m.FunctionalRole
+		if role == "" {
+			role = "corretor"
+		}
+
+		details = append(details, CompanyMemberDetail{
+			AccountID: m.AccountID,
+			Email:     email,
+			Name:      userAcc.Individual.FullName,
+			AvatarURL: userAcc.Individual.AvatarURL,
+			Profile:   m.Profile,
+			Role:      role,
+		})
+	}
+	return details, nil
+}
+
 func (s *CompanyService) RemoveMemberFromCompany(ctx context.Context, requestorID, companyID, memberID string) error {
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil {

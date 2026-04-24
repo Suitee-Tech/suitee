@@ -452,7 +452,9 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req)
+	actorID, _ := context.GetAccountID(c.Request.Context())
+	actorEmail, _ := context.GetEmail(c.Request.Context())
+	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req, service.RouletteActor{ID: actorID, Email: actorEmail})
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -465,6 +467,7 @@ type SimulateRouletteRequest struct {
 	Count   int    `json:"count" binding:"required,min=1"`
 	Stage   string `json:"stage,omitempty"`
 	Persist bool   `json:"persist,omitempty"`
+	Seed    int64  `json:"seed,omitempty"`
 }
 
 // SimulateRoulette godoc
@@ -496,7 +499,7 @@ func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
 		return
 	}
 
-	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist)
+	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist, req.Seed)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

@@ -1,6 +1,10 @@
 package lead
 
-import "time"
+import (
+	"time"
+
+	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
+)
 
 type DistMethod string
 
@@ -63,6 +67,7 @@ type RouletteConfig struct {
 	ActiveBrokers []string  `bson:"active_brokers"`
 	LastIndex     int       `bson:"last_index"`
 	UpdatedAt     time.Time `bson:"updated_at"`
+	UpdatedBy     string    `bson:"updated_by,omitempty"`
 
 	// Esteira (pipeline) → pool de corretores por etapa/status do lead.
 	// Se uma etapa não estiver configurada (ou estiver vazia), cai no fallback ActiveBrokers.
@@ -82,6 +87,9 @@ type RouletteConfig struct {
 
 	// Qualification Forms
 	QualFields []QualField `bson:"qual_fields"`
+
+	GlobalBusinessHours *broker.BusinessHours `bson:"global_business_hours,omitempty"`
+	SimulationSeed      int64                 `bson:"simulation_seed,omitempty"`
 }
 
 type UpdateRouletteConfigDTO struct {
@@ -100,4 +108,7 @@ type UpdateRouletteConfigDTO struct {
 	NotifChannels    []NotifChannel   `json:"notifChannels"`
 
 	QualFields []QualField `json:"qualFields"`
+
+	GlobalBusinessHours *broker.BusinessHours `json:"globalBusinessHours,omitempty"`
+	SimulationSeed      *int64                `json:"simulationSeed,omitempty"`
 }

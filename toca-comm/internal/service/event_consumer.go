@@ -4,16 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 )
 
 type EventConsumer struct {
-	eventBus     events.EventBus
-	msgService   *MessageService
-	inAppService *InAppNotificationService
+	eventBus           events.EventBus
+	msgService         *MessageService
+	inAppService       *InAppNotificationService
+	externalDispatcher ExternalChannelDispatcher
+	authClient         *clients.AuthClient
 }
 
 func dealStatusLabel(status string) string {
@@ -75,10 +80,30 @@ func ticketTypeLabel(t string) string {
 
 func NewEventConsumer(eventBus events.EventBus, msgService *MessageService, inAppService *InAppNotificationService) *EventConsumer {
 	return &EventConsumer{
-		eventBus:     eventBus,
-		msgService:   msgService,
-		inAppService: inAppService,
+		eventBus:           eventBus,
+		msgService:         msgService,
+		inAppService:       inAppService,
+		externalDispatcher: &NoopExternalDispatcher{},
+		authClient:         clients.NewAuthClient(),
 	}
+}
+
+func (c *EventConsumer) resolveRecipients(ctx context.Context, tenantID string, functionalRole string) []string {
+	if c.authClient == nil {
+		return []string{}
+	}
+	members, err := c.authClient.ListCompanyMembersInternal(ctx, tenantID, functionalRole)
+	if err != nil {
+		logger.Warn("failed to resolve recipients", "tenant_id", tenantID, "error", err.Error())
+		return []string{}
+	}
+	out := make([]string, 0, len(members))
+	for _, m := range members {
+		if m.AccountID != "" {
+			out = append(out, m.AccountID)
+		}
+	}
+	return out
 }
 
 func (c *EventConsumer) Start(ctx context.Context) error {
@@ -495,5 +520,102 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return nil
 	})
 
+	if err != nil {
+		return err
+	}
+
+	err = c.eventBus.SubscribeWithQueue("comm_lead_assigned", "lead.assigned", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID   string   `json:"lead_id"`
+			TenantID string   `json:"tenant_id"`
+			BrokerID string   `json:"broker_id"`
+			Channels []string `json:"channels"`
+			Stage    string   `json:"stage"`
+			Method   string   `json:"method"`
+			Tags     []string `json:"tags"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.BrokerID == "" || payload.LeadID == "" {
+			return nil
+		}
+
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID, "stage": payload.Stage, "method": payload.Method, "tags": payload.Tags}
+		if c.inAppService != nil {
+			_ = c.inAppService.Create(ctx, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.BrokerID}, "lead_assigned", payload)
+		}
+
+		for _, ch := range payload.Channels {
+			key := strings.ToLower(strings.TrimSpace(ch))
+			switch key {
+			case "whatsapp":
+				_ = c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID))
+			case "sms":
+				_ = c.externalDispatcher.DispatchSMS(ctx, payload.TenantID, payload.BrokerID, fmt.Sprintf("Novo lead: %s", payload.LeadID))
+			case "e-mail", "email":
+				_ = c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", payload.LeadID))
+			}
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	err = c.eventBus.SubscribeWithQueue("comm_lead_escalated", "lead.escalated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID    string `json:"lead_id"`
+			TenantID  string `json:"tenant_id"`
+			Action    string `json:"action"`
+			Level     int    `json:"level"`
+			StepLabel string `json:"step_label"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.LeadID == "" {
+			return nil
+		}
+
+		switch payload.Action {
+		case "notify_manager":
+			recipients := c.resolveRecipients(ctx, payload.TenantID, "gestor")
+			for _, userID := range recipients {
+				data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID, "action": payload.Action, "level": payload.Level}
+				_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "SLA Violado — Escalação", payload.StepLabel, fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			}
+			if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "lead_escalated", payload)
+			}
+		case "redirect_team":
+			return nil
+		case "notify_whatsapp":
+			_ = c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, "", "SLA Violado", fmt.Sprintf("Lead %s", payload.LeadID))
+		case "auto_assign_supervisor":
+			if c.eventBus != nil {
+				_ = c.eventBus.Publish(ctx, LeadSupervisorRequiredEvent{LeadID: payload.LeadID, TenantID: payload.TenantID})
+			}
+		}
+
+		return nil
+	})
+
 	return err
 }
+
+type LeadSupervisorRequiredEvent struct {
+	LeadID   string `json:"lead_id"`
+	TenantID string `json:"tenant_id"`
+}
+
+func (e LeadSupervisorRequiredEvent) EventID() string      { return e.LeadID }
+func (e LeadSupervisorRequiredEvent) Name() string         { return "lead.supervisor_required" }
+func (e LeadSupervisorRequiredEvent) Payload() interface{} { return e }

@@ -23,7 +23,7 @@ import (
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()
@@ -44,12 +44,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	rouletteRepo := repository.NewRoulettePostgresRepository(pgDB)
 	historyRepo := repository.NewRouletteHistoryPostgresRepository(pgDB)
+	auditRepo := repository.NewRouletteAuditPostgresRepository(pgDB)
 	brokerRepo := repository.NewBrokerPostgresRepository(pgDB)
 	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, pgDB)
-	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus)
-	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, eventBus)
+	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, auditRepo)
+	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, eventBus, auditRepo)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
 	historyHandler := handlers.NewRouletteHistoryHandler(historyRepo)
+	auditHandler := handlers.NewRouletteAuditHandler(auditRepo)
 	customerHandler := handlers.NewCustomerHandler(leadRepo)
 
 	// Roleta por evento: ao receber lead.created, atribui corretor automaticamente (round-robin).
@@ -76,11 +78,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	leads := v1.Group("/leads")
 	{
-		leads.GET("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteConfig)
-		leads.GET("/roulette/unassigned", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteUnassignedStatus)
+		leads.GET("/roulette", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), leadHandler.GetRouletteConfig)
+		leads.GET("/roulette/unassigned", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), leadHandler.GetRouletteUnassignedStatus)
 		leads.PUT("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.UpdateRouletteConfig)
 		leads.POST("/roulette/simulate", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.SimulateRoulette)
-		leads.GET("/roulette/history", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), historyHandler.ListRouletteHistory)
+		leads.GET("/roulette/history", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), historyHandler.ListRouletteHistory)
+		leads.GET("/roulette/audit", auth.RequirePermission(permissionProvider, "system:view_audit_trail"), auditHandler.ListRouletteAudit)
 		leads.POST("", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Create)
 		// Everyone who is logged in should be able to read leads for communication/mentions
 		leads.GET("", auth.RequirePermission(permissionProvider, ""), leadHandler.List)
