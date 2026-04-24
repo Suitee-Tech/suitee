@@ -3,6 +3,7 @@ import type { ApiLead } from "../../services/lead.service";
 
 export const apiLeadStatusToLeadStatus: Record<string, LeadStatus> = {
   NEW: "Novo",
+  PENDING_ACCEPTANCE: "Em Atendimento",
   CONTACTED: "Em Atendimento",
   QUALIFIED: "Qualificado",
   PROPOSAL: "Proposta Enviada",
@@ -66,4 +67,3 @@ export const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     source: apiLead.source ? apiLeadSourceToLeadSource[apiLead.source] : undefined,
   };
 };
-

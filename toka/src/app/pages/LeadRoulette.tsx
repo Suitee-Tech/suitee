@@ -63,6 +63,10 @@ export function LeadRoulette() {
  const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
  const [unassignedCount, setUnassignedCount] = useState(0);
  const [unassignedDialogLoading, setUnassignedDialogLoading] = useState(false);
+ const [rouletteLastIndex, setRouletteLastIndex] = useState<number>(-1);
+ const [stageBrokerPoolsMap, setStageBrokerPoolsMap] = useState<Record<string, string[]>>({});
+ const [queueStage, setQueueStage] = useState<string>('NEW');
+ const [stageLastIndexMap, setStageLastIndexMap] = useState<Record<string, number>>({});
 
  const handleToggleRoulette = useCallback(async () => {
   if (isRouletteEnabled) {
@@ -131,6 +135,22 @@ const [simSeed, setSimSeed] = useState<number>(0);
     refreshBrokers(); // Sync auth users into broker users when visiting the roulette page
   }, []);
 
+  useEffect(() => {
+    leadService.getRouletteConfig()
+      .then((cfg: any) => {
+        setRouletteLastIndex(typeof cfg?.last_index === 'number' ? cfg.last_index : -1);
+        const pools = (cfg as any)?.stage_broker_pools || {};
+        const mapped: Record<string, string[]> = {};
+        Object.entries(pools).forEach(([stage, brokerIds]) => {
+          const key = String(stage || '').toUpperCase();
+          const ids = Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [];
+          if (key && ids.length > 0) mapped[key] = ids;
+        });
+        setStageBrokerPoolsMap(mapped);
+      })
+      .catch(() => {});
+  }, []);
+
   const loadBrokerDetails = useCallback(async () => {
     try {
       const all = await brokerService.getAll();
@@ -178,7 +198,15 @@ const [simSeed, setSimSeed] = useState<number>(0);
  if (activeTab !== 'regras') return;
  leadService.getRouletteConfig()
  .then((cfg: any) => {
+ setRouletteLastIndex(typeof cfg?.last_index === 'number' ? cfg.last_index : -1);
  const pools = (cfg as any)?.stage_broker_pools || {};
+ const mapped: Record<string, string[]> = {};
+ Object.entries(pools).forEach(([stage, brokerIds]) => {
+  const key = String(stage || '').toUpperCase();
+  const ids = Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [];
+  if (key && ids.length > 0) mapped[key] = ids;
+ });
+ setStageBrokerPoolsMap(mapped);
  const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
  stage: String(stage || '').toUpperCase(),
  brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
@@ -267,7 +295,18 @@ const [simSeed, setSimSeed] = useState<number>(0);
      status: stage || '',
      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
    }, ...curr].slice(0, 100));
- }, [agents, leads]);
+ 
+   const stageKey = String(stage || 'NEW').toUpperCase();
+   setQueueStage(stageKey);
+   const pool = (stageBrokerPoolsMap[stageKey]?.length ? stageBrokerPoolsMap[stageKey] : activeRouletteAgents) || [];
+   const idx = pool.indexOf(brokerId);
+   if (idx >= 0) {
+     setStageLastIndexMap((prev) => ({ ...prev, [stageKey]: idx }));
+     if (!stageBrokerPoolsMap[stageKey]?.length) {
+       setRouletteLastIndex(idx);
+     }
+   }
+ }, [activeRouletteAgents, agents, leads, stageBrokerPoolsMap]);
 
  useWsSubscription("lead_assigned", handleLeadAssigned);
 
@@ -505,7 +544,28 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </div>
 
  <div className={clsx("flex flex-col relative w-full overflow-y-auto pr-2 flex-1 pb-4", liveViewMode === 'cards' ? "gap-4" : "gap-2")}>
- {brokers.filter(b => b.status === 'online').map((broker, index) => (
+ {(() => {
+   const online = brokers.filter(b => b.status === 'online');
+   const byId = new Map(online.map(b => [b.id, b]));
+   const stageKey = String(queueStage || 'NEW').toUpperCase();
+   const pool = (stageBrokerPoolsMap[stageKey]?.length ? stageBrokerPoolsMap[stageKey] : activeRouletteAgents) || [];
+   const start = stageLastIndexMap[stageKey] ?? rouletteLastIndex;
+   const len = pool.length;
+   const offset = len > 0 ? (start >= 0 ? (start + 1) % len : 0) : 0;
+   const rotated = len > 0 ? [...pool.slice(offset), ...pool.slice(0, offset)] : [];
+   const ordered: any[] = [];
+   const used = new Set<string>();
+   for (const id of rotated) {
+     const b = byId.get(id);
+     if (!b) continue;
+     ordered.push(b);
+     used.add(id);
+   }
+   for (const b of online) {
+     if (!used.has(b.id)) ordered.push(b);
+   }
+   return ordered;
+ })().map((broker, index) => (
  <motion.div
  key={broker.id}
  layout
@@ -881,6 +941,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  if (key && ids.length > 0) obj[key] = ids;
  });
  await leadService.updateRouletteConfig({ stage_broker_pools: obj });
+ setStageBrokerPoolsMap(obj);
  } catch {
  setStagePoolsError('Não foi possível salvar os pools. Verifique sua conexão e tente novamente.');
  }
@@ -893,7 +954,15 @@ const [simSeed, setSimSeed] = useState<number>(0);
  onClick={async () => {
  try {
  const cfg = await leadService.getRouletteConfig();
+ setRouletteLastIndex(typeof (cfg as any)?.last_index === 'number' ? (cfg as any).last_index : -1);
  const pools = (cfg as any)?.stage_broker_pools || {};
+ const mappedObj: Record<string, string[]> = {};
+ Object.entries(pools).forEach(([stage, brokerIds]) => {
+  const key = String(stage || '').toUpperCase();
+  const ids = Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [];
+  if (key && ids.length > 0) mappedObj[key] = ids;
+ });
+ setStageBrokerPoolsMap(mappedObj);
  const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
  stage: String(stage || '').toUpperCase(),
  brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],

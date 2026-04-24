@@ -9,7 +9,7 @@ import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLeadsList, leadsListQueryKey } from "../queries/leads";
-import { leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
+import { apiLeadStatusToLeadStatus, leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
 import { parsePhoneBR } from "../utils/masks";
 
 type LeadsContextValue = {
@@ -30,12 +30,15 @@ const LeadsContext = createContext<LeadsContextValue | null>(null);
 
 export function LeadsProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
   const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
+
+  const role = (user?.permission ?? user?.role ?? "").toLowerCase();
+  const isAdmin = role.includes("admin") || role.includes("owner") || role.includes("gestor") || role.includes("operacoes");
 
   const fetchLeads = useCallback(async () => {
     const res = await queryClient.fetchQuery({
@@ -45,6 +48,30 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
     const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
     setLeads(mapped);
   }, [queryClient]);
+
+  const upsertLeadFromApi = useCallback(
+    (apiLead: ApiLead) => {
+      const mapped = mapApiLeadToLead(apiLead);
+      queryClient.setQueryData(["lead", apiLead.id], apiLead);
+      queryClient.setQueryData(leadsListQueryKey({ limit: 1000, offset: 0 }), (prev: any) => {
+        const current = prev && typeof prev === "object" ? prev : null;
+        const data: ApiLead[] = Array.isArray(current?.data) ? current.data : [];
+        const exists = data.some((l) => l.id === apiLead.id);
+        const nextData = exists ? data.map((l) => (l.id === apiLead.id ? apiLead : l)) : [apiLead, ...data];
+        if (!current) {
+          return { data: nextData, total: nextData.length, page: 1, limit: 1000 };
+        }
+        const total = typeof current.total === "number" ? (exists ? current.total : current.total + 1) : nextData.length;
+        return { ...current, data: nextData, total };
+      });
+
+      setLeads((prev) => {
+        const exists = prev.some((l) => l.id === mapped.id);
+        return exists ? prev.map((l) => (l.id === mapped.id ? { ...l, ...mapped } : l)) : [mapped, ...prev];
+      });
+    },
+    [queryClient],
+  );
 
   const fetchRouletteConfig = useCallback(async () => {
     const config = await leadService.getRouletteConfig();
@@ -78,13 +105,92 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       if (!payload || typeof payload !== "object") return;
       const leadId = (payload as { lead_id?: unknown }).lead_id;
       const brokerId = (payload as { broker_id?: unknown }).broker_id;
+      const stage = (payload as { stage?: unknown; status?: unknown }).stage ?? (payload as { stage?: unknown; status?: unknown }).status;
       if (typeof leadId !== "string" || typeof brokerId !== "string") return;
-      setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, agentId: brokerId } : l)));
+
+      const nextStatus =
+        typeof stage === "string" && apiLeadStatusToLeadStatus[stage]
+          ? apiLeadStatusToLeadStatus[stage]
+          : undefined;
+
+      setLeads((prev) => {
+        const exists = prev.some((l) => l.id === leadId);
+        if (!exists) return prev;
+        return prev.map((l) => (l.id === leadId ? { ...l, agentId: brokerId, status: nextStatus ?? l.status } : l));
+      });
+
+      queryClient.setQueryData(["lead", leadId], (prev: any) => {
+        const current = prev && typeof prev === "object" ? prev : null;
+        if (!current) return prev;
+        return { ...current, assigned_broker_id: brokerId, status: typeof stage === "string" ? stage : current.status };
+      });
+
+      if (!isAdmin && brokerId !== user?.id) return;
+      const hasLocally = leads.some((l) => l.id === leadId);
+      if (!hasLocally) {
+        leadService
+          .getById(leadId)
+          .then((apiLead) => upsertLeadFromApi(apiLead))
+          .catch(() => {});
+      }
     },
-    [isAuthenticated],
+    [isAuthenticated, isAdmin, leads, queryClient, upsertLeadFromApi, user?.id],
   );
 
   useWsSubscription("lead_assigned", handleLeadAssigned);
+
+  const handleLeadCreated = useCallback(
+    (event: unknown) => {
+      if (!isAuthenticated) return;
+      if (!can("leads:read")) return;
+      if (!event || typeof event !== "object") return;
+      const t = (event as { type?: unknown }).type;
+      if (t !== "lead_created") return;
+      const payload = (event as { payload?: unknown }).payload;
+      if (!payload || typeof payload !== "object") return;
+
+      const leadId = (payload as { lead_id?: unknown }).lead_id;
+      const assignedBrokerID = (payload as { assigned_broker_id?: unknown }).assigned_broker_id;
+      if (typeof leadId !== "string") return;
+
+      if (!isAdmin && typeof assignedBrokerID === "string" && assignedBrokerID !== user?.id) return;
+      if (leads.some((l) => l.id === leadId)) return;
+
+      leadService
+        .getById(leadId)
+        .then((apiLead) => upsertLeadFromApi(apiLead))
+        .catch(() => {});
+    },
+    [can, isAdmin, isAuthenticated, leads, upsertLeadFromApi, user?.id],
+  );
+
+  useWsSubscription("lead_created", handleLeadCreated);
+
+  const handleLeadStatusChanged = useCallback(
+    (event: unknown) => {
+      if (!isAuthenticated) return;
+      if (!event || typeof event !== "object") return;
+      const t = (event as { type?: unknown }).type;
+      if (t !== "lead_status_changed") return;
+      const payload = (event as { payload?: unknown }).payload;
+      if (!payload || typeof payload !== "object") return;
+      const leadId = (payload as { lead_id?: unknown }).lead_id;
+      const newStatus = (payload as { new_status?: unknown }).new_status;
+      if (typeof leadId !== "string" || typeof newStatus !== "string") return;
+      const mapped = apiLeadStatusToLeadStatus[newStatus];
+      if (!mapped) return;
+
+      setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, status: mapped } : l)));
+      queryClient.setQueryData(["lead", leadId], (prev: any) => {
+        const current = prev && typeof prev === "object" ? prev : null;
+        if (!current) return prev;
+        return { ...current, status: newStatus };
+      });
+    },
+    [isAuthenticated, queryClient],
+  );
+
+  useWsSubscription("lead_status_changed", handleLeadStatusChanged);
 
   const setIsRouletteEnabled = useCallback(
     async (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
