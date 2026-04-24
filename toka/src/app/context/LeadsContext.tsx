@@ -52,12 +52,31 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
   const upsertLeadFromApi = useCallback(
     (apiLead: ApiLead) => {
       const mapped = mapApiLeadToLead(apiLead);
-      queryClient.setQueryData(["lead", apiLead.id], apiLead);
+      queryClient.setQueryData(["lead", apiLead.id], (prev: any) => {
+        const current = prev && typeof prev === "object" ? prev : null;
+        if (!current) return apiLead;
+        const nextAssigned = (apiLead as any)?.assigned_broker_id;
+        const prevAssigned = (current as any)?.assigned_broker_id;
+        if ((nextAssigned === undefined || nextAssigned === null || String(nextAssigned) === "") && prevAssigned) {
+          return { ...apiLead, assigned_broker_id: prevAssigned };
+        }
+        return apiLead;
+      });
       queryClient.setQueryData(leadsListQueryKey({ limit: 1000, offset: 0 }), (prev: any) => {
         const current = prev && typeof prev === "object" ? prev : null;
         const data: ApiLead[] = Array.isArray(current?.data) ? current.data : [];
         const exists = data.some((l) => l.id === apiLead.id);
-        const nextData = exists ? data.map((l) => (l.id === apiLead.id ? apiLead : l)) : [apiLead, ...data];
+        const nextData = exists
+          ? data.map((l) => {
+              if (l.id !== apiLead.id) return l;
+              const nextAssigned = (apiLead as any)?.assigned_broker_id;
+              const prevAssigned = (l as any)?.assigned_broker_id;
+              if ((nextAssigned === undefined || nextAssigned === null || String(nextAssigned) === "") && prevAssigned) {
+                return { ...apiLead, assigned_broker_id: prevAssigned };
+              }
+              return apiLead;
+            })
+          : [apiLead, ...data];
         if (!current) {
           return { data: nextData, total: nextData.length, page: 1, limit: 1000 };
         }
@@ -67,7 +86,15 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
 
       setLeads((prev) => {
         const exists = prev.some((l) => l.id === mapped.id);
-        return exists ? prev.map((l) => (l.id === mapped.id ? { ...l, ...mapped } : l)) : [mapped, ...prev];
+        if (!exists) return [mapped, ...prev];
+        return prev.map((l) => {
+          if (l.id !== mapped.id) return l;
+          const next = { ...l, ...mapped };
+          if ((!mapped.agentId || String(mapped.agentId).trim() === "") && l.agentId) {
+            next.agentId = l.agentId;
+          }
+          return next;
+        });
       });
     },
     [queryClient],
