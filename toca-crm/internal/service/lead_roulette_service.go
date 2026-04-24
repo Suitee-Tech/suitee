@@ -566,6 +566,12 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			return false, err
 		}
 		if chosenID == "" || idx < 0 {
+			pool := poolForStage(cfg, stage)
+			expected := currentIndex(cfg, stage)
+			if len(pool) > 0 {
+				next := (expected + 1) % len(pool)
+				_, _ = s.rouletteRepo.SetIndexCAS(ctx, l.TenantID, stage, expected, next)
+			}
 			if s.auditRepo != nil {
 				_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
 					ID:        uuid.New().String(),
@@ -848,10 +854,6 @@ func (s *LeadRouletteService) HandleLeadCreatedAssign(ctx context.Context, event
 		return nil
 	}
 
-	// IMPORTANTE: em ambientes com Supabase RLS, as queries dependem do tenant_id
-	// estar presente no contexto (request.jwt.claims). Em fluxos assíncronos (event bus),
-	// o ctx pode vir "sem tenant", fazendo SELECT/UPDATE falharem silenciosamente e o
-	// ponteiro da roleta nunca avançar.
 	tenantCtx := pkgctx.WithTenantID(ctx, tenantID)
 
 	l, err := s.leadRepo.GetByID(tenantCtx, leadID)

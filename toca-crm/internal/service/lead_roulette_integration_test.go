@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/config"
-	"github.com/oginoino/toca/pkg/database"
 	appCtx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository"
@@ -343,6 +343,82 @@ func TestRoulette_RespectRegionDoesNotBlockWhenBrokerHasNoRegions(t *testing.T) 
 	}
 }
 
+func TestRoulette_BumpsPointerWhenNoEligibleBrokers(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	leadRepo := repository.NewLeadPostgresRepository(db)
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(db)
+	brokerRepo := repository.NewBrokerPostgresRepository(db)
+
+	svc := NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, nil, nil)
+
+	brokerIDs := createBrokersWithSpecialties(t, ctx, brokerRepo, tenantID, 5, []string{"LOCACAO"})
+
+	cfg := &lead.RouletteConfig{
+		TenantID:         tenantID,
+		Enabled:          true,
+		ActiveBrokers:    brokerIDs,
+		LastIndex:        -1,
+		StageBrokerPools: map[string][]string{"NEW": brokerIDs},
+		StageLastIndex:   map[string]int{},
+		DistMethod:       lead.DistMethodSequential,
+		AutoCapLimit:     false,
+		RespectSpecialty: true,
+		RespectRegion:    false,
+		RespectSchedule:  false,
+	}
+	if err := rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+		t.Fatalf("init config: %v", err)
+	}
+
+	l1 := newTestLead(t, tenantID)
+	l1.Role = lead.ClientRoleBuyer
+	if err := leadRepo.Create(ctx, l1); err != nil {
+		t.Fatalf("create lead: %v", err)
+	}
+	ok, err := svc.AssignByRoulette(ctx, l1, "")
+	if err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if ok {
+		t.Fatalf("expected assigned=false when no eligible brokers")
+	}
+
+	cfgAfter1, err := rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	if cfgAfter1.StageLastIndex == nil || cfgAfter1.StageLastIndex["NEW"] != 0 {
+		t.Fatalf("expected StageLastIndex.NEW=0 after bump, got %v", cfgAfter1.StageLastIndex)
+	}
+
+	l2 := newTestLead(t, tenantID)
+	l2.Role = lead.ClientRoleBuyer
+	if err := leadRepo.Create(ctx, l2); err != nil {
+		t.Fatalf("create lead: %v", err)
+	}
+	ok, err = svc.AssignByRoulette(ctx, l2, "")
+	if err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if ok {
+		t.Fatalf("expected assigned=false when no eligible brokers")
+	}
+
+	cfgAfter2, err := rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	if cfgAfter2.StageLastIndex == nil || cfgAfter2.StageLastIndex["NEW"] != 1 {
+		t.Fatalf("expected StageLastIndex.NEW=1 after second bump, got %v", cfgAfter2.StageLastIndex)
+	}
+}
+
 func TestRoulette_SkipsPausedBrokerButKeepsOrder(t *testing.T) {
 	ctx := context.Background()
 	db := connectTestDB(t, ctx)
@@ -660,6 +736,22 @@ func createBrokers(t *testing.T, ctx context.Context, repo broker.Repository, te
 		b := broker.New("E2E Broker", "corretor", "", tenantID)
 		b.ID = uuid.NewString()
 		b.Active = true
+		if err := repo.Create(ctx, b); err != nil {
+			t.Fatalf("create broker: %v", err)
+		}
+		out = append(out, b.ID)
+	}
+	return out
+}
+
+func createBrokersWithSpecialties(t *testing.T, ctx context.Context, repo broker.Repository, tenantID string, count int, specialties []string) []string {
+	t.Helper()
+	out := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		b := broker.New("E2E Broker", "corretor", "", tenantID)
+		b.ID = uuid.NewString()
+		b.Active = true
+		b.Specialties = specialties
 		if err := repo.Create(ctx, b); err != nil {
 			t.Fatalf("create broker: %v", err)
 		}
