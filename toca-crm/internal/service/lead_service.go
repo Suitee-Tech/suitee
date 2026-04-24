@@ -273,6 +273,48 @@ func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Le
 	return s.Update(ctx, l)
 }
 
+func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	existing, _ := s.repo.GetByID(ctx, leadID)
+	updated, ok, err := s.repo.Patch(ctx, leadID, tenantID, expectedUpdatedAt, updates)
+	if err != nil || !ok || updated == nil {
+		return updated, ok, err
+	}
+
+	if s.eventBus != nil {
+		if existing != nil {
+			if existing.AssignedBrokerID != updated.AssignedBrokerID && updated.AssignedBrokerID != "" {
+				channels := []string{}
+				if cfg, _ := s.rouletteRepo.GetConfig(ctx, tenantID); cfg != nil {
+					for _, ch := range cfg.NotifChannels {
+						if ch.Enabled {
+							channels = append(channels, ch.Name)
+						}
+					}
+				}
+				_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+					LeadID:   leadID,
+					TenantID: tenantID,
+					BrokerID: updated.AssignedBrokerID,
+					Channels: channels,
+				})
+			}
+
+			if existing.Status != updated.Status {
+				_ = s.eventBus.Publish(ctx, LeadStatusChangedEvent{
+					LeadID:            leadID,
+					TenantID:          tenantID,
+					CustomerAccountID: updated.AccountID,
+					OldStatus:         string(existing.Status),
+					NewStatus:         string(updated.Status),
+					Timestamp:         time.Now(),
+				})
+			}
+		}
+	}
+
+	return updated, ok, nil
+}
+
 func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 	// Get existing lead to detect status changes
 	existing, err := s.repo.GetByID(ctx, l.ID)
