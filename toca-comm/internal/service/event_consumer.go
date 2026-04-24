@@ -547,7 +547,9 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			_ = c.inAppService.Create(ctx, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
-			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.BrokerID}, "lead_assigned", payload)
+			// Broadcast tenant-wide so admins/managers viewing the live Monitor
+			// receive the event, not only the assigned broker.
+			c.msgService.Hub().BroadcastEventToTenant(payload.TenantID, "lead_assigned", payload)
 		}
 
 		for _, ch := range payload.Channels {
