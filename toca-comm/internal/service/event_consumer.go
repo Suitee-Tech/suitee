@@ -475,11 +475,13 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			CustomerAccountID string `json:"customer_account_id"`
 			OldStatus         string `json:"old_status"`
 			NewStatus         string `json:"new_status"`
+			MessageID         string `json:"message_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
+		payload.MessageID = evt.EventID()
 		if payload.CustomerAccountID == "" {
 			return nil
 		}
@@ -506,11 +508,13 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			AssignedBrokerID string `json:"assigned_broker_id"`
 			Status           string `json:"status"`
 			Timestamp        string `json:"timestamp"`
+			MessageID        string `json:"message_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
+		payload.MessageID = evt.EventID()
 		if payload.TenantID == "" || payload.LeadID == "" {
 			return nil
 		}
@@ -562,11 +566,13 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			Stage    string   `json:"stage"`
 			Method   string   `json:"method"`
 			Tags     []string `json:"tags"`
+			MessageID string  `json:"message_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
+		payload.MessageID = evt.EventID()
 		if payload.TenantID == "" || payload.BrokerID == "" || payload.LeadID == "" {
 			return nil
 		}
