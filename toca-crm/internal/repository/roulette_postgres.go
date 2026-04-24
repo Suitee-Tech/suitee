@@ -56,47 +56,6 @@ func (r *roulettePostgresRepository) UpdateConfig(ctx context.Context, config *l
 	return err
 }
 
-func (r *roulettePostgresRepository) NextBroker(ctx context.Context, tenantID string, stage string) (string, error) {
-	for attempt := 0; attempt < 5; attempt++ {
-		cfg, err := r.GetConfig(ctx, tenantID)
-		if err != nil {
-			return "", err
-		}
-		if cfg == nil || !cfg.Enabled {
-			return "", nil
-		}
-
-		pool := cfg.ActiveBrokers
-		if stage != "" && cfg.StageBrokerPools != nil {
-			if p, ok := cfg.StageBrokerPools[stage]; ok && len(p) > 0 {
-				pool = p
-			}
-		}
-		if len(pool) == 0 {
-			return "", nil
-		}
-
-		expected := -1
-		if stage != "" && cfg.StageLastIndex != nil {
-			if v, ok := cfg.StageLastIndex[stage]; ok {
-				expected = v
-			}
-		} else {
-			expected = cfg.LastIndex
-		}
-		next := (expected + 1) % len(pool)
-
-		ok, err := r.SetIndexCAS(ctx, tenantID, stage, expected, next)
-		if err != nil {
-			return "", err
-		}
-		if ok {
-			return pool[next], nil
-		}
-	}
-	return "", fmt.Errorf("failed to acquire roulette index")
-}
-
 func (r *roulettePostgresRepository) SetIndexCAS(ctx context.Context, tenantID string, stage string, expected int, next int) (bool, error) {
 	pathKey := "LastIndex"
 	exprKey := "metadata->>'LastIndex'"

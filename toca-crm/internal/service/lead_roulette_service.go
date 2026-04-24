@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
@@ -144,6 +145,18 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 	// Garante consistência de chaves no storage (evita "NEW" vs "new" quebrar pool/ponteiro).
 	cfg.StageBrokerPools = normalizeStageBrokerPools(cfg.StageBrokerPools)
 	cfg.StageLastIndex = normalizeStageLastIndex(cfg.StageLastIndex)
+
+	// Garante entrada inicial (-1 = ainda não usada) para cada stage com pool configurada.
+	// Isso deixa o jsonb pré-populado, evitando ambiguidade no CAS do ponteiro e permitindo
+	// que a primeira atribuição em cada stage encontre a chave aninhada já existente.
+	if cfg.StageLastIndex == nil {
+		cfg.StageLastIndex = map[string]int{}
+	}
+	for stageKey := range cfg.StageBrokerPools {
+		if _, ok := cfg.StageLastIndex[stageKey]; !ok {
+			cfg.StageLastIndex[stageKey] = -1
+		}
+	}
 
 	if actor.Email != "" {
 		cfg.UpdatedBy = actor.Email
@@ -570,7 +583,14 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			expected := currentIndex(cfg, stage)
 			if len(pool) > 0 {
 				next := (expected + 1) % len(pool)
-				_, _ = s.rouletteRepo.SetIndexCAS(ctx, l.TenantID, stage, expected, next)
+				if _, bumpErr := s.rouletteRepo.SetIndexCAS(ctx, l.TenantID, stage, expected, next); bumpErr != nil {
+					logger.Warn("failed to bump roulette pointer after no_eligible",
+						"tenant_id", l.TenantID,
+						"stage", stage,
+						"expected", expected,
+						"next", next,
+						"error", bumpErr.Error())
+				}
 			}
 			if s.auditRepo != nil {
 				_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{

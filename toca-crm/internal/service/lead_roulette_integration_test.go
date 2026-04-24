@@ -713,6 +713,89 @@ func TestRoulette_UpdateConfigNormalizesStageKeys(t *testing.T) {
 	}
 }
 
+func TestRoulette_UpdateConfigInitializesStageLastIndexEntries(t *testing.T) {
+	ctx := context.Background()
+	db := connectTestDB(t, ctx)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+
+	leadRepo := repository.NewLeadPostgresRepository(db)
+	rouletteRepo := repository.NewRoulettePostgresRepository(db)
+	historyRepo := repository.NewRouletteHistoryPostgresRepository(db)
+	brokerRepo := repository.NewBrokerPostgresRepository(db)
+
+	svc := NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, nil, nil)
+
+	newPool := createBrokers(t, ctx, brokerRepo, tenantID, 3)
+	contactedPool := createBrokers(t, ctx, brokerRepo, tenantID, 2)
+
+	enabled := true
+	updated, err := svc.UpdateConfig(ctx, tenantID, lead.UpdateRouletteConfigDTO{
+		Enabled: &enabled,
+		StageBrokerPools: map[string][]string{
+			"new":       newPool,       // lowercase para validar normalização + init
+			"CONTACTED": contactedPool, // uppercase
+		},
+	}, RouletteActor{})
+	if err != nil {
+		t.Fatalf("update config: %v", err)
+	}
+
+	if updated.StageLastIndex == nil {
+		t.Fatalf("expected StageLastIndex map to be initialized, got nil")
+	}
+	if got, ok := updated.StageLastIndex["NEW"]; !ok || got != -1 {
+		t.Fatalf("expected StageLastIndex[NEW]=-1, got %d (present=%v)", got, ok)
+	}
+	if got, ok := updated.StageLastIndex["CONTACTED"]; !ok || got != -1 {
+		t.Fatalf("expected StageLastIndex[CONTACTED]=-1, got %d (present=%v)", got, ok)
+	}
+
+	// Precisa estar persistido no banco também — valida que o jsonb_set do
+	// SetIndexCAS conseguirá casar COALESCE(..., -1) = -1 na primeira atribuição.
+	persisted, err := rouletteRepo.GetConfig(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("get config: %v", err)
+	}
+	if persisted.StageLastIndex == nil {
+		t.Fatalf("expected StageLastIndex persisted, got nil")
+	}
+	if persisted.StageLastIndex["NEW"] != -1 {
+		t.Fatalf("expected persisted StageLastIndex[NEW]=-1, got %d", persisted.StageLastIndex["NEW"])
+	}
+	if persisted.StageLastIndex["CONTACTED"] != -1 {
+		t.Fatalf("expected persisted StageLastIndex[CONTACTED]=-1, got %d", persisted.StageLastIndex["CONTACTED"])
+	}
+
+	// E agora a primeira atribuição em cada stage deve ir para o broker[0] daquele pool.
+	l1 := newTestLead(t, tenantID)
+	l1.Status = lead.LeadStatusNew
+	if err := leadRepo.Create(ctx, l1); err != nil {
+		t.Fatalf("create lead: %v", err)
+	}
+	if ok, err := svc.AssignByRoulette(ctx, l1, ""); err != nil || !ok {
+		t.Fatalf("assign NEW: ok=%v err=%v", ok, err)
+	}
+	got1, _ := leadRepo.GetByID(ctx, l1.ID)
+	if got1.AssignedBrokerID != newPool[0] {
+		t.Fatalf("NEW first assignment expected %s, got %s", newPool[0], got1.AssignedBrokerID)
+	}
+
+	l2 := newTestLead(t, tenantID)
+	l2.Status = lead.LeadStatusContacted
+	if err := leadRepo.Create(ctx, l2); err != nil {
+		t.Fatalf("create lead: %v", err)
+	}
+	if ok, err := svc.AssignByRoulette(ctx, l2, ""); err != nil || !ok {
+		t.Fatalf("assign CONTACTED: ok=%v err=%v", ok, err)
+	}
+	got2, _ := leadRepo.GetByID(ctx, l2.ID)
+	if got2.AssignedBrokerID != contactedPool[0] {
+		t.Fatalf("CONTACTED first assignment expected %s, got %s", contactedPool[0], got2.AssignedBrokerID)
+	}
+}
+
 func connectTestDB(t *testing.T, ctx context.Context) *database.PostgresDB {
 	t.Helper()
 

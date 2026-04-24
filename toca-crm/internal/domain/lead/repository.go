@@ -25,7 +25,6 @@ type RouletteRepository interface {
 	GetConfig(ctx context.Context, tenantID string) (*RouletteConfig, error)
 	UpdateConfig(ctx context.Context, cfg *RouletteConfig) error
 	SetIndexCAS(ctx context.Context, tenantID, stage string, expected, newIdx int) (bool, error)
-	NextBroker(ctx context.Context, tenantID, stage string) (string, error)
 	ListEnabledTenantIDs(ctx context.Context) ([]string, error)
 }
 
