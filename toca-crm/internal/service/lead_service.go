@@ -224,6 +224,21 @@ func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error
 	return s.repo.GetByID(ctx, id)
 }
 
+func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Lead, preserveAssignedBroker bool) error {
+	if !preserveAssignedBroker || l == nil || l.ID == "" {
+		return s.Update(ctx, l)
+	}
+
+	current, err := s.repo.GetByID(ctx, l.ID)
+	if err == nil && current != nil {
+		if l.AssignedBrokerID == "" && current.AssignedBrokerID != "" {
+			l.AssignedBrokerID = current.AssignedBrokerID
+		}
+	}
+
+	return s.Update(ctx, l)
+}
+
 func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 	// Get existing lead to detect status changes
 	existing, err := s.repo.GetByID(ctx, l.ID)
