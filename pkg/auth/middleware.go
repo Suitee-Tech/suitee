@@ -294,7 +294,9 @@ func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 			c.Set("email", "internal@toca")
 			c.Set("name", "Internal Service")
 			c.Set("role", "service")
-			c.Set("permission", "admin")
+			// IMPORTANTE: não usar "admin"/"owner" aqui, pois isso bypassa todas as checagens de permissão.
+			// O acesso de chamadas internas deve ser explicitamente permitido nas rotas necessárias.
+			c.Set("permission", "service")
 			c.Set("functional_role", "service")
 			c.Set("type", "service")
 			c.Set("tenant_id", tenantID)
@@ -305,7 +307,7 @@ func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithUserEmail(reqCtx, "internal@toca")
 			reqCtx = appCtx.WithUserName(reqCtx, "Internal Service")
 			reqCtx = appCtx.WithUserRole(reqCtx, "service")
-			reqCtx = appCtx.WithUserPermission(reqCtx, "admin")
+			reqCtx = appCtx.WithUserPermission(reqCtx, "service")
 			reqCtx = appCtx.WithFunctionalRole(reqCtx, "service")
 			reqCtx = appCtx.WithUserType(reqCtx, "service")
 			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
@@ -401,6 +403,21 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 // PermissionProvider is an interface to fetch tenant permissions
 type PermissionProvider interface {
 	GetRolesMap(ctx context.Context, tenantID, requiredPermission string) (map[string]bool, error)
+}
+
+// RequirePermissionOrInternalKey permite chamadas internas (X-Internal-Key validado por InternalOrMiddleware)
+// passarem sem consultar o PermissionProvider. Deve ser usado somente em rotas explicitamente aprovadas
+// para tráfego inter-serviço.
+func RequirePermissionOrInternalKey(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID, _ := c.Get("user_id")
+		userType, _ := c.Get("type")
+		if userID == "internal" && userType == "service" {
+			c.Next()
+			return
+		}
+		RequirePermission(provider, requiredPermission)(c)
+	}
 }
 
 // RequirePermission is an ABAC/RBAC middleware that checks granular permissions
