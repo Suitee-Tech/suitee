@@ -4,23 +4,29 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type LeadSLAService struct {
 	leadRepo     lead.Repository
 	rouletteRepo lead.RouletteRepository
+	brokerRepo   broker.Repository
 	eventBus     events.EventBus
+	auditRepo    lead.RouletteAuditRepository
 }
 
-func NewLeadSLAService(lRepo lead.Repository, rRepo lead.RouletteRepository, eBus events.EventBus) *LeadSLAService {
+func NewLeadSLAService(lRepo lead.Repository, rRepo lead.RouletteRepository, bRepo broker.Repository, eBus events.EventBus, aRepo lead.RouletteAuditRepository) *LeadSLAService {
 	return &LeadSLAService{
 		leadRepo:     lRepo,
 		rouletteRepo: rRepo,
+		brokerRepo:   bRepo,
 		eventBus:     eBus,
+		auditRepo:    aRepo,
 	}
 }
 
@@ -69,7 +75,21 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 				} else {
 					// Not max retries, unassign and send back to roulette
 					if tier.Actions.AutoPauseBroker {
-						// Logic to pause broker would go here
+						if s.brokerRepo != nil && l.AssignedBrokerID != "" {
+							if ok, _ := s.brokerRepo.SetPaused(tenantCtx, l.AssignedBrokerID, tenantID, true); ok {
+								if s.auditRepo != nil {
+									_ = s.auditRepo.Create(tenantCtx, &lead.RouletteAuditEntry{
+										ID:        uuid.New().String(),
+										TenantID:  tenantID,
+										ActorID:   "system",
+										Action:    "broker.paused",
+										TargetID:  l.AssignedBrokerID,
+										Diff:      map[string]interface{}{"reason": "sla_violation", "lead_id": l.ID},
+										CreatedAt: time.Now(),
+									})
+								}
+							}
+						}
 					}
 
 					l.AssignedBrokerID = ""
@@ -96,20 +116,40 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 		return
 	}
 
-	// Just triggering the first step for now
-	step := cfg.Escalation[0]
+	step := cfg.Escalation[l.EscalationLevel%len(cfg.Escalation)]
+	level := l.EscalationLevel
+	l.EscalationLevel++
+	_ = s.leadRepo.Update(ctx, l)
 
 	_ = s.eventBus.Publish(ctx, LeadEscalatedEvent{
-		LeadID:   l.ID,
-		TenantID: l.TenantID,
-		Action:   step.Action,
+		LeadID:    l.ID,
+		TenantID:  l.TenantID,
+		Action:    step.Action,
+		Level:     level,
+		StepLabel: step.Label,
+		StepID:    step.ID,
 	})
+
+	if s.auditRepo != nil {
+		_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
+			ID:        uuid.New().String(),
+			TenantID:  l.TenantID,
+			ActorID:   "system",
+			Action:    "lead.escalated",
+			TargetID:  l.ID,
+			Diff:      map[string]interface{}{"level": level, "step_id": step.ID, "step_label": step.Label, "action": step.Action},
+			CreatedAt: time.Now(),
+		})
+	}
 }
 
 type LeadEscalatedEvent struct {
-	LeadID   string `json:"lead_id"`
-	TenantID string `json:"tenant_id"`
-	Action   string `json:"action"`
+	LeadID    string `json:"lead_id"`
+	TenantID  string `json:"tenant_id"`
+	Action    string `json:"action"`
+	Level     int    `json:"level"`
+	StepLabel string `json:"step_label"`
+	StepID    string `json:"step_id,omitempty"`
 }
 
 func (e LeadEscalatedEvent) EventID() string      { return e.LeadID }

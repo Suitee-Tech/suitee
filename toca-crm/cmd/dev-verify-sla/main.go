@@ -69,7 +69,8 @@ func main() {
 		fmt.Printf("tenant=%s leads_for_sla=%d\n", tid, len(leads))
 	}
 
-	slaSvc := service.NewLeadSLAService(leadRepo, rouletteRepo, nil)
+	brokerRepo := repository.NewBrokerPostgresRepository(pg)
+	slaSvc := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, nil, nil)
 	if err := slaSvc.CheckSLAViolations(ctx); err != nil {
 		panic(err)
 	}

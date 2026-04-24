@@ -105,6 +105,29 @@ func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
 	})
 }
 
+func (h *AuthHandler) ListCompanyMembersInternal(c *gin.Context) {
+	companyID := c.Param("id")
+	functionalRole := c.Query("functional_role")
+
+	members, err := h.companyService.ListCompanyMembersInternal(c.Request.Context(), companyID)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if functionalRole != "" {
+		filtered := make([]service.CompanyMemberDetail, 0)
+		for _, m := range members {
+			if m.Role == functionalRole {
+				filtered = append(filtered, m)
+			}
+		}
+		members = filtered
+	}
+
+	response.Success(c, "Members retrieved successfully", members)
+}
+
 const refreshTokenCookieName = "refresh_token"
 const portalRefreshTokenCookieName = "portal_refresh_token"
 const refreshTokenCookiePath = "/api/v1/auth"

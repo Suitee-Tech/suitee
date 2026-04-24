@@ -47,6 +47,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { id: 'leads:reassign', label: 'Reatribuir Leads', module: 'Leads', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
   { id: 'leads:import_export', label: 'Importar/Exportar Leads', module: 'Leads', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: true, auditor: false, parceiro: false, cliente: false } },
   { id: 'leads:configure_roulette', label: 'Configurar Roleta', module: 'Leads', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+  { id: 'leads:view_roulette', label: 'Visualizar Roleta (somente leitura)', module: 'Leads', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: false, marketing: false, auditor: true, parceiro: false, cliente: false } },
   { id: 'leads:receive_roulette', label: 'Participar da Roleta', module: 'Leads', defaultRoles: { admin: false, gestor: false, corretor: true, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
 
   // Brokers

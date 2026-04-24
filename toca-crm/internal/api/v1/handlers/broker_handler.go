@@ -25,6 +25,12 @@ type CreateBrokerRequest struct {
 	Avatar         string `json:"avatar,omitempty"`
 	Active         *bool  `json:"active,omitempty"`
 	MaxActiveLeads *int   `json:"max_active_leads,omitempty"`
+	Specialties    []string `json:"specialties,omitempty"`
+	Regions        []string `json:"regions,omitempty"`
+	Weight         *float64 `json:"weight,omitempty"`
+	IsPriority     *bool    `json:"is_priority,omitempty"`
+	Paused         *bool    `json:"paused,omitempty"`
+	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
 }
 
 type UpdateBrokerRequest struct {
@@ -34,6 +40,12 @@ type UpdateBrokerRequest struct {
 	Avatar         *string `json:"avatar,omitempty"`
 	Active         *bool   `json:"active,omitempty"`
 	MaxActiveLeads *int    `json:"max_active_leads,omitempty"`
+	Specialties    []string `json:"specialties,omitempty"`
+	Regions        []string `json:"regions,omitempty"`
+	Weight         *float64 `json:"weight,omitempty"`
+	IsPriority     *bool    `json:"is_priority,omitempty"`
+	Paused         *bool    `json:"paused,omitempty"`
+	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
 }
 
 func (h *BrokerHandler) Create(c *gin.Context) {
@@ -58,6 +70,24 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 	}
 	if req.MaxActiveLeads != nil {
 		b.MaxActiveLeads = *req.MaxActiveLeads
+	}
+	if req.Specialties != nil {
+		b.Specialties = req.Specialties
+	}
+	if req.Regions != nil {
+		b.Regions = req.Regions
+	}
+	if req.Weight != nil {
+		b.Weight = *req.Weight
+	}
+	if req.IsPriority != nil {
+		b.IsPriority = *req.IsPriority
+	}
+	if req.Paused != nil {
+		b.Paused = *req.Paused
+	}
+	if req.BusinessHours != nil {
+		b.BusinessHours = req.BusinessHours
 	}
 
 	if err := h.repo.Create(c.Request.Context(), b); err != nil {
@@ -146,6 +176,30 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	}
 	if req.MaxActiveLeads != nil {
 		existing.MaxActiveLeads = *req.MaxActiveLeads
+		changed = true
+	}
+	if req.Specialties != nil {
+		existing.Specialties = req.Specialties
+		changed = true
+	}
+	if req.Regions != nil {
+		existing.Regions = req.Regions
+		changed = true
+	}
+	if req.Weight != nil {
+		existing.Weight = *req.Weight
+		changed = true
+	}
+	if req.IsPriority != nil {
+		existing.IsPriority = *req.IsPriority
+		changed = true
+	}
+	if req.Paused != nil {
+		existing.Paused = *req.Paused
+		changed = true
+	}
+	if req.BusinessHours != nil {
+		existing.BusinessHours = req.BusinessHours
 		changed = true
 	}
 

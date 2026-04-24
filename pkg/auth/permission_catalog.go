@@ -21,6 +21,7 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "leads:reassign", Label: "Reatribuir Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
 	{ID: "leads:import_export", Label: "Importar/Exportar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
 	{ID: "leads:configure_roulette", Label: "Configurar Roleta", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
+	{ID: "leads:view_roulette", Label: "Visualizar Roleta (somente leitura)", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "auditor": true}},
 
 	{ID: "brokers:read", Label: "Visualizar Corretores", Module: "Corretores", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
 	{ID: "brokers:write", Label: "Editar Corretores", Module: "Corretores", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},

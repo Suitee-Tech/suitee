@@ -294,7 +294,9 @@ func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 			c.Set("email", "internal@toca")
 			c.Set("name", "Internal Service")
 			c.Set("role", "service")
-			c.Set("permission", "admin")
+			// IMPORTANTE: não usar "admin"/"owner" aqui, pois isso bypassa todas as checagens de permissão.
+			// O acesso de chamadas internas deve ser explicitamente permitido nas rotas necessárias.
+			c.Set("permission", "service")
 			c.Set("functional_role", "service")
 			c.Set("type", "service")
 			c.Set("tenant_id", tenantID)
@@ -305,7 +307,7 @@ func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithUserEmail(reqCtx, "internal@toca")
 			reqCtx = appCtx.WithUserName(reqCtx, "Internal Service")
 			reqCtx = appCtx.WithUserRole(reqCtx, "service")
-			reqCtx = appCtx.WithUserPermission(reqCtx, "admin")
+			reqCtx = appCtx.WithUserPermission(reqCtx, "service")
 			reqCtx = appCtx.WithFunctionalRole(reqCtx, "service")
 			reqCtx = appCtx.WithUserType(reqCtx, "service")
 			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
@@ -403,6 +405,21 @@ type PermissionProvider interface {
 	GetRolesMap(ctx context.Context, tenantID, requiredPermission string) (map[string]bool, error)
 }
 
+// RequirePermissionOrInternalKey permite chamadas internas (X-Internal-Key validado por InternalOrMiddleware)
+// passarem sem consultar o PermissionProvider. Deve ser usado somente em rotas explicitamente aprovadas
+// para tráfego inter-serviço.
+func RequirePermissionOrInternalKey(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID, _ := c.Get("user_id")
+		userType, _ := c.Get("type")
+		if userID == "internal" && userType == "service" {
+			c.Next()
+			return
+		}
+		RequirePermission(provider, requiredPermission)(c)
+	}
+}
+
 // RequirePermission is an ABAC/RBAC middleware that checks granular permissions
 func RequirePermission(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -465,6 +482,72 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 		if allowed, ok := rolesMap[functionalRole]; ok && allowed {
 			c.Next()
 			return
+		}
+
+		response.Forbidden(c, "permission denied: insufficient permissions")
+		c.Abort()
+	}
+}
+
+func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantIDVal, exists := c.Get("tenant_id")
+		if !exists {
+			response.Forbidden(c, "permission denied: tenant not found")
+			c.Abort()
+			return
+		}
+		tenantID := tenantIDVal.(string)
+
+		userProfileVal, exists := c.Get("permission")
+		if !exists {
+			response.Forbidden(c, "permission denied: profile not found")
+			c.Abort()
+			return
+		}
+		userProfile := userProfileVal.(string)
+
+		functionalRoleVal, _ := c.Get("functional_role")
+		functionalRole := ""
+		if functionalRoleVal != nil {
+			functionalRole = functionalRoleVal.(string)
+		}
+
+		if userProfile == "owner" || userProfile == "admin" {
+			c.Next()
+			return
+		}
+
+		if functionalRole == "" {
+			response.Forbidden(c, "permission denied: no functional role assigned")
+			c.Abort()
+			return
+		}
+
+		if len(perms) == 0 {
+			c.Next()
+			return
+		}
+
+		if provider == nil {
+			response.Forbidden(c, "permission denied: permission provider not configured")
+			c.Abort()
+			return
+		}
+
+		for _, p := range perms {
+			if p == "" {
+				c.Next()
+				return
+			}
+			rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, p)
+			if err != nil || rolesMap == nil {
+				continue
+			}
+			if allowed, ok := rolesMap[functionalRole]; ok && allowed {
+				c.Next()
+				return
+			}
 		}
 
 		response.Forbidden(c, "permission denied: insufficient permissions")

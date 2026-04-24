@@ -23,7 +23,7 @@ import (
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()
@@ -44,12 +44,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	rouletteRepo := repository.NewRoulettePostgresRepository(pgDB)
 	historyRepo := repository.NewRouletteHistoryPostgresRepository(pgDB)
+	auditRepo := repository.NewRouletteAuditPostgresRepository(pgDB)
 	brokerRepo := repository.NewBrokerPostgresRepository(pgDB)
 	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, pgDB)
-	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus)
-	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, eventBus)
+	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, auditRepo)
+	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, eventBus, auditRepo)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
 	historyHandler := handlers.NewRouletteHistoryHandler(historyRepo)
+	auditHandler := handlers.NewRouletteAuditHandler(auditRepo)
 	customerHandler := handlers.NewCustomerHandler(leadRepo)
 
 	// Roleta por evento: ao receber lead.created, atribui corretor automaticamente (round-robin).
@@ -76,25 +78,32 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	leads := v1.Group("/leads")
 	{
-		leads.GET("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteConfig)
-		leads.GET("/roulette/unassigned", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.GetRouletteUnassignedStatus)
-		leads.PUT("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.UpdateRouletteConfig)
-		leads.POST("/roulette/simulate", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.SimulateRoulette)
-		leads.GET("/roulette/history", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), historyHandler.ListRouletteHistory)
-		leads.POST("", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Create)
+		// ÚNICA rota aprovada para tráfego inter-serviço via X-Internal-Key.
+		leads.POST("", auth.RequirePermissionOrInternalKey(permissionProvider, "leads:write"), leadHandler.Create)
+
+		// Demais rotas: exigem JWT (não aceitam internal key)
+		leadsProtected := leads.Group("", auth.RejectFunctionalRole("service"))
+
+		leadsProtected.GET("/roulette", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), leadHandler.GetRouletteConfig)
+		leadsProtected.GET("/roulette/unassigned", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), leadHandler.GetRouletteUnassignedStatus)
+		leadsProtected.PUT("/roulette", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.UpdateRouletteConfig)
+		leadsProtected.POST("/roulette/simulate", auth.RequirePermission(permissionProvider, "leads:configure_roulette"), leadHandler.SimulateRoulette)
+		leadsProtected.GET("/roulette/history", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), historyHandler.ListRouletteHistory)
+		leadsProtected.GET("/roulette/audit", auth.RequirePermission(permissionProvider, "system:view_audit_trail"), auditHandler.ListRouletteAudit)
+
 		// Everyone who is logged in should be able to read leads for communication/mentions
-		leads.GET("", auth.RequirePermission(permissionProvider, ""), leadHandler.List)
-		leads.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Update)
-		leads.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
-		leads.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
-		leads.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
+		leadsProtected.GET("", auth.RequirePermission(permissionProvider, ""), leadHandler.List)
+		leadsProtected.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Update)
+		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
+		leadsProtected.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
+		leadsProtected.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
 		// Lead → Client conversion (single source of truth: same ID, new role)
-		leads.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
-		leads.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
+		leadsProtected.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
+		leadsProtected.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
 	}
 
 	// Brokers: single registration, reused across properties, leads, and deals
-	brokers := v1.Group("/brokers")
+	brokers := v1.Group("/brokers", auth.RejectFunctionalRole("service"))
 	{
 		brokers.POST("", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Create)
 		// Everyone who is logged in should be able to read brokers for communication/mentions
@@ -105,7 +114,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		brokers.DELETE("/:id", auth.RequirePermission(permissionProvider, "brokers:delete"), brokerHandler.Delete)
 	}
 
-	customers := v1.Group("/customers")
+	customers := v1.Group("/customers", auth.RejectFunctionalRole("service"))
 	{
 		customers.GET("/:id", auth.RequirePermission(permissionProvider, "customers:read"), customerHandler.GetProfile)
 		customers.GET("/:id/summary", auth.RequirePermission(permissionProvider, "customers:read"), customerHandler.GetSummary)

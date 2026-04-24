@@ -1,5 +1,10 @@
 import api from './api';
 
+export interface BusinessHoursDTO {
+  timezone?: string;
+  windows?: Record<string, { start: string; end: string }>;
+}
+
 export interface BrokerDTO {
  id: string;
  name: string;
@@ -8,6 +13,12 @@ export interface BrokerDTO {
  avatar?: string;
  active: boolean;
  max_active_leads?: number;
+ specialties?: string[];
+ regions?: string[];
+ weight?: number;
+ is_priority?: boolean;
+ paused?: boolean;
+ business_hours?: BusinessHoursDTO;
  tenant_id: string;
  created_at: string;
  updated_at: string;
@@ -21,6 +32,12 @@ export interface CreateBrokerDTO {
  avatar?: string;
  active?: boolean;
  max_active_leads?: number;
+ specialties?: string[];
+ regions?: string[];
+ weight?: number;
+ is_priority?: boolean;
+ paused?: boolean;
+ business_hours?: BusinessHoursDTO;
 }
 
 export interface UpdateBrokerDTO {
@@ -30,6 +47,12 @@ export interface UpdateBrokerDTO {
  avatar?: string;
  active?: boolean;
  max_active_leads?: number;
+ specialties?: string[];
+ regions?: string[];
+ weight?: number;
+ is_priority?: boolean;
+ paused?: boolean;
+ business_hours?: BusinessHoursDTO;
 }
 
 class BrokerService {
