@@ -7,22 +7,24 @@ import (
 )
 
 type Broker struct {
-	ID        string    `bson:"_id"`
-	Name      string    `bson:"name"`
-	Role      string    `bson:"role"`
-	Email     string    `bson:"email,omitempty"`
-	Avatar    string    `bson:"avatar,omitempty"`
-	Active    bool      `bson:"active"`
+	ID     string `bson:"_id"`
+	Name   string `bson:"name"`
+	Role   string `bson:"role"`
+	Email  string `bson:"email,omitempty"`
+	Avatar string `bson:"avatar,omitempty"`
+	Active bool   `bson:"active"`
 	// MaxActiveLeads define a capacidade máxima de leads "ativos" atribuídos ao corretor.
 	// 0 = sem limite (recomendado para não bloquear distribuição por engano).
-	MaxActiveLeads int      `bson:"max_active_leads,omitempty"`
-	Specialties    []string `bson:"specialties,omitempty"`
-	Regions        []string `bson:"regions,omitempty"`
-	Weight         float64  `bson:"weight,omitempty"`
-	IsPriority     bool     `bson:"is_priority,omitempty"`
-	TenantID       string   `bson:"tenant_id"`
-	CreatedAt time.Time `bson:"created_at"`
-	UpdatedAt time.Time `bson:"updated_at"`
+	MaxActiveLeads int            `bson:"max_active_leads,omitempty"`
+	Specialties    []string       `bson:"specialties,omitempty"`
+	Regions        []string       `bson:"regions,omitempty"`
+	Weight         float64        `bson:"weight,omitempty"`
+	IsPriority     bool           `bson:"is_priority,omitempty"`
+	Paused         bool           `bson:"paused,omitempty" json:"paused,omitempty"`
+	BusinessHours  *BusinessHours `bson:"business_hours,omitempty" json:"businessHours,omitempty"`
+	TenantID       string         `bson:"tenant_id"`
+	CreatedAt      time.Time      `bson:"created_at"`
+	UpdatedAt      time.Time      `bson:"updated_at"`
 }
 
 func New(name, role, email, tenantID string) *Broker {

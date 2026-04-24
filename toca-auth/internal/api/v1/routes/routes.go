@@ -158,6 +158,15 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 				c.Next()
 			}, authHandler.EnsureClientAccount)
 
+			auth.GET("/internal/companies/:id/members", func(c *gin.Context) {
+				internalKey := os.Getenv("INTERNAL_API_KEY")
+				if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized internal access"})
+					return
+				}
+				c.Next()
+			}, authHandler.ListCompanyMembersInternal)
+
 			// Protected routes
 			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 			{

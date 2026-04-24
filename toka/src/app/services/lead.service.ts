@@ -164,12 +164,18 @@ export interface QualField {
  conditionalValue: string | null;
 }
 
+export interface BusinessHours {
+  timezone?: string;
+  windows?: Record<string, { start: string; end: string }>;
+}
+
 export interface RouletteConfig {
  tenant_id: string;
  enabled: boolean;
  active_brokers: string[];
  last_index: number;
  updated_at: string;
+ updatedBy?: string;
 
  // Esteira (por status do lead)
  stage_broker_pools?: Record<string, string[]>;
@@ -184,6 +190,9 @@ export interface RouletteConfig {
  notifChannels?: NotifChannel[];
 
  qualFields?: QualField[];
+
+ globalBusinessHours?: BusinessHours;
+ simulationSeed?: number;
 }
 
 export interface UpdateRouletteConfigDTO {
@@ -202,6 +211,9 @@ export interface UpdateRouletteConfigDTO {
 
  qualFields?: QualField[];
 
+ globalBusinessHours?: BusinessHours;
+ simulationSeed?: number;
+
  // Esteira (por status do lead)
  stage_broker_pools?: Record<string, string[]>;
 }
@@ -210,6 +222,7 @@ export interface RouletteSimulationRequest {
  count: number;
  stage?: string;
  persist?: boolean;
+ seed?: number;
 }
 
 export interface RouletteSimulationItem {
@@ -222,6 +235,7 @@ export interface RouletteSimulationResult {
  stage: string;
  count: number;
  persist: boolean;
+ seed?: number;
  pool_size: number;
  assignments: RouletteSimulationItem[];
 }
@@ -243,6 +257,23 @@ export interface RouletteHistoryResponse {
  total: number;
  limit: number;
  offset: number;
+}
+
+export interface RouletteAuditEntry {
+  id: string;
+  actor_id: string;
+  actor_email?: string;
+  action: string;
+  target_id?: string;
+  diff: Record<string, any>;
+  created_at: string;
+}
+
+export interface RouletteAuditResponse {
+  items: RouletteAuditEntry[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 class LeadService {
@@ -321,6 +352,11 @@ class LeadService {
  async getRouletteHistory(params?: { limit?: number; offset?: number }) {
  const response = await api.get(`${this.baseUrl}/roulette/history`, { params });
  return unwrapApiData<RouletteHistoryResponse>(response);
+ }
+
+ async getRouletteAudit(params?: { limit?: number; offset?: number; action?: string }) {
+  const response = await api.get(`${this.baseUrl}/roulette/audit`, { params });
+  return unwrapApiData<RouletteAuditResponse>(response);
  }
 }
 

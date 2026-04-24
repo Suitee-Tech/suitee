@@ -550,7 +550,7 @@ function NewLeadPanel({
  onCreate: (lead: Lead) => Promise<void>;
  onUpdate: (id: string, updates: Partial<Lead>) => Promise<void>;
 }) {
- const { properties, agents } = useCRM();
+ const { properties, agents, isRouletteEnabled } = useCRM();
  const { user } = useAuth();
  const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
  const [leadMode, setLeadMode] = useState<"new" | "existing">("new");
@@ -601,19 +601,19 @@ function NewLeadPanel({
  // Para administradores, a lista agents é preenchida. Para corretores, pode não ser.
  // De qualquer forma, o corretor logado deve ser o responsável padrão.
  const role = user.permission?.toLowerCase() || user.role?.toLowerCase() || '';
- const isAdmin = role.includes('admin') || role.includes('owner');
+  const isAdmin = role.includes('admin') || role.includes('owner') || role.includes('gestor') || role.includes('operacoes');
  
- // Se NÃO for admin, obrigatoriamente pré-seleciona o próprio usuário
- if (!isAdmin) {
- setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
- } else {
- // Se for admin, também pré-seleciona ele mesmo por conveniência (ele pode mudar para a Roleta se quiser)
- setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
- }
+  if (isRouletteEnabled && isAdmin) {
+   setValue("agentId", "", { shouldDirty: true, shouldValidate: true });
+  } else if (!isAdmin) {
+   setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
+  } else {
+   setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
+  }
  
  hasPreSelected.current = true;
  }
- }, [user, setValue]);
+ }, [user, setValue, isRouletteEnabled]);
 
  const selectedBrokerId = watch("agentId");
  const selectedBroker = displayAgents.find(a => a.id === selectedBrokerId) || 

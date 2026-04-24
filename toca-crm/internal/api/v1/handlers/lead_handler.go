@@ -66,6 +66,10 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if req.Status != "" {
+		req.Status = lead.LeadStatus(strings.ToUpper(string(req.Status)))
+	}
+
 	// Try to get tenant ID from context
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	// Observação: o middleware sempre injeta a chave tenant_id no contexto (mesmo vazia).
@@ -162,7 +166,7 @@ func (h *LeadHandler) Update(c *gin.Context) {
 	}
 	if req.Status != nil && *req.Status != l.Status {
 		oldStatus := l.Status
-		l.Status = *req.Status
+		l.Status = lead.LeadStatus(strings.ToUpper(string(*req.Status)))
 
 		// Get user ID for history (AccountID is the User ID)
 		userID, _ := context.GetAccountID(c.Request.Context())
@@ -452,7 +456,9 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req)
+	actorID, _ := context.GetAccountID(c.Request.Context())
+	actorEmail, _ := context.GetEmail(c.Request.Context())
+	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req, service.RouletteActor{ID: actorID, Email: actorEmail})
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -465,6 +471,7 @@ type SimulateRouletteRequest struct {
 	Count   int    `json:"count" binding:"required,min=1"`
 	Stage   string `json:"stage,omitempty"`
 	Persist bool   `json:"persist,omitempty"`
+	Seed    int64  `json:"seed,omitempty"`
 }
 
 // SimulateRoulette godoc
@@ -496,7 +503,7 @@ func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
 		return
 	}
 
-	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist)
+	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist, req.Seed)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
