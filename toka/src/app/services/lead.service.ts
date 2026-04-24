@@ -2,8 +2,10 @@ import api, { unwrapApiData } from './api';
 
 export type LeadStatus =
  | 'NEW'
+ | 'PENDING_ACCEPTANCE'
  | 'CONTACTED'
  | 'QUALIFIED'
+ | 'VISIT_SCHEDULED'
  | 'PROPOSAL'
  | 'NEGOTIATION'
  | 'CONVERTED'
