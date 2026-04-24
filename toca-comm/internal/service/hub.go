@@ -18,6 +18,7 @@ type Client struct {
 	Send     chan []byte
 	TenantID string
 	UserID   string
+	Role     string
 }
 
 // Hub maintains the set of active clients and broadcasts messages
@@ -208,6 +209,40 @@ func (h *Hub) BroadcastEventToTenant(tenantID string, eventType string, payload 
 
 	for _, userClients := range tenantClients {
 		for client := range userClients {
+			select {
+			case client.Send <- data:
+			default:
+				close(client.Send)
+				delete(userClients, client)
+			}
+		}
+	}
+}
+
+func (h *Hub) BroadcastEventToTenantInternal(tenantID string, eventType string, payload interface{}) {
+	event := WSEvent{
+		Type:    eventType,
+		Payload: payload,
+	}
+
+	data, err := json.Marshal(event)
+	if err != nil {
+		return
+	}
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	tenantClients, ok := h.clients[tenantID]
+	if !ok {
+		return
+	}
+
+	for _, userClients := range tenantClients {
+		for client := range userClients {
+			if client.Role == "cliente" {
+				continue
+			}
 			select {
 			case client.Send <- data:
 			default:

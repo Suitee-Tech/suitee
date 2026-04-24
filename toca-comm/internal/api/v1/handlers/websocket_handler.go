@@ -43,6 +43,8 @@ func (h *WebSocketHandler) ServeWS(c *gin.Context) {
 		return
 	}
 
+	role, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+
 	// O middleware injeta tenant_id no contexto mesmo quando vazio (quando o JWT não tem tenant_id).
 	// Para manter consistência entre serviços, fazemos fallback para account_id.
 	if tenantID == "" {
@@ -61,6 +63,7 @@ func (h *WebSocketHandler) ServeWS(c *gin.Context) {
 		Send:     make(chan []byte, 256),
 		TenantID: tenantID,
 		UserID:   userID,
+		Role:     role,
 	}
 
 	client.Hub.Register <- client
