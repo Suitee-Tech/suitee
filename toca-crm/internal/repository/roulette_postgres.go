@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
@@ -122,6 +123,9 @@ func (r *roulettePostgresRepository) SetIndexCAS(ctx context.Context, tenantID s
 	affected, err := res.RowsAffected()
 	if err != nil {
 		return false, err
+	}
+	if affected == 0 {
+		logger.Warn("roulette SetIndexCAS affected 0 rows", "tenant_id", tenantID, "stage", stage, "expected", expected, "next", next)
 	}
 	return affected > 0, nil
 }
