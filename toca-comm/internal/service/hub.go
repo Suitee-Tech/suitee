@@ -184,6 +184,40 @@ func (h *Hub) BroadcastEvent(tenantID string, userIDs []string, eventType string
 	}
 }
 
+// BroadcastEventToTenant sends a generic event to every connected client of a tenant,
+// regardless of user ID. Use this for monitoring/live-feed events that multiple roles
+// (admins, managers, the assigned user) need to observe simultaneously.
+func (h *Hub) BroadcastEventToTenant(tenantID string, eventType string, payload interface{}) {
+	event := WSEvent{
+		Type:    eventType,
+		Payload: payload,
+	}
+
+	data, err := json.Marshal(event)
+	if err != nil {
+		return
+	}
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	tenantClients, ok := h.clients[tenantID]
+	if !ok {
+		return
+	}
+
+	for _, userClients := range tenantClients {
+		for client := range userClients {
+			select {
+			case client.Send <- data:
+			default:
+				close(client.Send)
+				delete(userClients, client)
+			}
+		}
+	}
+}
+
 // GetTenantUserIDs returns all connected user IDs for a given tenant
 func (h *Hub) GetTenantUserIDs(tenantID string) []string {
 	h.mu.RLock()
