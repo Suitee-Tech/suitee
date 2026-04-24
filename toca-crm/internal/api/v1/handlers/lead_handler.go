@@ -188,7 +188,8 @@ func (h *LeadHandler) Update(c *gin.Context) {
 		l.OwnerLeadID = *req.OwnerLeadID
 	}
 
-	if err := h.service.Update(c.Request.Context(), l); err != nil {
+	preserveAssignment := req.AssignedBrokerID == nil
+	if err := h.service.UpdatePreservingAssignment(c.Request.Context(), l, preserveAssignment); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}

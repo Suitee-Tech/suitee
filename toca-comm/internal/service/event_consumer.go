@@ -487,6 +487,35 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Interesse", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/portal/leads", data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "lead_status_changed", payload)
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_status_changed", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	err = c.eventBus.SubscribeWithQueue("comm_lead_created", "lead.created", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID           string `json:"lead_id"`
+			TenantID         string `json:"tenant_id"`
+			LeadName         string `json:"name"`
+			Email            string `json:"email"`
+			Phone            string `json:"phone"`
+			Source           string `json:"source"`
+			AssignedBrokerID string `json:"assigned_broker_id"`
+			Status           string `json:"status"`
+			Timestamp        string `json:"timestamp"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.LeadID == "" {
+			return nil
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_created", payload)
 		}
 		return nil
 	})
@@ -549,7 +578,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			// Broadcast tenant-wide so admins/managers viewing the live Monitor
 			// receive the event, not only the assigned broker.
-			c.msgService.Hub().BroadcastEventToTenant(payload.TenantID, "lead_assigned", payload)
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_assigned", payload)
 		}
 
 		for _, ch := range payload.Channels {
