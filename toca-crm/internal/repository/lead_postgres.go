@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -80,6 +82,76 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 	metadata, _ := json.Marshal(l)
 	_, err := r.db.ExecContext(ctx, "UPDATE crm.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), l.ID)
 	return err
+}
+
+func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	if leadID == "" || tenantID == "" {
+		return nil, false, fmt.Errorf("lead_id and tenant_id are required")
+	}
+	if len(updates) == 0 {
+		l, err := r.GetByID(ctx, leadID)
+		if err != nil {
+			return nil, false, err
+		}
+		return l, true, nil
+	}
+
+	args := make([]any, 0, len(updates)+4)
+	argN := 1
+	expr := "metadata"
+
+	keys := make([]string, 0, len(updates))
+	for k := range updates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		v := updates[k]
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, false, err
+		}
+		expr = fmt.Sprintf("jsonb_set(%s, '{%s}', $%d::jsonb, true)", expr, k, argN)
+		args = append(args, string(b))
+		argN++
+	}
+
+	now := time.Now().UTC()
+	expr = fmt.Sprintf("jsonb_set(%s, '{UpdatedAt}', to_jsonb($%d::timestamptz), true)", expr, argN)
+	args = append(args, now)
+	argN++
+
+	idArg := argN
+	args = append(args, leadID)
+	argN++
+	tenantArg := argN
+	args = append(args, tenantID)
+	argN++
+
+	where := fmt.Sprintf("WHERE id = $%d AND tenant_id = $%d AND deleted_at IS NULL", idArg, tenantArg)
+	if expectedUpdatedAt != nil {
+		expArg := argN
+		args = append(args, *expectedUpdatedAt)
+		argN++
+		where += fmt.Sprintf(" AND updated_at = $%d", expArg)
+	}
+
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, "UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW() "+where+" RETURNING metadata", args...).Scan(&metadata)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+
+	var l lead.Lead
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, false, err
+	}
+	l.UpdatedAt = now
+	return &l, true, nil
 }
 
 func (r *leadPostgresRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {

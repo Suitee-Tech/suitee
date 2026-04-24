@@ -304,6 +304,7 @@ func (b *RabbitMQEventBus) Subscribe(eventName string, handler EventHandler) err
 			evt := &SimpleEvent{
 				name:    eventName,
 				payload: payload,
+				id:      msg.MessageId,
 			}
 
 			if err := handler(context.Background(), evt); err != nil {
@@ -454,6 +455,7 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 			evt := &SimpleEvent{
 				name:    d.Type,
 				payload: payload,
+				id:      msgID,
 			}
 
 			// Build context with tenant_id from AMQP headers
@@ -503,6 +505,7 @@ func (b *RabbitMQEventBus) StartDLQConsumers() {
 type SimpleEvent struct {
 	name    string
 	payload interface{}
+	id      string
 }
 
 func (e *SimpleEvent) Name() string {
@@ -514,5 +517,5 @@ func (e *SimpleEvent) Payload() interface{} {
 }
 
 func (e *SimpleEvent) EventID() string {
-	return ""
+	return e.id
 }
