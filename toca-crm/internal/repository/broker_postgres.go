@@ -49,6 +49,24 @@ func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker)
 	return err
 }
 
+func (r *brokerPostgresRepository) SetPaused(ctx context.Context, brokerID, tenantID string, paused bool) (bool, error) {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE crm.brokers
+		SET metadata = jsonb_set(metadata, '{Paused}', to_jsonb($1::bool), true)
+		WHERE id = $2
+		  AND tenant_id = $3
+		  AND deleted_at IS NULL
+	`, paused, brokerID, tenantID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
 func (r *brokerPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID)
 	return err

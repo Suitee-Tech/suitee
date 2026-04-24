@@ -31,6 +31,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
+import { BrokerCapabilitiesDialog } from "../components/BrokerCapabilitiesDialog";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useWsSubscription } from "../hooks/useWsSubscription";
@@ -117,18 +118,38 @@ export function LeadRoulette() {
  const [simCount, setSimCount] = useState<number>(10);
  const [simStage, setSimStage] = useState<string>('NEW');
  const [simPersist, setSimPersist] = useState<boolean>(false);
+const [simSeed, setSimSeed] = useState<number>(0);
  const [simResult, setSimResult] = useState<any | null>(null);
 
  // Broker display state — mapped directly from agents
-  const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
+ const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; slaPaused: boolean; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
+ const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
+ const [capDialogOpen, setCapDialogOpen] = useState(false);
+ const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
   useEffect(() => {
     refreshBrokers(); // Sync auth users into broker users when visiting the roulette page
   }, []);
 
+  const loadBrokerDetails = useCallback(async () => {
+    try {
+      const all = await brokerService.getAll();
+      const map: Record<string, any> = {};
+      for (const b of all) map[b.id] = b;
+      setBrokerDetails(map);
+    } catch {
+      setBrokerDetails({});
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBrokerDetails();
+  }, [loadBrokerDetails]);
+
   // Sync roulette status when activeRouletteAgents or agents changes
    useEffect(() => {
      setBrokers(agents.map(b => {
+       const details = brokerDetails[b.id];
        // Calcular carga atual: leads deste agente que não estão com status "Perdido" ou "Concluído"
        const activeLeadsCount = leads.filter(l => l.agentId === b.id && !['Perdido', 'Concluído'].includes(l.status)).length;
        
@@ -142,14 +163,15 @@ export function LeadRoulette() {
          name: b.name,
          avatar: b.avatar || '',
          status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+         slaPaused: !!details?.paused,
          load: activeLeadsCount,
-         maxLoad: 10,
-         specialty: [b.role || 'Geral'],
-         region: 'Todas',
+         maxLoad: typeof details?.max_active_leads === 'number' ? details.max_active_leads : 0,
+         specialty: Array.isArray(details?.specialties) && details.specialties.length > 0 ? details.specialties : [b.role || 'Geral'],
+         region: Array.isArray(details?.regions) && details.regions.length > 0 ? details.regions.join(', ') : 'Todas',
          lastAssigned: lastAssignedStr,
        };
      }));
-   }, [activeRouletteAgents, agents, leads]);
+   }, [activeRouletteAgents, agents, leads, brokerDetails]);
 
   // Carrega stage_broker_pools quando abrir a aba de regras
  useEffect(() => {
@@ -381,6 +403,15 @@ export function LeadRoulette() {
   onAssignAutomatically={handleEnableAssignAutomatically}
   onKeepManual={handleEnableKeepManual}
   onCancel={handleUnassignedDialogCancel}
+ />
+ <BrokerCapabilitiesDialog
+  open={capDialogOpen}
+  onOpenChange={(v) => setCapDialogOpen(v)}
+  broker={capBrokerId ? brokerDetails[capBrokerId] ?? null : null}
+  onSaved={() => {
+   loadBrokerDetails();
+   refreshBrokers();
+  }}
  />
  </div>
 
@@ -716,7 +747,9 @@ export function LeadRoulette() {
  </div>
  <div>
  <div className="text-sm font-bold text-foreground">{broker.name}</div>
- <div className="text-xs text-muted-foreground capitalize">{broker.status === 'paused' ? 'Em Pausa' : broker.status}</div>
+  <div className="text-xs text-muted-foreground capitalize">
+   {broker.slaPaused ? 'Pausado (SLA)' : broker.status === 'paused' ? 'Em Pausa' : broker.status}
+  </div>
  </div>
  </div>
  </td>
@@ -733,36 +766,56 @@ export function LeadRoulette() {
  </div>
  </td>
  <td className="px-6 py-4">
-           <div className="flex items-center justify-between text-xs mb-1">
-             {!focusMode ? (
-               <span className="font-bold text-foreground">{broker.load} leads ativos</span>
-             ) : (
-               <span className="font-bold text-muted-foreground select-none">Oculto</span>
-             )}
-             <span className="text-muted-foreground">Máx {broker.maxLoad}</span>
-           </div>
-           <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-             <div 
-               className={clsx("h-full rounded-full transition-all", (broker.load / broker.maxLoad) > 0.8 ? "bg-amber-500" : "bg-primary-500")}
-               style={{ width: `${(broker.load / broker.maxLoad) * 100}%` }}
-             ></div>
-           </div>
+          {(() => {
+            const max = broker.maxLoad > 0 ? broker.maxLoad : 0;
+            const pct = max > 0 ? Math.min(100, (broker.load / max) * 100) : 0;
+            return (
+              <>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  {!focusMode ? (
+                    <span className="font-bold text-foreground">{broker.load} leads ativos</span>
+                  ) : (
+                    <span className="font-bold text-muted-foreground select-none">Oculto</span>
+                  )}
+                  <span className="text-muted-foreground">Máx {max > 0 ? max : "∞"}</span>
+                </div>
+                <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className={clsx("h-full rounded-full transition-all", max > 0 && (broker.load / max) > 0.8 ? "bg-amber-500" : "bg-primary-500")}
+                    style={{ width: `${pct}%` }}
+                  ></div>
+                </div>
+              </>
+            );
+          })()}
          </td>
  <td className="px-6 py-4 text-sm text-muted-foreground">
  {broker.lastAssigned}
  </td>
  <td className="px-6 py-4 text-right">
- <button 
- onClick={() => toggleBrokerStatus(broker.id, broker.status)}
- className={clsx(
- "px-3 py-1.5 text-xs font-bold border rounded-lg transition-colors",
- broker.status === 'paused' 
- ? "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100" 
- : "border-border text-muted-foreground hover:bg-muted"
- )}
+<div className="flex items-center justify-end gap-2">
+ <button
+  onClick={() => {
+   setCapBrokerId(broker.id);
+   setCapDialogOpen(true);
+  }}
+  className="p-2 rounded-lg border border-border text-muted-foreground hover:bg-muted transition-colors"
+  aria-label="Editar capacidade"
  >
- {broker.status === 'paused' ? 'Retomar' : 'Pausar'}
+  <Settings className="w-4 h-4" />
  </button>
+ <button 
+  onClick={() => toggleBrokerStatus(broker.id, broker.status)}
+  className={clsx(
+   "px-3 py-1.5 text-xs font-bold border rounded-lg transition-colors",
+   broker.status === 'paused' 
+   ? "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100" 
+   : "border-border text-muted-foreground hover:bg-muted"
+  )}
+ >
+  {broker.status === 'paused' ? 'Retomar' : 'Pausar'}
+ </button>
+</div>
  </td>
  </tr>
  ))}
@@ -996,6 +1049,10 @@ export function LeadRoulette() {
  <label className="block text-xs font-bold text-muted-foreground mb-1">Quantidade</label>
  <input type="number" min={1} value={simCount} onChange={(e) => setSimCount(parseInt(e.target.value || '1', 10))} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
  </div>
+ <div className="w-full sm:w-40">
+ <label className="block text-xs font-bold text-muted-foreground mb-1">Seed (0 = aleatório)</label>
+ <input type="number" min={0} value={simSeed} onChange={(e) => setSimSeed(parseInt(e.target.value || '0', 10))} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
+ </div>
  <div className="w-full sm:w-40 flex items-end">
  <label className="flex items-center gap-2 text-sm font-bold text-foreground">
  <input type="checkbox" checked={simPersist} onChange={(e) => setSimPersist(e.target.checked)} />
@@ -1006,7 +1063,7 @@ export function LeadRoulette() {
  <button
  onClick={async () => {
  try {
- const r = await leadService.simulateRoulette({ count: simCount, stage: simStage, persist: simPersist });
+ const r = await leadService.simulateRoulette({ count: simCount, stage: simStage, persist: simPersist, seed: simSeed > 0 ? simSeed : undefined });
  setSimResult(r);
  } catch {
  setSimResult(null);

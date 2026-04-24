@@ -471,3 +471,69 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 		c.Abort()
 	}
 }
+
+func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantIDVal, exists := c.Get("tenant_id")
+		if !exists {
+			response.Forbidden(c, "permission denied: tenant not found")
+			c.Abort()
+			return
+		}
+		tenantID := tenantIDVal.(string)
+
+		userProfileVal, exists := c.Get("permission")
+		if !exists {
+			response.Forbidden(c, "permission denied: profile not found")
+			c.Abort()
+			return
+		}
+		userProfile := userProfileVal.(string)
+
+		functionalRoleVal, _ := c.Get("functional_role")
+		functionalRole := ""
+		if functionalRoleVal != nil {
+			functionalRole = functionalRoleVal.(string)
+		}
+
+		if userProfile == "owner" || userProfile == "admin" {
+			c.Next()
+			return
+		}
+
+		if functionalRole == "" {
+			response.Forbidden(c, "permission denied: no functional role assigned")
+			c.Abort()
+			return
+		}
+
+		if len(perms) == 0 {
+			c.Next()
+			return
+		}
+
+		if provider == nil {
+			response.Forbidden(c, "permission denied: permission provider not configured")
+			c.Abort()
+			return
+		}
+
+		for _, p := range perms {
+			if p == "" {
+				c.Next()
+				return
+			}
+			rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, p)
+			if err != nil || rolesMap == nil {
+				continue
+			}
+			if allowed, ok := rolesMap[functionalRole]; ok && allowed {
+				c.Next()
+				return
+			}
+		}
+
+		response.Forbidden(c, "permission denied: insufficient permissions")
+		c.Abort()
+	}
+}

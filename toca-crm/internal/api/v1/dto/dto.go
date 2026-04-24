@@ -52,6 +52,12 @@ type BrokerResponse struct {
 	Avatar         string    `json:"avatar,omitempty"`
 	Active         bool      `json:"active"`
 	MaxActiveLeads int       `json:"max_active_leads,omitempty"`
+	Specialties    []string  `json:"specialties,omitempty"`
+	Regions        []string  `json:"regions,omitempty"`
+	Weight         float64   `json:"weight,omitempty"`
+	IsPriority     bool      `json:"is_priority,omitempty"`
+	Paused         bool      `json:"paused,omitempty"`
+	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -62,6 +68,7 @@ type RouletteConfigResponse struct {
 	ActiveBrokers    []string               `json:"active_brokers"`
 	LastIndex        int                    `json:"last_index"`
 	UpdatedAt        time.Time              `json:"updated_at"`
+	UpdatedBy        string                 `json:"updatedBy,omitempty"`
 	StageBrokerPools map[string][]string    `json:"stage_broker_pools,omitempty"`
 	StageLastIndex   map[string]int         `json:"stage_last_index,omitempty"`
 	DistMethod       string                 `json:"distMethod"`
@@ -73,6 +80,8 @@ type RouletteConfigResponse struct {
 	Escalation       []lead.EscalationStep  `json:"escalation"`
 	NotifChannels    []lead.NotifChannel    `json:"notifChannels"`
 	QualFields       []lead.QualField       `json:"qualFields"`
+	GlobalBusinessHours *broker.BusinessHours `json:"globalBusinessHours,omitempty"`
+	SimulationSeed      int64                 `json:"simulationSeed,omitempty"`
 }
 
 // RouletteHistoryResponse represents the DTO for lead.RouletteHistory
@@ -85,6 +94,16 @@ type RouletteHistoryResponse struct {
 	Method       string    `json:"method"`
 	Reason       string    `json:"reason,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+type RouletteAuditResponse struct {
+	ID         string                 `json:"id"`
+	ActorID    string                 `json:"actor_id"`
+	ActorEmail string                 `json:"actor_email,omitempty"`
+	Action     string                 `json:"action"`
+	TargetID   string                 `json:"target_id,omitempty"`
+	Diff       map[string]interface{} `json:"diff"`
+	CreatedAt  time.Time              `json:"created_at"`
 }
 
 // Mappers
@@ -163,6 +182,12 @@ func MapBrokerToDTO(b *broker.Broker) *BrokerResponse {
 		Avatar:         b.Avatar,
 		Active:         b.Active,
 		MaxActiveLeads: b.MaxActiveLeads,
+		Specialties:    b.Specialties,
+		Regions:        b.Regions,
+		Weight:         b.Weight,
+		IsPriority:     b.IsPriority,
+		Paused:         b.Paused,
+		BusinessHours:  b.BusinessHours,
 		CreatedAt:      b.CreatedAt,
 		UpdatedAt:      b.UpdatedAt,
 	}
@@ -185,6 +210,7 @@ func MapRouletteConfigToDTO(r *lead.RouletteConfig) *RouletteConfigResponse {
 		ActiveBrokers:    r.ActiveBrokers,
 		LastIndex:        r.LastIndex,
 		UpdatedAt:        r.UpdatedAt,
+		UpdatedBy:        r.UpdatedBy,
 		StageBrokerPools: r.StageBrokerPools,
 		StageLastIndex:   r.StageLastIndex,
 		DistMethod:       string(r.DistMethod),
@@ -196,6 +222,8 @@ func MapRouletteConfigToDTO(r *lead.RouletteConfig) *RouletteConfigResponse {
 		Escalation:       r.Escalation,
 		NotifChannels:    r.NotifChannels,
 		QualFields:       r.QualFields,
+		GlobalBusinessHours: r.GlobalBusinessHours,
+		SimulationSeed:      r.SimulationSeed,
 	}
 }
 
@@ -219,6 +247,29 @@ func MapRouletteHistoriesToDTO(histories []*lead.RouletteHistory) []RouletteHist
 	dtos := make([]RouletteHistoryResponse, len(histories))
 	for i, h := range histories {
 		dtos[i] = *MapRouletteHistoryToDTO(h)
+	}
+	return dtos
+}
+
+func MapRouletteAuditToDTO(e *lead.RouletteAuditEntry) *RouletteAuditResponse {
+	if e == nil {
+		return nil
+	}
+	return &RouletteAuditResponse{
+		ID:         e.ID,
+		ActorID:    e.ActorID,
+		ActorEmail: e.ActorEmail,
+		Action:     e.Action,
+		TargetID:   e.TargetID,
+		Diff:       e.Diff,
+		CreatedAt:  e.CreatedAt,
+	}
+}
+
+func MapRouletteAuditsToDTO(items []*lead.RouletteAuditEntry) []RouletteAuditResponse {
+	dtos := make([]RouletteAuditResponse, len(items))
+	for i, e := range items {
+		dtos[i] = *MapRouletteAuditToDTO(e)
 	}
 	return dtos
 }
