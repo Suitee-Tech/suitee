@@ -46,22 +46,7 @@ import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
-
-export const getMediaUrl = (url: string | null | undefined) => {
- if (!url) return "";
- if (url.startsWith('http://') || url.startsWith('https://')) {
-   if (url.startsWith('http://localhost')) {
-     const mediaUrl = getEnv('VITE_MEDIA_URL') || 'https://api.suitee.com.br';
-     return url.replace(/^http:\/\/localhost(:\d+)?/, mediaUrl);
-   }
-   return url;
- }
- if (url.startsWith('/uploads')) {
-   const mediaUrl = getEnv('VITE_MEDIA_URL') || 'https://api.suitee.com.br';
-   return `${mediaUrl}${url}`;
- }
- return url;
-};
+export { getMediaUrl } from "../lib/media";
 
 const navGroups: { title: string; permission?: string; items: { icon: any; label: string; to: string; permission?: string }[] }[] = [
  {

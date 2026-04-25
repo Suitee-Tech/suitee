@@ -56,6 +56,7 @@ import { ClientContextDrawer } from "../components/ClientContextDrawer";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
+import { getAvatarThumbUrl } from "../lib/media";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -301,7 +302,7 @@ export function LeadDetails() {
           <div className="flex-1 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <Avatar className="w-12 h-12 border border-border">
-                <AvatarImage src={lead.avatar} alt={lead.name} />
+                {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 96)} alt={lead.name} /> : null}
                 <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
               </Avatar>
               <div>
@@ -499,7 +500,9 @@ export function LeadDetails() {
                                   const agentToDisplay = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
                                   return agentToDisplay ? (
                                     <Avatar className="w-5 h-5 border border-border">
-                                      <AvatarImage src={agentToDisplay.avatar} alt={agentToDisplay.name} />
+                                      {agentToDisplay.avatar ? (
+                                        <AvatarImage src={getAvatarThumbUrl(agentToDisplay.avatar, 40)} alt={agentToDisplay.name} />
+                                      ) : null}
                                       <AvatarFallback className="text-[10px] font-bold">{agentToDisplay.name.charAt(0).toUpperCase()}</AvatarFallback>
                                     </Avatar>
                                   ) : (
@@ -552,7 +555,7 @@ export function LeadDetails() {
                                     <Check className={clsx("w-4 h-4 mr-2", lead.agentId === agent.id ? "opacity-100" : "opacity-0")} />
                                     <div className="flex items-center gap-2">
                                       <Avatar className="w-5 h-5 border border-border">
-                                        <AvatarImage src={agent.avatar} alt={agent.name} />
+                                        {agent.avatar ? <AvatarImage src={getAvatarThumbUrl(agent.avatar, 40)} alt={agent.name} /> : null}
                                         <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
                                       </Avatar>
                                       <span>{agent.name}</span>
@@ -1440,7 +1443,7 @@ function AgentDisplay({ agentId, agents, user }: { agentId?: string; agents: { i
   return (
     <div className="flex items-center gap-3">
       <Avatar className="w-8 h-8 border border-border">
-        <AvatarImage src={agentToDisplay.avatar} alt={agentToDisplay.name} />
+        {agentToDisplay.avatar ? <AvatarImage src={getAvatarThumbUrl(agentToDisplay.avatar, 64)} alt={agentToDisplay.name} /> : null}
         <AvatarFallback className="text-sm font-bold">{agentToDisplay.name.charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>
       <div>

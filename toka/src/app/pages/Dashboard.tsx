@@ -29,6 +29,8 @@ import { brokerService } from "../services/broker.service";
 import { commissionService } from "../services/commission.service";
 
 import { Button } from "../components/ui/button";
+import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
+import { getAvatarThumbUrl } from "../lib/media";
 
 export function Dashboard() {
  const navigate = useNavigate();
@@ -332,7 +334,10 @@ export function Dashboard() {
  <div key={lead.id} className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-slate-600 transition-colors">
  <div className="flex items-start justify-between mb-3">
  <div className="flex items-center gap-3">
- <img src={lead.avatar} alt={lead.name} className="w-10 h-10 rounded-full object-cover border border-border shrink-0" />
+ <Avatar className="w-10 h-10 border border-border shrink-0">
+ {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 80)} alt={lead.name} /> : null}
+ <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div>
  <h4 className="text-sm font-bold text-foreground ">{lead.name}</h4>
  <span className="text-[10px] text-muted-foreground dark:text-muted-foreground bg-muted px-1.5 py-0.5 rounded uppercase font-medium">
