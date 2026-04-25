@@ -90,3 +90,61 @@ func mustJSON(v interface{}) string {
 	}
 	return string(b)
 }
+
+func extractQualificationValues(q map[string]interface{}, fieldIDs []string) []string {
+	if q == nil || len(fieldIDs) == 0 {
+		return nil
+	}
+	out := make([]string, 0, 8)
+	seen := map[string]bool{}
+	for _, fid := range fieldIDs {
+		fid = strings.TrimSpace(fid)
+		if fid == "" {
+			continue
+		}
+		v, ok := q[fid]
+		if !ok || v == nil {
+			continue
+		}
+		var vals []string
+		switch t := v.(type) {
+		case string:
+			vals = []string{t}
+		case []string:
+			vals = t
+		case []interface{}:
+			for _, it := range t {
+				if s, ok := it.(string); ok {
+					vals = append(vals, s)
+				}
+			}
+		default:
+			continue
+		}
+		for _, s := range vals {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
+			}
+			k := strings.ToUpper(s)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func extractQualificationLocation(q map[string]interface{}, fieldID string) string {
+	fieldID = strings.TrimSpace(fieldID)
+	if fieldID == "" {
+		return ""
+	}
+	vals := extractQualificationValues(q, []string{fieldID})
+	if len(vals) == 0 {
+		return ""
+	}
+	return strings.Join(vals, ", ")
+}
