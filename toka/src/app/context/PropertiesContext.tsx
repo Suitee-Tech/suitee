@@ -53,10 +53,18 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
     Casa: "house",
     Terreno: "land",
     Comercial: "commercial",
+    Cobertura: "apartment",
+    Studio: "apartment",
+    Loft: "apartment",
+    "Sítio/Fazenda": "land",
     apartment: "apartment",
     house: "house",
     land: "land",
     commercial: "commercial",
+    Apartment: "apartment",
+    House: "house",
+    Land: "land",
+    Commercial: "commercial",
   };
 
   const addProperty = useCallback(
