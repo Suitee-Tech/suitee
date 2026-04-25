@@ -72,7 +72,7 @@ import { getAccessToken, toGatewayUrl, withGatewayToken } from "../services/api"
 import { getImgproxyUrl } from "../services/imgproxy";
 import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 
-import { getMediaUrl } from "../components/Layout";
+import { getMediaUrl } from "../lib/media";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 
 // ── Constants ──

@@ -1,5 +1,6 @@
 import type { Lead, LeadSource, LeadStatus, LeadType } from "../../data";
 import type { ApiLead } from "../../services/lead.service";
+import { getMediaUrl } from "../media";
 
 export const apiLeadStatusToLeadStatus: Record<string, LeadStatus> = {
   NEW: "Novo",
@@ -58,7 +59,7 @@ export const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     property: apiLead.property_interest?.preferred_location || "Interesse Geral",
     budget: apiLead.property_interest?.price_range?.max || 0,
     status: apiLeadStatusToLeadStatus[apiLead.status] || "Novo",
-    avatar: apiLead.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(apiLead.name)}&background=random`,
+    avatar: apiLead.avatar ? getMediaUrl(apiLead.avatar) : undefined,
     date: apiLead.created_at,
     agentId: apiLead.assigned_broker_id,
     role: apiLead.role,

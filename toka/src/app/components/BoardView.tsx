@@ -20,6 +20,7 @@ import {
 import { Lead, LeadStatus } from "../data";
 import { Agent } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
+import { getAvatarThumbUrl } from "../lib/media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
 
 interface BoardViewProps {
@@ -216,7 +217,7 @@ function Card({
  >
  <div className="flex items-center gap-3">
  <Avatar className="w-10 h-10 border border-border">
- <AvatarImage src={lead.avatar} alt={lead.name} />
+ {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 80)} alt={lead.name} /> : null}
  <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
  </Avatar>
  <div>

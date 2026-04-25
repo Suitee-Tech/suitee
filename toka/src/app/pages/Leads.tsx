@@ -18,6 +18,7 @@ import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
+import { getAvatarThumbUrl } from "../lib/media";
 import { leadService, ApiLead } from "../services/lead.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 import { PropertyPicker } from "../components/PropertyPicker";
@@ -795,7 +796,7 @@ function NewLeadPanel({
  property: data.property || "",
  budget: Number(data.budget) || 0,
  status: data.status as LeadStatus,
- avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name)}&background=355872&color=fff`,
+ avatar: undefined,
  date: new Date().toISOString(),
  leadType: selectedLeadType || undefined,
  source: data.source,
@@ -885,7 +886,7 @@ function NewLeadPanel({
  <div className="flex items-center justify-between gap-3 w-full">
  <div className="flex items-center gap-2 min-w-0">
  <Avatar className="w-6 h-6 border border-border">
- <AvatarImage src={lead.avatar} alt={lead.name} />
+ {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 48)} alt={lead.name} /> : null}
  <AvatarFallback className="text-[10px] font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
  </Avatar>
  <div className="min-w-0">
@@ -1121,7 +1122,7 @@ function NewLeadPanel({
  <div className="flex items-center justify-between gap-3 w-full">
  <div className="flex items-center gap-2 min-w-0">
  <Avatar className="w-6 h-6 border border-border">
- <AvatarImage src={lead.avatar} alt={lead.name} />
+ {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 48)} alt={lead.name} /> : null}
  <AvatarFallback className="text-[10px] font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
  </Avatar>
  <div className="min-w-0">
