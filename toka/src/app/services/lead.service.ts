@@ -81,6 +81,8 @@ export interface ApiLead {
  captacao_property_id?: string;
  /** Owner lead linked at captação */
  owner_lead_id?: string;
+
+ qualification?: Record<string, any>;
 }
 
 export interface CreateLeadDTO {
@@ -96,6 +98,7 @@ export interface CreateLeadDTO {
  is_client?: boolean;
  captacao_property_id?: string;
  owner_lead_id?: string;
+ qualification?: Record<string, any>;
 }
 
 export interface UpdateLeadDTO {
@@ -109,6 +112,7 @@ export interface UpdateLeadDTO {
  role?: ClientRole;
  captacao_property_id?: string;
  owner_lead_id?: string;
+ qualification?: Record<string, any>;
 }
 
 export interface ConvertToClientDTO {
@@ -166,6 +170,11 @@ export interface QualField {
  conditionalValue: string | null;
 }
 
+export interface QualRoutingConfig {
+ specialtyFieldIds: string[];
+ regionFieldId: string | null;
+}
+
 export interface BusinessHours {
   timezone?: string;
   windows?: Record<string, { start: string; end: string }>;
@@ -192,6 +201,7 @@ export interface RouletteConfig {
  notifChannels?: NotifChannel[];
 
  qualFields?: QualField[];
+ qualRouting?: QualRoutingConfig;
 
  globalBusinessHours?: BusinessHours;
  simulationSeed?: number;
@@ -212,6 +222,7 @@ export interface UpdateRouletteConfigDTO {
  notifChannels?: NotifChannel[];
 
  qualFields?: QualField[];
+ qualRouting?: QualRoutingConfig;
 
  globalBusinessHours?: BusinessHours;
  simulationSeed?: number;
