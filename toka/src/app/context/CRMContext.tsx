@@ -697,7 +697,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           // Batch 2: Secondary data
           if (can('rentals:inspect')) await fetchTickets();
           await fetchAppointments();
-          if (can('company:read_members')) await fetchBrokers();
+          if (can('brokers:read')) await fetchBrokers();
           if (can('contracts:read')) await fetchContracts();
           if (can('finance:read')) await fetchTransactions();
           
