@@ -36,6 +36,7 @@ import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
 import { getImgproxyUrl } from "../services/imgproxy";
 import { toGatewayUrl } from "../services/api";
 import { getVideoEmbedUrl } from "../services/video-platform";
+import { getAvatarThumbUrl } from "../lib/media";
 
 import { Can } from "../../lib/permissions/Can";
 
@@ -678,7 +679,10 @@ export function PropertyDetails() {
  onClick={() => navigate(`/leads/${lead.id}`)}
  className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-primary-100 hover:shadow-sm cursor-pointer transition-all group"
  >
- <img src={lead.avatar} alt={lead.name} className="w-10 h-10 rounded-full object-cover border border-border shrink-0" />
+ <Avatar className="w-10 h-10 border border-border shrink-0">
+ {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 80)} alt={lead.name} /> : null}
+ <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
+ </Avatar>
  <div className="flex-1 min-w-0">
  <h4 className="text-sm font-bold text-foreground truncate group-hover:text-primary-600 transition-colors">{lead.name}</h4>
  <span className={`inline-flex px-1.5 py-0.5 mt-1 rounded text-[10px] font-bold uppercase tracking-wider

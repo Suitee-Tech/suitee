@@ -5,6 +5,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { clsx } from "clsx";
 import type { Agent } from "../context/CRMContext";
+import { getAvatarThumbUrl } from "../lib/media";
 
 export function LeadAssigneePicker({
   agents,
@@ -49,7 +50,7 @@ export function LeadAssigneePicker({
           aria-label="Selecionar corretor responsável"
         >
           <Avatar className={clsx(avatarSize, "border-0")}>
-            <AvatarImage src={selected?.avatar} alt={selected?.name || "Sem responsável"} />
+            {selected?.avatar ? <AvatarImage src={getAvatarThumbUrl(selected.avatar, 64)} alt={selected?.name || "Sem responsável"} /> : null}
             <AvatarFallback className="text-[10px] font-bold">
               {selected?.name ? selected.name.charAt(0).toUpperCase() : "—"}
             </AvatarFallback>
@@ -86,7 +87,7 @@ export function LeadAssigneePicker({
                   <Check className={clsx("w-4 h-4 mr-2", value === a.id ? "opacity-100" : "opacity-0")} />
                   <div className="flex items-center gap-2">
                     <Avatar className="w-5 h-5 border border-border">
-                      <AvatarImage src={a.avatar} alt={a.name} />
+                      {a.avatar ? <AvatarImage src={getAvatarThumbUrl(a.avatar, 40)} alt={a.name} /> : null}
                       <AvatarFallback className="text-[10px] font-bold">{a.name.charAt(0).toUpperCase()}</AvatarFallback>
                     </Avatar>
                     <span>{a.name}</span>

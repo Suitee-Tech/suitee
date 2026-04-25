@@ -21,7 +21,7 @@ export interface Lead {
  property: string;
  budget: number;
  status: LeadStatus;
- avatar: string;
+ avatar?: string;
  date: string;
  agentId?: string;
   role?: string;

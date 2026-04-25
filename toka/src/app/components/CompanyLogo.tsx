@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import suiteeLogo from "../../assets/logo.png";
-import { getMediaUrl } from "./Layout";
+import { getMediaUrl } from "../lib/media";
 import { getImgproxyUrl } from "../services/imgproxy";
 
 type Props = {
