@@ -29,6 +29,7 @@ import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLead, leadQueryKey } from "../queries/leads";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
+import { getAvatarThumbUrl } from "../lib/media";
 import { coerceMoneyBR } from "../utils/format";
 
 export interface Agent {
@@ -697,7 +698,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
           // Batch 2: Secondary data
           if (can('rentals:inspect')) await fetchTickets();
           await fetchAppointments();
-          if (can('company:read_members')) await fetchBrokers();
+          if (can('brokers:read')) await fetchBrokers();
           if (can('contracts:read')) await fetchContracts();
           if (can('finance:read')) await fetchTransactions();
           
@@ -1045,7 +1046,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
                 id: b.id,
                 name: b.name,
                 role: b.role,
-                avatar: b.avatar,
+                avatar: b.avatar ? getAvatarThumbUrl(b.avatar, 64) : undefined,
               }));
             
           // If we had duplicate users with same email or something, deduplicate them
@@ -1134,7 +1135,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
                 id: b.id,
                 name: b.name,
                 role: b.role,
-                avatar: b.avatar,
+                avatar: b.avatar ? getAvatarThumbUrl(b.avatar, 64) : undefined,
               }));
           } else {
             // Apply filtering if no refetch was needed

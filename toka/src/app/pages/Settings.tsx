@@ -71,7 +71,7 @@ import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeCon
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useIsMobile } from "../components/ui/use-mobile";
 import { useAuth } from "../context/AuthContext";
-import { getMediaUrl } from "../components/Layout";
+import { getMediaUrl } from "../lib/media";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
 import { leadService, type BusinessHours, type QualField, type QualRoutingConfig } from "../services/lead.service";
 import suiteeLogo from "../../assets/logo.png";

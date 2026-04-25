@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getMediaUrl } from "./Layout";
+import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
 import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus } from "lucide-react";
 import { clsx } from "clsx";
