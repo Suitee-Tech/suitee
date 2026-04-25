@@ -31,6 +31,7 @@ type LeadResponse struct {
 	OwnerLeadID      string              `json:"owner_lead_id,omitempty"`
 	ContractID       string              `json:"contract_id,omitempty"`
 	SLARetries       map[string]int      `json:"sla_retries,omitempty"`
+	Qualification    map[string]interface{} `json:"qualification,omitempty"`
 }
 
 type LeadHistory struct {
@@ -80,6 +81,7 @@ type RouletteConfigResponse struct {
 	Escalation       []lead.EscalationStep  `json:"escalation"`
 	NotifChannels    []lead.NotifChannel    `json:"notifChannels"`
 	QualFields       []lead.QualField       `json:"qualFields"`
+	QualRouting      *lead.QualRoutingConfig `json:"qualRouting,omitempty"`
 	GlobalBusinessHours *broker.BusinessHours `json:"globalBusinessHours,omitempty"`
 	SimulationSeed      int64                 `json:"simulationSeed,omitempty"`
 }
@@ -159,6 +161,7 @@ func MapLeadToDTO(l *lead.Lead) *LeadResponse {
 		OwnerLeadID:        l.OwnerLeadID,
 		ContractID:         l.ContractID,
 		SLARetries:         l.SLARetries,
+		Qualification:      l.Qualification,
 	}
 }
 
@@ -222,6 +225,7 @@ func MapRouletteConfigToDTO(r *lead.RouletteConfig) *RouletteConfigResponse {
 		Escalation:       r.Escalation,
 		NotifChannels:    r.NotifChannels,
 		QualFields:       r.QualFields,
+		QualRouting:      r.QualRouting,
 		GlobalBusinessHours: r.GlobalBusinessHours,
 		SimulationSeed:      r.SimulationSeed,
 	}

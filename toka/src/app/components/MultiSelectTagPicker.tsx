@@ -9,6 +9,7 @@ export function MultiSelectTagPicker(props: {
   placeholder?: string;
   value: string[];
   options: string[];
+  allowCreate?: boolean;
   onChange: (next: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -35,7 +36,7 @@ export function MultiSelectTagPicker(props: {
     return normalizedOptions.filter((o) => o.toLowerCase().includes(q));
   }, [normalizedOptions, q]);
 
-  const canCreate = !!q && !normalizedOptions.some((o) => o.toLowerCase() === q);
+  const canCreate = (props.allowCreate ?? true) && !!q && !normalizedOptions.some((o) => o.toLowerCase() === q);
 
   const toggle = (raw: string) => {
     const v = String(raw).trim();
@@ -116,4 +117,3 @@ export function MultiSelectTagPicker(props: {
     </div>
   );
 }
-

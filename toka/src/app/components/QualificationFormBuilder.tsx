@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { leadService, QualField } from "../services/lead.service";
+import { leadService, QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
 import {
  ListPlus,
  Plus,
@@ -61,7 +61,7 @@ const FIELD_TYPE_META: Record<
  boolean: { label: "Sim / Nao", icon: ToggleLeft, color: "text-orange-600 bg-orange-50" },
 };
 
-const DEFAULT_FIELDS: QualField[] = [
+export const DEFAULT_QUAL_FIELDS: QualField[] = [
  {
  id: "qf-1",
  label: "Tipo de Negocio",
@@ -128,8 +128,9 @@ let fieldCounter = 6;
 const genId = () => `qf-${fieldCounter++}`;
 
 // ─── Component ──────────────────────────────────────────────────
-export function QualificationFormBuilder() {
- const [fields, setFields] = useState<QualField[]>(DEFAULT_FIELDS);
+export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig) => void } = {}) {
+ const [fields, setFields] = useState<QualField[]>(DEFAULT_QUAL_FIELDS);
+ const [qualRouting, setQualRouting] = useState<QualRoutingConfig>({ specialtyFieldIds: [], regionFieldId: null });
  const [expandedId, setExpandedId] = useState<string | null>(null);
  const [previewMode, setPreviewMode] = useState(false);
  const [addingField, setAddingField] = useState(false);
@@ -141,12 +142,35 @@ export function QualificationFormBuilder() {
  loadConfig();
  }, []);
 
+ const deriveRoutingDefaults = useCallback((nextFields: QualField[]): QualRoutingConfig => {
+  const active = nextFields.filter((f) => f.active);
+  const selectable = active.filter((f) => f.type === "select" || f.type === "multiselect");
+  const specialtyFieldIds = selectable
+   .filter((f) => {
+    const label = String(f.label || "").toLowerCase();
+    const help = String(f.helpText || "").toLowerCase();
+    return help.includes("especialidade") || label.includes("tipo") || label.includes("categoria");
+   })
+   .map((f) => f.id);
+  const chosenSpecialty = specialtyFieldIds.length > 0 ? specialtyFieldIds : selectable.slice(0, 1).map((f) => f.id);
+  const regionField =
+   active.find((f) => String(f.label || "").toLowerCase().includes("regiao")) ??
+   active.find((f) => String(f.label || "").toLowerCase().includes("bairro")) ??
+   active.find((f) => String(f.label || "").toLowerCase().includes("local"));
+  return { specialtyFieldIds: chosenSpecialty, regionFieldId: regionField?.id ?? null };
+ }, []);
+
  const loadConfig = async () => {
  try {
  const config = await leadService.getRouletteConfig();
- if (config && config.qualFields && config.qualFields.length > 0) {
- setFields(config.qualFields as unknown as QualField[]);
- }
+ const nextFields =
+  config && config.qualFields && config.qualFields.length > 0 ? (config.qualFields as unknown as QualField[]) : DEFAULT_QUAL_FIELDS;
+ setFields(nextFields);
+ const nextRouting = (config as RouletteConfig | undefined)?.qualRouting ?? deriveRoutingDefaults(nextFields);
+ setQualRouting({
+  specialtyFieldIds: Array.isArray(nextRouting?.specialtyFieldIds) ? nextRouting.specialtyFieldIds : [],
+  regionFieldId: (nextRouting?.regionFieldId as any) ?? null,
+ });
  } catch (error) {
  console.error("Error loading qual form config:", error);
  toast.error("Erro ao carregar formulario");
@@ -233,12 +257,13 @@ export function QualificationFormBuilder() {
  return;
  }
  
- try {
- await leadService.updateRouletteConfig({ qualFields: fields as any[] });
+  try {
+ const saved = await leadService.updateRouletteConfig({ qualFields: fields as any[], qualRouting: qualRouting as any });
  setDirty(false);
  toast.success("Formulario de qualificacao salvo com sucesso", {
  description: `${fields.filter((f) => f.active).length} campos ativos, ${fields.filter((f) => f.required).length} obrigatorios`,
  });
+ props.onSaved?.(saved);
  } catch (error) {
  console.error("Error saving qual form config:", error);
  toast.error("Erro ao salvar formulario");
@@ -246,7 +271,7 @@ export function QualificationFormBuilder() {
  };
 
  const handleReset = () => {
- setFields(DEFAULT_FIELDS);
+ setFields(DEFAULT_QUAL_FIELDS);
  setDirty(true);
  setExpandedId(null);
  toast.info("Formulario restaurado para o padrao (nao salvo)");
@@ -286,6 +311,9 @@ export function QualificationFormBuilder() {
  };
 
  const selectFields = fields.filter((f) => (f.type === "select" || f.type === "multiselect") && f.active);
+ const regionCandidates = fields.filter(
+  (f) => f.active && (f.type === "text" || f.type === "select" || f.type === "multiselect"),
+ );
 
  // ─── Render ──
  return (
@@ -336,6 +364,63 @@ export function QualificationFormBuilder() {
  <AlertCircle className="w-3 h-3" /> Alteracoes nao salvas
  </span>
  )}
+ </div>
+
+ <div className="mt-5 pt-5 border-t border-border grid grid-cols-1 md:grid-cols-2 gap-4">
+  <div className="rounded-xl border border-border bg-muted/20 p-4">
+   <div className="text-xs font-bold text-muted-foreground">Integração com capacidade do corretor</div>
+   <div className="mt-3 space-y-2">
+    {selectFields.length === 0 ? (
+     <div className="text-xs text-muted-foreground">Ative um campo de lista para mapear especialidades.</div>
+    ) : (
+     selectFields.map((f) => {
+      const checked = qualRouting.specialtyFieldIds.includes(f.id);
+      return (
+       <label key={f.id} className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+        <input
+         type="checkbox"
+         checked={checked}
+         onChange={() => {
+          setQualRouting((prev) => {
+           const has = prev.specialtyFieldIds.includes(f.id);
+           const next = has ? prev.specialtyFieldIds.filter((x) => x !== f.id) : [...prev.specialtyFieldIds, f.id];
+           return { ...prev, specialtyFieldIds: next };
+          });
+          markDirty();
+         }}
+        />
+        <span className="font-bold">{f.label}</span>
+       </label>
+      );
+     })
+    )}
+   </div>
+  </div>
+
+  <div className="rounded-xl border border-border bg-muted/20 p-4">
+   <div className="text-xs font-bold text-muted-foreground">Integração com regiões</div>
+   <div className="mt-3">
+    <select
+     value={qualRouting.regionFieldId || ""}
+     onChange={(e) => {
+      const v = e.target.value || null;
+      setQualRouting((prev) => ({ ...prev, regionFieldId: v }));
+      markDirty();
+     }}
+     className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+    >
+     <option value="">Nenhum</option>
+     {regionCandidates.map((f) => (
+      <option key={f.id} value={f.id}>
+       {f.label}
+      </option>
+     ))}
+    </select>
+    <div className="mt-2 text-xs text-muted-foreground">
+     O valor deste campo é usado como localização do lead para o filtro por região na roleta.
+    </div>
+   </div>
+  </div>
  </div>
  </div>
 

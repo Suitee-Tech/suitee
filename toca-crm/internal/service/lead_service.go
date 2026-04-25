@@ -62,6 +62,17 @@ type LeadService struct {
 	bootstrapping map[string]bool // tenantID -> running
 }
 
+func (s *LeadService) publishAsync(ctx context.Context, evt events.Event) {
+	if s.eventBus == nil || evt == nil {
+		return
+	}
+	go func() {
+		ctx2, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_ = s.eventBus.Publish(ctx2, evt)
+	}()
+}
+
 func NewLeadService(
 	repo lead.Repository,
 	rouletteRepo lead.RouletteRepository,
@@ -251,7 +262,8 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		Status:           string(l.Status),
 		Timestamp:        time.Now(),
 	}
-	return s.eventBus.Publish(ctx, evt)
+	s.publishAsync(ctx, evt)
+	return nil
 }
 
 func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
@@ -291,7 +303,7 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 						}
 					}
 				}
-				_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+				s.publishAsync(ctx, LeadAssignedEvent{
 					LeadID:   leadID,
 					TenantID: tenantID,
 					BrokerID: updated.AssignedBrokerID,
@@ -300,7 +312,7 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 			}
 
 			if existing.Status != updated.Status {
-				_ = s.eventBus.Publish(ctx, LeadStatusChangedEvent{
+				s.publishAsync(ctx, LeadStatusChangedEvent{
 					LeadID:            leadID,
 					TenantID:          tenantID,
 					CustomerAccountID: updated.AccountID,
@@ -338,7 +350,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 			}
 		}
 		
-		_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+		s.publishAsync(ctx, LeadAssignedEvent{
 			LeadID:   l.ID,
 			TenantID: l.TenantID,
 			BrokerID: l.AssignedBrokerID,
@@ -356,7 +368,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 			NewStatus:         string(l.Status),
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		s.publishAsync(ctx, evt)
 	}
 
 	return nil
@@ -478,7 +490,7 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 			AccountID:  l.AccountID,
 			TenantID:   l.TenantID,
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		s.publishAsync(ctx, evt)
 	}
 
 	return nil

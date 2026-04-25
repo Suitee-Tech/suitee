@@ -325,6 +325,7 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
         source: lead.source ? (leadSourceToApiLeadSource[lead.source] as any) : ("MANUAL" as any),
         assigned_broker_id: lead.agentId || undefined,
         role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
+        qualification: {},
         property_interest: {
           type: "OTHER",
           preferred_location: lead.property || "Interesse Geral",
