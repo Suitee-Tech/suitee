@@ -7,6 +7,7 @@ import {
  RefreshCw, 
  Settings, 
  History, 
+ Shield,
  Play, 
  Pause, 
  AlertCircle, 
@@ -22,9 +23,9 @@ import {
  Building2,
  ListPlus,
  Activity,
- ArrowDown,
  LayoutGrid,
  List,
+ Wrench,
  X
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -38,10 +39,12 @@ import { useWsSubscription } from "../hooks/useWsSubscription";
 import { useWsConnectionState } from "../hooks/useWsConnectionState";
 import settingsService from "../services/settings.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
+import { useRouletteAudit } from "../hooks/useRouletteConfig";
+import { useCan } from "../../lib/permissions/usePermission";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
-type TabState = 'geral' | 'regras' | 'historico' | 'qualificacao' | 'aovivo';
+type TabState = 'geral' | 'config' | 'ferramentas' | 'historico' | 'qualificacao' | 'aovivo';
 
 const LEAD_STAGES = [
   { value: "NEW", label: "Novo" },
@@ -59,6 +62,7 @@ export function LeadRoulette() {
   const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents, refreshBrokers } = useCRM();
   const { focusMode } = useFocusMode();
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
+  const [configTab, setConfigTab] = useState<'regras' | 'pools'>('regras');
  const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
  const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
  const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
@@ -127,6 +131,20 @@ export function LeadRoulette() {
 const [simSeed, setSimSeed] = useState<number>(0);
  const [simResult, setSimResult] = useState<any | null>(null);
 
+ const can = useCan();
+ const canViewAudit = can("system:view_audit_trail");
+ const [auditAction, setAuditAction] = useState<string>("");
+ const [auditOffset, setAuditOffset] = useState<number>(0);
+ const auditLimit = 20;
+ const auditQuery = useRouletteAudit(
+  { limit: auditLimit, offset: auditOffset, action: auditAction || undefined },
+  { enabled: canViewAudit && activeTab === "historico" },
+ );
+
+ useEffect(() => {
+  setAuditOffset(0);
+ }, [auditAction]);
+
  const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
 
  const brokers = useMemo(() => {
@@ -177,6 +195,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
     leadService.getRouletteConfig()
       .then((cfg: any) => {
         setRouletteLastIndex(typeof cfg?.last_index === 'number' ? cfg.last_index : -1);
+        if (typeof cfg?.simulationSeed === 'number') {
+          setSimSeed(cfg.simulationSeed);
+        }
         const pools = (cfg as any)?.stage_broker_pools || {};
         const mapped: Record<string, string[]> = {};
         Object.entries(pools).forEach(([stage, brokerIds]) => {
@@ -255,9 +276,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
     loadBrokerDetails();
   }, [loadBrokerDetails]);
 
-  // Carrega stage_broker_pools quando abrir a aba de regras
  useEffect(() => {
- if (activeTab !== 'regras') return;
+ if (activeTab !== 'config' || configTab !== 'pools') return;
  leadService.getRouletteConfig()
  .then((cfg: any) => {
  setRouletteLastIndex(typeof cfg?.last_index === 'number' ? cfg.last_index : -1);
@@ -289,7 +309,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  setStagePools([]);
  setStagePoolsError('');
  });
- }, [activeTab]);
+ }, [activeTab, configTab]);
 
  const eligibleBrokers = brokers.filter(b => activeRouletteAgents.includes(b.id));
  const eligibleBrokersFiltered = eligibleBrokers.filter(b =>
@@ -547,13 +567,13 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <Users className="w-4 h-4" /> Corretores & Fila
  </button>
  <button 
- onClick={() => setActiveTab('regras')}
+ onClick={() => setActiveTab('config')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
- activeTab === 'regras' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
+  activeTab === 'config' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
- <Sliders className="w-4 h-4" /> Regras e SLA
+ <Sliders className="w-4 h-4" /> Configuração
  </button>
  <button 
  onClick={() => setActiveTab('qualificacao')}
@@ -573,6 +593,15 @@ const [simSeed, setSimSeed] = useState<number>(0);
  >
  <History className="w-4 h-4" /> Histórico de Envios
  </button>
+  <button 
+  onClick={() => setActiveTab('ferramentas')}
+  className={clsx(
+  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap",
+  activeTab === 'ferramentas' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
+  )}
+  >
+  <Wrench className="w-4 h-4" /> Ferramentas
+  </button>
  </div>
  </div>
 
@@ -958,326 +987,236 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </motion.div>
  )}
 
- {/* TAB: REGRAS E SLA */}
- {activeTab === 'regras' && (
- <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
- <SLARulesConfig />
+ {/* TAB: CONFIGURAÇÃO */}
+ {activeTab === 'config' && (
+ <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-6 max-w-6xl">
+  <div className="flex items-center gap-2 bg-card border border-border rounded-xl p-1 w-fit">
+   <button
+    onClick={() => setConfigTab('regras')}
+    className={clsx(
+     "px-4 py-2 rounded-lg text-sm font-bold transition-colors",
+     configTab === 'regras' ? "bg-primary-600 text-white" : "text-muted-foreground hover:text-foreground hover:bg-muted",
+    )}
+   >
+    Regras & SLA
+   </button>
+   <button
+    onClick={() => setConfigTab('pools')}
+    className={clsx(
+     "px-4 py-2 rounded-lg text-sm font-bold transition-colors",
+     configTab === 'pools' ? "bg-primary-600 text-white" : "text-muted-foreground hover:text-foreground hover:bg-muted",
+    )}
+   >
+    Pools por etapa
+   </button>
+  </div>
 
- {/* Pools por etapa (fonte única de verdade no CRM) */}
- <div className="mt-6 bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
- <div className="p-4 border-b border-border bg-muted/50">
- <h3 className="text-base font-bold text-foreground">Pools por etapa (esteira)</h3>
- <p className="text-xs text-muted-foreground mt-1">
- Defina quais corretores concorrem em cada etapa (por status do lead). Se uma etapa não estiver configurada, cai no pool padrão (active_brokers).
- </p>
- </div>
- <div className="p-4 space-y-3">
- <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
- <div className="flex-1">
- <label className="block text-xs font-bold text-muted-foreground mb-1">Etapa (status do lead)</label>
- <select
- value={newStage}
- onChange={(e) => setNewStage(e.target.value)}
- className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
- >
-   {LEAD_STAGES.map(stage => (
-     <option key={stage.value} value={stage.value}>{stage.label} ({stage.value})</option>
-   ))}
- </select>
- </div>
- <div className="flex gap-2">
- <button
- onClick={() => {
- const stage = newStage.trim().toUpperCase();
- if (!stage) return;
- if (stagePools.some(r => r.stage === stage)) {
- setOpenStage(stage);
- return;
- }
- setStagePools(prev => [...prev, { stage, brokerIds: [] }].sort((a, b) => a.stage.localeCompare(b.stage)));
- setOpenStage(stage);
- }}
- className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
- >
- Adicionar etapa
- </button>
- <button
- onClick={async () => {
- try {
- setStagePoolsError('');
- const obj: Record<string, string[]> = {};
- stagePools.forEach(r => {
- const key = r.stage.trim().toUpperCase();
- const ids = (r.brokerIds || []).filter(Boolean);
- if (key && ids.length > 0) obj[key] = ids;
- });
- await leadService.updateRouletteConfig({ stage_broker_pools: obj });
- setStageBrokerPoolsMap(obj);
- } catch {
- setStagePoolsError('Não foi possível salvar os pools. Verifique sua conexão e tente novamente.');
- }
- }}
- className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors"
- >
- Salvar
- </button>
- <button
- onClick={async () => {
- try {
- const cfg = await leadService.getRouletteConfig();
- setRouletteLastIndex(typeof (cfg as any)?.last_index === 'number' ? (cfg as any).last_index : -1);
- const pools = (cfg as any)?.stage_broker_pools || {};
- const mappedObj: Record<string, string[]> = {};
- Object.entries(pools).forEach(([stage, brokerIds]) => {
-  const key = String(stage || '').toUpperCase();
-  const ids = Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [];
-  if (key && ids.length > 0) mappedObj[key] = ids;
- });
- setStageBrokerPoolsMap(mappedObj);
- const stageIdx = (cfg as any)?.stage_last_index || {};
- const stageMapped: Record<string, number> = {};
- Object.entries(stageIdx).forEach(([stage, idx]) => {
-  const key = String(stage || '').toUpperCase();
-  if (!key) return;
-  if (typeof idx === 'number') stageMapped[key] = idx;
- });
- setStageLastIndexMap(stageMapped);
- const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
- stage: String(stage || '').toUpperCase(),
- brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
- }));
- rows.sort((a, b) => a.stage.localeCompare(b.stage));
- setStagePools(rows);
- setStagePoolsError('');
- } catch {
- // ignore
- }
- }}
- className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
- >
- Recarregar
- </button>
- </div>
- </div>
+  {configTab === 'regras' && <SLARulesConfig />}
 
- {stagePoolsError && (
- <div className="text-xs font-bold text-rose-600">{stagePoolsError}</div>
- )}
+  {configTab === 'pools' && (
+   <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+    <div className="p-4 border-b border-border bg-muted/50">
+     <h3 className="text-base font-bold text-foreground">Pools por etapa (esteira)</h3>
+     <p className="text-xs text-muted-foreground mt-1">
+      Defina quais corretores concorrem em cada etapa (por status do lead). Se uma etapa não estiver configurada, cai no pool padrão (active_brokers).
+     </p>
+    </div>
+    <div className="p-4 space-y-3">
+     <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
+      <div className="flex-1">
+       <label className="block text-xs font-bold text-muted-foreground mb-1">Etapa (status do lead)</label>
+       <select
+        value={newStage}
+        onChange={(e) => setNewStage(e.target.value)}
+        className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+       >
+        {LEAD_STAGES.map((stage) => (
+         <option key={stage.value} value={stage.value}>
+          {stage.label} ({stage.value})
+         </option>
+        ))}
+       </select>
+      </div>
+      <div className="flex gap-2">
+       <button
+        onClick={() => {
+         const stage = newStage.trim().toUpperCase();
+         if (!stage) return;
+         if (stagePools.some((r) => r.stage === stage)) {
+          setOpenStage(stage);
+          return;
+         }
+         setStagePools((prev) => [...prev, { stage, brokerIds: [] }].sort((a, b) => a.stage.localeCompare(b.stage)));
+         setOpenStage(stage);
+        }}
+        className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
+       >
+        Adicionar etapa
+       </button>
+       <button
+        onClick={async () => {
+         try {
+          setStagePoolsError('');
+          const obj: Record<string, string[]> = {};
+          stagePools.forEach((r) => {
+           const key = r.stage.trim().toUpperCase();
+           const ids = (r.brokerIds || []).filter(Boolean);
+           if (key && ids.length > 0) obj[key] = ids;
+          });
+          await leadService.updateRouletteConfig({ stage_broker_pools: obj });
+          setStageBrokerPoolsMap(obj);
+         } catch {
+          setStagePoolsError('Não foi possível salvar os pools. Verifique sua conexão e tente novamente.');
+         }
+        }}
+        className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors"
+       >
+        Salvar
+       </button>
+       <button
+        onClick={async () => {
+         try {
+          const cfg = await leadService.getRouletteConfig();
+          setRouletteLastIndex(typeof (cfg as any)?.last_index === 'number' ? (cfg as any).last_index : -1);
+          const pools = (cfg as any)?.stage_broker_pools || {};
+          const mappedObj: Record<string, string[]> = {};
+          Object.entries(pools).forEach(([stage, brokerIds]) => {
+           const key = String(stage || '').toUpperCase();
+           const ids = Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [];
+           if (key && ids.length > 0) mappedObj[key] = ids;
+          });
+          setStageBrokerPoolsMap(mappedObj);
+          const stageIdx = (cfg as any)?.stage_last_index || {};
+          const stageMapped: Record<string, number> = {};
+          Object.entries(stageIdx).forEach(([stage, idx]) => {
+           const key = String(stage || '').toUpperCase();
+           if (!key) return;
+           if (typeof idx === 'number') stageMapped[key] = idx;
+          });
+          setStageLastIndexMap(stageMapped);
+          const rows = Object.entries(pools).map(([stage, brokerIds]) => ({
+           stage: String(stage || '').toUpperCase(),
+           brokerIds: Array.isArray(brokerIds) ? (brokerIds as any[]).filter(Boolean).map(String) : [],
+          }));
+          rows.sort((a, b) => a.stage.localeCompare(b.stage));
+          setStagePools(rows);
+          setStagePoolsError('');
+         } catch {
+         }
+        }}
+        className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
+       >
+        Recarregar
+       </button>
+      </div>
+     </div>
 
- <div className="rounded-2xl border border-border overflow-hidden">
- <div className="px-4 py-3 bg-card border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
- <div className="text-xs font-bold text-muted-foreground">
- Corretores disponíveis: <span className="text-foreground">{eligibleBrokers.length}</span>
- <span className="text-muted-foreground font-medium"> (apenas os ativos na roleta)</span>
- </div>
- </div>
+     {stagePoolsError && <div className="text-xs font-bold text-rose-600">{stagePoolsError}</div>}
 
- {stagePools.length === 0 ? (
- <div className="p-6 text-sm text-muted-foreground">
- Nenhuma etapa configurada. Adicione uma etapa acima para definir o pool específico.
- </div>
- ) : (
- <div className="divide-y divide-slate-100">
- {stagePools.map((row) => {
- const selected = row.brokerIds || [];
- const selectedNames = selected
- .map(id => eligibleBrokers.find(b => b.id === id)?.name || id)
- .filter(Boolean);
+     <div className="rounded-2xl border border-border overflow-hidden">
+      <div className="px-4 py-3 bg-card border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+       <div className="text-xs font-bold text-muted-foreground">
+        Corretores disponíveis: <span className="text-foreground">{eligibleBrokers.length}</span>
+        <span className="text-muted-foreground font-medium"> (apenas os ativos na roleta)</span>
+       </div>
+      </div>
 
- return (
- <div key={row.stage} className="p-4 flex flex-col lg:flex-row lg:items-center gap-3">
- <div className="w-full lg:w-44">
- <div className="text-xs font-bold text-muted-foreground">Etapa</div>
- <div className="mt-1 inline-flex items-center gap-2">
- <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">
- {row.stage}
- </span>
- <button
- onClick={() => removeStageRow(row.stage)}
- className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted"
- title="Remover etapa"
- >
- <X className="w-4 h-4" />
- </button>
- </div>
- </div>
+      {stagePools.length === 0 ? (
+       <div className="p-6 text-sm text-muted-foreground">Nenhuma etapa configurada. Adicione uma etapa acima para definir o pool específico.</div>
+      ) : (
+       <div className="divide-y divide-slate-100">
+        {stagePools.map((row) => {
+         const selected = row.brokerIds || [];
+         const selectedNames = selected
+          .map((id) => eligibleBrokers.find((b) => b.id === id)?.name || id)
+          .filter(Boolean);
 
- <div className="flex-1">
- <div className="text-xs font-bold text-muted-foreground">Corretores</div>
- <div className="mt-1 flex flex-wrap gap-2">
- {selectedNames.length === 0 ? (
- <span className="text-sm text-muted-foreground">Nenhum (vai cair no pool padrão)</span>
- ) : (
- selectedNames.slice(0, 6).map((name, idx) => (
- <span key={idx} className="px-2.5 py-1 rounded-full bg-primary-50 text-primary-700 text-xs font-bold border border-primary-100">
- {name}
- </span>
- ))
- )}
- {selectedNames.length > 6 && (
- <span className="px-2.5 py-1 rounded-full bg-muted text-foreground text-xs font-bold border border-border">
- +{selectedNames.length - 6}
- </span>
- )}
- </div>
- </div>
+         return (
+          <div key={row.stage} className="p-4 flex flex-col lg:flex-row lg:items-center gap-3">
+           <div className="w-full lg:w-44">
+            <div className="text-xs font-bold text-muted-foreground">Etapa</div>
+            <div className="mt-1 inline-flex items-center gap-2">
+             <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">{row.stage}</span>
+             <button
+              onClick={() => removeStageRow(row.stage)}
+              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted"
+              title="Remover etapa"
+             >
+              <X className="w-4 h-4" />
+             </button>
+            </div>
+           </div>
 
- <div className="w-full lg:w-72">
- <button
- onClick={() => {
- setOpenStage(prev => {
-   if (prev !== row.stage) setBrokerSearch('');
-   return prev === row.stage ? null : row.stage;
- });
- }}
- className="w-full px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
- >
- {openStage === row.stage ? 'Fechar seleção' : 'Selecionar corretores'}
- </button>
+           <div className="flex-1">
+            <div className="text-xs font-bold text-muted-foreground">Corretores</div>
+            <div className="mt-1 flex flex-wrap gap-2">
+             {selectedNames.length === 0 ? (
+              <span className="text-sm text-muted-foreground">Nenhum (vai cair no pool padrão)</span>
+             ) : (
+              selectedNames.slice(0, 6).map((name, idx) => (
+               <span key={idx} className="px-2.5 py-1 rounded-full bg-primary-50 text-primary-700 text-xs font-bold border border-primary-100">
+                {name}
+               </span>
+              ))
+             )}
+             {selectedNames.length > 6 && (
+              <span className="px-2.5 py-1 rounded-full bg-muted text-foreground text-xs font-bold border border-border">
+               +{selectedNames.length - 6}
+              </span>
+             )}
+            </div>
+           </div>
 
- {openStage === row.stage && (
- <div className="mt-2 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
- <div className="max-h-56 overflow-auto p-2">
- <div className="px-2 pb-2 mb-2 border-b border-border sticky top-0 bg-card z-10">
-   <input
-     type="text"
-     value={brokerSearch}
-     onChange={(e) => setBrokerSearch(e.target.value)}
-     placeholder="Buscar corretor para adicionar..."
-     className="w-full px-3 py-1.5 rounded-lg border border-border text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
-     onClick={(e) => e.stopPropagation()}
-   />
- </div>
- {(eligibleBrokersFiltered.length === 0 && brokerSearch === '' ? eligibleBrokers : eligibleBrokersFiltered).map(b => (
- <label key={b.id} className="flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-muted cursor-pointer">
- <input
- type="checkbox"
- checked={selected.includes(b.id)}
- onChange={() => toggleBrokerInStage(row.stage, b.id)}
- className="rounded border-border text-primary-600 focus:ring-primary-600"
- />
- <span className="text-sm font-bold text-foreground">{b.name}</span>
- </label>
- ))}
- </div>
- </div>
- )}
- </div>
- </div>
- );
- })}
- </div>
- )}
- </div>
- </div>
- </div>
+           <div className="w-full lg:w-72">
+            <button
+             onClick={() => {
+              setOpenStage((prev) => {
+               if (prev !== row.stage) setBrokerSearch('');
+               return prev === row.stage ? null : row.stage;
+              });
+             }}
+             className="w-full px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
+            >
+             {openStage === row.stage ? 'Fechar seleção' : 'Selecionar corretores'}
+            </button>
 
- {/* Simulador */}
- <div className="mt-6 bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
- <div className="p-4 border-b border-border bg-muted/50">
- <h3 className="text-base font-bold text-foreground">Simular distribuição (N leads)</h3>
- <p className="text-xs text-muted-foreground mt-1">
- Útil para validar regras. Com <span className="font-mono">persist=true</span>, o ponteiro avança como se leads reais tivessem entrado.
- </p>
- </div>
- <div className="p-4 space-y-3">
- <div className="flex flex-col sm:flex-row gap-3">
- <div className="flex-1">
- <label className="block text-xs font-bold text-muted-foreground mb-1">Stage</label>
- <select 
-   value={simStage} 
-   onChange={(e) => setSimStage(e.target.value)} 
-   className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
- >
-   {LEAD_STAGES.map(stage => (
-     <option key={stage.value} value={stage.value}>{stage.label} ({stage.value})</option>
-   ))}
- </select>
- </div>
- <div className="w-full sm:w-40">
- <label className="block text-xs font-bold text-muted-foreground mb-1">Quantidade</label>
- <input type="number" min={1} value={simCount} onChange={(e) => setSimCount(parseInt(e.target.value || '1', 10))} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
- </div>
- <div className="w-full sm:w-40">
- <label className="block text-xs font-bold text-muted-foreground mb-1">Seed (0 = aleatório)</label>
- <input type="number" min={0} value={simSeed} onChange={(e) => setSimSeed(parseInt(e.target.value || '0', 10))} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
- </div>
- <div className="w-full sm:w-40 flex items-end">
- <label className="flex items-center gap-2 text-sm font-bold text-foreground">
- <input type="checkbox" checked={simPersist} onChange={(e) => setSimPersist(e.target.checked)} />
- persist
- </label>
- </div>
- </div>
- <button
- onClick={async () => {
- try {
- const r = await leadService.simulateRoulette({ count: simCount, stage: simStage, persist: simPersist, seed: simSeed > 0 ? simSeed : undefined });
- setSimResult(r);
- } catch {
- setSimResult(null);
- }
- }}
- className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
- >
- Rodar simulação
- </button>
-
- {simResult && (
- <div className="mt-4 p-5 border border-primary-200 bg-primary-50/30 rounded-2xl">
- <h4 className="text-sm font-bold text-primary-900 mb-4 flex items-center gap-2">
- <Activity className="w-4 h-4" /> Resultado da Simulação ({simResult.count} leads)
- </h4>
- 
- <div className="space-y-4">
- {simResult.assignments?.map((item: any, idx: number) => {
- const brokerName = eligibleBrokers.find(b => b.id === item.broker_id)?.name || item.broker_id;
- return (
- <motion.div 
- initial={{ opacity: 0, x: -10 }} 
- animate={{ opacity: 1, x: 0 }} 
- transition={{ delay: idx * 0.1 }}
- key={idx} 
- className="flex items-start gap-4"
- >
- <div className="flex flex-col items-center mt-1">
- <div className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-xs font-bold border border-primary-200">
- {item.n}
- </div>
- {idx < simResult.assignments.length - 1 && (
- <div className="w-px h-10 bg-primary-200 my-1"></div>
- )}
- </div>
- 
- <div className="flex-1 bg-card border border-border p-3 rounded-xl shadow-sm">
- <div className="flex items-center justify-between">
- <div>
- <span className="text-xs text-muted-foreground font-medium block">Atribuído para</span>
- <span className="text-sm font-bold text-foreground flex items-center gap-2 mt-0.5">
- <Users className="w-4 h-4 text-primary-600" /> {brokerName}
- </span>
- </div>
- <div className="text-right">
- <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200">
- {simResult.stage || 'GERAL'}
- </span>
- </div>
- </div>
- </div>
- </motion.div>
- );
- })}
-
- {(!simResult.assignments || simResult.assignments.length === 0) && (
- <div className="text-sm text-muted-foreground p-4 bg-card rounded-xl border border-border text-center">
- Nenhum corretor elegível encontrado para esta configuração.
- </div>
- )}
- </div>
- </div>
- )}
- </div>
- </div>
+            {openStage === row.stage && (
+             <div className="mt-2 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
+              <div className="max-h-56 overflow-auto p-2">
+               <div className="px-2 pb-2 mb-2 border-b border-border sticky top-0 bg-card z-10">
+                <input
+                 type="text"
+                 value={brokerSearch}
+                 onChange={(e) => setBrokerSearch(e.target.value)}
+                 placeholder="Buscar corretor para adicionar..."
+                 className="w-full px-3 py-1.5 rounded-lg border border-border text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+                 onClick={(e) => e.stopPropagation()}
+                />
+               </div>
+               {(eligibleBrokersFiltered.length === 0 && brokerSearch === '' ? eligibleBrokers : eligibleBrokersFiltered).map((b) => (
+                <label key={b.id} className="flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-muted cursor-pointer">
+                 <input
+                  type="checkbox"
+                  checked={selected.includes(b.id)}
+                  onChange={() => toggleBrokerInStage(row.stage, b.id)}
+                  className="rounded border-border text-primary-600 focus:ring-primary-600"
+                 />
+                 <span className="text-sm font-bold text-foreground">{b.name}</span>
+                </label>
+               ))}
+              </div>
+             </div>
+            )}
+           </div>
+          </div>
+         );
+        })}
+       </div>
+      )}
+     </div>
+    </div>
+   </div>
+  )}
  </motion.div>
  )}
 
@@ -1285,6 +1224,107 @@ const [simSeed, setSimSeed] = useState<number>(0);
  {activeTab === 'qualificacao' && (
  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="max-w-5xl">
  <QualificationFormBuilder />
+ </motion.div>
+ )}
+
+ {/* TAB: FERRAMENTAS */}
+ {activeTab === 'ferramentas' && (
+ <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-6 max-w-5xl">
+  <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+   <div className="p-4 border-b border-border bg-muted/50">
+    <h3 className="text-base font-bold text-foreground">Simular distribuição (N leads)</h3>
+    <p className="text-xs text-muted-foreground mt-1">
+     Útil para validar pools e regras. Com <span className="font-mono">persist=true</span>, o ponteiro avança como se leads reais tivessem entrado.
+    </p>
+   </div>
+   <div className="p-4 space-y-3">
+    <div className="flex flex-col sm:flex-row gap-3">
+     <div className="flex-1">
+      <label className="block text-xs font-bold text-muted-foreground mb-1">Stage</label>
+      <select
+       value={simStage}
+       onChange={(e) => setSimStage(e.target.value)}
+       className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+      >
+       {LEAD_STAGES.map((stage) => (
+        <option key={stage.value} value={stage.value}>
+         {stage.label} ({stage.value})
+        </option>
+       ))}
+      </select>
+     </div>
+     <div className="w-full sm:w-40">
+      <label className="block text-xs font-bold text-muted-foreground mb-1">Quantidade</label>
+      <input type="number" min={1} value={simCount} onChange={(e) => setSimCount(parseInt(e.target.value || '1', 10))} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
+     </div>
+     <div className="w-full sm:w-40">
+      <label className="block text-xs font-bold text-muted-foreground mb-1">Seed (0 = aleatório)</label>
+      <input type="number" min={0} value={simSeed} onChange={(e) => setSimSeed(parseInt(e.target.value || '0', 10))} className="w-full px-3 py-2 rounded-xl border border-border text-sm" />
+     </div>
+     <div className="w-full sm:w-40 flex items-end">
+      <label className="flex items-center gap-2 text-sm font-bold text-foreground">
+       <input type="checkbox" checked={simPersist} onChange={(e) => setSimPersist(e.target.checked)} />
+       persist
+      </label>
+     </div>
+    </div>
+    <button
+     onClick={async () => {
+      try {
+       const r = await leadService.simulateRoulette({ count: simCount, stage: simStage, persist: simPersist, seed: simSeed > 0 ? simSeed : undefined });
+       setSimResult(r);
+      } catch {
+       setSimResult(null);
+      }
+     }}
+     className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
+    >
+     Rodar simulação
+    </button>
+    {simResult && (
+     <div className="mt-4 p-5 border border-primary-200 bg-primary-50/30 rounded-2xl">
+      <h4 className="text-sm font-bold text-primary-900 mb-4 flex items-center gap-2">
+       <Activity className="w-4 h-4" /> Resultado da Simulação ({simResult.count} leads)
+      </h4>
+      <div className="space-y-4">
+       {simResult.assignments?.map((item: any, idx: number) => {
+        const brokerName = eligibleBrokers.find((b) => b.id === item.broker_id)?.name || item.broker_id;
+        return (
+         <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: idx * 0.1 }} key={idx} className="flex items-start gap-4">
+          <div className="flex flex-col items-center mt-1">
+           <div className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-xs font-bold border border-primary-200">
+            {item.n}
+           </div>
+           {idx < simResult.assignments.length - 1 && <div className="w-px h-10 bg-primary-200 my-1"></div>}
+          </div>
+          <div className="flex-1 bg-card border border-border p-3 rounded-xl shadow-sm">
+           <div className="flex items-center justify-between">
+            <div>
+             <span className="text-xs text-muted-foreground font-medium block">Atribuído para</span>
+             <span className="text-sm font-bold text-foreground flex items-center gap-2 mt-0.5">
+              <Users className="w-4 h-4 text-primary-600" /> {brokerName}
+             </span>
+            </div>
+            <div className="text-right">
+             <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200">
+              {simResult.stage || 'GERAL'}
+             </span>
+            </div>
+           </div>
+          </div>
+         </motion.div>
+        );
+       })}
+       {(!simResult.assignments || simResult.assignments.length === 0) && (
+        <div className="text-sm text-muted-foreground p-4 bg-card rounded-xl border border-border text-center">
+         Nenhum corretor elegível encontrado para esta configuração.
+        </div>
+       )}
+      </div>
+     </div>
+    )}
+   </div>
+  </div>
  </motion.div>
  )}
 
@@ -1352,6 +1392,129 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </table>
  </div>
  </div>
+ {canViewAudit && (
+ <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col">
+  <div className="p-4 border-b border-border bg-muted/50 flex items-center justify-between gap-3">
+   <div>
+    <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+     <Shield className="w-5 h-5 text-primary-600" /> Auditoria
+    </h3>
+    <p className="text-xs text-muted-foreground mt-1">Mudanças de configuração e eventos relevantes (atribuições, pausas e escalonamentos).</p>
+   </div>
+   <div className="flex items-center gap-2">
+    <select
+     value={auditAction}
+     onChange={(e) => setAuditAction(e.target.value)}
+     className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-bold text-foreground hover:bg-muted transition-colors"
+    >
+     <option value="">Todas</option>
+     <option value="config.update">config.update</option>
+     <option value="lead.assigned">lead.assigned</option>
+     <option value="lead.unassigned">lead.unassigned</option>
+     <option value="broker.paused">broker.paused</option>
+     <option value="lead.escalated">lead.escalated</option>
+    </select>
+    <button
+     type="button"
+     onClick={() => auditQuery.refetch()}
+     className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-bold text-muted-foreground hover:bg-muted transition-colors"
+    >
+     Recarregar
+    </button>
+   </div>
+  </div>
+  <div className="overflow-x-auto">
+   <table className="w-full text-left border-collapse min-w-[900px]">
+    <thead>
+     <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
+      <th className="px-6 py-4">Quando</th>
+      <th className="px-6 py-4">Ação</th>
+      <th className="px-6 py-4">Ator</th>
+      <th className="px-6 py-4">Alvo</th>
+      <th className="px-6 py-4">Detalhes</th>
+     </tr>
+    </thead>
+    <tbody className="divide-y divide-slate-100">
+     {auditQuery.isLoading && (
+      <tr>
+       <td className="px-6 py-6 text-sm text-muted-foreground" colSpan={5}>
+        Carregando...
+       </td>
+      </tr>
+     )}
+     {!auditQuery.isLoading && (auditQuery.data?.items ?? []).length === 0 && (
+      <tr>
+       <td className="px-6 py-6 text-sm text-muted-foreground" colSpan={5}>
+        Nenhum evento encontrado.
+       </td>
+      </tr>
+     )}
+     {(auditQuery.data?.items ?? []).map((e) => {
+      const keys = e.diff ? Object.keys(e.diff) : [];
+      const actor = e.actor_email || e.actor_id || "—";
+      const target = e.target_id || "—";
+      return (
+       <tr key={e.id} className="hover:bg-muted/80 transition-colors">
+        <td className="px-6 py-4">
+         <div className="text-sm font-medium text-foreground">{new Date(e.created_at).toLocaleString()}</div>
+        </td>
+        <td className="px-6 py-4">
+         <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-primary-50 text-primary-700 border border-primary-200">
+          {e.action}
+         </span>
+        </td>
+        <td className="px-6 py-4">
+         <span className="text-sm font-bold text-foreground">{actor}</span>
+        </td>
+        <td className="px-6 py-4">
+         <span className="text-sm text-muted-foreground font-mono">{target}</span>
+        </td>
+        <td className="px-6 py-4">
+         <div className="text-sm text-foreground">
+          {keys.length > 0 ? keys.slice(0, 4).join(", ") : "—"}
+          {keys.length > 4 ? ` +${keys.length - 4}` : ""}
+         </div>
+        </td>
+       </tr>
+      );
+     })}
+    </tbody>
+   </table>
+  </div>
+  <div className="p-4 border-t border-border bg-muted/30 flex items-center justify-between">
+   <div className="text-xs text-muted-foreground">
+    Mostrando <span className="font-bold text-foreground">{(auditQuery.data?.items ?? []).length}</span> de{" "}
+    <span className="font-bold text-foreground">{auditQuery.data?.total ?? 0}</span>
+   </div>
+   <div className="flex gap-2">
+    <button
+     type="button"
+     onClick={() => setAuditOffset((p) => Math.max(0, p - auditLimit))}
+     disabled={auditOffset === 0}
+     className={clsx(
+      "px-3 py-1.5 border rounded-lg text-xs font-bold transition-colors",
+      auditOffset === 0 ? "border-border bg-card text-muted-foreground opacity-60 cursor-not-allowed" : "border-border bg-card text-foreground hover:bg-muted",
+     )}
+    >
+     Anterior
+    </button>
+    <button
+     type="button"
+     onClick={() => setAuditOffset((p) => p + auditLimit)}
+     disabled={auditOffset + auditLimit >= (auditQuery.data?.total ?? 0)}
+     className={clsx(
+      "px-3 py-1.5 border rounded-lg text-xs font-bold transition-colors",
+      auditOffset + auditLimit >= (auditQuery.data?.total ?? 0)
+       ? "border-border bg-card text-muted-foreground opacity-60 cursor-not-allowed"
+       : "border-border bg-card text-foreground hover:bg-muted",
+     )}
+    >
+     Próxima
+    </button>
+   </div>
+  </div>
+ </div>
+ )}
  </motion.div>
  )}
  </AnimatePresence>

@@ -2,6 +2,16 @@ package settings
 
 import "time"
 
+type TimeWindow struct {
+	Start string `json:"start" bson:"start"`
+	End   string `json:"end" bson:"end"`
+}
+
+type BusinessHours struct {
+	Timezone string               `json:"timezone,omitempty" bson:"timezone,omitempty"`
+	Windows  map[string]TimeWindow `json:"windows,omitempty" bson:"windows,omitempty"`
+}
+
 type CompanySettings struct {
 	ID            interface{} `json:"id" bson:"_id,omitempty"`
 	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
@@ -10,6 +20,7 @@ type CompanySettings struct {
 	OpeningHours  string      `json:"horarioAbertura" bson:"horario_abertura"`
 	ClosingHours  string      `json:"horarioFechamento" bson:"horario_fechamento"`
 	OperatingDays []string    `json:"diasOperacao" bson:"dias_operacao"`
+	BusinessHours *BusinessHours `json:"businessHours,omitempty" bson:"business_hours,omitempty"`
 	LogoURL       string      `json:"logoPreview" bson:"logo_url"`
 	Currency      string      `json:"currency" bson:"currency"`
 	AutoSave      bool        `json:"autoSave" bson:"auto_save"`
