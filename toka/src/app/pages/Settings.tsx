@@ -73,11 +73,14 @@ import { useIsMobile } from "../components/ui/use-mobile";
 import { useAuth } from "../context/AuthContext";
 import { getMediaUrl } from "../components/Layout";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
-import { leadService, type BusinessHours } from "../services/lead.service";
+import { leadService, type BusinessHours, type QualField, type QualRoutingConfig } from "../services/lead.service";
 import suiteeLogo from "../../assets/logo.png";
 import { UserAvatar } from "../components/UserAvatar";
 import { CompanyLogo } from "../components/CompanyLogo";
 import { WeeklyHoursGrid, type BusinessHoursValue } from "../components/WeeklyHoursGrid";
+import { MultiSelectTagPicker } from "../components/MultiSelectTagPicker";
+import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../services/broker.service";
+import { DEFAULT_QUAL_FIELDS } from "../components/QualificationFormBuilder";
 import { formatCep, formatCnpj, formatPhoneBR, parseCep, parseCnpj, parsePhoneBR } from "../utils/masks";
 import { formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 // Remove suiteeIcon import
@@ -494,12 +497,28 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
 
 const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, refreshUserData } = useAuth();
+  const { can } = usePermissionsContext();
   const [profile, setProfile] = useState({
     name: user?.fullname || (user as any)?.name || "",
     email: user?.email || "",
     phone: (user as any)?.phone || "",
     bio: (user as any)?.bio || "",
     avatarPreview: (user as any)?.avatar_url || null,
+  });
+
+  const canWriteBrokers = can("brokers:write");
+
+  const [brokerQualLoading, setBrokerQualLoading] = useState(false);
+  const [brokerQualSaving, setBrokerQualSaving] = useState(false);
+  const [brokerQualSnapshot, setBrokerQualSnapshot] = useState("");
+  const [brokerQual, setBrokerQual] = useState<{
+    specialties: string[];
+    regions: string[];
+    businessHours: BusinessHoursValue;
+  }>({ specialties: [], regions: [], businessHours: null });
+  const [brokerQualOptions, setBrokerQualOptions] = useState<{ specialties: string[]; regions: string[] }>({
+    specialties: [],
+    regions: [],
   });
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -552,8 +571,102 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         bio: profile.bio,
         avatar_url: profile.avatarPreview || undefined,
       });
+
+      if (user?.id && brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual)) {
+        const payload = {
+          specialties: brokerQual.specialties,
+          regions: brokerQual.regions,
+          business_hours: (brokerQual.businessHours as BusinessHoursDTO) ?? undefined,
+        };
+        if (canWriteBrokers) {
+          await brokerService.update(user.id, payload);
+        } else {
+          await brokerService.updateMyQualification(payload);
+        }
+        setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
+      }
     }
   }));
+
+  const snapshotBrokerQual = (v: { specialties: string[]; regions: string[]; businessHours: BusinessHoursValue }) => {
+    const sp = Array.from(new Set((v.specialties ?? []).map((s) => String(s || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    const rg = Array.from(new Set((v.regions ?? []).map((s) => String(s || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    const bh = v.businessHours ?? null;
+    return JSON.stringify({ specialties: sp, regions: rg, businessHours: bh });
+  };
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (!user?.id) return;
+      setBrokerQualLoading(true);
+      try {
+        const [cfg, brokerResp] = await Promise.all([leadService.getRouletteConfig(), brokerService.getById(user.id)]);
+        if (!active) return;
+
+        const broker = (brokerResp.data?.data || (brokerResp.data as any) || (brokerResp as any).data) as BrokerDTO | null;
+        const fields: QualField[] =
+          Array.isArray((cfg as any)?.qualFields) && (cfg as any).qualFields.length > 0 ? ((cfg as any).qualFields as QualField[]) : (DEFAULT_QUAL_FIELDS as QualField[]);
+        const routing = ((cfg as any)?.qualRouting as QualRoutingConfig | undefined) ?? null;
+
+        const selectableFields = fields.filter((f) => f.active && (f.type === "select" || f.type === "multiselect"));
+        const specialtyFieldIds = Array.isArray((routing as any)?.specialtyFieldIds) ? (routing as any).specialtyFieldIds : [];
+        const specialtySources = specialtyFieldIds.length > 0 ? selectableFields.filter((f) => specialtyFieldIds.includes(f.id)) : selectableFields;
+        const specs = new Set<string>();
+        specialtySources.forEach((f) => {
+          (Array.isArray(f.options) ? f.options : []).forEach((s) => {
+            const v = String(s || "").trim();
+            if (v) specs.add(v);
+          });
+        });
+
+        const regionFieldId = ((routing as any)?.regionFieldId as string | null | undefined) ?? null;
+        const regionSources = regionFieldId
+          ? fields.filter((f) => f.id === regionFieldId)
+          : fields.filter((f) => {
+              const label = String(f.label || "").toLowerCase();
+              return label.includes("regiao") || label.includes("bairro") || label.includes("local");
+            });
+        const regs = new Set<string>();
+        regionSources.forEach((f) => {
+          (Array.isArray(f.options) ? f.options : []).forEach((r) => {
+            const v = String(r || "").trim();
+            if (v) regs.add(v);
+          });
+        });
+
+        const next = {
+          specialties: Array.isArray(broker?.specialties) ? broker!.specialties : [],
+          regions: Array.isArray(broker?.regions) ? broker!.regions : [],
+          businessHours: ((broker?.business_hours as BusinessHoursDTO) ?? null) as BusinessHoursValue,
+        };
+        setBrokerQual(next);
+        setBrokerQualSnapshot(snapshotBrokerQual(next));
+
+        const mergedSpecs = new Set<string>(Array.from(specs));
+        (next.specialties ?? []).forEach((s) => {
+          const v = String(s || "").trim();
+          if (v) mergedSpecs.add(v);
+        });
+        const mergedRegs = new Set<string>(Array.from(regs));
+        (next.regions ?? []).forEach((r) => {
+          const v = String(r || "").trim();
+          if (v) mergedRegs.add(v);
+        });
+        setBrokerQualOptions({
+          specialties: Array.from(mergedSpecs).sort((a, b) => a.localeCompare(b)),
+          regions: Array.from(mergedRegs).sort((a, b) => a.localeCompare(b)),
+        });
+      } catch {
+      } finally {
+        if (active) setBrokerQualLoading(false);
+      }
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   // Atualiza o estado local quando os dados do user mudarem (ex: ao carregar)
   useEffect(() => {
@@ -637,6 +750,96 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             </div>
           </div>
         </div>
+      </SectionCard>
+
+      <SectionCard title="Qualificação do Corretor" subtitle="Defina seus interesses para receber leads mais alinhados ao seu perfil">
+        {brokerQualLoading ? (
+          <div className="text-sm text-muted-foreground">Carregando…</div>
+        ) : !user?.id ? (
+          <div className="text-sm text-muted-foreground">Usuário não identificado</div>
+        ) : (
+          <div className="space-y-6">
+            <div className="grid gap-5">
+              <MultiSelectTagPicker
+                label="Especialidades"
+                value={brokerQual.specialties}
+                options={brokerQualOptions.specialties}
+                onChange={(next) => {
+                  setBrokerQual((prev) => ({ ...prev, specialties: next }));
+                  onChange();
+                }}
+                placeholder="Selecionar especialidades…"
+                allowCreate={brokerQualOptions.specialties.length === 0}
+              />
+              <MultiSelectTagPicker
+                label="Regiões"
+                value={brokerQual.regions}
+                options={brokerQualOptions.regions}
+                onChange={(next) => {
+                  setBrokerQual((prev) => ({ ...prev, regions: next }));
+                  onChange();
+                }}
+                placeholder="Selecionar regiões…"
+                allowCreate
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Horário para receber leads</label>
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <WeeklyHoursGrid
+                  value={brokerQual.businessHours}
+                  onChange={(next) => {
+                    setBrokerQual((prev) => ({ ...prev, businessHours: next }));
+                    onChange();
+                  }}
+                />
+              </div>
+            </div>
+
+            {!canWriteBrokers && (
+              <div className="text-xs text-muted-foreground">
+                Apenas seus interesses e horário estão disponíveis aqui. Ajustes de capacidade/algoritmo são gerenciados pela administração.
+              </div>
+            )}
+
+            {brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual) && (
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                <div className="text-xs font-bold text-amber-800">Alterações não salvas</div>
+                <button
+                  type="button"
+                  disabled={brokerQualSaving}
+                  onClick={async () => {
+                    if (!user?.id) return;
+                    if (brokerQualSaving) return;
+                    setBrokerQualSaving(true);
+                    try {
+                      const payload = {
+                        specialties: brokerQual.specialties,
+                        regions: brokerQual.regions,
+                        business_hours: (brokerQual.businessHours as BusinessHoursDTO) ?? undefined,
+                      };
+                      if (canWriteBrokers) {
+                        await brokerService.update(user.id, payload);
+                      } else {
+                        await brokerService.updateMyQualification(payload);
+                      }
+                      setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
+                      toast.success("Qualificação atualizada");
+                    } catch {
+                      toast.error("Erro ao atualizar qualificação");
+                    } finally {
+                      setBrokerQualSaving(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60"
+                >
+                  Salvar
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </SectionCard>
 
       <SectionCard title="Segurança da Conta" subtitle="Gerencie sua senha e métodos de acesso">
