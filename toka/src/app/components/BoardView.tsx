@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useDrag, useDrop } from "react-dnd";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
@@ -17,13 +18,14 @@ import {
  Home
 } from "lucide-react";
 import { Lead, LeadStatus } from "../data";
-import { useAuth } from "../context/AuthContext";
-import { useCRM } from "../context/CRMContext";
+import { Agent } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 
 interface BoardViewProps {
  leads: Lead[];
  onMoveLead: (id: string, newStatus: LeadStatus) => void;
+ agents: Agent[];
+ user?: any;
 }
 
 const getLeadTypeDetails = (type?: string) => {
@@ -39,6 +41,12 @@ const ItemTypes = {
  CARD: "card",
 };
 
+const currencyFormatter = new Intl.NumberFormat("pt-BR", {
+ style: "currency",
+ currency: "BRL",
+ maximumFractionDigits: 0,
+});
+
 const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; bg: string }[] = [
  { id: "Novo", label: "Novo Lead", color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200" },
  { id: "Em Atendimento", label: "Em Atendimento", color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200" },
@@ -50,24 +58,43 @@ const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; b
  { id: "Perdido", label: "Perdido", color: "text-rose-700", bg: "bg-rose-100", border: "border-rose-200" },
 ];
 
-export function BoardView({ leads, onMoveLead }: BoardViewProps) {
- const { user } = useAuth();
+export function BoardView({ leads, onMoveLead, agents, user }: BoardViewProps) {
+ const leadsByStatus = useMemo(() => {
+  const grouped: Record<string, Lead[]> = {};
+  for (const c of COLUMNS) grouped[c.id] = [];
+  for (const l of leads) {
+   const k = l.status;
+   if (!grouped[k]) continue;
+   grouped[k].push(l);
+  }
+  return grouped;
+ }, [leads]);
+
+ const agentById = useMemo(() => {
+  const m: Record<string, Agent> = {};
+  for (const a of agents) {
+   if (a?.id) m[a.id] = a;
+  }
+  return m;
+ }, [agents]);
+
  return (
  <div className="flex gap-6 h-full overflow-x-auto pb-4 custom-scrollbar">
  {COLUMNS.map((col) => (
  <Column 
  key={col.id} 
  column={col} 
- leads={leads.filter((l) => l.status === col.id)} 
+ leads={leadsByStatus[col.id] || []} 
  onDropCard={(id: string) => onMoveLead(id, col.id)}
  user={user}
+ agentById={agentById}
  />
  ))}
  </div>
  );
 }
 
-function Column({ column, leads, onDropCard, user }: { column: typeof COLUMNS[0]; leads: Lead[]; onDropCard: (id: string) => void; user?: any }) {
+function Column({ column, leads, onDropCard, user, agentById }: { column: typeof COLUMNS[0]; leads: Lead[]; onDropCard: (id: string) => void; user?: any; agentById: Record<string, Agent> }) {
  const [{ isOver }, dropRef] = useDrop(() => ({
  accept: ItemTypes.CARD,
  drop: (item: { id: string }) => onDropCard(item.id),
@@ -77,11 +104,7 @@ function Column({ column, leads, onDropCard, user }: { column: typeof COLUMNS[0]
  }));
 
  const totalBudget = leads.reduce((acc: number, l: Lead) => acc + l.budget, 0);
- const formattedBudget = new Intl.NumberFormat("pt-BR", {
- style: "currency",
- currency: "BRL",
- maximumFractionDigits: 0,
- }).format(totalBudget);
+ const formattedBudget = currencyFormatter.format(totalBudget);
 
  return (
  <div 
@@ -110,7 +133,7 @@ function Column({ column, leads, onDropCard, user }: { column: typeof COLUMNS[0]
  <div className="flex-1 overflow-y-auto p-4 space-y-4">
  <AnimatePresence>
  {leads.map((lead: Lead) => (
- <Card key={lead.id} lead={lead} column={column} user={user} />
+ <Card key={lead.id} lead={lead} column={column} user={user} agentById={agentById} />
  ))}
  </AnimatePresence>
  </div>
@@ -118,9 +141,8 @@ function Column({ column, leads, onDropCard, user }: { column: typeof COLUMNS[0]
  );
 }
 
-function Card({ lead, column, user }: { lead: Lead; column: typeof COLUMNS[0]; user?: any }) {
+function Card({ lead, column, user, agentById }: { lead: Lead; column: typeof COLUMNS[0]; user?: any; agentById: Record<string, Agent> }) {
  const navigate = useNavigate();
- const { agents } = useCRM();
  const [{ isDragging }, dragRef] = useDrag(() => ({
  type: ItemTypes.CARD,
  item: { id: lead.id },
@@ -129,13 +151,9 @@ function Card({ lead, column, user }: { lead: Lead; column: typeof COLUMNS[0]; u
  }),
  }));
 
- const formattedValue = new Intl.NumberFormat("pt-BR", {
- style: "currency",
- currency: "BRL",
- maximumFractionDigits: 0,
- }).format(lead.budget);
+ const formattedValue = currencyFormatter.format(lead.budget);
 
- const agent = agents.find(a => a.id === lead.agentId);
+ const agent = lead.agentId ? agentById[lead.agentId] : undefined;
  const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
  const leadTypeDetails = getLeadTypeDetails(lead.leadType);
  const TypeIcon = leadTypeDetails.icon;
