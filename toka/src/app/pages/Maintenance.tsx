@@ -32,6 +32,7 @@ import type { MaintenanceTicket } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
+import { PropertyPicker } from "../components/PropertyPicker";
 import { useFocusMode } from "../context/FocusModeContext";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
@@ -55,7 +56,6 @@ export function Maintenance() {
  const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
  const [selectedContractId, setSelectedContractId] = useState<string>('');
  const [selectedRequesterId, setSelectedRequesterId] = useState<string>('');
- const [propertySearchOpen, setPropertySearchOpen] = useState(false);
  const [contractSearchOpen, setContractSearchOpen] = useState(false);
  const [requesterSearchOpen, setRequesterSearchOpen] = useState(false);
 
@@ -558,50 +558,15 @@ export function Maintenance() {
 
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Imóvel Referência *</label>
- <Popover open={propertySearchOpen} onOpenChange={setPropertySearchOpen}>
- <PopoverTrigger asChild>
- <button
- type="button"
- className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
- >
- {selectedPropertyId ? (
- <span className="truncate">
- {properties.find(p => p.id === selectedPropertyId)?.displayId} - {properties.find(p => p.id === selectedPropertyId)?.title}
- </span>
- ) : (
- <span className="text-muted-foreground">Selecione um imóvel...</span>
- )}
- <ChevronDown className="w-4 h-4 text-muted-foreground" />
- </button>
- </PopoverTrigger>
- <PopoverContent className="w-(--radix-popover-trigger-width) p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
- <Command className="w-full">
- <CommandInput placeholder="Buscar por código ou título..." className="h-10 text-sm border-b-0 focus:ring-0" />
- <CommandList className="max-h-[200px] overflow-y-auto">
- <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">Nenhum imóvel encontrado.</CommandEmpty>
- <CommandGroup>
- {properties.map((prop) => (
- <CommandItem
- key={prop.id}
- value={`${prop.displayId} ${prop.title}`}
- onSelect={() => {
- setSelectedPropertyId(prop.id);
- setPropertySearchOpen(false);
- }}
- className="px-3 py-2 text-sm text-foreground hover:bg-primary-50 hover:text-primary-700 cursor-pointer flex items-center justify-between group"
- >
- <div className="min-w-0">
- <p className="font-medium text-foreground truncate">{prop.displayId} - {prop.title}</p>
- <p className="text-[10px] text-muted-foreground truncate">{prop.address?.street}, {prop.address?.neighborhood}</p>
- </div>
- <Check className={clsx("w-4 h-4 shrink-0", selectedPropertyId === prop.id ? "opacity-100 text-primary-600" : "opacity-0")} />
- </CommandItem>
- ))}
- </CommandGroup>
- </CommandList>
- </Command>
- </PopoverContent>
- </Popover>
+ <PropertyPicker
+  properties={properties}
+  value={selectedPropertyId}
+  includeNone={false}
+  placeholder="Selecione um imóvel..."
+  inputPlaceholder="Buscar por código ou título..."
+  onChange={setSelectedPropertyId}
+  buttonClassName="px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+ />
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
