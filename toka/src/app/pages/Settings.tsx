@@ -77,6 +77,7 @@ import { leadService, type BusinessHours } from "../services/lead.service";
 import suiteeLogo from "../../assets/logo.png";
 import { UserAvatar } from "../components/UserAvatar";
 import { CompanyLogo } from "../components/CompanyLogo";
+import { WeeklyHoursGrid, type BusinessHoursValue } from "../components/WeeklyHoursGrid";
 import { formatCep, formatCnpj, formatPhoneBR, parseCep, parseCnpj, parsePhoneBR } from "../utils/masks";
 import { formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 // Remove suiteeIcon import
@@ -130,8 +131,6 @@ const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; permiss
   { id: "integrations", label: "Integracoes & APIs", icon: Link2, permission: "settings:manage_integrations" },
   { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
 ];
-
-const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sab", "Dom"];
 
 const COLOR_PRESETS = [
   { name: "suitee Azul", value: "#355872" },
@@ -762,6 +761,7 @@ interface CompanyFormState {
   horarioAbertura: string;
   horarioFechamento: string;
   diasOperacao: string[];
+  businessHours: BusinessHoursValue;
   logoPreview: string | undefined;
 }
 
@@ -948,6 +948,16 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     horarioAbertura: "08:00",
     horarioFechamento: "18:00",
     diasOperacao: ["Seg", "Ter", "Qua", "Qui", "Sex"],
+    businessHours: {
+      timezone: "America/Sao_Paulo",
+      windows: {
+        "1": { start: "08:00", end: "18:00" },
+        "2": { start: "08:00", end: "18:00" },
+        "3": { start: "08:00", end: "18:00" },
+        "4": { start: "08:00", end: "18:00" },
+        "5": { start: "08:00", end: "18:00" },
+      },
+    },
     logoPreview: undefined,
   });
 
@@ -1005,15 +1015,41 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         // Load extra settings
         settingsService.getCompanySettings().then(settings => {
           if (!active) return;
-          setCompany(prev => ({
-            ...prev,
-            creci: settings.creci || prev.creci,
-            website: settings.website || prev.website,
-            horarioAbertura: settings.horarioAbertura || prev.horarioAbertura,
-            horarioFechamento: settings.horarioFechamento || prev.horarioFechamento,
-            diasOperacao: settings.diasOperacao?.length ? settings.diasOperacao : prev.diasOperacao,
-            logoPreview: settings.logoPreview || prev.logoPreview,
-          }));
+          setCompany(prev => {
+            const horarioAbertura = settings.horarioAbertura || prev.horarioAbertura;
+            const horarioFechamento = settings.horarioFechamento || prev.horarioFechamento;
+            const diasOperacao = settings.diasOperacao?.length ? settings.diasOperacao : prev.diasOperacao;
+            const mapDiaToWeekday: Record<string, string> = {
+              Dom: "0",
+              Seg: "1",
+              Ter: "2",
+              Qua: "3",
+              Qui: "4",
+              Sex: "5",
+              Sab: "6",
+            };
+            const legacyWindows: Record<string, { start: string; end: string }> = {};
+            (diasOperacao || []).forEach((d) => {
+              const key = mapDiaToWeekday[d];
+              if (!key) return;
+              if (!horarioAbertura || !horarioFechamento) return;
+              legacyWindows[key] = { start: horarioAbertura, end: horarioFechamento };
+            });
+            const businessHours = settings.businessHours
+              ? settings.businessHours
+              : { timezone: "America/Sao_Paulo", windows: legacyWindows };
+
+            return {
+              ...prev,
+              creci: settings.creci || prev.creci,
+              website: settings.website || prev.website,
+              horarioAbertura,
+              horarioFechamento,
+              diasOperacao,
+              businessHours,
+              logoPreview: settings.logoPreview || prev.logoPreview,
+            };
+          });
         }).catch(err => console.error("Error loading company settings:", err));
 
         loadInvitations();
@@ -1100,34 +1136,37 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       });
 
       // Update extra settings
+      const bh = company.businessHours;
+      const windows: Record<string, { start: string; end: string }> = bh?.windows ?? {};
+      const mapWeekdayToDia: Record<string, string> = {
+        "0": "Dom",
+        "1": "Seg",
+        "2": "Ter",
+        "3": "Qua",
+        "4": "Qui",
+        "5": "Sex",
+        "6": "Sab",
+      };
+      const diasOperacao = Object.keys(windows)
+        .map((k) => mapWeekdayToDia[k])
+        .filter(Boolean);
+      const pickKey = ["1", "2", "3", "4", "5", "6", "0"].find((k) => !!windows[k]);
+      const horarioAbertura = pickKey ? windows[pickKey].start : company.horarioAbertura;
+      const horarioFechamento = pickKey ? windows[pickKey].end : company.horarioFechamento;
+
       await settingsService.updateCompanySettings({
         creci: company.creci,
         website: company.website,
-        horarioAbertura: company.horarioAbertura,
-        horarioFechamento: company.horarioFechamento,
-        diasOperacao: company.diasOperacao,
-        logoPreview: company.logoPreview || "", // Send empty string instead of undefined to clear it on backend if needed
+        horarioAbertura,
+        horarioFechamento,
+        diasOperacao,
+        businessHours: bh ?? undefined,
+        logoPreview: company.logoPreview || "",
       });
 
       try {
-        const mapDiaToWeekday: Record<string, string> = {
-          Dom: "0",
-          Seg: "1",
-          Ter: "2",
-          Qua: "3",
-          Qui: "4",
-          Sex: "5",
-          Sab: "6",
-        };
-        const windows: Record<string, { start: string; end: string }> = {};
-        (company.diasOperacao || []).forEach((d) => {
-          const key = mapDiaToWeekday[d];
-          if (!key) return;
-          if (!company.horarioAbertura || !company.horarioFechamento) return;
-          windows[key] = { start: company.horarioAbertura, end: company.horarioFechamento };
-        });
-        const bh: BusinessHours = { timezone: "America/Sao_Paulo", windows };
-        await leadService.updateRouletteConfig({ globalBusinessHours: bh });
+        const rouletteBH: BusinessHours | undefined = bh ? { timezone: bh.timezone, windows: bh.windows } : undefined;
+        await leadService.updateRouletteConfig({ globalBusinessHours: rouletteBH });
       } catch {
       }
     }
@@ -1161,13 +1200,6 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     } catch (error: any) {
       toast.error(error.message || "Erro ao fazer upload do logo.");
     }
-  };
-
-  const toggleDia = (dia: string) => {
-    const next = company.diasOperacao.includes(dia)
-      ? company.diasOperacao.filter((d) => d !== dia)
-      : [...company.diasOperacao, dia];
-    update("diasOperacao", next);
   };
 
   const handleValidateAll = () => {
@@ -1364,33 +1396,61 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
       <SectionCard title="Horario de Funcionamento" subtitle="Defina os dias e horarios de operacao da equipe" delay={0.1}>
         <div className="space-y-5">
-          <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">Dias de Operacao</label>
-            <div className="flex flex-wrap gap-2">
-              {DIAS_SEMANA.map((dia) => (
+          <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 items-start">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 block">Horário padrão</label>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Abertura</label>
+                  <SettingsInput value={company.horarioAbertura} onChange={(v) => update("horarioAbertura", v)} type="time" icon={<Clock className="w-4 h-4" />} />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Fechamento</label>
+                  <SettingsInput value={company.horarioFechamento} onChange={(v) => update("horarioFechamento", v)} type="time" icon={<Clock className="w-4 h-4" />} />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-3">
                 <button
-                  key={dia}
-                  onClick={() => toggleDia(dia)}
-                  className={clsx(
-                    "w-12 h-10 rounded-xl text-xs font-bold transition-colors border",
-                    company.diasOperacao.includes(dia)
-                      ? "bg-primary-600 text-white border-primary-600"
-                      : "bg-card text-muted-foreground border-border hover:border-border"
-                  )}
+                  type="button"
+                  onClick={() => {
+                    const windows: Record<string, { start: string; end: string }> = {};
+                    ["1", "2", "3", "4", "5"].forEach((k) => {
+                      windows[k] = { start: company.horarioAbertura, end: company.horarioFechamento };
+                    });
+                    update("businessHours", { timezone: "America/Sao_Paulo", windows });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
                 >
-                  {dia}
+                  Aplicar Seg–Sex
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const windows: Record<string, { start: string; end: string }> = {};
+                    ["0", "1", "2", "3", "4", "5", "6"].forEach((k) => {
+                      windows[k] = { start: company.horarioAbertura, end: company.horarioFechamento };
+                    });
+                    update("businessHours", { timezone: "America/Sao_Paulo", windows });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
+                >
+                  Aplicar Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update("businessHours", { timezone: "America/Sao_Paulo", windows: {} })}
+                  className="px-4 py-2 rounded-xl bg-card border border-border text-muted-foreground text-sm font-bold hover:bg-muted transition-colors"
+                >
+                  Limpar
+                </button>
+              </div>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4 max-w-sm">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Abertura</label>
-              <SettingsInput value={company.horarioAbertura} onChange={(v) => update("horarioAbertura", v)} type="time" icon={<Clock className="w-4 h-4" />} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Fechamento</label>
-              <SettingsInput value={company.horarioFechamento} onChange={(v) => update("horarioFechamento", v)} type="time" icon={<Clock className="w-4 h-4" />} />
+            <div className="rounded-2xl border border-border bg-muted/30 p-4">
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">Horário por dia</label>
+              <WeeklyHoursGrid
+                value={company.businessHours}
+                onChange={(next) => update("businessHours", next)}
+              />
             </div>
           </div>
         </div>
