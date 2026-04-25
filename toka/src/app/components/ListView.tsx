@@ -5,11 +5,14 @@ import { Lead } from "../data";
 import { Agent } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { formatPhoneBR } from "../utils/masks";
+import { LeadAssigneePicker } from "./LeadAssigneePicker";
 
 interface ListViewProps {
  leads: Lead[];
  agents: Agent[];
  user?: any;
+ canAssign?: boolean;
+ onAssignLead: (leadId: string, agentId: string) => void;
 }
 
 const getLeadTypeDetails = (type?: string) => {
@@ -33,7 +36,7 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
  year: "numeric",
 });
 
-export function ListView({ leads, agents, user }: ListViewProps) {
+export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListViewProps) {
  const navigate = useNavigate();
  const agentById = useMemo(() => {
   const m: Record<string, Agent> = {};
@@ -100,14 +103,16 @@ export function ListView({ leads, agents, user }: ListViewProps) {
  <td className="px-6 py-4 whitespace-nowrap">
  {assignedAgent ? (
  <div className="flex items-center gap-2">
- <Avatar className="w-6 h-6 border border-border">
- <AvatarImage src={assignedAgent.avatar} alt={assignedAgent.name} />
- <AvatarFallback className="text-[10px] font-bold">{assignedAgent.name.charAt(0).toUpperCase()}</AvatarFallback>
- </Avatar>
+ <div onClick={(e) => e.stopPropagation()}>
+ <LeadAssigneePicker agents={agents} value={lead.agentId || ""} disabled={!canAssign} onChange={(next) => onAssignLead(lead.id, next)} />
+ </div>
  <span className="text-sm text-foreground font-medium">{assignedAgent.name}</span>
  </div>
  ) : (
+ <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+ <LeadAssigneePicker agents={agents} value={lead.agentId || ""} disabled={!canAssign} onChange={(next) => onAssignLead(lead.id, next)} />
  <span className="text-xs text-muted-foreground italic">Não atribuído</span>
+ </div>
  )}
  </td>
  <td className="px-6 py-4 whitespace-nowrap">
