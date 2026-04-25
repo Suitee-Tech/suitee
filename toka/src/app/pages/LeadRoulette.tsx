@@ -33,7 +33,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
-import { BrokerCapabilitiesDialog } from "../components/BrokerCapabilitiesDialog";
+import { BrokerCapabilitiesPanel } from "../components/BrokerCapabilitiesPanel";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useWsSubscription } from "../hooks/useWsSubscription";
@@ -151,6 +151,25 @@ const [simSeed, setSimSeed] = useState<number>(0);
  }, [auditAction]);
 
  const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
+
+ const brokerCapabilityOptions = useMemo(() => {
+  const specs = new Set<string>();
+  const regs = new Set<string>();
+  Object.values(brokerDetails || {}).forEach((b: any) => {
+   (Array.isArray(b?.specialties) ? b.specialties : []).forEach((s: any) => {
+    const v = String(s || "").trim();
+    if (v) specs.add(v);
+   });
+   (Array.isArray(b?.regions) ? b.regions : []).forEach((r: any) => {
+    const v = String(r || "").trim();
+    if (v) regs.add(v);
+   });
+  });
+  return {
+   specialties: Array.from(specs).sort((a, b) => a.localeCompare(b)),
+   regions: Array.from(regs).sort((a, b) => a.localeCompare(b)),
+  };
+ }, [brokerDetails]);
 
  const brokers = useMemo(() => {
   const perAgent: Record<string, { active: number; last: number | null }> = {};
@@ -622,10 +641,15 @@ const [simSeed, setSimSeed] = useState<number>(0);
   onKeepManual={handleEnableKeepManual}
   onCancel={handleUnassignedDialogCancel}
  />
- <BrokerCapabilitiesDialog
+ <BrokerCapabilitiesPanel
   open={capDialogOpen}
-  onOpenChange={(v) => setCapDialogOpen(v)}
+  onClose={() => {
+   setCapDialogOpen(false);
+   setCapBrokerId(null);
+  }}
   broker={capBrokerId ? brokerDetails[capBrokerId] ?? null : null}
+  specialtyOptions={brokerCapabilityOptions.specialties}
+  regionOptions={brokerCapabilityOptions.regions}
   onSaved={() => {
    loadBrokerDetails();
    refreshBrokers();
