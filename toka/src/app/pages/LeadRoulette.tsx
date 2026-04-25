@@ -127,9 +127,45 @@ export function LeadRoulette() {
 const [simSeed, setSimSeed] = useState<number>(0);
  const [simResult, setSimResult] = useState<any | null>(null);
 
- // Broker display state — mapped directly from agents
- const [brokers, setBrokers] = useState<{ id: string; name: string; avatar: string; status: string; slaPaused: boolean; load: number; maxLoad: number; specialty: string[]; region: string; lastAssigned: string }[]>([]);
  const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
+
+ const brokers = useMemo(() => {
+  const perAgent: Record<string, { active: number; last: number | null }> = {};
+  for (const l of leads) {
+   if (!l.agentId) continue;
+   const key = l.agentId;
+   if (!perAgent[key]) perAgent[key] = { active: 0, last: null };
+   if (!['Perdido', 'Concluído'].includes(l.status)) {
+    perAgent[key].active += 1;
+   }
+   const createdAt = (l as any)?.created_at;
+   if (createdAt) {
+    const ms = new Date(createdAt).getTime();
+    if (!Number.isNaN(ms)) {
+     const prev = perAgent[key].last;
+     if (prev === null || ms > prev) perAgent[key].last = ms;
+    }
+   }
+  }
+
+  return agents.map((b) => {
+   const details = brokerDetails[b.id];
+   const stats = perAgent[b.id] || { active: 0, last: null };
+   const lastAssignedStr = stats.last ? new Date(stats.last).toLocaleDateString() : 'Nunca';
+   return {
+    id: b.id,
+    name: b.name,
+    avatar: b.avatar || '',
+    status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
+    slaPaused: !!details?.paused,
+    load: stats.active,
+    maxLoad: typeof details?.max_active_leads === 'number' ? details.max_active_leads : 0,
+    specialty: Array.isArray(details?.specialties) && details.specialties.length > 0 ? details.specialties : [b.role || 'Geral'],
+    region: Array.isArray(details?.regions) && details.regions.length > 0 ? details.regions.join(', ') : 'Todas',
+    lastAssigned: lastAssignedStr,
+   };
+  });
+ }, [activeRouletteAgents, agents, brokerDetails, leads]);
  const [capDialogOpen, setCapDialogOpen] = useState(false);
  const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
@@ -218,33 +254,6 @@ const [simSeed, setSimSeed] = useState<number>(0);
   useEffect(() => {
     loadBrokerDetails();
   }, [loadBrokerDetails]);
-
-  // Sync roulette status when activeRouletteAgents or agents changes
-   useEffect(() => {
-     setBrokers(agents.map(b => {
-       const details = brokerDetails[b.id];
-       // Calcular carga atual: leads deste agente que não estão com status "Perdido" ou "Concluído"
-       const activeLeadsCount = leads.filter(l => l.agentId === b.id && !['Perdido', 'Concluído'].includes(l.status)).length;
-       
-       // Calcular data do último lead
-       const agentLeads = leads.filter(l => l.agentId === b.id && (l as any).created_at);
-        agentLeads.sort((x, y) => new Date((y as any).created_at!).getTime() - new Date((x as any).created_at!).getTime());
-        const lastAssignedStr = agentLeads.length > 0 ? new Date((agentLeads[0] as any).created_at!).toLocaleDateString() : 'Nunca';
-
-       return {
-         id: b.id,
-         name: b.name,
-         avatar: b.avatar || '',
-         status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
-         slaPaused: !!details?.paused,
-         load: activeLeadsCount,
-         maxLoad: typeof details?.max_active_leads === 'number' ? details.max_active_leads : 0,
-         specialty: Array.isArray(details?.specialties) && details.specialties.length > 0 ? details.specialties : [b.role || 'Geral'],
-         region: Array.isArray(details?.regions) && details.regions.length > 0 ? details.regions.join(', ') : 'Todas',
-         lastAssigned: lastAssignedStr,
-       };
-     }));
-   }, [activeRouletteAgents, agents, leads, brokerDetails]);
 
   // Carrega stage_broker_pools quando abrir a aba de regras
  useEffect(() => {

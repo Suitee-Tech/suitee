@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useDeferredValue } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -46,27 +46,32 @@ export function Leads() {
  const [isClientFilter, setIsClientFilter] = useState<boolean | "Todos">("Todos");
  const [leadTypeFilter, setLeadTypeFilter] = useState<LeadType | "Todos">("Todos");
 
+ const deferredSearchTerm = useDeferredValue(searchTerm);
+
  // Filtered Leads
  const filteredLeads = useMemo(() => {
+ const normalizedSearch = (deferredSearchTerm || "").trim().toLowerCase();
+ const role = user?.permission?.toLowerCase() || user?.role?.toLowerCase() || '';
+ const isAdmin = role.includes('admin') || role.includes('owner');
+
  return leads.filter(lead => {
  const matchesSearch =
- (lead.name?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
- (lead.email?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
- (lead.phone || '').includes(searchTerm) ||
- (lead.property?.toLowerCase() || '').includes(searchTerm.toLowerCase());
+ normalizedSearch === "" ||
+ (lead.name?.toLowerCase() || '').includes(normalizedSearch) ||
+ (lead.email?.toLowerCase() || '').includes(normalizedSearch) ||
+ (lead.phone || '').includes(normalizedSearch) ||
+ (lead.property?.toLowerCase() || '').includes(normalizedSearch);
 
  const matchesStatus = statusFilter === "Todos" || lead.status === statusFilter;
  const matchesClient = isClientFilter === "Todos" || lead.isClient === isClientFilter;
  const matchesLeadType = leadTypeFilter === "Todos" || lead.leadType === leadTypeFilter;
  
  // Se o usuário logado for um corretor (não-admin), ele deve ver apenas os próprios leads
- const role = user?.permission?.toLowerCase() || user?.role?.toLowerCase() || '';
- const isAdmin = role.includes('admin') || role.includes('owner');
  const matchesAgent = isAdmin || lead.agentId === user?.id;
 
  return matchesSearch && matchesStatus && matchesClient && matchesLeadType && matchesAgent;
  });
- }, [leads, searchTerm, statusFilter, isClientFilter, leadTypeFilter, user]);
+ }, [deferredSearchTerm, isClientFilter, leadTypeFilter, leads, statusFilter, user]);
 
  const moveLead = (leadId: string, newStatus: LeadStatus) => {
  updateLeadStatus(leadId, newStatus);
@@ -266,9 +271,9 @@ export function Leads() {
  />
  </div>
  ) : viewMode === "board" ? (
- <BoardView leads={filteredLeads} onMoveLead={moveLead} />
+ <BoardView leads={filteredLeads} onMoveLead={moveLead} agents={agents} user={user} />
  ) : (
- <ListView leads={filteredLeads} />
+ <ListView leads={filteredLeads} agents={agents} user={user} />
  )}
  </div>
  </div>
