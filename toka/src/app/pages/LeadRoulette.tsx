@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { brokerService } from "../services/broker.service";
-import { leadService } from "../services/lead.service";
+import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
 import { 
  Users, 
  Clock, 
@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { QualificationFormBuilder } from "../components/QualificationFormBuilder";
+import { DEFAULT_QUAL_FIELDS, QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { BrokerCapabilitiesPanel } from "../components/BrokerCapabilitiesPanel";
 import { useCRM } from "../context/CRMContext";
@@ -46,6 +46,21 @@ import { useCan } from "../../lib/permissions/usePermission";
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
 type TabState = 'geral' | 'config' | 'ferramentas' | 'historico' | 'qualificacao' | 'aovivo';
+
+type BrokerRow = {
+ id: string;
+ name: string;
+ avatar: string;
+ status: 'online' | 'paused';
+ slaPaused: boolean;
+ load: number;
+ maxLoad: number;
+ specialty: string[];
+ region: string;
+ lastAssigned: string;
+ lastAssignedAt: number | null;
+ role: string;
+};
 
 const LEAD_STAGES = [
   { value: "NEW", label: "Novo" },
@@ -77,6 +92,8 @@ export function LeadRoulette() {
  const [stageBrokerPoolsMap, setStageBrokerPoolsMap] = useState<Record<string, string[]>>({});
  const [queueStage, setQueueStage] = useState<string>('NEW');
  const [stageLastIndexMap, setStageLastIndexMap] = useState<Record<string, number>>({});
+ const [rouletteQualFields, setRouletteQualFields] = useState<QualField[]>([]);
+ const [rouletteQualRouting, setRouletteQualRouting] = useState<QualRoutingConfig | null>(null);
  const queueStageLockedRef = useRef(false);
 
  const handleToggleRoulette = useCallback(async () => {
@@ -151,10 +168,37 @@ const [simSeed, setSimSeed] = useState<number>(0);
  }, [auditAction]);
 
  const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
+ const [capDialogOpen, setCapDialogOpen] = useState(false);
+ const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
  const brokerCapabilityOptions = useMemo(() => {
   const specs = new Set<string>();
   const regs = new Set<string>();
+  const fields = rouletteQualFields ?? [];
+  const routing = rouletteQualRouting;
+  const selectableFields = fields.filter((f) => f.active && (f.type === "select" || f.type === "multiselect"));
+  const specialtyFieldIds = Array.isArray(routing?.specialtyFieldIds) ? routing!.specialtyFieldIds : [];
+  const specialtySources = specialtyFieldIds.length > 0 ? selectableFields.filter((f) => specialtyFieldIds.includes(f.id)) : selectableFields;
+  specialtySources.forEach((f) => {
+   (Array.isArray(f.options) ? f.options : []).forEach((s) => {
+    const v = String(s || "").trim();
+    if (v) specs.add(v);
+   });
+  });
+
+  const regionFieldId = routing?.regionFieldId || null;
+  const regionSources = regionFieldId
+   ? fields.filter((f) => f.id === regionFieldId)
+   : fields.filter((f) => {
+      const label = String(f.label || "").toLowerCase();
+      return label.includes("regiao") || label.includes("bairro") || label.includes("local");
+     });
+  regionSources.forEach((f) => {
+   (Array.isArray(f.options) ? f.options : []).forEach((r: any) => {
+    const v = String(r || "").trim();
+    if (v) regs.add(v);
+   });
+  });
   Object.values(brokerDetails || {}).forEach((b: any) => {
    (Array.isArray(b?.specialties) ? b.specialties : []).forEach((s: any) => {
     const v = String(s || "").trim();
@@ -169,9 +213,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
    specialties: Array.from(specs).sort((a, b) => a.localeCompare(b)),
    regions: Array.from(regs).sort((a, b) => a.localeCompare(b)),
   };
- }, [brokerDetails]);
+ }, [brokerDetails, rouletteQualFields, rouletteQualRouting]);
 
- const brokers = useMemo(() => {
+ const brokers = useMemo<BrokerRow[]>(() => {
   const perAgent: Record<string, { active: number; last: number | null }> = {};
   for (const l of leads) {
    if (!l.agentId) continue;
@@ -194,6 +238,14 @@ const [simSeed, setSimSeed] = useState<number>(0);
    const details = brokerDetails[b.id];
    const stats = perAgent[b.id] || { active: 0, last: null };
    const lastAssignedStr = stats.last ? new Date(stats.last).toLocaleDateString() : 'Nunca';
+   const specialties =
+    Array.isArray(details?.specialties) && details.specialties.length > 0
+     ? (details.specialties as any[])
+        .map((s) => String(s || "").trim())
+        .filter(Boolean)
+     : [String(b.role || 'Geral')];
+   const maxLoad = typeof details?.max_active_leads === 'number' ? (details.max_active_leads as number) : 0;
+   const region = Array.isArray(details?.regions) && details.regions.length > 0 ? (details.regions as any[]).map((r) => String(r || "").trim()).filter(Boolean).join(', ') : 'Todas';
    return {
     id: b.id,
     name: b.name,
@@ -201,15 +253,20 @@ const [simSeed, setSimSeed] = useState<number>(0);
     status: activeRouletteAgents.includes(b.id) ? 'online' : 'paused',
     slaPaused: !!details?.paused,
     load: stats.active,
-    maxLoad: typeof details?.max_active_leads === 'number' ? details.max_active_leads : 0,
-    specialty: Array.isArray(details?.specialties) && details.specialties.length > 0 ? details.specialties : [b.role || 'Geral'],
-    region: Array.isArray(details?.regions) && details.regions.length > 0 ? details.regions.join(', ') : 'Todas',
+    maxLoad,
+    specialty: specialties,
+    region,
     lastAssigned: lastAssignedStr,
-   lastAssignedAt: stats.last,
-   role: (b.role || 'corretor').toLowerCase(),
+    lastAssignedAt: stats.last,
+    role: (b.role || 'corretor').toLowerCase(),
    };
   });
  }, [activeRouletteAgents, agents, brokerDetails, leads]);
+
+ const selectedBrokerSummary = useMemo<BrokerRow | null>(() => {
+  if (!capBrokerId) return null;
+  return brokers.find((x) => x.id === capBrokerId) ?? null;
+ }, [brokers, capBrokerId]);
 
  const brokerRoleOptions = useMemo(() => {
   const counts: Record<string, number> = {};
@@ -290,8 +347,6 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
   return list;
  }, [brokers, brokersQuery, brokersRoleFilter, brokersSort, brokersStatusFilter]);
- const [capDialogOpen, setCapDialogOpen] = useState(false);
- const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
   useEffect(() => {
     refreshBrokers(); // Sync auth users into broker users when visiting the roulette page
@@ -304,6 +359,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
         if (typeof cfg?.simulationSeed === 'number') {
           setSimSeed(cfg.simulationSeed);
         }
+        setRouletteQualFields(Array.isArray(cfg?.qualFields) && cfg.qualFields.length > 0 ? (cfg.qualFields as QualField[]) : (DEFAULT_QUAL_FIELDS as QualField[]));
+        setRouletteQualRouting((cfg?.qualRouting as QualRoutingConfig) ?? null);
         const pools = (cfg as any)?.stage_broker_pools || {};
         const mapped: Record<string, string[]> = {};
         Object.entries(pools).forEach(([stage, brokerIds]) => {
@@ -648,6 +705,28 @@ const [simSeed, setSimSeed] = useState<number>(0);
    setCapBrokerId(null);
   }}
   broker={capBrokerId ? brokerDetails[capBrokerId] ?? null : null}
+  brokerSummary={
+   selectedBrokerSummary
+    ? {
+      status: selectedBrokerSummary.status,
+      slaPaused: selectedBrokerSummary.slaPaused,
+      load: selectedBrokerSummary.load,
+      maxLoad: selectedBrokerSummary.maxLoad,
+      lastAssigned: selectedBrokerSummary.lastAssigned,
+     }
+    : null
+  }
+  stagePoolsMap={stageBrokerPoolsMap}
+  onToggleRouletteStatus={
+   selectedBrokerSummary
+    ? () => toggleBrokerStatus(selectedBrokerSummary.id, selectedBrokerSummary.status)
+    : undefined
+  }
+  onOpenPoolsConfig={() => {
+   setActiveTab('config');
+   setConfigTab('pools');
+   setCapDialogOpen(false);
+  }}
   specialtyOptions={brokerCapabilityOptions.specialties}
   regionOptions={brokerCapabilityOptions.regions}
   onSaved={() => {
@@ -1404,7 +1483,12 @@ const [simSeed, setSimSeed] = useState<number>(0);
  {/* TAB: QUALIFICAÇÃO (FORMS) */}
  {activeTab === 'qualificacao' && (
  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="max-w-5xl">
- <QualificationFormBuilder />
+ <QualificationFormBuilder
+  onSaved={(cfg: RouletteConfig) => {
+   setRouletteQualFields(Array.isArray(cfg?.qualFields) && cfg.qualFields.length > 0 ? (cfg.qualFields as QualField[]) : (DEFAULT_QUAL_FIELDS as QualField[]));
+   setRouletteQualRouting((cfg?.qualRouting as QualRoutingConfig) ?? null);
+  }}
+ />
  </motion.div>
  )}
 

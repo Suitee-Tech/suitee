@@ -100,6 +100,8 @@ type Lead struct {
 	ExpiresAt       time.Time `bson:"expires_at,omitempty"`
 	RouletteRetries int       `bson:"roulette_retries,omitempty"`
 	EscalationLevel int       `bson:"escalation_level,omitempty"`
+
+	Qualification map[string]interface{} `bson:"qualification,omitempty"`
 }
 
 func (l *Lead) Validate() error {

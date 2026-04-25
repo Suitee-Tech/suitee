@@ -40,6 +40,7 @@ type CreateLeadRequest struct {
 	Status           lead.LeadStatus    `json:"status"`
 	PropertyInterest *lead.LeadProperty `json:"property_interest"`
 	AssignedBrokerID string             `json:"assigned_broker_id"`
+	Qualification    map[string]interface{} `json:"qualification,omitempty"`
 	// Client segmentation
 	Role     lead.ClientRole `json:"role,omitempty"`
 	IsClient bool            `json:"is_client,omitempty"`
@@ -97,6 +98,11 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	l.IsClient = req.IsClient
 	l.CaptacaoPropertyID = req.CaptacaoPropertyID
 	l.OwnerLeadID = req.OwnerLeadID
+	if req.Qualification != nil {
+		l.Qualification = req.Qualification
+	} else {
+		l.Qualification = map[string]interface{}{}
+	}
 
 	if err := h.service.Create(c.Request.Context(), l); err != nil {
 		response.InternalServerError(c, err.Error())
@@ -120,6 +126,7 @@ type UpdateLeadRequest struct {
 	AssignedBrokerID *string            `json:"assigned_broker_id"`
 	PropertyInterest *lead.LeadProperty `json:"property_interest"`
 	Role             *lead.ClientRole   `json:"role,omitempty"`
+	Qualification    map[string]interface{} `json:"qualification,omitempty"`
 	// Captação fields — updatable so the lead can be linked to a property after creation
 	CaptacaoPropertyID *string `json:"captacao_property_id,omitempty"`
 	OwnerLeadID        *string `json:"owner_lead_id,omitempty"`
@@ -232,6 +239,9 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	}
 	if req.OwnerLeadID != nil {
 		updates["OwnerLeadID"] = *req.OwnerLeadID
+	}
+	if req.Qualification != nil {
+		updates["Qualification"] = req.Qualification
 	}
 
 	expected := parseIfMatchUpdatedAt(c.GetHeader("If-Match"))

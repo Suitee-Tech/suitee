@@ -28,6 +28,7 @@ import { usePermissionsContext } from "../../lib/permissions/PermissionsContext"
 import { toast } from "sonner";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
+import { notifyApiError } from "../services/errorToast";
 
 type ViewMode = "board" | "list";
 
@@ -801,8 +802,8 @@ function NewLeadPanel({
  agentId: data.agentId,
  };
  await onCreate(newLead);
- } catch {
- toast.error("Não foi possível salvar o lead. Tente novamente.");
+ } catch (err) {
+ notifyApiError(err, { context: 'Criar lead' });
  } finally {
  setIsSubmitting(false);
  }
