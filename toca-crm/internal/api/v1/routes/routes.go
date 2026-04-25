@@ -111,6 +111,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		brokers.GET("", auth.RequirePermission(permissionProvider, ""), brokerHandler.List)
 		brokers.GET("/:id", auth.RequirePermission(permissionProvider, ""), brokerHandler.GetByID)
 		brokers.GET("/:id/performance", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetPerformance)
+		brokers.PATCH("/me/qualification", auth.RequirePermission(permissionProvider, ""), brokerHandler.UpdateMyQualification)
 		brokers.PUT("/:id", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Update)
 		brokers.DELETE("/:id", auth.RequirePermission(permissionProvider, "brokers:delete"), brokerHandler.Delete)
 	}

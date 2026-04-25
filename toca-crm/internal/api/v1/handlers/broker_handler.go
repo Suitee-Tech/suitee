@@ -48,6 +48,12 @@ type UpdateBrokerRequest struct {
 	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
 }
 
+type UpdateMyQualificationRequest struct {
+	Specialties   []string `json:"specialties,omitempty"`
+	Regions       []string `json:"regions,omitempty"`
+	BusinessHours *broker.BusinessHours `json:"business_hours,omitempty"`
+}
+
 func (h *BrokerHandler) Create(c *gin.Context) {
 	var req CreateBrokerRequest
 	if !validation.BindJSON(c, &req) {
@@ -203,6 +209,64 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		changed = true
 	}
 
+	if !changed {
+		response.ValidationError(c, "no fields to update")
+		return
+	}
+
+	if err := h.repo.Update(c.Request.Context(), existing); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Broker updated successfully", dto.MapBrokerToDTO(existing))
+}
+
+func (h *BrokerHandler) UpdateMyQualification(c *gin.Context) {
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := pkgcontext.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "user context required")
+		return
+	}
+
+	var req UpdateMyQualificationRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	existing, err := h.repo.GetByID(c.Request.Context(), accountID)
+	if err != nil || existing == nil {
+		response.NotFound(c, "broker not found")
+		return
+	}
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	changed := false
+	if req.Specialties != nil {
+		existing.Specialties = req.Specialties
+		changed = true
+	}
+	if req.Regions != nil {
+		existing.Regions = req.Regions
+		changed = true
+	}
+	if req.BusinessHours != nil {
+		existing.BusinessHours = req.BusinessHours
+		changed = true
+	}
 	if !changed {
 		response.ValidationError(c, "no fields to update")
 		return

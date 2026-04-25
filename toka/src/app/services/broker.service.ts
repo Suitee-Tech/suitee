@@ -78,6 +78,10 @@ class BrokerService {
  return api.put<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`, data);
  }
 
+ async updateMyQualification(data: Pick<UpdateBrokerDTO, "specialties" | "regions" | "business_hours">) {
+  return api.patch<{ data: BrokerDTO }>(`${this.baseUrl}/me/qualification`, data);
+ }
+
  async delete(id: string) {
  return api.delete(`${this.baseUrl}/${id}`);
  }
