@@ -43,7 +43,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
-    if (can("properties:read")) {
+    const shouldFetch = can("properties:read") || can("deals:read") || can("deals:write");
+    if (shouldFetch) {
       fetchProperties().catch((e) => notifyApiError(e, { context: 'Carregar imóveis' }));
     }
   }, [can, fetchProperties, isAuthenticated, permissionsLoading, user?.current_company_id]);
