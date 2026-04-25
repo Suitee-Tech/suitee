@@ -55,7 +55,7 @@ export function Leads() {
  const filteredLeads = useMemo(() => {
  const normalizedSearch = (deferredSearchTerm || "").trim().toLowerCase();
  const role = user?.permission?.toLowerCase() || user?.role?.toLowerCase() || '';
- const isAdmin = role.includes('admin') || role.includes('owner');
+ const isAdmin = role.includes('admin') || role.includes('owner') || role.includes('gestor') || role.includes('operacoes');
 
  return leads.filter(lead => {
  const matchesSearch =

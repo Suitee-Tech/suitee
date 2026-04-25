@@ -301,7 +301,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	status := c.Query("status")
 	search := c.Query("search")
-	role := c.Query("role")
+	leadRole := c.Query("role")
 	if scope == "tenant" && len(strings.TrimSpace(search)) < 2 {
 		response.ValidationError(c, "search required for tenant scope")
 		return
@@ -331,16 +331,21 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	// Get user context to enforce visibility
 	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	functionalRole, _ := context.GetFunctionalRole(c.Request.Context())
 	accountID, _ := context.GetAccountID(c.Request.Context())
 
 	var brokerID string
-	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+	profile := strings.ToLower(strings.TrimSpace(userProfile))
+	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
+	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
+		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
+	if !isElevated {
 		if scope != "tenant" {
 			brokerID = accountID
 		}
 	}
 
-	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, role, isClient, brokerID)
+	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, leadRole, isClient, brokerID)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)
@@ -401,10 +406,15 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 	}
 
 	userProfile, _ := context.GetUserPermission(c.Request.Context())
+	functionalRole, _ := context.GetFunctionalRole(c.Request.Context())
 	accountID, _ := context.GetAccountID(c.Request.Context())
 
 	var brokerID string
-	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
+	profile := strings.ToLower(strings.TrimSpace(userProfile))
+	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
+	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
+		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
+	if !isElevated {
 		brokerID = accountID
 	}
 
