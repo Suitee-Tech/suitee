@@ -61,6 +61,11 @@ type QualField struct {
 	ConditionalValue *string  `bson:"conditional_value" json:"conditionalValue"`
 }
 
+type QualRoutingConfig struct {
+	SpecialtyFieldIDs []string `bson:"specialty_field_ids,omitempty" json:"specialtyFieldIds"`
+	RegionFieldID     *string  `bson:"region_field_id,omitempty" json:"regionFieldId"`
+}
+
 type RouletteConfig struct {
 	TenantID      string    `bson:"tenant_id"`
 	Enabled       bool      `bson:"enabled"`
@@ -87,6 +92,7 @@ type RouletteConfig struct {
 
 	// Qualification Forms
 	QualFields []QualField `bson:"qual_fields"`
+	QualRouting *QualRoutingConfig `bson:"qual_routing,omitempty"`
 
 	GlobalBusinessHours *broker.BusinessHours `bson:"global_business_hours,omitempty"`
 	SimulationSeed      int64                 `bson:"simulation_seed,omitempty"`
@@ -108,6 +114,7 @@ type UpdateRouletteConfigDTO struct {
 	NotifChannels    []NotifChannel   `json:"notifChannels"`
 
 	QualFields []QualField `json:"qualFields"`
+	QualRouting *QualRoutingConfig `json:"qualRouting,omitempty"`
 
 	GlobalBusinessHours *broker.BusinessHours `json:"globalBusinessHours,omitempty"`
 	SimulationSeed      *int64                `json:"simulationSeed,omitempty"`

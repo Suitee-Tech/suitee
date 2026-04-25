@@ -26,6 +26,17 @@ type LeadRouletteService struct {
 	auditRepo    lead.RouletteAuditRepository
 }
 
+func (s *LeadRouletteService) publishAsync(ctx context.Context, evt events.Event) {
+	if s.eventBus == nil || evt == nil {
+		return
+	}
+	go func() {
+		ctx2, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_ = s.eventBus.Publish(ctx2, evt)
+	}()
+}
+
 func NewLeadRouletteService(
 	lRepo lead.Repository,
 	rRepo lead.RouletteRepository,
@@ -135,6 +146,9 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 	if req.QualFields != nil {
 		cfg.QualFields = req.QualFields
 	}
+	if req.QualRouting != nil {
+		cfg.QualRouting = req.QualRouting
+	}
 	if req.GlobalBusinessHours != nil {
 		cfg.GlobalBusinessHours = req.GlobalBusinessHours
 	}
@@ -205,6 +219,9 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 		}
 		if req.QualFields != nil && !reflect.DeepEqual(before.QualFields, cfg.QualFields) {
 			diff["qual_fields"] = map[string]interface{}{"before": before.QualFields, "after": cfg.QualFields}
+		}
+		if req.QualRouting != nil && !reflect.DeepEqual(before.QualRouting, cfg.QualRouting) {
+			diff["qual_routing"] = map[string]interface{}{"before": before.QualRouting, "after": cfg.QualRouting}
 		}
 		if req.GlobalBusinessHours != nil && !reflect.DeepEqual(before.GlobalBusinessHours, cfg.GlobalBusinessHours) {
 			diff["global_business_hours"] = map[string]interface{}{"before": before.GlobalBusinessHours, "after": cfg.GlobalBusinessHours}
@@ -352,6 +369,19 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 	respectRegion := cfg.RespectRegion
 	respectSchedule := cfg.RespectSchedule
 
+	leadTags := l.DeriveTags()
+	if cfg.QualRouting != nil && len(cfg.QualRouting.SpecialtyFieldIDs) > 0 {
+		leadTags = append(leadTags, extractQualificationValues(l.Qualification, cfg.QualRouting.SpecialtyFieldIDs)...)
+	}
+
+	leadLocation := ""
+	if cfg.QualRouting != nil && cfg.QualRouting.RegionFieldID != nil && *cfg.QualRouting.RegionFieldID != "" {
+		leadLocation = extractQualificationLocation(l.Qualification, *cfg.QualRouting.RegionFieldID)
+	}
+	if leadLocation == "" && l.PropertyInterest != nil {
+		leadLocation = l.PropertyInterest.PreferredLocation
+	}
+
 	eligible := func(brokerID string) bool {
 		if brokerID == "" {
 			return false
@@ -374,8 +404,6 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 			}
 		}
 
-		leadTags := l.DeriveTags()
-
 		if respectSpecialty {
 			if len(b.Specialties) > 0 && !hasIntersection(b.Specialties, leadTags) {
 				return false
@@ -383,11 +411,7 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 		}
 
 		if respectRegion {
-			loc := ""
-			if l.PropertyInterest != nil {
-				loc = l.PropertyInterest.PreferredLocation
-			}
-			if len(b.Regions) > 0 && loc != "" && !regionMatches(b.Regions, loc) {
+			if len(b.Regions) > 0 && leadLocation != "" && !regionMatches(b.Regions, leadLocation) {
 				return false
 			}
 		}
@@ -713,7 +737,7 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			}
 		}
 
-		_ = s.eventBus.Publish(ctx, LeadAssignedEvent{
+		s.publishAsync(ctx, LeadAssignedEvent{
 			LeadID:   l.ID,
 			TenantID: l.TenantID,
 			BrokerID: brokerID,
