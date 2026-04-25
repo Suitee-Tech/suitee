@@ -57,6 +57,7 @@ import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../components/ui/command";
+import { PropertyPicker } from "../components/PropertyPicker";
 import { leadService, ApiLead } from "../services/lead.service";
 import { propertyService } from "../services/property.service";
 import { dealService, DealDTO } from "../services/deal.service";
@@ -1150,10 +1151,6 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  const [selectedLead, setSelectedLead] = useState<ApiLead | any | null>(null);
  const [leadComboOpen, setLeadComboOpen] = useState(false);
 
- const [searchPropertyTerm, setSearchPropertyTerm] = useState('');
- const [suggestedProperties, setSuggestedProperties] = useState<PropertyDTO[]>([]);
- const [searchingProperties, setSearchingProperties] = useState(false);
- const [propertyComboOpen, setPropertyComboOpen] = useState(false);
  const [selectedProperty, setSelectedProperty] = useState<PropertyDTO | null>(null);
 
  const [searchDealTerm, setSearchDealTerm] = useState('');
@@ -1161,6 +1158,17 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  const [searchingDeals, setSearchingDeals] = useState(false);
  const [dealComboOpen, setDealComboOpen] = useState(false);
  const [selectedDeal, setSelectedDeal] = useState<DealDTO | null>(null);
+
+ const propertyOptions = useMemo(
+  () =>
+   (Array.isArray(properties) ? properties : []).map((p: any) => ({
+    id: p.id,
+    title: p.title,
+    displayId: p.displayId || p.display_id,
+    address: p.address,
+   })),
+  [properties],
+ );
 
  // Load initial references based on IDs
  useEffect(() => {
@@ -1207,37 +1215,6 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
 
  return () => clearTimeout(timer);
  }, [searchLeadTerm, leadComboOpen]);
-
- // Property search effect
- useEffect(() => {
- if (!propertyComboOpen) return;
-
- if (!searchPropertyTerm || searchPropertyTerm.length < 2) {
- if (suggestedProperties.length === 0) {
- setSearchingProperties(true);
- propertyService.getAll()
- .then(data => setSuggestedProperties(data.data.data || []))
- .catch(err => console.error("Error loading properties:", err))
- .finally(() => setSearchingProperties(false));
- }
- return;
- }
-
- const timer = setTimeout(() => {
- setSearchingProperties(true);
- propertyService.getAll() // Note: No search filter in property service yet
- .then(data => {
- const props = data.data.data || [];
- const term = searchPropertyTerm.toLowerCase();
- const filtered = props.filter(p => p.title.toLowerCase().includes(term) || p.display_id?.toLowerCase().includes(term));
- setSuggestedProperties(filtered);
- })
- .catch(err => console.error("Error searching properties:", err))
- .finally(() => setSearchingProperties(false));
- }, 300);
-
- return () => clearTimeout(timer);
- }, [searchPropertyTerm, propertyComboOpen]);
 
  // Deal search effect
  useEffect(() => {
@@ -1289,13 +1266,6 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  setSelectedLead(null);
  updateField("leadId", "");
  setLeadComboOpen(false);
- };
-
- const handleSelectProperty = (property: PropertyDTO) => {
- setSelectedProperty(property);
- updateField("propertyId", property.id);
- updateField("propertyTitle", property.title || property.display_id);
- setPropertyComboOpen(false);
  };
 
  const handleClearProperty = () => {
@@ -1748,54 +1718,25 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <div>
  <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Imovel</label>
  {!selectedProperty ? (
- <Popover open={propertyComboOpen} onOpenChange={(open) => {
- setPropertyComboOpen(open);
- if (open) { setSearchPropertyTerm(''); setSuggestedProperties([]); }
- }}>
- <PopoverTrigger asChild>
- <button
- role="combobox"
- aria-expanded={propertyComboOpen}
- className="w-full flex items-center justify-between px-3 py-2 bg-card border border-border rounded-lg text-xs hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
- >
- <span className="text-muted-foreground truncate">Vincular imóvel...</span>
- <ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0 ml-1" />
- </button>
- </PopoverTrigger>
- <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
- <Command shouldFilter={false}>
- <CommandInput placeholder="Buscar imóvel..." onValueChange={setSearchPropertyTerm} className="text-xs" />
- <CommandList>
- {searchingProperties && (
- <div className="flex items-center justify-center py-4"><Loader2 className="w-4 h-4 text-primary-500 animate-spin" /></div>
- )}
- {!searchingProperties && suggestedProperties.length === 0 && searchPropertyTerm.length > 1 && (
- <CommandEmpty className="text-xs">Nenhum imóvel encontrado.</CommandEmpty>
- )}
- {!searchingProperties && suggestedProperties.length === 0 && searchPropertyTerm.length <= 1 && (
- <CommandEmpty className="text-xs">Digite para buscar...</CommandEmpty>
- )}
- {suggestedProperties.length > 0 && (
- <CommandGroup heading="Imóveis">
- {suggestedProperties.map(property => (
- <CommandItem
- key={property.id}
- value={property.id}
- onSelect={() => handleSelectProperty(property)}
- className="flex items-center gap-2 cursor-pointer py-1.5"
- >
- <div className="flex-1 truncate">
- <p className="font-medium text-foreground truncate text-xs">{property.display_id || 'PR-XXXX'} - {property.title}</p>
- <p className="text-[10px] text-muted-foreground truncate">{property.address?.street}, {property.address?.neighborhood}</p>
- </div>
- </CommandItem>
- ))}
- </CommandGroup>
- )}
- </CommandList>
- </Command>
- </PopoverContent>
- </Popover>
+ <PropertyPicker
+  properties={propertyOptions}
+  value={form.propertyId}
+  includeNone={true}
+  noneLabel="Nenhum imóvel vinculado"
+  placeholder="Vincular imóvel..."
+  onChange={(next) => {
+   if (!next) {
+    handleClearProperty();
+    return;
+   }
+   const p: any = (Array.isArray(properties) ? properties : []).find((x: any) => x.id === next);
+   const displayId = p?.displayId || p?.display_id;
+   setSelectedProperty({ id: next, title: p?.title, display_id: displayId, address: p?.address } as any);
+   updateField("propertyId", next);
+   updateField("propertyTitle", p?.title || displayId || next);
+  }}
+  buttonClassName="rounded-lg text-xs px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+ />
  ) : (
  <div className="flex items-center justify-between px-3 py-2 bg-primary-50 border border-primary-200 rounded-lg text-xs text-foreground">
  <div className="truncate">

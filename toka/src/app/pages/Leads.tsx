@@ -20,6 +20,7 @@ import { Badge } from "../components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { leadService, ApiLead } from "../services/lead.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
+import { PropertyPicker } from "../components/PropertyPicker";
 
 import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
@@ -575,7 +576,6 @@ function NewLeadPanel({
  const [duplicateQueryKey, setDuplicateQueryKey] = useState("");
  const [dismissedDuplicateQueryKey, setDismissedDuplicateQueryKey] = useState("");
  const [brokerComboOpen, setBrokerComboOpen] = useState(false);
- const [propertyComboOpen, setPropertyComboOpen] = useState(false);
  const [leadTypeComboOpen, setLeadTypeComboOpen] = useState(false);
  const hasPreSelected = useRef(false);
 
@@ -1271,59 +1271,14 @@ function NewLeadPanel({
  </div>
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">{propertyLabel}</label>
- <Popover open={propertyComboOpen} onOpenChange={setPropertyComboOpen}>
- <PopoverTrigger asChild>
- <button
- type="button"
- className="w-full flex items-center justify-between px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground hover:bg-muted focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all"
- >
- {selectedProperty ? (
- <span className="truncate">{selectedProperty.title} (ID: {selectedProperty.displayId || selectedProperty.id})</span>
- ) : (
- <span className="text-muted-foreground">Selecione um imóvel (Opcional)</span>
- )}
- <ChevronsUpDown className="w-4 h-4 text-muted-foreground opacity-50 shrink-0" />
- </button>
- </PopoverTrigger>
- <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
- <Command>
- <CommandInput placeholder="Buscar imóvel..." />
- <CommandList>
- <CommandEmpty>Nenhum imóvel encontrado.</CommandEmpty>
- <CommandGroup>
- <CommandItem
- value="nenhum"
- onSelect={() => {
- setValue("property", "");
- setPropertyComboOpen(false);
- }}
- className="cursor-pointer"
- >
- <Check className={clsx("w-4 h-4 mr-2", !selectedPropertyId ? "opacity-100" : "opacity-0")} />
- <span className="italic text-muted-foreground">Nenhum imóvel vinculado</span>
- </CommandItem>
- {properties.map((p) => (
- <CommandItem
- key={p.id}
- value={`${p.title} ${p.displayId || p.id}`}
- onSelect={() => {
- setValue("property", p.id);
- setPropertyComboOpen(false);
- }}
- className="cursor-pointer"
- >
- <Check className={clsx("w-4 h-4 mr-2", selectedPropertyId === p.id ? "opacity-100" : "opacity-0")} />
- <div className="flex flex-col">
- <span className="font-medium">{p.title}</span>
- <span className="text-xs text-muted-foreground">ID: {p.displayId || p.id}</span>
- </div>
- </CommandItem>
- ))}
- </CommandGroup>
- </CommandList>
- </Command>
- </PopoverContent>
- </Popover>
+ <PropertyPicker
+  properties={properties}
+  value={selectedPropertyId}
+  includeNone={true}
+  noneLabel="Nenhum imóvel vinculado"
+  placeholder="Selecione um imóvel (Opcional)"
+  onChange={(next) => setValue("property", next)}
+ />
  </div>
  <div className="grid grid-cols-2 gap-4">
  <div>
