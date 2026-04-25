@@ -73,6 +73,7 @@ import { useIsMobile } from "../components/ui/use-mobile";
 import { useAuth } from "../context/AuthContext";
 import { getMediaUrl } from "../components/Layout";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
+import { leadService, type BusinessHours } from "../services/lead.service";
 import suiteeLogo from "../../assets/logo.png";
 import { UserAvatar } from "../components/UserAvatar";
 import { CompanyLogo } from "../components/CompanyLogo";
@@ -1107,6 +1108,28 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         diasOperacao: company.diasOperacao,
         logoPreview: company.logoPreview || "", // Send empty string instead of undefined to clear it on backend if needed
       });
+
+      try {
+        const mapDiaToWeekday: Record<string, string> = {
+          Dom: "0",
+          Seg: "1",
+          Ter: "2",
+          Qua: "3",
+          Qui: "4",
+          Sex: "5",
+          Sab: "6",
+        };
+        const windows: Record<string, { start: string; end: string }> = {};
+        (company.diasOperacao || []).forEach((d) => {
+          const key = mapDiaToWeekday[d];
+          if (!key) return;
+          if (!company.horarioAbertura || !company.horarioFechamento) return;
+          windows[key] = { start: company.horarioAbertura, end: company.horarioFechamento };
+        });
+        const bh: BusinessHours = { timezone: "America/Sao_Paulo", windows };
+        await leadService.updateRouletteConfig({ globalBusinessHours: bh });
+      } catch {
+      }
     }
   }));
 

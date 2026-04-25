@@ -17,7 +17,6 @@ import {
  RotateCcw,
  ChevronDown,
  ChevronUp,
- Shield,
  TrendingUp,
  Timer,
  ArrowRightLeft,
@@ -31,10 +30,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import { leadService, type BusinessHours, SLATier, EscalationStep, NotifChannel } from "../services/lead.service";
-import { WeeklyHoursGrid } from "./WeeklyHoursGrid";
-import { useCan } from "../../lib/permissions/usePermission";
-import { useRouletteAudit } from "../hooks/useRouletteConfig";
+import { leadService, SLATier, EscalationStep, NotifChannel } from "../services/lead.service";
 
 // ─── Types ──────────────────────────────────────────────────────
 type DistMethod = "sequential" | "load_balance" | "weighted" | "priority";
@@ -178,9 +174,6 @@ export function SLARulesConfig() {
  const [respectRegion, setRespectRegion] = useState(true);
  const [respectSchedule, setRespectSchedule] = useState(false);
  const [autoCapLimit, setAutoCapLimit] = useState(true);
-
- const [globalBusinessHours, setGlobalBusinessHours] = useState<BusinessHours | null>(null);
- const [simulationSeed, setSimulationSeed] = useState<number>(0);
  const [updatedBy, setUpdatedBy] = useState<string>("");
  const [updatedAt, setUpdatedAt] = useState<string>("");
  const [initialSnapshot, setInitialSnapshot] = useState<any | null>(null);
@@ -200,9 +193,6 @@ export function SLARulesConfig() {
 
  const markDirty = () => setDirty(true);
 
- const canViewAudit = useCan("system:view_audit_trail");
- const auditQuery = useRouletteAudit({ limit: 20, offset: 0 }, { enabled: canViewAudit });
-
  useEffect(() => {
  loadConfig();
  }, []);
@@ -216,8 +206,6 @@ export function SLARulesConfig() {
   setSlaTiers(normalizeSlaTiers(snap?.slaTiers));
   setEscalation(Array.isArray(snap?.escalation) && snap.escalation.length > 0 ? snap.escalation : DEFAULT_ESCALATION);
   setNotifChannels(Array.isArray(snap?.notifChannels) && snap.notifChannels.length > 0 ? snap.notifChannels : DEFAULT_NOTIF);
-  setGlobalBusinessHours((snap?.globalBusinessHours as BusinessHours) ?? null);
-  setSimulationSeed(typeof snap?.simulationSeed === "number" ? snap.simulationSeed : 0);
  };
 
  const loadConfig = async () => {
@@ -353,8 +341,6 @@ export function SLARulesConfig() {
  slaTiers,
  escalation,
  notifChannels,
- globalBusinessHours: globalBusinessHours ?? undefined,
- simulationSeed: simulationSeed > 0 ? simulationSeed : undefined,
  });
  setDirty(false);
  setInitialSnapshot({
@@ -366,11 +352,6 @@ export function SLARulesConfig() {
   slaTiers,
   escalation,
   notifChannels,
-  globalBusinessHours,
-  simulationSeed,
- });
- toast.success("Configuracoes de regras e SLA salvas", {
- description: `${slaTiers.length} niveis SLA, ${escalation.length} passos de escalacao`,
  });
  } catch (error) {
  console.error("Error saving SLA config:", error);
@@ -391,8 +372,6 @@ export function SLARulesConfig() {
   setSlaTiers(DEFAULT_SLA_TIERS);
   setEscalation(DEFAULT_ESCALATION);
   setNotifChannels(DEFAULT_NOTIF);
-  setGlobalBusinessHours(null);
-  setSimulationSeed(0);
   setDirty(false);
  }
  setExpandedTier(null);
@@ -469,7 +448,7 @@ export function SLARulesConfig() {
  checked: respectSchedule,
  onChange: (v: boolean) => { setRespectSchedule(v); markDirty(); },
  label: "Respeitar horario de expediente do corretor",
- desc: "Nao distribui leads fora do horario configurado de cada corretor",
+ desc: "Nao distribui fora do horario do corretor (fallback: horario da imobiliaria em Configuracoes)",
  },
  {
  checked: autoCapLimit,
@@ -498,41 +477,6 @@ export function SLARulesConfig() {
  </label>
  ))}
  </div>
- </div>
-
- {/* ─── Section 2.5: Global Business Hours ─── */}
- <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-  <h3 className="text-lg font-bold text-foreground mb-1 flex items-center gap-2">
-   <Clock className="w-5 h-5 text-primary-600" /> Horario Global e Simulacao
-  </h3>
-  <p className="text-sm text-muted-foreground mb-5">
-   Define um horario comercial global (fallback quando o corretor nao tiver horario proprio) e a seed padrao para simulacoes.
-  </p>
-  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-   <div className="rounded-xl border border-border bg-muted/30 p-4">
-    <div className="text-sm font-bold text-foreground mb-3">Horario comercial global</div>
-    <WeeklyHoursGrid
-     value={globalBusinessHours}
-     onChange={(next) => {
-      setGlobalBusinessHours(next as any);
-      markDirty();
-     }}
-    />
-   </div>
-   <div className="rounded-xl border border-border bg-muted/30 p-4">
-    <div className="text-sm font-bold text-foreground mb-2">Simulation seed (0 = aleatorio)</div>
-    <input
-     type="number"
-     min={0}
-     value={simulationSeed}
-     onChange={(e) => {
-      setSimulationSeed(parseInt(e.target.value || "0", 10));
-      markDirty();
-     }}
-     className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
-    />
-   </div>
-  </div>
  </div>
 
  {/* ─── Section 3: SLA Tiers ─── */}
@@ -965,36 +909,6 @@ export function SLARulesConfig() {
  })}
  </div>
  </div>
-
- {canViewAudit && (
-  <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-   <h3 className="text-lg font-bold text-foreground mb-1 flex items-center gap-2">
-    <Shield className="w-5 h-5 text-primary-600" /> Auditoria
-   </h3>
-   <p className="text-sm text-muted-foreground mb-5">Alteracoes e eventos relevantes da roleta e SLA.</p>
-   {auditQuery.isLoading ? (
-    <div className="text-sm text-muted-foreground">Carregando...</div>
-   ) : (
-    <div className="space-y-3">
-     {(auditQuery.data?.items ?? []).map((e) => (
-      <div key={e.id} className="rounded-xl border border-border bg-muted/30 p-4">
-       <div className="flex items-center justify-between gap-3">
-        <div className="text-sm font-bold text-foreground">{e.action}</div>
-        <div className="text-xs text-muted-foreground">{new Date(e.created_at).toLocaleString()}</div>
-       </div>
-       <div className="mt-1 text-xs text-muted-foreground">
-        {e.actor_email ? `por ${e.actor_email}` : e.actor_id ? `por ${e.actor_id}` : ""}
-       </div>
-       <pre className="mt-3 max-h-48 overflow-auto rounded-lg bg-card p-3 text-[11px] text-foreground border border-border">
-        {JSON.stringify(e.diff ?? {}, null, 2)}
-       </pre>
-      </div>
-     ))}
-     {(auditQuery.data?.items ?? []).length === 0 && <div className="text-sm text-muted-foreground">Sem eventos</div>}
-    </div>
-   )}
-  </div>
- )}
 
  {/* ─── Footer Actions ─── */}
  <div className="flex items-center justify-between">
