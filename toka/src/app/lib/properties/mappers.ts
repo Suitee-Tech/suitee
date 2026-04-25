@@ -49,6 +49,13 @@ export const extractPropertyImageFilename = (url?: string): string | undefined =
   }
 };
 
+const propertyTypeLabelFromBackend: Record<string, Property["type"]> = {
+  apartment: "Apartamento",
+  house: "Casa",
+  land: "Terreno",
+  commercial: "Comercial",
+};
+
 export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   const images =
     dto.media?.images?.map((img, idx) => ({
@@ -81,7 +88,7 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
         : dto.pricing.rent_price?.current_amount || 0,
     condominiumFee: dto.pricing.condominium_fee?.current_amount || 0,
     propertyTax: dto.pricing.property_tax?.current_amount || 0,
-    type: dto.property_type.charAt(0).toUpperCase() + dto.property_type.slice(1),
+    type: propertyTypeLabelFromBackend[String(dto.property_type || "").toLowerCase()] || "Apartamento",
     status: propertyStatusFromBackend[dto.status] || "Disponível",
     beds: dto.features.bedrooms,
     baths: dto.features.bathrooms,

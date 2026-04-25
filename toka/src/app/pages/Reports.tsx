@@ -82,6 +82,16 @@ const PERIODS = [
  { value: "ytd", label: "Ano atual" },
 ];
 
+const propertyTypeLabel = (raw: string): string => {
+ const v = String(raw || "").trim();
+ const k = v.toLowerCase();
+ if (k === "apartment" || k === "apartamento") return "Apartamento";
+ if (k === "house" || k === "casa") return "Casa";
+ if (k === "land" || k === "terreno") return "Terreno";
+ if (k === "commercial" || k === "comercial") return "Comercial";
+ return v || "Apartamento";
+};
+
 const COLORS = {
  primary: "#6366f1",
  emerald: "#10b981",
@@ -221,7 +231,7 @@ export function Reports() {
 
  // Available property types for filter dropdown
  const availablePropertyTypes = useMemo(
- () => [...new Set(properties.map((p) => p.type))].sort(),
+ () => [...new Set(properties.map((p) => propertyTypeLabel(p.type)))].sort(),
  [properties]
  );
 
@@ -240,7 +250,8 @@ export function Reports() {
  return acc;
  }, {});
  const propertiesByType = props.reduce<Record<string, number>>((acc, p) => {
- acc[p.type] = (acc[p.type] || 0) + 1;
+ const key = propertyTypeLabel(p.type);
+ acc[key] = (acc[key] || 0) + 1;
  return acc;
  }, {});
  const portfolioValue = props.reduce((s, p) => s + p.price, 0);
@@ -1035,7 +1046,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  </RC>
  </ChartCard>
 
- <ChartCard title="Portfolio por Tipo" subtitle="Clique para detalhes" delay={0.15}>
+ <ChartCard title="Portfólio por tipo" subtitle="Clique para detalhes" delay={0.15}>
  <RC height={280}>
  <RechartsPie>
  <Pie
@@ -1723,4 +1734,3 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  </div>
  );
 }
-
