@@ -133,7 +133,6 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 	if expectedUpdatedAt != nil {
 		expArg := argN
 		args = append(args, *expectedUpdatedAt)
-		argN++
 		where += fmt.Sprintf(" AND updated_at = $%d", expArg)
 	}
 
@@ -157,7 +156,10 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 func (r *leadPostgresRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE crm.leads
-		SET metadata = jsonb_set(metadata, '{AssignedBrokerID}', to_jsonb($1::text), true),
+		SET metadata = jsonb_set(
+			jsonb_set(metadata, '{AssignedBrokerID}', to_jsonb($1::text), true),
+			'{UpdatedAt}', to_jsonb(NOW()::timestamptz), true
+		),
 		    updated_at = NOW()
 		WHERE id = $2
 		  AND tenant_id = $3
