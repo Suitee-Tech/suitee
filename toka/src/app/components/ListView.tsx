@@ -1,13 +1,15 @@
+import { useMemo } from "react";
 import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User, Building2, ShoppingBag, Key, Home } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Lead } from "../data";
-import { useAuth } from "../context/AuthContext";
-import { useCRM } from "../context/CRMContext";
+import { Agent } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { formatPhoneBR } from "../utils/masks";
 
 interface ListViewProps {
  leads: Lead[];
+ agents: Agent[];
+ user?: any;
 }
 
 const getLeadTypeDetails = (type?: string) => {
@@ -19,10 +21,27 @@ const getLeadTypeDetails = (type?: string) => {
  }
 };
 
-export function ListView({ leads }: ListViewProps) {
+const currencyFormatter = new Intl.NumberFormat("pt-BR", {
+ style: "currency",
+ currency: "BRL",
+ maximumFractionDigits: 0,
+});
+
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
+ day: "2-digit",
+ month: "short",
+ year: "numeric",
+});
+
+export function ListView({ leads, agents, user }: ListViewProps) {
  const navigate = useNavigate();
- const { agents } = useCRM();
- const { user } = useAuth();
+ const agentById = useMemo(() => {
+  const m: Record<string, Agent> = {};
+  for (const a of agents) {
+   if (a?.id) m[a.id] = a;
+  }
+  return m;
+ }, [agents]);
 
  return (
  <div className="bg-card rounded-xl shadow-sm border border-border overflow-hidden h-full flex flex-col">
@@ -42,19 +61,11 @@ export function ListView({ leads }: ListViewProps) {
  </thead>
  <tbody className="divide-y divide-slate-100">
  {leads.map((lead) => {
- const formattedBudget = new Intl.NumberFormat("pt-BR", {
- style: "currency",
- currency: "BRL",
- maximumFractionDigits: 0,
- }).format(lead.budget);
+ const formattedBudget = currencyFormatter.format(lead.budget);
 
- const formattedDate = new Intl.DateTimeFormat("pt-BR", {
- day: "2-digit",
- month: "short",
- year: "numeric",
- }).format(new Date(lead.date));
+ const formattedDate = dateFormatter.format(new Date(lead.date));
 
- const agent = agents.find(a => a.id === lead.agentId);
+ const agent = lead.agentId ? agentById[lead.agentId] : undefined;
  const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
 
  return (
