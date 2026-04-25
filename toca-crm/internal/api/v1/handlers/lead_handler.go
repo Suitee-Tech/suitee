@@ -103,6 +103,10 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if h.rouletteService != nil {
+		_, _ = h.rouletteService.AssignByRoulette(c.Request.Context(), l, "")
+	}
+
 	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
 	response.Created(c, "Lead created successfully", dto.MapLeadToDTO(l))
 }
