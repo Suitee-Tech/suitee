@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { X, Maximize2, Minimize2 } from "lucide-react";
 import { clsx } from "clsx";
@@ -147,7 +148,7 @@ export function ExpandableSidePanel({
 
  if (!open) return null;
 
- return (
+ const node = (
  <AnimatePresence>
  <div className="fixed inset-0 flex justify-end" style={{ zIndex }}>
  <motion.div
@@ -186,6 +187,9 @@ export function ExpandableSidePanel({
  </div>
  </AnimatePresence>
  );
+
+ if (typeof document === "undefined") return null;
+ return createPortal(node, document.body);
 }
 
 /** 
