@@ -8,6 +8,7 @@ import {
  Settings, 
  History, 
  Shield,
+ Search,
  Play, 
  Pause, 
  AlertCircle, 
@@ -63,6 +64,10 @@ export function LeadRoulette() {
   const { focusMode } = useFocusMode();
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
   const [configTab, setConfigTab] = useState<'regras' | 'pools'>('regras');
+  const [brokersQuery, setBrokersQuery] = useState("");
+  const [brokersStatusFilter, setBrokersStatusFilter] = useState<'all' | 'online' | 'paused' | 'slaPaused'>('all');
+  const [brokersRoleFilter, setBrokersRoleFilter] = useState<string>('all');
+  const [brokersSort, setBrokersSort] = useState<'queue' | 'name' | 'load' | 'last'>('queue');
  const [liveViewMode, setLiveViewMode] = useState<'cards' | 'list'>('cards');
  const [historyData, setHistoryData] = useState<RouletteHistory[]>([]);
  const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
@@ -181,9 +186,91 @@ const [simSeed, setSimSeed] = useState<number>(0);
     specialty: Array.isArray(details?.specialties) && details.specialties.length > 0 ? details.specialties : [b.role || 'Geral'],
     region: Array.isArray(details?.regions) && details.regions.length > 0 ? details.regions.join(', ') : 'Todas',
     lastAssigned: lastAssignedStr,
+   lastAssignedAt: stats.last,
+   role: (b.role || 'corretor').toLowerCase(),
    };
   });
  }, [activeRouletteAgents, agents, brokerDetails, leads]);
+
+ const brokerRoleOptions = useMemo(() => {
+  const counts: Record<string, number> = {};
+  brokers.forEach((b) => {
+   const role = (b.role || "corretor").toLowerCase();
+   counts[role] = (counts[role] || 0) + 1;
+  });
+  const sorted = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+  return sorted.map((role) => ({ role, count: counts[role] }));
+ }, [brokers]);
+
+ const roleLabel = (role: string) =>
+  role === "corretor"
+   ? "Corretor"
+   : role === "financeiro"
+    ? "Financeiro"
+    : role === "admin"
+     ? "Admin"
+     : role === "operacoes"
+      ? "Operações"
+      : role === "gestor"
+       ? "Gestor"
+       : role;
+
+ const filteredBrokers = useMemo(() => {
+  const q = brokersQuery.trim().toLowerCase();
+  let list = brokers.slice();
+
+  if (brokersStatusFilter === 'online') {
+   list = list.filter((b) => b.status === 'online' && !b.slaPaused);
+  } else if (brokersStatusFilter === 'paused') {
+   list = list.filter((b) => b.status === 'paused' && !b.slaPaused);
+  } else if (brokersStatusFilter === 'slaPaused') {
+   list = list.filter((b) => b.slaPaused);
+  }
+
+  if (brokersRoleFilter !== 'all') {
+   list = list.filter((b) => (b.role || "corretor").toLowerCase() === brokersRoleFilter);
+  }
+
+  if (q) {
+   list = list.filter((b) => {
+    const hay = [
+     b.name,
+     b.id,
+     b.region,
+     ...(Array.isArray(b.specialty) ? b.specialty : []),
+    ]
+     .filter(Boolean)
+     .join(" ")
+     .toLowerCase();
+    return hay.includes(q);
+   });
+  }
+
+  const withQueueSort = (a: any, b: any) => {
+   const aSla = a.slaPaused ? 1 : 0;
+   const bSla = b.slaPaused ? 1 : 0;
+   if (aSla !== bSla) return aSla - bSla;
+   const aOnline = a.status === 'online' ? 0 : 1;
+   const bOnline = b.status === 'online' ? 0 : 1;
+   if (aOnline !== bOnline) return aOnline - bOnline;
+   const aLoad = typeof a.load === 'number' ? a.load : 0;
+   const bLoad = typeof b.load === 'number' ? b.load : 0;
+   if (aLoad !== bLoad) return bLoad - aLoad;
+   return String(a.name || "").localeCompare(String(b.name || ""));
+  };
+
+  if (brokersSort === 'name') {
+   list.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  } else if (brokersSort === 'load') {
+   list.sort((a, b) => (b.load || 0) - (a.load || 0));
+  } else if (brokersSort === 'last') {
+   list.sort((a, b) => (b.lastAssignedAt || 0) - (a.lastAssignedAt || 0));
+  } else {
+   list.sort(withQueueSort);
+  }
+
+  return list;
+ }, [brokers, brokersQuery, brokersRoleFilter, brokersSort, brokersStatusFilter]);
  const [capDialogOpen, setCapDialogOpen] = useState(false);
  const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
@@ -878,6 +965,69 @@ const [simSeed, setSimSeed] = useState<number>(0);
  Adicionar Corretor à Roleta
  </button>
  </div>
+ <div className="p-4 border-b border-border bg-card">
+  <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+   <div className="relative flex-1">
+    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+    <input
+     value={brokersQuery}
+     onChange={(e) => setBrokersQuery(e.target.value)}
+     placeholder="Buscar por nome, região, especialidade ou ID..."
+     className="w-full pl-9 pr-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+    />
+   </div>
+   <div className="flex gap-2">
+    <select
+     value={brokersStatusFilter}
+     onChange={(e) => setBrokersStatusFilter(e.target.value as any)}
+     className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+    >
+     <option value="all">Todos</option>
+     <option value="online">Online</option>
+     <option value="paused">Em pausa</option>
+     <option value="slaPaused">Pausado (SLA)</option>
+    </select>
+    <select
+     value={brokersRoleFilter}
+     onChange={(e) => setBrokersRoleFilter(e.target.value)}
+     className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+    >
+     <option value="all">Papel: Todos</option>
+     {brokerRoleOptions.map((o) => (
+      <option key={o.role} value={o.role}>
+       {roleLabel(o.role)} ({o.count})
+      </option>
+     ))}
+    </select>
+    <select
+     value={brokersSort}
+     onChange={(e) => setBrokersSort(e.target.value as any)}
+     className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+    >
+     <option value="queue">Ordenar: Fila</option>
+     <option value="name">Ordenar: Nome</option>
+     <option value="load">Ordenar: Carga</option>
+     <option value="last">Ordenar: Último lead</option>
+    </select>
+    <button
+     type="button"
+     onClick={() => {
+      setBrokersQuery("");
+      setBrokersStatusFilter("all");
+     setBrokersRoleFilter("all");
+      setBrokersSort("queue");
+     }}
+     className="px-3 py-2 rounded-xl border border-border text-sm font-bold text-muted-foreground hover:bg-muted transition-colors"
+    >
+     Limpar
+    </button>
+   </div>
+  </div>
+  <div className="mt-3 text-xs text-muted-foreground">
+   Mostrando <span className="font-bold text-foreground">{filteredBrokers.length}</span> de{" "}
+   <span className="font-bold text-foreground">{brokers.length}</span>
+  </div>
+ </div>
  <div className="overflow-x-auto">
  <table className="w-full text-left border-collapse">
  <thead>
@@ -890,7 +1040,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </tr>
  </thead>
  <tbody className="divide-y divide-slate-100">
- {brokers.map((broker) => (
+ {filteredBrokers.map((broker) => (
  <tr key={broker.id} className="hover:bg-muted/80 transition-colors">
  <td className="px-6 py-4">
  <div className="flex items-center gap-3">
@@ -980,6 +1130,13 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </td>
  </tr>
  ))}
+ {filteredBrokers.length === 0 && (
+  <tr>
+   <td colSpan={5} className="px-6 py-10 text-sm text-muted-foreground text-center">
+    Nenhum corretor encontrado com os filtros atuais.
+   </td>
+  </tr>
+ )}
  </tbody>
  </table>
  </div>
