@@ -10,6 +10,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
+import { PropertyPicker } from "./PropertyPicker";
 
 interface EsteiraDealModalProps {
  open: boolean;
@@ -282,17 +283,15 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
      <div className="space-y-1">
       <Label>Imóvel</Label>
-      <select
-       {...register("property", { required: "Imóvel é obrigatório" })}
-       className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-      >
-       <option value="">Selecione um imóvel</option>
-       {properties.map((property) => (
-        <option key={property.id} value={property.id}>
-         {property.title}
-        </option>
-       ))}
-      </select>
+      <input type="hidden" {...register("property", { required: "Imóvel é obrigatório" })} />
+      <PropertyPicker
+       properties={properties}
+       value={watch("property")}
+       includeNone={false}
+       placeholder="Selecione um imóvel"
+       onChange={(next) => setValue("property", next, { shouldDirty: true, shouldValidate: true })}
+       buttonClassName="h-10 bg-background border-input"
+      />
       {errors.property && <div className="text-xs text-destructive">{errors.property.message}</div>}
      </div>
 
