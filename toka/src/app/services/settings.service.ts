@@ -28,6 +28,11 @@ export interface ChangePasswordDTO {
 
 // --- Company Settings Types ---
 
+export interface CompanyBusinessHours {
+ timezone?: string;
+ windows?: Record<string, { start: string; end: string }>;
+}
+
 export interface CompanySettings {
  id?: string;
  tenant_id: string;
@@ -36,6 +41,7 @@ export interface CompanySettings {
  horarioAbertura: string;
  horarioFechamento: string;
  diasOperacao: string[];
+ businessHours?: CompanyBusinessHours;
  logoPreview?: string;
  currency: string;
  autoSave: boolean;
