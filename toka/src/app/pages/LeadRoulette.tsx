@@ -151,6 +151,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
  }, [auditAction]);
 
  const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
+ const [capDialogOpen, setCapDialogOpen] = useState(false);
+ const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
  const brokerCapabilityOptions = useMemo(() => {
   const specs = new Set<string>();
@@ -210,6 +212,11 @@ const [simSeed, setSimSeed] = useState<number>(0);
    };
   });
  }, [activeRouletteAgents, agents, brokerDetails, leads]);
+
+ const selectedBrokerSummary = useMemo(() => {
+  if (!capBrokerId) return null;
+  return brokers.find((x: any) => x.id === capBrokerId) ?? null;
+ }, [brokers, capBrokerId]);
 
  const brokerRoleOptions = useMemo(() => {
   const counts: Record<string, number> = {};
@@ -290,8 +297,6 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
   return list;
  }, [brokers, brokersQuery, brokersRoleFilter, brokersSort, brokersStatusFilter]);
- const [capDialogOpen, setCapDialogOpen] = useState(false);
- const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
   useEffect(() => {
     refreshBrokers(); // Sync auth users into broker users when visiting the roulette page
@@ -648,6 +653,28 @@ const [simSeed, setSimSeed] = useState<number>(0);
    setCapBrokerId(null);
   }}
   broker={capBrokerId ? brokerDetails[capBrokerId] ?? null : null}
+  brokerSummary={
+   selectedBrokerSummary
+    ? {
+      status: selectedBrokerSummary.status,
+      slaPaused: selectedBrokerSummary.slaPaused,
+      load: selectedBrokerSummary.load,
+      maxLoad: selectedBrokerSummary.maxLoad,
+      lastAssigned: selectedBrokerSummary.lastAssigned,
+     }
+    : null
+  }
+  stagePoolsMap={stageBrokerPoolsMap}
+  onToggleRouletteStatus={
+   selectedBrokerSummary
+    ? () => toggleBrokerStatus(selectedBrokerSummary.id, selectedBrokerSummary.status)
+    : undefined
+  }
+  onOpenPoolsConfig={() => {
+   setActiveTab('config');
+   setConfigTab('pools');
+   setCapDialogOpen(false);
+  }}
   specialtyOptions={brokerCapabilityOptions.specialties}
   regionOptions={brokerCapabilityOptions.regions}
   onSaved={() => {
