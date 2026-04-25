@@ -23,7 +23,7 @@ import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedA
 
 import { useAuth } from "../context/AuthContext";
 import { Can } from "../../lib/permissions/Can";
-import { useCan } from "../../lib/permissions/usePermission";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { toast } from "sonner";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
@@ -33,6 +33,7 @@ type ViewMode = "board" | "list";
 export function Leads() {
  const { leads, addLead, updateLead, agents, isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, updateLeadStatus } = useCRM();
  const { user } = useAuth();
+ const { can, isLoading: permissionsLoading } = usePermissionsContext();
  const [viewMode, setViewMode] = useState<ViewMode>("board");
 
  // Filtering and Search States
@@ -75,6 +76,11 @@ export function Leads() {
 
  const moveLead = (leadId: string, newStatus: LeadStatus) => {
  updateLeadStatus(leadId, newStatus);
+ };
+
+ const canAssignLead = !permissionsLoading && can("leads:write");
+ const assignLead = (leadId: string, agentId: string) => {
+  updateLead(leadId, { agentId });
  };
 
  const handleExportCSV = () => {
@@ -271,9 +277,9 @@ export function Leads() {
  />
  </div>
  ) : viewMode === "board" ? (
- <BoardView leads={filteredLeads} onMoveLead={moveLead} agents={agents} user={user} />
+ <BoardView leads={filteredLeads} onMoveLead={moveLead} agents={agents} user={user} canAssign={canAssignLead} onAssignLead={assignLead} />
  ) : (
- <ListView leads={filteredLeads} agents={agents} user={user} />
+ <ListView leads={filteredLeads} agents={agents} user={user} canAssign={canAssignLead} onAssignLead={assignLead} />
  )}
  </div>
  </div>
