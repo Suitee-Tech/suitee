@@ -20,12 +20,15 @@ import {
 import { Lead, LeadStatus } from "../data";
 import { Agent } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
+import { LeadAssigneePicker } from "./LeadAssigneePicker";
 
 interface BoardViewProps {
  leads: Lead[];
  onMoveLead: (id: string, newStatus: LeadStatus) => void;
  agents: Agent[];
  user?: any;
+ canAssign?: boolean;
+ onAssignLead: (leadId: string, agentId: string) => void;
 }
 
 const getLeadTypeDetails = (type?: string) => {
@@ -58,7 +61,7 @@ const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; b
  { id: "Perdido", label: "Perdido", color: "text-rose-700", bg: "bg-rose-100", border: "border-rose-200" },
 ];
 
-export function BoardView({ leads, onMoveLead, agents, user }: BoardViewProps) {
+export function BoardView({ leads, onMoveLead, agents, user, canAssign, onAssignLead }: BoardViewProps) {
  const leadsByStatus = useMemo(() => {
   const grouped: Record<string, Lead[]> = {};
   for (const c of COLUMNS) grouped[c.id] = [];
@@ -88,13 +91,34 @@ export function BoardView({ leads, onMoveLead, agents, user }: BoardViewProps) {
  onDropCard={(id: string) => onMoveLead(id, col.id)}
  user={user}
  agentById={agentById}
+ agents={agents}
+ canAssign={canAssign}
+ onAssignLead={onAssignLead}
  />
  ))}
  </div>
  );
 }
 
-function Column({ column, leads, onDropCard, user, agentById }: { column: typeof COLUMNS[0]; leads: Lead[]; onDropCard: (id: string) => void; user?: any; agentById: Record<string, Agent> }) {
+function Column({
+ column,
+ leads,
+ onDropCard,
+ user,
+ agentById,
+ agents,
+ canAssign,
+ onAssignLead,
+}: {
+ column: typeof COLUMNS[0];
+ leads: Lead[];
+ onDropCard: (id: string) => void;
+ user?: any;
+ agentById: Record<string, Agent>;
+ agents: Agent[];
+ canAssign?: boolean;
+ onAssignLead: (leadId: string, agentId: string) => void;
+}) {
  const [{ isOver }, dropRef] = useDrop(() => ({
  accept: ItemTypes.CARD,
  drop: (item: { id: string }) => onDropCard(item.id),
@@ -133,7 +157,7 @@ function Column({ column, leads, onDropCard, user, agentById }: { column: typeof
  <div className="flex-1 overflow-y-auto p-4 space-y-4">
  <AnimatePresence>
  {leads.map((lead: Lead) => (
- <Card key={lead.id} lead={lead} column={column} user={user} agentById={agentById} />
+ <Card key={lead.id} lead={lead} column={column} user={user} agentById={agentById} agents={agents} canAssign={canAssign} onAssignLead={onAssignLead} />
  ))}
  </AnimatePresence>
  </div>
@@ -141,7 +165,23 @@ function Column({ column, leads, onDropCard, user, agentById }: { column: typeof
  );
 }
 
-function Card({ lead, column, user, agentById }: { lead: Lead; column: typeof COLUMNS[0]; user?: any; agentById: Record<string, Agent> }) {
+function Card({
+ lead,
+ column,
+ user,
+ agentById,
+ agents,
+ canAssign,
+ onAssignLead,
+}: {
+ lead: Lead;
+ column: typeof COLUMNS[0];
+ user?: any;
+ agentById: Record<string, Agent>;
+ agents: Agent[];
+ canAssign?: boolean;
+ onAssignLead: (leadId: string, agentId: string) => void;
+}) {
  const navigate = useNavigate();
  const [{ isDragging }, dragRef] = useDrag(() => ({
  type: ItemTypes.CARD,
@@ -199,14 +239,14 @@ function Card({ lead, column, user, agentById }: { lead: Lead; column: typeof CO
  <Building2 className="w-4 h-4 mr-2 text-muted-foreground shrink-0" />
  <span className="truncate">{lead.property}</span>
  </div>
- {assignedAgent && (
- <div className="flex items-center gap-1.5" title={`Atribuído a ${assignedAgent.name}`}>
- <Avatar className="w-6 h-6 border border-border shrink-0">
- <AvatarImage src={assignedAgent.avatar} alt={assignedAgent.name} />
- <AvatarFallback className="text-[10px] font-bold">{assignedAgent.name.charAt(0).toUpperCase()}</AvatarFallback>
- </Avatar>
+ <div className="flex items-center gap-1.5" title={assignedAgent ? `Atribuído a ${assignedAgent.name}` : "Sem responsável"}>
+ <LeadAssigneePicker
+ agents={agents}
+ value={lead.agentId || ""}
+ disabled={!canAssign}
+ onChange={(next) => onAssignLead(lead.id, next)}
+ />
  </div>
- )}
  </div>
  <div className="flex items-center text-sm font-medium text-foreground">
  <Wallet className="w-4 h-4 mr-2 text-primary-400" />
