@@ -125,3 +125,41 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 	return out.Choices[0].Message, out.Usage, nil
 }
 
+func (c *DeepseekClient) ChatNoTools(ctx context.Context, messages []DeepseekMessage, maxTokens int) (DeepseekMessage, DeepseekChatUsage, error) {
+	req := deepseekChatRequest{
+		Model:       c.model,
+		Messages:    messages,
+		ToolChoice:  "none",
+		MaxTokens:   maxTokens,
+		Temperature: 0.2,
+		Stream:      false,
+	}
+
+	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	if err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, err
+	}
+	defer resp.Body.Close()
+
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("failed to read deepseek response: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(b))
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+	}
+
+	var out deepseekChatResponse
+	if err := json.Unmarshal(b, &out); err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("failed to parse deepseek response: %w", err)
+	}
+	if len(out.Choices) == 0 {
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek returned no choices")
+	}
+	return out.Choices[0].Message, out.Usage, nil
+}

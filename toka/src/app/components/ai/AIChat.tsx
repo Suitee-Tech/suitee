@@ -1,10 +1,13 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles, X, Send, User, Minimize2, Maximize2, Wand2, Plus } from "lucide-react";
+import { useLocation } from "react-router";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { toast } from "sonner";
-import { chatStream, checkAIHealth, listConversations, listMessages, ToolEvent } from "../../services/ai.service";
+import { chatStream, listConversations, listMessages, listTools, ToolEvent } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
 import { ToolCallBadge } from "./ToolCallBadge";
+import { ActionCard, type SuiteeAction } from "./ActionCard";
 
 interface Message {
   id: string;
@@ -19,6 +22,7 @@ interface AIChatProps {
 }
 
 export function AIChat({ isOpen, onClose }: AIChatProps) {
+  const location = useLocation();
   const [isExpanded, setIsExpanded] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -33,8 +37,81 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   const [activeTools, setActiveTools] = useState<ToolEvent[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
+  const [availableToolNames, setAvailableToolNames] = useState<string[] | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [showSuggestions, setShowSuggestions] = useState(true);
+
+  const contextLabel = useMemo(() => {
+    const p = location.pathname || "";
+    if (p.startsWith("/leads/")) return "Leads · Detalhes";
+    if (p.startsWith("/leads")) return "Leads";
+    if (p.startsWith("/imoveis") || p.startsWith("/properties")) return "Imóveis";
+    if (p.startsWith("/agenda") || p.startsWith("/calendar")) return "Agenda";
+    if (p.startsWith("/mensagens") || p.startsWith("/messages")) return "Mensagens";
+    if (p.startsWith("/esteira")) return "Esteira";
+    return "Tela atual";
+  }, [location.pathname]);
+
+  const screenContext = useMemo(
+    () => ({
+      path: location.pathname,
+      search: location.search,
+      label: contextLabel,
+    }),
+    [contextLabel, location.pathname, location.search],
+  );
+
+  const suggestions = useMemo(
+    () => {
+      const has = (name: string) => (availableToolNames || []).includes(name);
+      const base: Array<{ label: string; prompt: string; requires?: string[] }> = [
+        { label: "Resumir contexto", prompt: `Resuma o contexto da tela (${contextLabel}) e sugira os próximos 3 passos.` },
+        { label: "Próximos eventos", prompt: "Mostre meus próximos 10 eventos na agenda, com data e título.", requires: ["get_calendar_events"] },
+        { label: "Leads recentes", prompt: "Liste 5 leads mais recentes.", requires: ["search_leads"] },
+        { label: "Imóveis recentes", prompt: "Liste 5 imóveis mais recentes.", requires: ["search_properties"] },
+        { label: "Pipeline", prompt: "Mostre um resumo do pipeline de deals com os principais estágios.", requires: ["get_deals_pipeline"] },
+      ];
+
+      const contextual: Array<{ label: string; prompt: string; requires?: string[] }> = [];
+      if (contextLabel.startsWith("Leads")) {
+        contextual.push(
+          { label: "Leads · Novos", prompt: "Liste 10 leads com status novo.", requires: ["search_leads"] },
+          { label: "Leads · Sem corretor", prompt: "Liste 10 leads sem corretor atribuído.", requires: ["search_leads"] },
+        );
+      }
+      if (contextLabel === "Agenda") {
+        contextual.push({ label: "Agenda · Hoje", prompt: "Mostre meus compromissos de hoje, com hora e título.", requires: ["get_calendar_events"] });
+      }
+      if (contextLabel === "Mensagens") {
+        contextual.push({ label: "Sugestões de resposta", prompt: "Sugira 3 respostas curtas e objetivas para a última mensagem, mantendo tom profissional." });
+      }
+
+      const all = [...contextual, ...base];
+      return all.filter((s) => {
+        if (!s.requires || s.requires.length === 0) return true;
+        return s.requires.every((r) => has(r));
+      });
+    },
+    [availableToolNames, contextLabel],
+  );
+
+  const parseSuiteeActions = (content: string): { cleaned: string; actions: SuiteeAction[] } => {
+    const actions: SuiteeAction[] = [];
+    const re = /```suitee_action\s*([\s\S]*?)```/g;
+    const cleaned = content.replace(re, (_, jsonText) => {
+      try {
+        const parsed = JSON.parse(String(jsonText).trim());
+        if (parsed && typeof parsed === "object" && typeof parsed.title === "string") {
+          actions.push(parsed as SuiteeAction);
+        }
+      } catch {
+      }
+      return "";
+    });
+    return { cleaned: cleaned.trim(), actions };
+  };
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -46,9 +123,20 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
 
   useEffect(() => {
     if (!isOpen) return;
+    setShowSuggestions(true);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     (async () => {
-      const ok = await checkAIHealth();
-      setIsConnected(ok);
+      try {
+        const res = await listTools();
+        setIsConnected(res.mcp_connected);
+        setAvailableToolNames((res.tools || []).map((t) => t.function?.name).filter(Boolean));
+      } catch {
+        setIsConnected(false);
+        setAvailableToolNames([]);
+      }
     })();
   }, [isOpen]);
 
@@ -78,14 +166,14 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     })();
   }, [isOpen]);
 
-  const handleSend = async () => {
-    if (!input.trim()) return;
+  const sendMessage = async (text: string) => {
+    if (!text.trim()) return;
     abortRef.current?.abort();
 
     const userMessage: Message = {
       id: Date.now().toString(),
       role: "user",
-      content: input,
+      content: text,
       timestamp: new Date(),
     };
 
@@ -93,6 +181,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     setActiveTools([]);
     setInput("");
     setIsTyping(true);
+    setShowSuggestions(false);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -100,7 +189,8 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     try {
       await chatStream(
         currentConversationId,
-        userMessage.content,
+        text,
+        screenContext,
         (evt) => {
           if (evt.type === "message_start") {
             setCurrentConversationId(evt.data.conversation_id);
@@ -154,6 +244,10 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         toast.error("Erro ao conectar à Suitee Intelligence");
       }
     }
+  };
+
+  const handleSend = async () => {
+    return sendMessage(input);
   };
 
   // Evitar animações na primeira renderização (montagem) para que não deslize acidentalmente no refresh
@@ -292,10 +386,54 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                     : "text-foreground pt-1"
                 }`}
               >
-                {msg.role === "assistant" ? <MessageContent content={msg.content} /> : msg.content}
+                {msg.role === "assistant" ? (
+                  (() => {
+                    const parsed = parseSuiteeActions(msg.content);
+                    return (
+                      <div className="space-y-3">
+                        {parsed.cleaned && <MessageContent content={parsed.cleaned} />}
+                        {parsed.actions.map((a, idx) => (
+                          <ActionCard
+                            key={`${msg.id}_${idx}`}
+                            action={a}
+                            onPrimary={(action) => sendMessage(action.confirm_message || "CONFIRMAR")}
+                            onSecondary={(action) => {
+                              setInput(action.prefill || "");
+                              inputRef.current?.focus();
+                            }}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  msg.content
+                )}
               </div>
             </div>
           ))}
+
+          {showSuggestions && !isTyping && suggestions.length > 0 && (
+            <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">
+              <div className="text-xs text-muted-foreground">
+                Ações recomendadas · {contextLabel}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map((s) => (
+                  <Button
+                    key={s.label}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={() => sendMessage(s.prompt)}
+                  >
+                    {s.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           
           {isTyping && (
             <div className="flex gap-4">
@@ -334,8 +472,8 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
             className="flex gap-2 relative max-w-3xl mx-auto"
           >
             <div className="relative flex-1">
-              <input
-                type="text"
+              <Input
+                ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Pergunte à Suitee Intelligence..."
