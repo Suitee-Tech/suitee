@@ -588,7 +588,6 @@ services:
 
   # MCP Server for AI Integration
   toca-mcp:
-    profiles: ["experimental"]
     build:
       context: .
       dockerfile: toca-mcp/Dockerfile
@@ -608,6 +607,38 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    networks:
+      - toca-network
+
+  toca-ai:
+    build:
+      context: .
+      dockerfile: toca-ai/Dockerfile
+    container_name: toca-ai
+    ports:
+      - "${AI_PORT:-8092}:8092"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - PORT=8092
+      - DATABASE_URI=${DATABASE_URI:?required}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:?required}
+      - SUPABASE_JWKS_URL=${SUPABASE_JWKS_URL:?required}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?required}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:?required}
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
+      - MCP_SERVER_URL=${MCP_SERVER_URL:-http://toca-mcp:8090}
+      - GATEWAY_URL=http://toca-gateway:8080
+    depends_on:
+      toca-mcp:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8092/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
     networks:
       - toca-network
 

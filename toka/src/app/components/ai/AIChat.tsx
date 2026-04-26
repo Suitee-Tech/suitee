@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { Sparkles, X, Send, User, Minimize2, Maximize2, Wand2 } from "lucide-react";
+import { Sparkles, X, Send, User, Minimize2, Maximize2, Wand2, Plus } from "lucide-react";
 import { Button } from "../ui/button";
+import { toast } from "sonner";
+import { chatStream, checkAIHealth, listConversations, listMessages, ToolEvent } from "../../services/ai.service";
+import { MessageContent } from "./MessageContent";
+import { ToolCallBadge } from "./ToolCallBadge";
 
 interface Message {
   id: string;
@@ -26,6 +30,10 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [activeTools, setActiveTools] = useState<ToolEvent[]>([]);
+  const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
+  const [isConnected, setIsConnected] = useState<boolean | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -36,8 +44,43 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     scrollToBottom();
   }, [messages, isTyping, isOpen]);
 
-  const handleSend = () => {
+  useEffect(() => {
+    if (!isOpen) return;
+    (async () => {
+      const ok = await checkAIHealth();
+      setIsConnected(ok);
+    })();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    (async () => {
+      try {
+        const convs = await listConversations(1);
+        const latest = convs?.[0];
+        if (!latest) return;
+        setCurrentConversationId(latest.id);
+        const msgs = await listMessages(latest.id, 200);
+        const ui: Message[] = [];
+        for (const m of msgs) {
+          if (m.role !== "user" && m.role !== "assistant") continue;
+          if (m.role === "assistant" && !m.content) continue;
+          ui.push({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            timestamp: new Date(m.created_at),
+          });
+        }
+        if (ui.length > 0) setMessages(ui);
+      } catch {
+      }
+    })();
+  }, [isOpen]);
+
+  const handleSend = async () => {
     if (!input.trim()) return;
+    abortRef.current?.abort();
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -47,20 +90,70 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     };
 
     setMessages((prev) => [...prev, userMessage]);
+    setActiveTools([]);
     setInput("");
     setIsTyping(true);
 
-    // Mock API call to MCP server
-    setTimeout(() => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      await chatStream(
+        currentConversationId,
+        userMessage.content,
+        (evt) => {
+          if (evt.type === "message_start") {
+            setCurrentConversationId(evt.data.conversation_id);
+            setIsConnected(evt.data.mcp_connected !== false);
+          }
+          if (evt.type === "tool_start") {
+            setActiveTools((prev) => [
+              ...prev,
+              {
+                tool_name: evt.data.tool_name,
+                tool_call_id: evt.data.tool_call_id,
+                status: "loading",
+              },
+            ]);
+          }
+          if (evt.type === "tool_end") {
+            setActiveTools((prev) =>
+              prev.map((t) =>
+                t.tool_call_id === evt.data.tool_call_id
+                  ? { ...t, status: "done", result_preview: evt.data.result_preview }
+                  : t,
+              ),
+            );
+          }
+          if (evt.type === "message") {
+            setIsTyping(false);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: evt.data.content,
+                timestamp: new Date(),
+              },
+            ]);
+          }
+          if (evt.type === "done") {
+            setIsTyping(false);
+          }
+          if (evt.type === "error") {
+            setIsTyping(false);
+            toast.error(evt.data.message || "Erro ao gerar resposta");
+          }
+        },
+        controller.signal,
+      );
+    } catch (e: any) {
       setIsTyping(false);
-      const assistantMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "assistant",
-        content: "Estou conectando aos seus dados via Suitee MCP para executar essa ação. Em breve, essa integração será 100% real-time!",
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, assistantMessage]);
-    }, 2500);
+      setIsConnected(false);
+      if (e?.name !== "AbortError") {
+        toast.error("Erro ao conectar à Suitee Intelligence");
+      }
+    }
   };
 
   // Evitar animações na primeira renderização (montagem) para que não deslize acidentalmente no refresh
@@ -69,6 +162,25 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   useEffect(() => {
     setIsMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) abortRef.current?.abort();
+  }, [isOpen]);
+
+  const handleNewConversation = () => {
+    abortRef.current?.abort();
+    setCurrentConversationId(null);
+    setActiveTools([]);
+    setIsTyping(false);
+    setMessages([
+      {
+        id: "1",
+        role: "assistant",
+        content: "Olá! Sou a Suitee Intelligence. Como posso ajudar com sua esteira de negócios, calendário ou clientes hoje?",
+        timestamp: new Date(),
+      },
+    ]);
+  };
 
   return (
     <aside
@@ -113,11 +225,20 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/70 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
                 </span>
-                Conectado ao MCP
+                {isConnected === false ? "Desconectado" : "Conectado ao MCP"}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-muted-foreground hover:bg-muted"
+              onClick={handleNewConversation}
+              title="Nova conversa"
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -171,7 +292,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                     : "text-foreground pt-1"
                 }`}
               >
-                {msg.content}
+                {msg.role === "assistant" ? <MessageContent content={msg.content} /> : msg.content}
               </div>
             </div>
           ))}
@@ -184,10 +305,19 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                     <div className="absolute inset-0 bg-white/40 dark:bg-white/10 rounded-full z-10" />
                     <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
                   </div>
-              <div className="pt-3 text-sm flex gap-1.5 items-center">
-                <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "0ms" }}></span>
-                <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "150ms" }}></span>
-                <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "300ms" }}></span>
+              <div className="pt-2 text-sm space-y-2">
+                {activeTools.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {activeTools.map((t) => (
+                      <ToolCallBadge key={t.tool_call_id} toolName={t.tool_name} status={t.status} resultPreview={t.result_preview} />
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-1.5 items-center">
+                  <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "0ms" }}></span>
+                  <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "150ms" }}></span>
+                  <span className="h-1.5 w-1.5 bg-primary/40 rounded-full animate-bounce" style={{ animationDelay: "300ms" }}></span>
+                </div>
               </div>
             </div>
           )}
