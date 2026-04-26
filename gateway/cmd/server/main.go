@@ -374,6 +374,7 @@ func main() {
 	r.Any("/api/v1/ai/chat", streamingReverseProxy(aiServiceURL))
 	r.Any("/api/v1/ai/conversations", reverseProxy(aiServiceURL))
 	r.Any("/api/v1/ai/conversations/*path", reverseProxy(aiServiceURL))
+	r.Any("/api/v1/ai/suggestions", reverseProxy(aiServiceURL))
 	r.Any("/api/v1/ai/health", reverseProxy(aiServiceURL))
 	r.Any("/api/v1/ai/tools", reverseProxy(aiServiceURL))
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -22,12 +23,13 @@ type ChatService struct {
 	mcp           *MCPClient
 	prompts       *PromptBuilder
 	repo          repository.ConversationRepository
+	toolInvRepo   repository.ToolInvocationRepository
 	maxIterations int
 	maxTokens     int
 	build         string
 }
 
-func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBuilder, repo repository.ConversationRepository, maxIterations int, maxTokens int) *ChatService {
+func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBuilder, repo repository.ConversationRepository, toolInvRepo repository.ToolInvocationRepository, maxIterations int, maxTokens int) *ChatService {
 	if maxIterations <= 0 {
 		maxIterations = 5
 	}
@@ -39,6 +41,7 @@ func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBui
 		mcp:           mcp,
 		prompts:       prompts,
 		repo:          repo,
+		toolInvRepo:   toolInvRepo,
 		maxIterations: maxIterations,
 		maxTokens:     maxTokens,
 		build:         "toca-ai-2026-04-26",
@@ -54,9 +57,25 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	if err != nil {
 		return err
 	}
+	userRole, _ := appCtx.GetUserRole(ctx)
+	userPermission, _ := appCtx.GetUserPermission(ctx)
 
 	convID := strings.TrimSpace(req.ConversationID)
+	if req.Confirm != nil {
+		if strings.TrimSpace(req.Confirm.ConversationID) != "" {
+			convID = strings.TrimSpace(req.Confirm.ConversationID)
+		}
+		if convID == "" {
+			if emit != nil {
+				_ = emit("error", domain.ErrorEvent{Message: "conversation_id é obrigatório para confirmação"})
+			}
+			return nil
+		}
+	}
+
+	isNewConversation := false
 	if convID == "" {
+		isNewConversation = true
 		convID = uuid.NewString()
 		title := strings.TrimSpace(req.Message)
 		if len(title) > 80 {
@@ -71,21 +90,21 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		})
 	}
 
-	userMsgID := uuid.NewString()
-	_ = s.repo.CreateMessage(ctx, &domain.Message{
-		ID:             userMsgID,
-		TenantID:       tenantID,
-		ConversationID: convID,
-		Role:           domain.RoleUser,
-		Content:        req.Message,
-	})
+	if req.Confirm == nil {
+		userMsgID := uuid.NewString()
+		_ = s.repo.CreateMessage(ctx, &domain.Message{
+			ID:             userMsgID,
+			TenantID:       tenantID,
+			ConversationID: convID,
+			Role:           domain.RoleUser,
+			Content:        req.Message,
+		})
+	}
 
 	history, _ := s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
 	history = trimHistory(history, 40)
-	isFirstTurn := isFirstTurn(history)
 
 	tools := []DeepseekTool{}
-	canCallTools := session != nil
 	hasMCP := false
 	if session != nil {
 		if t, err := s.mcp.ListTools(ctx, session); err == nil {
@@ -95,17 +114,28 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			hasMCP = false
 		}
 	}
+	toolIndex := indexToolsByName(tools)
 
 	if emit != nil {
 		_ = emit("message_start", domain.MessageStartEvent{
 			ConversationID: convID,
-			MCPConnected:   canCallTools,
+			MCPConnected:   hasMCP,
 			ToolsCount:     len(tools),
 			Build:          s.build,
 		})
 	}
 
-	system := DeepseekMessage{Role: "system", Content: s.prompts.SystemPrompt(tenantID, accountID, hasMCP)}
+	screenLabel, screenPath := screenFieldsFromContext(req.ScreenContext)
+	system := DeepseekMessage{Role: "system", Content: s.prompts.SystemPrompt(PromptContext{
+		TenantID:       tenantID,
+		AccountID:      accountID,
+		UserRole:       userRole,
+		UserPermission: userPermission,
+		ScreenLabel:    screenLabel,
+		ScreenPath:     screenPath,
+		HasMCP:         hasMCP,
+		AvailableTools: tools,
+	})}
 	messages := make([]DeepseekMessage, 0, len(history)+2)
 	messages = append(messages, system)
 	for _, m := range history {
@@ -120,99 +150,35 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}
 	}
 
-	if canCallTools && isConfirmationMessage(req.Message) {
-		if handled := s.tryExecutePendingToolCalls(ctx, session, tenantID, accountID, convID, history, messages, emit); handled {
-			return nil
-		}
+	if isNewConversation {
+		history, _ = s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
 	}
 
-	autoTriggered := false
-	autoSummary := ""
-	autoForce := false
+	if req.Confirm != nil {
+		handled := s.tryExecutePendingToolCall(ctx, session, tenantID, accountID, convID, history, messages, toolIndex, *req.Confirm, emit)
+		if handled {
+			return nil
+		}
+		if emit != nil {
+			_ = emit("error", domain.ErrorEvent{Message: "ação para confirmação não encontrada"})
+			_ = emit("done", map[string]any{"conversation_id": convID})
+		}
+		return nil
+	}
 
-	if canCallTools {
-		if toolName, args := autoToolForUserMessage(req.Message); toolName != "" {
-			autoTriggered = true
-			callID := "auto_" + uuid.NewString()
-			tc := DeepseekToolCall{
-				ID:   callID,
-				Type: "function",
-				Function: DeepseekToolCallFunc{
-					Name:      toolName,
-					Arguments: mustJSON(args),
-				},
-			}
-
-			_ = s.repo.CreateMessage(ctx, &domain.Message{
-				ID:             uuid.NewString(),
-				TenantID:       tenantID,
-				ConversationID: convID,
-				Role:           domain.RoleAssistant,
-				Content:        "",
-				ToolCalls:      map[string]any{"tool_calls": []DeepseekToolCall{tc}},
-			})
-			messages = append(messages, DeepseekMessage{
-				Role:      "assistant",
-				Content:   "",
-				ToolCalls: []DeepseekToolCall{tc},
-			})
-
-			if emit != nil {
-				_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: callID})
-			}
-			out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
-			preview := strings.TrimSpace(out)
-			if len(preview) > 200 {
-				preview = preview[:200]
-			}
-			if emit != nil {
-				_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: callID, ResultPreview: preview, HasError: hasError})
-			}
-
-			_ = s.repo.CreateMessage(ctx, &domain.Message{
-				ID:             uuid.NewString(),
-				TenantID:       tenantID,
-				ConversationID: convID,
-				Role:           domain.RoleTool,
-				Content:        out,
-				ToolCallID:     callID,
-				ToolName:       toolName,
-			})
-			messages = append(messages, DeepseekMessage{
-				Role:       "tool",
-				ToolCallID: callID,
-				Name:       toolName,
-				Content:    out,
-			})
-
-			autoSummary, autoForce = summarizeToolResult(toolName, out, req.Message)
-
-			if autoForce {
-				content := sanitizeAssistantOutput(autoSummary)
-				_ = s.repo.CreateMessage(ctx, &domain.Message{
-					ID:             uuid.NewString(),
-					TenantID:       tenantID,
-					ConversationID: convID,
-					Role:           domain.RoleAssistant,
-					Content:        content,
-				})
-				if emit != nil {
-					_ = emit("message", map[string]any{"conversation_id": convID, "content": content})
-					_ = emit("done", map[string]any{"conversation_id": convID})
-				}
-				return nil
-			}
-
-			messages = append(messages, DeepseekMessage{
-				Role: "system",
-				Content: "Instruções: responda diretamente à última mensagem do usuário usando o resultado da ferramenta executada. " +
-					"Não faça introdução, não cumprimente e não descreva capacidades. Se não houver dados, explique isso e sugira próximos passos.",
-			})
+	if hasMCP && len(tools) > 0 {
+		if extra := s.autoFetchContext(ctx, session, tenantID, accountID, convID, req.Message, req.ScreenContext, emit); strings.TrimSpace(extra) != "" {
+			messages = append(messages, DeepseekMessage{Role: "system", Content: extra})
 		}
 	}
 
 	for iteration := 0; iteration < s.maxIterations; iteration++ {
-		assistant, usage, err := s.deepseek.Chat(ctx, messages, tools, s.maxTokens)
+		assistant, usage, err := s.deepseek.ChatStream(ctx, messages, tools, s.maxTokens, func(text string) {
+			if emit == nil || strings.TrimSpace(text) == "" {
+				return
+			}
+			_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: text})
+		})
 		if err != nil {
 			if emit != nil {
 				_ = emit("error", domain.ErrorEvent{Message: err.Error()})
@@ -221,17 +187,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}
 
 		if len(assistant.ToolCalls) == 0 {
-			content := strings.TrimSpace(assistant.Content)
-			if autoTriggered && (content == "" || looksLikeGenericAssistantReply(content)) {
-				content = autoSummary
-			}
-			if isFirstTurn && looksLikeGenericAssistantReply(content) {
-				content = nonGenericFirstTurnReply(req.ScreenContext, hasMCP)
-			}
-			content = sanitizeAssistantOutput(content)
-			if looksLikeGenericAssistantReply(content) {
-				content = nonGenericFirstTurnReply(req.ScreenContext, hasMCP)
-			}
+			content := sanitizeAssistantOutput(strings.TrimSpace(assistant.Content))
 			_ = s.repo.CreateMessage(ctx, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
@@ -248,9 +204,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			return nil
 		}
 
-		if requiresConfirmation(assistant.ToolCalls) {
+		if requiresConfirmation(assistant.ToolCalls, toolIndex) {
 			content := strings.TrimSpace(assistant.Content)
-			content = ensureActionBlock(content, assistant.ToolCalls)
+			content = appendSuiteeActionBlocksIfMissing(content, assistant.ToolCalls, toolIndex)
 			content = sanitizeAssistantOutput(content)
 
 			toolCallsJSON := map[string]any{"tool_calls": assistant.ToolCalls}
@@ -278,7 +234,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			TenantID:       tenantID,
 			ConversationID: convID,
 			Role:           domain.RoleAssistant,
-			Content:        strings.TrimSpace(assistant.Content),
+			Content:        sanitizeAssistantOutput(strings.TrimSpace(assistant.Content)),
 			ToolCalls:      toolCallsJSON,
 			TokensIn:       usage.PromptTokens,
 			TokensOut:      usage.CompletionTokens,
@@ -306,19 +262,11 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
 				}
 
-				var args any
-				if strings.TrimSpace(tc.Function.Arguments) != "" {
-					var obj any
-					if err := json.Unmarshal([]byte(tc.Function.Arguments), &obj); err == nil {
-						args = obj
-					} else {
-						args = map[string]any{}
-					}
-				} else {
-					args = map[string]any{}
-				}
+				args := parseToolArgs(tc.Function.Arguments)
 
+				start := time.Now()
 				out, hasError, _ := s.mcp.CallTool(ctx, session, tc.Function.Name, args)
+				duration := time.Since(start)
 				preview := strings.TrimSpace(out)
 				if len(preview) > 200 {
 					preview = preview[:200]
@@ -326,6 +274,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				if emit != nil {
 					_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: tc.ID, ResultPreview: preview, HasError: hasError})
 				}
+				s.recordToolInvocation(ctx, tenantID, accountID, convID, tc.Function.Name, args, preview, !hasError, hasError, int(duration.Milliseconds()))
 
 				results[i] = toolResult{
 					callID:  tc.ID,
@@ -359,6 +308,104 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		_ = emit("error", domain.ErrorEvent{Message: "max iterations exceeded"})
 	}
 	return nil
+}
+
+func (s *ChatService) autoFetchContext(
+	ctx context.Context,
+	session *MCPSession,
+	tenantID string,
+	accountID string,
+	conversationID string,
+	userMessage string,
+	screenContext any,
+	emit SSEEmitter,
+) string {
+	if session == nil {
+		return ""
+	}
+	msg := strings.ToLower(strings.TrimSpace(userMessage))
+	if msg == "" {
+		return ""
+	}
+	label := strings.ToLower(screenLabelFromContext(screenContext))
+
+	wantsData := strings.Contains(msg, "listar") ||
+		strings.Contains(msg, "liste") ||
+		strings.Contains(msg, "mostre") ||
+		strings.Contains(msg, "buscar") ||
+		strings.Contains(msg, "procure") ||
+		strings.Contains(msg, "encontre") ||
+		strings.Contains(msg, "recent") ||
+		strings.Contains(msg, "últim") ||
+		strings.Contains(msg, "ultim") ||
+		strings.Contains(msg, "analis") ||
+		strings.Contains(msg, "compare") ||
+		strings.Contains(msg, "destaque")
+	if !wantsData {
+		return ""
+	}
+
+	limit := 20
+	for i := 0; i < len(msg); i++ {
+		if msg[i] < '0' || msg[i] > '9' {
+			continue
+		}
+		n := 0
+		for i < len(msg) && msg[i] >= '0' && msg[i] <= '9' {
+			n = n*10 + int(msg[i]-'0')
+			i++
+		}
+		if n > 0 && n <= 200 {
+			limit = n
+		}
+		break
+	}
+
+	toolName := ""
+	args := map[string]any{}
+	switch {
+	case strings.Contains(msg, "lead") || strings.Contains(label, "lead"):
+		toolName = "search_leads"
+		args["limit"] = limit
+	case strings.Contains(msg, "imóve") || strings.Contains(msg, "imove") || strings.Contains(msg, "propriedad") || strings.Contains(label, "imóve") || strings.Contains(label, "imove"):
+		toolName = "search_properties"
+		args["limit"] = limit
+	case strings.Contains(msg, "agenda") || strings.Contains(msg, "compromiss") || strings.Contains(msg, "calend") || strings.Contains(label, "agenda") || strings.Contains(label, "calend"):
+		toolName = "get_calendar_events"
+		args["limit"] = limit
+	case strings.Contains(msg, "pipeline") || strings.Contains(msg, "deal") || strings.Contains(msg, "negocia") || strings.Contains(label, "pipeline") || strings.Contains(label, "negocia"):
+		toolName = "get_deals_pipeline"
+	}
+	if toolName == "" {
+		return ""
+	}
+
+	if emit != nil {
+		_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: "auto:" + toolName})
+	}
+	start := time.Now()
+	out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
+	duration := time.Since(start)
+	preview := strings.TrimSpace(out)
+	if len(preview) > 200 {
+		preview = preview[:200]
+	}
+	if emit != nil {
+		_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: "auto:" + toolName, ResultPreview: preview, HasError: hasError})
+	}
+	s.recordToolInvocation(ctx, tenantID, accountID, conversationID, toolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
+	if hasError {
+		return "Tentei buscar dados reais via MCP com a ferramenta " + toolName + ", mas houve erro. Explique o problema de forma objetiva e proponha um próximo passo."
+	}
+
+	return "Dados reais do sistema (MCP) para responder ao pedido do usuário:\n" +
+		"- ferramenta: " + toolName + "\n" +
+		"- argumentos: " + fmt.Sprintf("%v", args) + "\n" +
+		"- saída (JSON/texto):\n" + out + "\n\n" +
+		"Instruções:\n" +
+		"- Use os dados acima para responder diretamente ao pedido.\n" +
+		"- Não descreva capacidades nem pergunte “como posso ajudar?”.\n" +
+		"- Se for leads/imóveis, devolva um resumo + 1 bloco suitee_cards com os itens mais relevantes e um ranking claro.\n"
 }
 
 func toDeepseekMessage(m domain.Message) DeepseekMessage {
@@ -421,15 +468,19 @@ func nonGenericFirstTurnReply(screenContext any, hasMCP bool) string {
 	return "Estou com o contexto de **" + label + "**, mas não consegui conectar às ferramentas do sistema agora. Diga o objetivo e eu ajudo com o passo a passo."
 }
 
-func screenLabelFromContext(screenContext any) string {
+func screenFieldsFromContext(screenContext any) (string, string) {
 	m, ok := screenContext.(map[string]any)
 	if !ok || m == nil {
-		return ""
+		return "", ""
 	}
-	if v, ok := m["label"].(string); ok {
-		return strings.TrimSpace(v)
-	}
-	return ""
+	label, _ := m["label"].(string)
+	path, _ := m["path"].(string)
+	return strings.TrimSpace(label), strings.TrimSpace(path)
+}
+
+func screenLabelFromContext(screenContext any) string {
+	label, _ := screenFieldsFromContext(screenContext)
+	return label
 }
 
 func isConfirmationMessage(msg string) bool {
@@ -441,6 +492,17 @@ func isConfirmationMessage(msg string) bool {
 	return strings.HasPrefix(m, "CONFIRMAR")
 }
 
+func indexToolsByName(tools []DeepseekTool) map[string]DeepseekTool {
+	m := map[string]DeepseekTool{}
+	for _, t := range tools {
+		name := strings.TrimSpace(t.Function.Name)
+		if name != "" {
+			m[name] = t
+		}
+	}
+	return m
+}
+
 func toolIsReadOnly(toolName string) bool {
 	n := strings.ToLower(strings.TrimSpace(toolName))
 	return strings.HasPrefix(n, "get_") ||
@@ -450,8 +512,14 @@ func toolIsReadOnly(toolName string) bool {
 		strings.HasPrefix(n, "fetch_")
 }
 
-func requiresConfirmation(calls []DeepseekToolCall) bool {
+func requiresConfirmation(calls []DeepseekToolCall, toolIndex map[string]DeepseekTool) bool {
 	for _, tc := range calls {
+		if t, ok := toolIndex[tc.Function.Name]; ok {
+			if !t.ReadOnly {
+				return true
+			}
+			continue
+		}
 		if !toolIsReadOnly(tc.Function.Name) {
 			return true
 		}
@@ -460,41 +528,65 @@ func requiresConfirmation(calls []DeepseekToolCall) bool {
 }
 
 type suiteeAction struct {
-	Title         string `json:"title"`
-	Description   string `json:"description,omitempty"`
-	PrimaryLabel  string `json:"primary_label,omitempty"`
+	ActionID       string `json:"action_id"`
+	ToolName       string `json:"tool_name"`
+	Title          string `json:"title"`
+	Description    string `json:"description,omitempty"`
+	PrimaryLabel   string `json:"primary_label,omitempty"`
 	SecondaryLabel string `json:"secondary_label,omitempty"`
-	ConfirmMessage string `json:"confirm_message,omitempty"`
+	InputsSchema   any    `json:"inputs_schema,omitempty"`
+	InputsDefault  any    `json:"inputs_default,omitempty"`
 }
 
-func ensureActionBlock(content string, toolCalls []DeepseekToolCall) string {
+func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolCall, toolIndex map[string]DeepseekTool) string {
 	if strings.Contains(content, "```suitee_action") {
 		return content
 	}
 
-	title := "Executar ação"
-	if len(toolCalls) > 0 && strings.TrimSpace(toolCalls[0].Function.Name) != "" {
-		title = strings.ReplaceAll(toolCalls[0].Function.Name, "_", " ")
-		title = "Executar " + title
+	blocks := make([]string, 0, len(toolCalls))
+	for _, tc := range toolCalls {
+		if t, ok := toolIndex[tc.Function.Name]; ok {
+			if t.ReadOnly {
+				continue
+			}
+		} else if toolIsReadOnly(tc.Function.Name) {
+			continue
+		}
+
+		title := strings.ReplaceAll(strings.TrimSpace(tc.Function.Name), "_", " ")
+		if title == "" {
+			title = "Executar ação"
+		} else {
+			title = "Executar " + title
+		}
+
+		a := suiteeAction{
+			ActionID:       tc.ID,
+			ToolName:       tc.Function.Name,
+			Title:          title,
+			Description:    "Posso executar esta ação no sistema. Revise os campos e confirme para continuar.",
+			PrimaryLabel:   "Executar",
+			SecondaryLabel: "Editar",
+		}
+		if t, ok := toolIndex[tc.Function.Name]; ok {
+			a.InputsSchema = t.Function.Parameters
+		}
+		a.InputsDefault = parseToolArgs(tc.Function.Arguments)
+
+		b, _ := json.MarshalIndent(a, "", "  ")
+		blocks = append(blocks, "```suitee_action\n"+string(b)+"\n```")
 	}
 
-	a := suiteeAction{
-		Title:          title,
-		Description:    "Posso executar esta ação no sistema. Confirme para continuar.",
-		PrimaryLabel:   "Executar",
-		SecondaryLabel: "Editar",
-		ConfirmMessage: "CONFIRMAR",
+	if len(blocks) == 0 {
+		return content
 	}
-	b, _ := json.MarshalIndent(a, "", "  ")
-	block := "```suitee_action\n" + string(b) + "\n```"
-
 	if strings.TrimSpace(content) == "" {
-		return block
+		return strings.Join(blocks, "\n\n")
 	}
-	return strings.TrimSpace(content) + "\n\n" + block
+	return strings.TrimSpace(content) + "\n\n" + strings.Join(blocks, "\n\n")
 }
 
-func (s *ChatService) tryExecutePendingToolCalls(
+func (s *ChatService) tryExecutePendingToolCall(
 	ctx context.Context,
 	session *MCPSession,
 	tenantID string,
@@ -502,59 +594,69 @@ func (s *ChatService) tryExecutePendingToolCalls(
 	conversationID string,
 	history []domain.Message,
 	messages []DeepseekMessage,
+	toolIndex map[string]DeepseekTool,
+	confirm domain.ActionConfirmRequest,
 	emit SSEEmitter,
 ) bool {
-	pending := findPendingToolCalls(history)
+	pending := findPendingToolCalls(history, toolIndex)
 	if len(pending) == 0 {
 		return false
 	}
-	if !requiresConfirmation(pending) {
+
+	var tc *DeepseekToolCall
+	for i := range pending {
+		if pending[i].ID == confirm.ActionID {
+			tc = &pending[i]
+			break
+		}
+	}
+	if tc == nil {
 		return false
 	}
 
-	for _, tc := range pending {
-		if emit != nil {
-			_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
-		}
-
-		var args any
-		if strings.TrimSpace(tc.Function.Arguments) != "" {
-			var obj any
-			if err := json.Unmarshal([]byte(tc.Function.Arguments), &obj); err == nil {
-				args = obj
-			} else {
-				args = map[string]any{}
+	args := parseToolArgs(tc.Function.Arguments)
+	if confirm.Inputs != nil {
+		if m, ok := args.(map[string]any); ok {
+			for k, v := range confirm.Inputs {
+				m[k] = v
 			}
+			args = m
 		} else {
-			args = map[string]any{}
+			args = confirm.Inputs
 		}
-
-		out, hasError, _ := s.mcp.CallTool(ctx, session, tc.Function.Name, args)
-		preview := strings.TrimSpace(out)
-		if len(preview) > 200 {
-			preview = preview[:200]
-		}
-		if emit != nil {
-			_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: tc.ID, ResultPreview: preview, HasError: hasError})
-		}
-
-		_ = s.repo.CreateMessage(ctx, &domain.Message{
-			ID:             uuid.NewString(),
-			TenantID:       tenantID,
-			ConversationID: conversationID,
-			Role:           domain.RoleTool,
-			Content:        out,
-			ToolCallID:     tc.ID,
-			ToolName:       tc.Function.Name,
-		})
-
-		messages = append(messages, DeepseekMessage{
-			Role:       "tool",
-			ToolCallID: tc.ID,
-			Name:       tc.Function.Name,
-			Content:    out,
-		})
 	}
+
+	if emit != nil {
+		_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
+	}
+	start := time.Now()
+	out, hasError, _ := s.mcp.CallTool(ctx, session, tc.Function.Name, args)
+	duration := time.Since(start)
+	preview := strings.TrimSpace(out)
+	if len(preview) > 200 {
+		preview = preview[:200]
+	}
+	if emit != nil {
+		_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: tc.ID, ResultPreview: preview, HasError: hasError})
+	}
+	s.recordToolInvocation(ctx, tenantID, accountID, conversationID, tc.Function.Name, args, preview, !hasError, hasError, int(duration.Milliseconds()))
+
+	_ = s.repo.CreateMessage(ctx, &domain.Message{
+		ID:             uuid.NewString(),
+		TenantID:       tenantID,
+		ConversationID: conversationID,
+		Role:           domain.RoleTool,
+		Content:        out,
+		ToolCallID:     tc.ID,
+		ToolName:       tc.Function.Name,
+	})
+
+	messages = append(messages, DeepseekMessage{
+		Role:       "tool",
+		ToolCallID: tc.ID,
+		Name:       tc.Function.Name,
+		Content:    out,
+	})
 
 	messages = append(messages, DeepseekMessage{
 		Role: "system",
@@ -588,7 +690,7 @@ func (s *ChatService) tryExecutePendingToolCalls(
 	return true
 }
 
-func findPendingToolCalls(history []domain.Message) []DeepseekToolCall {
+func findPendingToolCalls(history []domain.Message, toolIndex map[string]DeepseekTool) []DeepseekToolCall {
 	type wrapper struct {
 		ToolCalls []DeepseekToolCall `json:"tool_calls"`
 	}
@@ -606,7 +708,7 @@ func findPendingToolCalls(history []domain.Message) []DeepseekToolCall {
 			continue
 		}
 
-		if !requiresConfirmation(w.ToolCalls) {
+		if !requiresConfirmation(w.ToolCalls, toolIndex) {
 			continue
 		}
 
@@ -753,6 +855,39 @@ func mustJSON(v any) string {
 	return string(b)
 }
 
+func parseToolArgs(raw string) any {
+	if strings.TrimSpace(raw) == "" {
+		return map[string]any{}
+	}
+	var obj any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return map[string]any{}
+	}
+	return obj
+}
+
+func (s *ChatService) recordToolInvocation(ctx context.Context, tenantID, accountID, conversationID, toolName string, args any, preview string, success bool, hasError bool, durationMS int) {
+	if s == nil || s.toolInvRepo == nil {
+		return
+	}
+	argsMap := map[string]any{}
+	if m, ok := args.(map[string]any); ok && m != nil {
+		argsMap = m
+	}
+	_ = s.toolInvRepo.Create(ctx, &domain.ToolInvocation{
+		ID:             uuid.NewString(),
+		ConversationID: conversationID,
+		TenantID:       tenantID,
+		AccountID:      accountID,
+		ToolName:       toolName,
+		Args:           argsMap,
+		ResultPreview:  preview,
+		Success:        success,
+		HasError:       hasError,
+		DurationMS:     durationMS,
+	})
+}
+
 func sanitizeAssistantOutput(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -775,7 +910,7 @@ func sanitizeAssistantOutput(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return strings.TrimSpace(stripAssistantBoilerplate(b.String()))
+	return strings.TrimSpace(b.String())
 }
 
 func isEmojiRune(r rune) bool {
