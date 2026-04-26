@@ -155,7 +155,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	}
 
 	if req.Confirm != nil {
-		handled := s.tryExecutePendingToolCall(ctx, session, tenantID, accountID, convID, history, messages, toolIndex, *req.Confirm, emit)
+		handled := s.tryExecutePendingToolCall(ctx, session, tenantID, accountID, convID, history, messages, toolIndex, *req.Confirm, req.ScreenContext, emit)
 		if handled {
 			return nil
 		}
@@ -206,7 +206,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 		if requiresConfirmation(assistant.ToolCalls, toolIndex) {
 			content := strings.TrimSpace(assistant.Content)
-			content = appendSuiteeActionBlocksIfMissing(content, assistant.ToolCalls, toolIndex)
+			content = appendSuiteeActionBlocksIfMissing(content, assistant.ToolCalls, toolIndex, req.ScreenContext)
 			content = sanitizeAssistantOutput(content)
 
 			toolCallsJSON := map[string]any{"tool_calls": assistant.ToolCalls}
@@ -262,7 +262,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
 				}
 
-				args := parseToolArgs(tc.Function.Arguments)
+				args := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), req.ScreenContext)
 
 				start := time.Now()
 				out, hasError, _ := s.mcp.CallTool(ctx, session, tc.Function.Name, args)
@@ -483,6 +483,99 @@ func screenLabelFromContext(screenContext any) string {
 	return label
 }
 
+func findFirstStringByKeys(v any, keys map[string]struct{}) string {
+	switch t := v.(type) {
+	case map[string]any:
+		for k := range keys {
+			if val, ok := t[k]; ok {
+				if s, ok := val.(string); ok && strings.TrimSpace(s) != "" {
+					return strings.TrimSpace(s)
+				}
+			}
+		}
+		for _, val := range t {
+			if s := findFirstStringByKeys(val, keys); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, it := range t {
+			if s := findFirstStringByKeys(it, keys); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func screenLeadIDFromContext(screenContext any) string {
+	return findFirstStringByKeys(screenContext, map[string]struct{}{
+		"lead_id":        {},
+		"leadId":         {},
+		"selectedLeadId": {},
+		"currentLeadId":  {},
+	})
+}
+
+func screenPropertyIDFromContext(screenContext any) string {
+	return findFirstStringByKeys(screenContext, map[string]struct{}{
+		"property_id":        {},
+		"propertyId":         {},
+		"selectedPropertyId": {},
+		"currentPropertyId":  {},
+	})
+}
+
+func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
+	m, ok := args.(map[string]any)
+	if !ok || m == nil {
+		return args
+	}
+	switch strings.TrimSpace(toolName) {
+	case "add_lead_note_from_screen", "add_lead_note", "update_lead", "get_lead_by_id":
+		if v, _ := m["lead_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenLeadIDFromContext(screenContext); id != "" {
+				m["lead_id"] = id
+			}
+		}
+	case "get_property_by_id", "set_property_active_deal":
+		if v, _ := m["property_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenPropertyIDFromContext(screenContext); id != "" {
+				m["property_id"] = id
+			}
+		}
+	case "link_lead_to_property", "unlink_lead_from_property":
+		if v, _ := m["lead_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenLeadIDFromContext(screenContext); id != "" {
+				m["lead_id"] = id
+			}
+		}
+		if v, _ := m["property_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenPropertyIDFromContext(screenContext); id != "" {
+				m["property_id"] = id
+			}
+		}
+	case "create_deal_from_lead_and_property":
+		if v, _ := m["lead_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenLeadIDFromContext(screenContext); id != "" {
+				m["lead_id"] = id
+			}
+		}
+		if v, _ := m["property_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenPropertyIDFromContext(screenContext); id != "" {
+				m["property_id"] = id
+			}
+		}
+		if _, ok := m["link_interested"]; !ok {
+			m["link_interested"] = true
+		}
+		if _, ok := m["set_active_deal"]; !ok {
+			m["set_active_deal"] = true
+		}
+	}
+	return m
+}
+
 func isConfirmationMessage(msg string) bool {
 	m := strings.TrimSpace(msg)
 	if m == "" {
@@ -538,7 +631,7 @@ type suiteeAction struct {
 	InputsDefault  any    `json:"inputs_default,omitempty"`
 }
 
-func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolCall, toolIndex map[string]DeepseekTool) string {
+func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolCall, toolIndex map[string]DeepseekTool, screenContext any) string {
 	if strings.Contains(content, "```suitee_action") {
 		return content
 	}
@@ -571,7 +664,7 @@ func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolC
 		if t, ok := toolIndex[tc.Function.Name]; ok {
 			a.InputsSchema = t.Function.Parameters
 		}
-		a.InputsDefault = parseToolArgs(tc.Function.Arguments)
+		a.InputsDefault = enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), screenContext)
 
 		b, _ := json.MarshalIndent(a, "", "  ")
 		blocks = append(blocks, "```suitee_action\n"+string(b)+"\n```")
@@ -596,6 +689,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 	messages []DeepseekMessage,
 	toolIndex map[string]DeepseekTool,
 	confirm domain.ActionConfirmRequest,
+	screenContext any,
 	emit SSEEmitter,
 ) bool {
 	pending := findPendingToolCalls(history, toolIndex)
@@ -625,6 +719,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 			args = confirm.Inputs
 		}
 	}
+	args = enrichToolArgsForScreen(tc.Function.Name, args, screenContext)
 
 	if emit != nil {
 		_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})

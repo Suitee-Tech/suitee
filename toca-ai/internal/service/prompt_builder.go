@@ -39,8 +39,17 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			mcpNote += "- Intenções comuns → ferramenta:\n" +
 				"  - listar/buscar imóveis: search_properties\n" +
 				"  - listar/buscar leads: search_leads\n" +
+				"  - detalhes de lead: get_lead_by_id\n" +
+				"  - detalhes de imóvel: get_property_by_id\n" +
 				"  - agenda/compromissos: get_calendar_events\n" +
-				"  - pipeline/deals: get_deals_pipeline\n"
+				"  - pipeline/deals: get_deals_pipeline\n" +
+				"  - atualizar lead: update_lead\n" +
+				"  - vincular/remover lead↔imóvel: link_lead_to_property / unlink_lead_from_property\n" +
+				"  - setar deal ativo no imóvel: set_property_active_deal\n" +
+				"  - mover deal de etapa: update_deal_status\n" +
+				"  - criar deal (lead+imóvel + set active): create_deal_from_lead_and_property\n" +
+				"  - adicionar nota no lead (tela atual): add_lead_note_from_screen\n" +
+				"  - checklist do deal: add_deal_checklist_item / init_deal_checklist / update_deal_checklist_item_status / solicit_deal_checklist_item / remove_deal_checklist_item\n"
 		}
 	}
 
