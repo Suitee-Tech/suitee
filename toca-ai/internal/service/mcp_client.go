@@ -1,0 +1,179 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/client/transport"
+	"github.com/mark3labs/mcp-go/mcp"
+)
+
+type MCPSession struct {
+	c *client.Client
+}
+
+func (s *MCPSession) Close() error {
+	if s == nil || s.c == nil {
+		return nil
+	}
+	return s.c.Close()
+}
+
+type MCPClient struct {
+	serverURL string
+}
+
+func NewMCPClient(serverURL string) *MCPClient {
+	return &MCPClient{serverURL: normalizeMCPServerURL(serverURL)}
+}
+
+func normalizeMCPServerURL(in string) string {
+	in = strings.TrimSpace(in)
+	in = strings.ReplaceAll(in, "`", "")
+	in = strings.Trim(in, `"`)
+	in = strings.Trim(in, `'`)
+	return strings.TrimRight(in, "/")
+}
+
+func (c *MCPClient) SanitizedServerURL() string {
+	return normalizeMCPServerURL(c.serverURL)
+}
+
+func (c *MCPClient) ResolveSSEEndpoint() (string, error) {
+	base := normalizeMCPServerURL(c.serverURL)
+	if base == "" {
+		return "", fmt.Errorf("mcp server url not configured")
+	}
+
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", err
+	}
+
+	p := strings.TrimRight(u.Path, "/")
+	switch {
+	case strings.HasSuffix(p, "/mcp/sse"):
+		u.Path = p
+	case strings.HasSuffix(p, "/mcp"):
+		u.Path = p + "/sse"
+	default:
+		u.Path = path.Join(p, "/mcp/sse")
+	}
+
+	return normalizeMCPServerURL(u.String()), nil
+}
+
+func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*MCPSession, error) {
+	endpoint, err := c.ResolveSSEEndpoint()
+	if err != nil {
+		return nil, err
+	}
+
+	headers := map[string]string{
+		"X-Tenant-Id":   tenantID,
+		"Authorization": "Bearer " + authToken,
+	}
+
+	mcpClient, err := client.NewSSEMCPClient(
+		endpoint,
+		client.WithHeaders(headers),
+		transport.WithEndpointTimeout(15*time.Second),
+		transport.WithResponseTimeout(60*time.Second),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := mcpClient.Start(ctx); err != nil {
+		_ = mcpClient.Close()
+		return nil, err
+	}
+
+	ctxInit, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	initReq := mcp.InitializeRequest{
+		Params: mcp.InitializeParams{
+			ClientInfo: mcp.Implementation{
+				Name:    "toca-ai",
+				Version: "1.0.0",
+			},
+			Capabilities: mcp.ClientCapabilities{},
+		},
+	}
+	if _, err := mcpClient.Initialize(ctxInit, initReq); err != nil {
+		_ = mcpClient.Close()
+		return nil, err
+	}
+
+	return &MCPSession{c: mcpClient}, nil
+}
+
+func (c *MCPClient) ListTools(ctx context.Context, session *MCPSession) ([]DeepseekTool, error) {
+	if session == nil || session.c == nil {
+		return []DeepseekTool{}, nil
+	}
+
+	resp, err := session.c.ListTools(ctx, mcp.ListToolsRequest{})
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]DeepseekTool, 0, len(resp.Tools))
+	for _, t := range resp.Tools {
+		schemaBytes, err := json.Marshal(t.InputSchema)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal tool schema name=%s: %w", t.Name, err)
+		}
+
+		var schema any
+		if err := json.Unmarshal(schemaBytes, &schema); err != nil {
+			return nil, fmt.Errorf("failed to parse tool schema name=%s: %w", t.Name, err)
+		}
+
+		out = append(out, DeepseekTool{
+			Type: "function",
+			Function: DeepseekToolFunction{
+				Name:        t.Name,
+				Description: t.Description,
+				Parameters:  schema,
+			},
+		})
+	}
+	return out, nil
+}
+
+func (c *MCPClient) CallTool(ctx context.Context, session *MCPSession, name string, args any) (string, bool, error) {
+	if session == nil || session.c == nil {
+		return "mcp session not available", true, nil
+	}
+
+	res, err := session.c.CallTool(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{
+			Name:      name,
+			Arguments: args,
+		},
+	})
+	if err != nil {
+		return err.Error(), true, nil
+	}
+
+	var b strings.Builder
+	for _, c := range res.Content {
+		switch v := c.(type) {
+		case mcp.TextContent:
+			b.WriteString(v.Text)
+		default:
+			blob, _ := json.Marshal(v)
+			if len(blob) > 0 {
+				b.WriteString(string(blob))
+			}
+		}
+	}
+	return b.String(), res.IsError, nil
+}

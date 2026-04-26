@@ -543,11 +543,15 @@ func main() {
 	)
 
 	// Create the SSE server using Context Interception for headers
-	sse := server.NewSSEServer(s, server.WithSSEContextFunc(func(ctx context.Context, r *http.Request) context.Context {
-		ctx = context.WithValue(ctx, tenantIDKey, r.Header.Get("X-Tenant-Id"))
-		ctx = context.WithValue(ctx, authKey, r.Header.Get("Authorization"))
-		return ctx
-	}))
+	sse := server.NewSSEServer(
+		s,
+		server.WithMessageEndpoint("/mcp/messages"),
+		server.WithSSEContextFunc(func(ctx context.Context, r *http.Request) context.Context {
+			ctx = context.WithValue(ctx, tenantIDKey, r.Header.Get("X-Tenant-Id"))
+			ctx = context.WithValue(ctx, authKey, r.Header.Get("Authorization"))
+			return ctx
+		}),
+	)
 
 	// Set up Gin Router
 	gin.SetMode(gin.ReleaseMode)

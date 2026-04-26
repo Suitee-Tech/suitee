@@ -98,6 +98,11 @@ func redisCacheMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/ai/") {
+			c.Next()
+			return
+		}
+
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
 			authHeader = c.Query("token")
@@ -195,6 +200,11 @@ func main() {
 	portalServiceURL := os.Getenv("PORTAL_SERVICE_URL")
 	if portalServiceURL == "" {
 		portalServiceURL = "http://toca-portal:8089"
+	}
+
+	aiServiceURL := os.Getenv("AI_SERVICE_URL")
+	if aiServiceURL == "" {
+		aiServiceURL = "http://toca-ai:8092"
 	}
 
 	// Initialize OpenTelemetry
@@ -361,6 +371,12 @@ func main() {
 	r.Any("/api/v1/portal-stats", reverseProxy(portalServiceURL))
 	r.Any("/api/v1/portal-stats/*path", reverseProxy(portalServiceURL))
 
+	r.Any("/api/v1/ai/chat", streamingReverseProxy(aiServiceURL))
+	r.Any("/api/v1/ai/conversations", reverseProxy(aiServiceURL))
+	r.Any("/api/v1/ai/conversations/*path", reverseProxy(aiServiceURL))
+	r.Any("/api/v1/ai/health", reverseProxy(aiServiceURL))
+	r.Any("/api/v1/ai/tools", reverseProxy(aiServiceURL))
+
 	// Core Service (Fallback for other APIs, excluding previously matched)
 	// Gin doesn't support simple wildcard fallback like /api/*path if it conflicts with /api/v1/...
 	// So we need to explicitly route Core Service paths or use NoRoute/NoMethod for fallback
@@ -407,6 +423,7 @@ func main() {
 	log.Printf("Ops Service: %s", opsServiceURL)
 	log.Printf("Calendar Service: %s", calendarServiceURL)
 	log.Printf("Portal Service: %s", portalServiceURL)
+	log.Printf("AI Service: %s", aiServiceURL)
 
 	r.Run(":" + port)
 }
@@ -443,6 +460,32 @@ func reverseProxy(target string) gin.HandlerFunc {
 	}
 }
 
+func streamingReverseProxy(target string) gin.HandlerFunc {
+	targetURL, err := url.Parse(target)
+	if err != nil {
+		log.Fatalf("Error parsing target URL %s: %v", target, err)
+	}
+
+	proxy := httputil.NewSingleHostReverseProxy(targetURL)
+	proxy.Transport = &http.Transport{
+		ResponseHeaderTimeout: 2 * time.Minute,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+	}
+	proxy.FlushInterval = -1
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
+		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
+	}
+
+	return func(c *gin.Context) {
+		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
+		proxy.ServeHTTP(c.Writer, c.Request)
+	}
+}
+
 // securityHeaders adds security-related response headers.
 func securityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -475,6 +518,7 @@ var limiter = &ipLimiter{visitors: make(map[string]*visitorEntry)}
 const (
 	generalRateLimit = 600 // increased from 300
 	authRateLimit    = 20  // requests per minute for auth endpoints
+	aiRateLimit      = 30
 	refillInterval   = time.Minute
 )
 
@@ -485,7 +529,7 @@ func rateLimitMiddleware() gin.HandlerFunc {
 			time.Sleep(5 * time.Minute)
 			limiter.mu.Lock()
 			for ip, v := range limiter.visitors {
-				if time.Since(v.lastSeen) > 10*time.Minute {
+				if time.Since(v.lastSeen) > 2*time.Hour {
 					delete(limiter.visitors, ip)
 				}
 			}
@@ -505,10 +549,15 @@ func rateLimitMiddleware() gin.HandlerFunc {
 		}
 
 		limit := generalRateLimit
+		interval := refillInterval
 		if strings.HasPrefix(path, "/api/v1/auth/login") ||
 			strings.HasPrefix(path, "/api/v1/auth/register") ||
 			strings.HasPrefix(path, "/api/v1/auth/forgot-password") {
 			limit = authRateLimit
+		}
+		if strings.HasPrefix(path, "/api/v1/ai/") {
+			limit = aiRateLimit
+			interval = time.Hour
 		}
 
 		key := ip
@@ -535,7 +584,7 @@ func rateLimitMiddleware() gin.HandlerFunc {
 
 		// Refill tokens based on elapsed time
 		elapsed := time.Since(v.lastSeen)
-		refill := int(elapsed / (refillInterval / time.Duration(limit)))
+		refill := int(elapsed / (interval / time.Duration(limit)))
 		if refill > 0 {
 			v.tokens += refill
 			if v.tokens > limit {
