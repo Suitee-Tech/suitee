@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles, X, Send, User, Minimize2, Maximize2, Wand2, Plus } from "lucide-react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { chatStream, listConversations, listMessages, listTools, ToolEvent } fro
 import { MessageContent } from "./MessageContent";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
+import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
 
 interface Message {
   id: string;
@@ -23,6 +24,7 @@ interface AIChatProps {
 
 export function AIChat({ isOpen, onClose }: AIChatProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [isExpanded, setIsExpanded] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -32,6 +34,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
   const [availableToolNames, setAvailableToolNames] = useState<string[] | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const gotAssistantMessageRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
@@ -106,6 +109,94 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     return { cleaned: cleaned.trim(), actions };
   };
 
+  const parseSuiteeCards = (content: string): { cleaned: string; blocks: SuiteeCardsBlock[] } => {
+    const blocks: SuiteeCardsBlock[] = [];
+    const re = /```suitee_cards\s*([\s\S]*?)```/g;
+    const cleaned = content.replace(re, (_, jsonText) => {
+      try {
+        const parsed = JSON.parse(String(jsonText).trim());
+        if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) {
+          blocks.push(parsed as SuiteeCardsBlock);
+        }
+      } catch {
+      }
+      return "";
+    });
+    return { cleaned: cleaned.trim(), blocks };
+  };
+
+  const stripBoilerplate = (content: string) => {
+    if (content.includes("```suitee_cards") || content.includes("```suitee_action")) {
+      return content.trim();
+    }
+    const lines = content.split("\n");
+    const out: string[] = [];
+    let dropping = false;
+    let started = false;
+
+    for (const raw of lines) {
+      const line = raw.trim();
+      const low = line.toLowerCase();
+
+      if (line.startsWith("```suitee_")) {
+        dropping = false;
+        started = true;
+        out.push(raw);
+        continue;
+      }
+
+      if (!started) {
+        if (!line) continue;
+        if (
+          low.startsWith("olá") ||
+          low.startsWith("oi") ||
+          low.startsWith("bom dia") ||
+          low.startsWith("boa tarde") ||
+          low.startsWith("boa noite") ||
+          low.includes("bem-vindo") ||
+          low.includes("bem vindo") ||
+          low.includes("sou a suitee") ||
+          low.includes("sou seu assistente") ||
+          low.includes("seu assistente operacional")
+        ) {
+          continue;
+        }
+        started = true;
+      }
+
+      if (
+        low.includes("como posso ajudar") ||
+        low.includes("o que você gostaria de fazer") ||
+        low.includes("aqui estão algumas coisas que posso fazer")
+      ) {
+        dropping = true;
+        continue;
+      }
+
+      if (dropping) {
+        if (
+          line.startsWith("```suitee_") ||
+          line.startsWith("|") ||
+          line.startsWith("{") ||
+          line.startsWith("[") ||
+          low.includes("aqui estão os") ||
+          low.includes("resultado")
+        ) {
+          dropping = false;
+        } else {
+          if (line.startsWith("-") || line.startsWith("•") || line.startsWith("—")) continue;
+          if (low.includes("consultas") || low.includes("relat") || low.includes("ações") || low.includes("operacion") || low.includes("exemplos")) continue;
+          if (low.includes("pode me perguntar")) continue;
+          continue;
+        }
+      }
+
+      out.push(raw);
+    }
+
+    return out.join("\n").trim();
+  };
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
@@ -162,6 +253,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     abortRef.current?.abort();
+    gotAssistantMessageRef.current = false;
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -174,7 +266,6 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     setActiveTools([]);
     setInput("");
     setIsTyping(true);
-    setShowSuggestions(false);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -210,6 +301,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
           }
           if (evt.type === "message") {
             setIsTyping(false);
+            gotAssistantMessageRef.current = true;
             setMessages((prev) => [
               ...prev,
               {
@@ -222,10 +314,31 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
           }
           if (evt.type === "done") {
             setIsTyping(false);
+            if (!gotAssistantMessageRef.current) {
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: "Não recebi uma resposta renderizável desta solicitação. Tente novamente.",
+                  timestamp: new Date(),
+                },
+              ]);
+            }
           }
           if (evt.type === "error") {
             setIsTyping(false);
-            toast.error(evt.data.message || "Erro ao gerar resposta");
+            const msg = evt.data.message || "Erro ao gerar resposta";
+            toast.error(msg);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: msg,
+                timestamp: new Date(),
+              },
+            ]);
           }
         },
         controller.signal,
@@ -235,6 +348,15 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
       setIsConnected(false);
       if (e?.name !== "AbortError") {
         toast.error("Erro ao conectar à Suitee Intelligence");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now().toString(),
+            role: "assistant",
+            content: "Não consegui concluir essa solicitação agora. Tente novamente.",
+            timestamp: new Date(),
+          },
+        ]);
       }
     }
   };
@@ -343,62 +465,80 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
 
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gradient-to-b from-background to-muted/20">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex gap-4 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
-            >
+          {messages.map((msg) => {
+            const raw = msg.role === "assistant" ? stripBoilerplate(msg.content) : msg.content;
+            const actionsParsed = msg.role === "assistant" ? parseSuiteeActions(raw) : { cleaned: raw, actions: [] as SuiteeAction[] };
+            const cardsParsed = msg.role === "assistant" ? parseSuiteeCards(actionsParsed.cleaned) : { cleaned: actionsParsed.cleaned, blocks: [] as SuiteeCardsBlock[] };
+            if (msg.role === "assistant" && !cardsParsed.cleaned && actionsParsed.actions.length === 0 && cardsParsed.blocks.length === 0) return null;
+
+            return (
               <div
-                className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${
-                  msg.role === "user"
-                    ? "bg-secondary text-secondary-foreground overflow-hidden"
-                    : "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group"
-                }`}
+                key={msg.id}
+                className={`flex gap-4 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
               >
-                {msg.role === "user" ? (
-                  <User className="h-4 w-4 relative z-10" />
-                ) : (
-                  <>
-                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 group-hover:animate-ai-pulse transition-opacity" />
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
-                    <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
-                    <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
-                  </>
-                )}
+                <div
+                  className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${
+                    msg.role === "user"
+                      ? "bg-secondary text-secondary-foreground overflow-hidden"
+                      : "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group"
+                  }`}
+                >
+                  {msg.role === "user" ? (
+                    <User className="h-4 w-4 relative z-10" />
+                  ) : (
+                    <>
+                      <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 group-hover:animate-ai-pulse transition-opacity" />
+                      <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
+                      <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
+                      <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
+                    </>
+                  )}
+                </div>
+                <div
+                  className={`max-w-[85%] text-sm leading-relaxed ${
+                    msg.role === "user"
+                      ? "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm px-5 py-3 shadow-sm"
+                      : "text-foreground pt-1"
+                  }`}
+                >
+                  {msg.role === "assistant" ? (
+                    <div className="space-y-3">
+                      {cardsParsed.cleaned && <MessageContent content={cardsParsed.cleaned} />}
+                      {cardsParsed.blocks.map((b, idx) => (
+                        <ResultCards
+                          key={`${msg.id}_cards_${idx}`}
+                          block={b}
+                          onOpen={(path) => navigate(path)}
+                          onCopy={async (text) => {
+                            try {
+                              await navigator.clipboard.writeText(text);
+                              toast.success("Copiado");
+                            } catch {
+                              toast.error("Não foi possível copiar");
+                            }
+                          }}
+                          onAction={(prompt) => sendMessage(prompt)}
+                        />
+                      ))}
+                      {actionsParsed.actions.map((a, idx) => (
+                        <ActionCard
+                          key={`${msg.id}_${idx}`}
+                          action={a}
+                          onPrimary={(action) => sendMessage(action.confirm_message || "CONFIRMAR")}
+                          onSecondary={(action) => {
+                            setInput(action.prefill || "");
+                            inputRef.current?.focus();
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    msg.content
+                  )}
+                </div>
               </div>
-              <div
-                className={`max-w-[85%] text-sm leading-relaxed ${
-                  msg.role === "user"
-                    ? "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm px-5 py-3 shadow-sm"
-                    : "text-foreground pt-1"
-                }`}
-              >
-                {msg.role === "assistant" ? (
-                  (() => {
-                    const parsed = parseSuiteeActions(msg.content);
-                    return (
-                      <div className="space-y-3">
-                        {parsed.cleaned && <MessageContent content={parsed.cleaned} />}
-                        {parsed.actions.map((a, idx) => (
-                          <ActionCard
-                            key={`${msg.id}_${idx}`}
-                            action={a}
-                            onPrimary={(action) => sendMessage(action.confirm_message || "CONFIRMAR")}
-                            onSecondary={(action) => {
-                              setInput(action.prefill || "");
-                              inputRef.current?.focus();
-                            }}
-                          />
-                        ))}
-                      </div>
-                    );
-                  })()
-                ) : (
-                  msg.content
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {showSuggestions && !isTyping && suggestions.length > 0 && (
             <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">

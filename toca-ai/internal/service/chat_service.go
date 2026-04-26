@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"unicode"
@@ -84,10 +85,12 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	isFirstTurn := isFirstTurn(history)
 
 	tools := []DeepseekTool{}
-	hasMCP := session != nil
+	canCallTools := session != nil
+	hasMCP := false
 	if session != nil {
 		if t, err := s.mcp.ListTools(ctx, session); err == nil {
 			tools = t
+			hasMCP = true
 		} else {
 			hasMCP = false
 		}
@@ -96,7 +99,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	if emit != nil {
 		_ = emit("message_start", domain.MessageStartEvent{
 			ConversationID: convID,
-			MCPConnected:   hasMCP,
+			MCPConnected:   canCallTools,
 			ToolsCount:     len(tools),
 			Build:          s.build,
 		})
@@ -117,7 +120,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}
 	}
 
-	if hasMCP && isConfirmationMessage(req.Message) {
+	if canCallTools && isConfirmationMessage(req.Message) {
 		if handled := s.tryExecutePendingToolCalls(ctx, session, tenantID, accountID, convID, history, messages, emit); handled {
 			return nil
 		}
@@ -127,7 +130,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	autoSummary := ""
 	autoForce := false
 
-	if hasMCP {
+	if canCallTools {
 		if toolName, args := autoToolForUserMessage(req.Message); toolName != "" {
 			autoTriggered = true
 			callID := "auto_" + uuid.NewString()
@@ -226,6 +229,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				content = nonGenericFirstTurnReply(req.ScreenContext, hasMCP)
 			}
 			content = sanitizeAssistantOutput(content)
+			if looksLikeGenericAssistantReply(content) {
+				content = nonGenericFirstTurnReply(req.ScreenContext, hasMCP)
+			}
 			_ = s.repo.CreateMessage(ctx, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
@@ -649,16 +655,27 @@ func autoToolForUserMessage(msg string) (string, map[string]any) {
 	if strings.Contains(m, "lead") {
 		limit := extractSmallInt(m)
 		if limit == 0 {
-			limit = 3
+			limit = 10
 		}
-		return "search_leads", map[string]any{"limit": limit}
+		args := map[string]any{"limit": limit}
+		if st := extractLeadStatus(m); st != "" {
+			args["status"] = st
+		}
+		return "search_leads", args
 	}
 	if strings.Contains(m, "imóv") || strings.Contains(m, "imovel") || strings.Contains(m, "imóvel") || strings.Contains(m, "property") {
 		limit := extractSmallInt(m)
 		if limit == 0 {
-			limit = 3
+			limit = 10
 		}
-		return "search_properties", map[string]any{"limit": limit}
+		args := map[string]any{"limit": limit}
+		if st := extractPropertyStatus(m); st != "" {
+			args["status"] = st
+		}
+		if t := extractPropertyType(m); t != "" {
+			args["type"] = t
+		}
+		return "search_properties", args
 	}
 	if strings.Contains(m, "agenda") || strings.Contains(m, "calend") || strings.Contains(m, "visita") || strings.Contains(m, "reuni") {
 		limit := extractSmallInt(m)
@@ -672,6 +689,45 @@ func autoToolForUserMessage(msg string) (string, map[string]any) {
 	}
 
 	return "", nil
+}
+
+func extractLeadStatus(m string) string {
+	switch {
+	case strings.Contains(m, "status novo") || strings.Contains(m, "leads novos") || strings.Contains(m, "novos"):
+		return "novo"
+	case strings.Contains(m, "contato"):
+		return "contato"
+	case strings.Contains(m, "agend"):
+		return "agendado"
+	default:
+		return ""
+	}
+}
+
+func extractPropertyStatus(m string) string {
+	switch {
+	case strings.Contains(m, "available") || strings.Contains(m, "dispon") || strings.Contains(m, "livre"):
+		return "available"
+	case strings.Contains(m, "sold") || strings.Contains(m, "vend"):
+		return "sold"
+	case strings.Contains(m, "rented") || strings.Contains(m, "alug"):
+		return "rented"
+	default:
+		return ""
+	}
+}
+
+func extractPropertyType(m string) string {
+	switch {
+	case strings.Contains(m, "apto") || strings.Contains(m, "apart"):
+		return "apartment"
+	case strings.Contains(m, "casa"):
+		return "house"
+	case strings.Contains(m, "comercial") || strings.Contains(m, "loja") || strings.Contains(m, "sala"):
+		return "commercial"
+	default:
+		return ""
+	}
 }
 
 func extractSmallInt(s string) int {
@@ -719,7 +775,7 @@ func sanitizeAssistantOutput(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(stripAssistantBoilerplate(b.String()))
 }
 
 func isEmojiRune(r rune) bool {
@@ -736,12 +792,67 @@ func isEmojiRune(r rune) bool {
 func looksLikeGenericAssistantReply(s string) bool {
 	x := strings.ToLower(s)
 	return strings.Contains(x, "como posso") ||
+		strings.Contains(x, "bem-vindo") ||
+		strings.Contains(x, "bem vindo") ||
+		strings.Contains(x, "aqui estão algumas coisas que posso fazer") ||
 		strings.Contains(x, "estou aqui para ajudar") ||
 		strings.Contains(x, "sou a") && strings.Contains(x, "intelligence") ||
 		strings.Contains(x, "posso fazer") ||
 		strings.Contains(x, "o que você precisa") ||
 		strings.Contains(x, "posso te ajudar") ||
 		strings.Contains(x, "posso ajudar")
+}
+
+func stripAssistantBoilerplate(s string) string {
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	inCapabilities := false
+
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			if inCapabilities {
+				continue
+			}
+			out = append(out, "")
+			continue
+		}
+
+		low := strings.ToLower(line)
+		if len(out) == 0 {
+			if strings.HasPrefix(low, "olá") || strings.HasPrefix(low, "oi") || strings.HasPrefix(low, "bom dia") || strings.HasPrefix(low, "boa tarde") || strings.HasPrefix(low, "boa noite") {
+				continue
+			}
+			if strings.Contains(low, "bem-vindo") || strings.Contains(low, "bem vindo") {
+				continue
+			}
+			if strings.Contains(low, "sou a suitee") || strings.Contains(low, "sou seu assistente") || strings.Contains(low, "seu assistente operacional") {
+				continue
+			}
+		}
+
+		if strings.Contains(low, "como posso ajudar") || strings.Contains(low, "o que você gostaria de fazer") || strings.Contains(low, "aqui estão algumas coisas que posso fazer") {
+			inCapabilities = true
+			continue
+		}
+
+		if inCapabilities {
+			if strings.HasPrefix(line, "-") || strings.HasPrefix(line, "•") || strings.HasPrefix(line, "—") {
+				continue
+			}
+			if strings.Contains(low, "consultas") || strings.Contains(low, "relat") || strings.Contains(low, "ações") || strings.Contains(low, "operacion") {
+				continue
+			}
+			if strings.Contains(low, "pode me perguntar") {
+				continue
+			}
+			inCapabilities = false
+		}
+
+		out = append(out, raw)
+	}
+
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
@@ -763,51 +874,268 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		if !ok || len(items) == 0 {
 			return "Encontrei leads, mas não consegui listar os itens retornados. Quer que eu tente novamente com outro limite?", true
 		}
-		lines := make([]string, 0, len(items)+2)
-		lines = append(lines, "Aqui estão alguns leads encontrados:")
+		block := suiteeCardsBlock{
+			Title: "Leads",
+			Items: make([]suiteeCardItem, 0, minInt(len(items), 10)),
+		}
 		for i, it := range items {
 			if i >= 10 {
 				break
 			}
 			m, _ := it.(map[string]any)
-			name, _ := m["name"].(string)
-			status, _ := m["status"].(string)
-			id, _ := m["id"].(string)
-			line := "- " + strings.TrimSpace(name)
+			id := firstString(m, "id")
+			name := firstString(m, "name", "full_name", "title")
+			status := firstString(m, "status", "stage")
+			assignee := firstString(m, "assignee_name", "broker_name", "owner_name")
+			phone := firstString(m, "phone", "whatsapp")
+
+			sub := strings.TrimSpace(assignee)
+			if sub == "" && phone != "" {
+				sub = phone
+			}
+			badges := make([]string, 0, 3)
 			if status != "" {
-				line += " (" + status + ")"
+				badges = append(badges, status)
 			}
+			if assignee != "" {
+				badges = append(badges, assignee)
+			}
+
+			openPath := ""
 			if id != "" {
-				line += " — " + id
+				openPath = "/leads/" + id
 			}
-			lines = append(lines, line)
+			copyText := strings.TrimSpace(name)
+			if phone != "" {
+				copyText += " — " + phone
+			}
+			actionPrompt := "Sugira os próximos 3 passos para o lead \"" + strings.TrimSpace(name) + "\" com base no status atual."
+
+			block.Items = append(block.Items, suiteeCardItem{
+				Key:         id,
+				Title:       strings.TrimSpace(name),
+				Subtitle:    sub,
+				Badges:      badges,
+				OpenPath:    openPath,
+				Copy:        copyText,
+				ActionPrompt: actionPrompt,
+			})
 		}
-		return strings.Join(lines, "\n"), false
+		if len(block.Items) == 0 {
+			return "Encontrei leads, mas não consegui montar a lista. Quer que eu tente novamente com outro limite?", true
+		}
+		return mustSuiteeCards(block), true
 
 	case "search_properties":
 		total := intFromAny(meta["total"])
 		if total == 0 {
 			return "Não encontrei imóveis para esse filtro. Se quiser, posso buscar por tipo/status diferentes ou cadastrar um imóvel.", true
 		}
-		return "Encontrei imóveis. Quer que eu liste os 3 mais recentes ou filtre por status (available, sold, rented) e tipo (apartment, house, commercial)?", false
+		items, ok := data.([]any)
+		if !ok || len(items) == 0 {
+			return "Encontrei imóveis, mas não consegui listar os itens retornados. Quer que eu tente novamente com outro filtro?", true
+		}
+		block := suiteeCardsBlock{
+			Title: "Imóveis",
+			Items: make([]suiteeCardItem, 0, minInt(len(items), 10)),
+		}
+		for i, it := range items {
+			if i >= 10 {
+				break
+			}
+			m, _ := it.(map[string]any)
+			id := firstString(m, "id")
+			title := firstString(m, "title", "name", "reference", "code")
+			status := firstString(m, "status")
+			pType := firstString(m, "type", "property_type")
+			price := firstString(m, "price", "value")
+
+			badges := make([]string, 0, 3)
+			if pType != "" {
+				badges = append(badges, pType)
+			}
+			if status != "" {
+				badges = append(badges, status)
+			}
+			sub := strings.TrimSpace(price)
+
+			openPath := ""
+			if id != "" {
+				openPath = "/imoveis/" + id
+			}
+			copyText := strings.TrimSpace(title)
+			actionPrompt := "Resuma os pontos fortes do imóvel \"" + strings.TrimSpace(title) + "\" e sugira o melhor próximo passo comercial."
+
+			block.Items = append(block.Items, suiteeCardItem{
+				Key:         id,
+				Title:       strings.TrimSpace(title),
+				Subtitle:    sub,
+				Badges:      badges,
+				OpenPath:    openPath,
+				Copy:        copyText,
+				ActionPrompt: actionPrompt,
+			})
+		}
+		if len(block.Items) == 0 {
+			return "Encontrei imóveis, mas não consegui montar a lista. Quer que eu refine por tipo/status?", true
+		}
+		return mustSuiteeCards(block), true
 
 	case "get_calendar_events":
 		items, ok := data.([]any)
 		if !ok || len(items) == 0 {
 			return "Não encontrei compromissos na agenda para esse período/limite. Quer que eu busque com um limite maior?", true
 		}
-		return "Encontrei eventos na agenda. Quer que eu mostre os próximos 10 com data e título?", false
+		block := suiteeCardsBlock{
+			Title: "Agenda",
+			Items: make([]suiteeCardItem, 0, minInt(len(items), 10)),
+		}
+		for i, it := range items {
+			if i >= 10 {
+				break
+			}
+			m, _ := it.(map[string]any)
+			title := firstString(m, "title", "name", "summary")
+			start := firstString(m, "start_at", "start", "starts_at", "date")
+			sub := strings.TrimSpace(start)
+			copyText := strings.TrimSpace(title)
+			if start != "" {
+				copyText = strings.TrimSpace(start) + " — " + strings.TrimSpace(title)
+			}
+			actionPrompt := "Sugira um texto curto para confirmar este compromisso com o cliente: " + copyText
+
+			block.Items = append(block.Items, suiteeCardItem{
+				Key:         firstString(m, "id"),
+				Title:       strings.TrimSpace(title),
+				Subtitle:    sub,
+				Badges:      nil,
+				OpenPath:    "/agenda",
+				Copy:        copyText,
+				ActionPrompt: actionPrompt,
+			})
+		}
+		if len(block.Items) == 0 {
+			return "Encontrei eventos na agenda, mas não consegui montar a lista. Quer que eu tente novamente com outro limite?", true
+		}
+		return mustSuiteeCards(block), true
 
 	case "get_deals_pipeline":
 		items, ok := data.([]any)
 		if !ok || len(items) == 0 {
 			return "Não encontrei deals no pipeline com esse filtro. Quer que eu busque sem filtro de status?", true
 		}
-		return "Encontrei deals no pipeline. Quer que eu liste os principais com estágio e valor?", false
+		block := suiteeCardsBlock{
+			Title: "Pipeline",
+			Items: make([]suiteeCardItem, 0, minInt(len(items), 10)),
+		}
+		for i, it := range items {
+			if i >= 10 {
+				break
+			}
+			m, _ := it.(map[string]any)
+			id := firstString(m, "id")
+			title := firstString(m, "title", "name", "customer_name")
+			stage := firstString(m, "stage", "status")
+			value := firstString(m, "value", "amount", "total_value")
+
+			badges := make([]string, 0, 2)
+			if stage != "" {
+				badges = append(badges, stage)
+			}
+			sub := strings.TrimSpace(value)
+
+			openPath := "/esteira"
+			if id != "" {
+				openPath = "/esteira/deals/" + id
+			}
+			copyText := strings.TrimSpace(title)
+			if stage != "" {
+				copyText += " — " + stage
+			}
+			if value != "" {
+				copyText += " — " + value
+			}
+			actionPrompt := "Sugira a próxima ação mais provável para avançar este deal: \"" + strings.TrimSpace(title) + "\"."
+
+			block.Items = append(block.Items, suiteeCardItem{
+				Key:         id,
+				Title:       strings.TrimSpace(title),
+				Subtitle:    sub,
+				Badges:      badges,
+				OpenPath:    openPath,
+				Copy:        copyText,
+				ActionPrompt: actionPrompt,
+			})
+		}
+		if len(block.Items) == 0 {
+			return "Encontrei deals no pipeline, mas não consegui montar a lista. Quer que eu tente novamente com outro filtro?", true
+		}
+		return mustSuiteeCards(block), true
 	}
 
 	_ = userMessage
 	return "A ferramenta retornou dados. Quer que eu resuma os principais itens?", false
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	if m == nil {
+		return ""
+	}
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch t := v.(type) {
+		case string:
+			if strings.TrimSpace(t) != "" {
+				return strings.TrimSpace(t)
+			}
+		case float64:
+			if t != 0 {
+				return strings.TrimSpace(fmt.Sprintf("%.0f", t))
+			}
+		case int:
+			if t != 0 {
+				return strings.TrimSpace(fmt.Sprintf("%d", t))
+			}
+		case int64:
+			if t != 0 {
+				return strings.TrimSpace(fmt.Sprintf("%d", t))
+			}
+		}
+	}
+	return ""
+}
+
+type suiteeCardItem struct {
+	Key          string   `json:"key,omitempty"`
+	Title        string   `json:"title"`
+	Subtitle     string   `json:"subtitle,omitempty"`
+	Badges       []string `json:"badges,omitempty"`
+	OpenPath     string   `json:"open_path,omitempty"`
+	Copy         string   `json:"copy,omitempty"`
+	ActionPrompt string   `json:"action_prompt,omitempty"`
+}
+
+type suiteeCardsBlock struct {
+	Title string          `json:"title,omitempty"`
+	Items []suiteeCardItem `json:"items"`
+}
+
+func mustSuiteeCards(block suiteeCardsBlock) string {
+	b, err := json.Marshal(block)
+	if err != nil {
+		return "Não consegui montar o resultado visual. Tente novamente."
+	}
+	return "```suitee_cards\n" + string(b) + "\n```"
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func intFromAny(v any) int {
