@@ -27,10 +27,27 @@ export type ToolEvent = {
   result_preview?: string;
 };
 
+export type MCPTool = {
+  type: 'function';
+  function: {
+    name: string;
+    description?: string;
+    parameters: any;
+  };
+};
+
+export type ToolsResponse = {
+  mcp_connected: boolean;
+  tools: MCPTool[];
+  mcp_endpoint?: string;
+  mcp_server_url_used?: string;
+  error?: string;
+};
+
 export type ChatStreamEvent =
-  | { type: 'message_start'; data: { conversation_id: string } }
+  | { type: 'message_start'; data: { conversation_id: string; mcp_connected?: boolean; tools_count?: number; build?: string } }
   | { type: 'tool_start'; data: { tool_name: string; tool_call_id: string } }
-  | { type: 'tool_end'; data: { tool_call_id: string; result_preview: string } }
+  | { type: 'tool_end'; data: { tool_call_id: string; result_preview: string; has_error?: boolean } }
   | { type: 'message'; data: { conversation_id: string; content: string } }
   | { type: 'done'; data: { conversation_id: string } }
   | { type: 'error'; data: { message: string } };
@@ -72,6 +89,7 @@ const parseSSE = (chunk: string, onEvent: (evt: ChatStreamEvent) => void) => {
 export const chatStream = async (
   conversationId: string | null,
   message: string,
+  screenContext: any | undefined,
   onEvent: (e: ChatStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> => {
@@ -86,7 +104,7 @@ export const chatStream = async (
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
     },
-    body: JSON.stringify({ conversation_id: conversationId ?? undefined, message }),
+    body: JSON.stringify({ conversation_id: conversationId ?? undefined, message, screen_context: screenContext ?? undefined }),
     signal,
   });
 
@@ -135,3 +153,7 @@ export const checkAIHealth = async (): Promise<boolean> => {
   }
 };
 
+export const listTools = async (): Promise<ToolsResponse> => {
+  const r = await api.get('/ai/tools');
+  return r.data?.data ?? r.data;
+};

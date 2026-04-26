@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -94,7 +93,6 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 			"mcp_connected":       false,
 			"tools":               []any{},
 			"mcp_endpoint":        endpoint,
-			"mcp_server_url_env":  os.Getenv("MCP_SERVER_URL"),
 			"mcp_server_url_used": h.mcp.SanitizedServerURL(),
 			"error":               err.Error(),
 		})
@@ -108,7 +106,6 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 			"mcp_connected":       false,
 			"tools":               []any{},
 			"mcp_endpoint":        endpoint,
-			"mcp_server_url_env":  os.Getenv("MCP_SERVER_URL"),
 			"mcp_server_url_used": h.mcp.SanitizedServerURL(),
 			"error":               err.Error(),
 		})
@@ -119,7 +116,6 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 		"mcp_connected":      true,
 		"tools":              tools,
 		"mcp_endpoint":       endpoint,
-		"mcp_server_url_env": os.Getenv("MCP_SERVER_URL"),
 		"mcp_server_url_used": h.mcp.SanitizedServerURL(),
 	})
 }

@@ -13,8 +13,8 @@ const labelForTool = (toolName: string) => {
 
 export function ToolCallBadge({ toolName, status, resultPreview }: Props) {
   const label = labelForTool(toolName);
-  const doneText = resultPreview ? `✅ ${resultPreview}` : '✅ Concluído';
-  const loadingText = `🔍 ${label}…`;
+  const doneText = resultPreview ? resultPreview : 'Concluído';
+  const loadingText = `${label}…`;
 
   return (
     <div className="inline-flex items-center gap-2 text-xs rounded-full px-3 py-1 bg-primary/10 border border-primary/20 text-primary">
@@ -23,4 +23,3 @@ export function ToolCallBadge({ toolName, status, resultPreview }: Props) {
     </div>
   );
 }
-

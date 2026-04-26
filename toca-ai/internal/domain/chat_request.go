@@ -3,6 +3,7 @@ package domain
 type ChatRequest struct {
 	ConversationID string `json:"conversation_id,omitempty"`
 	Message        string `json:"message"`
+	ScreenContext  any    `json:"screen_context,omitempty"`
 }
 
 type ToolEvent struct {
@@ -20,6 +21,7 @@ type MessageStartEvent struct {
 	ConversationID string `json:"conversation_id"`
 	MCPConnected   bool   `json:"mcp_connected"`
 	ToolsCount     int    `json:"tools_count"`
+	Build          string `json:"build,omitempty"`
 }
 
 type ErrorEvent struct {

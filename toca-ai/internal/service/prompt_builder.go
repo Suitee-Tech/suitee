@@ -13,7 +13,19 @@ func NewPromptBuilder() *PromptBuilder {
 func (b *PromptBuilder) SystemPrompt(tenantID, accountID string, hasMCP bool) string {
 	mcpNote := "Você não tem acesso a ferramentas do sistema agora. Responda apenas com base no contexto da conversa."
 	if hasMCP {
-		mcpNote = "Você tem acesso a ferramentas do sistema (MCP). Sempre use ferramentas quando a pergunta exigir dados reais do sistema (contagens, listas, status, calendário, deals, leads, imóveis) ou quando o usuário pedir para criar/alterar algo."
+		mcpNote = "Você tem acesso a ferramentas do sistema (MCP). Sempre use ferramentas quando a pergunta exigir dados reais do sistema (contagens, listas, status, calendário, deals, leads, imóveis).\n" +
+			"Ações que alteram dados (criar/atualizar/excluir/enviar/aprovar/marcar/assinar): antes de executar, sempre peça confirmação explícita do usuário.\n" +
+			"Para pedir confirmação, responda com um bloco `suitee_action` em Markdown contendo um JSON simples (sem IDs internos e sem argumentos da ferramenta), por exemplo:\n\n" +
+			"```suitee_action\n" +
+			"{\n" +
+			"  \"title\": \"Agendar visita\",\n" +
+			"  \"description\": \"Vou agendar uma visita para o lead selecionado e enviar a confirmação.\",\n" +
+			"  \"primary_label\": \"Executar\",\n" +
+			"  \"secondary_label\": \"Editar\",\n" +
+			"  \"confirm_message\": \"CONFIRMAR\"\n" +
+			"}\n" +
+			"```\n\n" +
+			"Depois do usuário confirmar (mensagem começando com `CONFIRMAR`), execute a(s) ferramenta(s) necessárias."
 	}
 
 	return fmt.Sprintf(
@@ -22,6 +34,7 @@ func (b *PromptBuilder) SystemPrompt(tenantID, accountID string, hasMCP bool) st
 			"- Você está operando dentro do contexto do usuário autenticado (tenant único com isolamento por RLS).\n"+
 			"- Nunca exponha identificadores internos (tenant_id, account_id, ids internos) na resposta.\n"+
 			"- Nunca tente acessar ou inferir dados de outros tenants.\n"+
+			"- Nunca responda com mensagem genérica de boas-vindas, lista de capacidades ou tutorial, a menos que o usuário peça explicitamente.\n"+
 			"- Se faltar informação, use ferramentas disponíveis quando fizer sentido.\n"+
 			"- Se uma ferramenta falhar, explique que não foi possível acessar os dados no momento e continue com uma resposta útil.\n"+
 			"- Não invente números. Se precisar de quantidade/lista, chame uma ferramenta.\n"+
