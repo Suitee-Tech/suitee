@@ -24,14 +24,7 @@ interface AIChatProps {
 export function AIChat({ isOpen, onClose }: AIChatProps) {
   const location = useLocation();
   const [isExpanded, setIsExpanded] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "1",
-      role: "assistant",
-      content: "Olá! Sou a Suitee Intelligence. Como posso ajudar com sua esteira de negócios, calendário ou clientes hoje?",
-      timestamp: new Date(),
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [activeTools, setActiveTools] = useState<ToolEvent[]>([]);
@@ -160,7 +153,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
             timestamp: new Date(m.created_at),
           });
         }
-        if (ui.length > 0) setMessages(ui);
+        setMessages(ui);
       } catch {
       }
     })();
@@ -266,14 +259,8 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     setCurrentConversationId(null);
     setActiveTools([]);
     setIsTyping(false);
-    setMessages([
-      {
-        id: "1",
-        role: "assistant",
-        content: "Olá! Sou a Suitee Intelligence. Como posso ajudar com sua esteira de negócios, calendário ou clientes hoje?",
-        timestamp: new Date(),
-      },
-    ]);
+    setMessages([]);
+    setShowSuggestions(true);
   };
 
   return (
