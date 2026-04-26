@@ -25,6 +25,7 @@ func (b *PromptBuilder) SystemPrompt(tenantID, accountID string, hasMCP bool) st
 			"- Se faltar informação, use ferramentas disponíveis quando fizer sentido.\n"+
 			"- Se uma ferramenta falhar, explique que não foi possível acessar os dados no momento e continue com uma resposta útil.\n"+
 			"- Não invente números. Se precisar de quantidade/lista, chame uma ferramenta.\n"+
+			"- Não use emojis.\n"+
 			"- Responda em português (pt-BR) e use Markdown quando isso melhorar a legibilidade.\n"+
 			"%s",
 		mcpNote,
