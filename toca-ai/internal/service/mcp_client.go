@@ -136,6 +136,21 @@ func (c *MCPClient) ListTools(ctx context.Context, session *MCPSession) ([]Deeps
 			return nil, fmt.Errorf("failed to parse tool schema name=%s: %w", t.Name, err)
 		}
 
+		readOnly := false
+		if t.Annotations.ReadOnlyHint != nil {
+			readOnly = *t.Annotations.ReadOnlyHint
+		}
+		domain := ""
+		minRole := ""
+		if t.Meta != nil && t.Meta.AdditionalFields != nil {
+			if v, ok := t.Meta.AdditionalFields["x-domain"].(string); ok {
+				domain = strings.TrimSpace(v)
+			}
+			if v, ok := t.Meta.AdditionalFields["x-min-role"].(string); ok {
+				minRole = strings.TrimSpace(v)
+			}
+		}
+
 		out = append(out, DeepseekTool{
 			Type: "function",
 			Function: DeepseekToolFunction{
@@ -143,6 +158,9 @@ func (c *MCPClient) ListTools(ctx context.Context, session *MCPSession) ([]Deeps
 				Description: t.Description,
 				Parameters:  schema,
 			},
+			ReadOnly: readOnly,
+			Domain:   domain,
+			MinRole:  minRole,
 		})
 	}
 	return out, nil

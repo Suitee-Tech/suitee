@@ -55,6 +55,7 @@ const EmpresasPage = withSuspense(lazy(() => import("./pages/Empresas").then((m)
 const SettingsPage = withSuspense(lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings }))));
 const NotificationsPage = withSuspense(lazy(() => import("./pages/Notifications").then((m) => ({ default: m.Notifications }))));
 const AccessDeniedPage = withSuspense(lazy(() => import("./pages/AccessDenied")));
+const InteligenciaPage = withSuspense(lazy(() => import("./pages/Inteligencia")));
 
 const PortalLoginPage = withSuspense(lazy(() => import("./pages/PortalLogin").then((m) => ({ default: m.PortalLogin }))));
 const PortalDashboardPage = withSuspense(lazy(() => import("./pages/PortalDashboard").then((m) => ({ default: m.PortalDashboard }))));
@@ -109,6 +110,7 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute />,
  errorElement: routeError,
  children: [
+ { path: "inteligencia", Component: InteligenciaPage, errorElement: routeError },
  {
  path: "/",
  Component: Layout,
