@@ -1,0 +1,121 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	appCtx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/toca-ai/internal/domain"
+	"github.com/oginoino/toca/toca-ai/internal/service"
+)
+
+type ChatHandler struct {
+	chat *service.ChatService
+	mcp  *service.MCPClient
+}
+
+func NewChatHandler(chat *service.ChatService, mcp *service.MCPClient) *ChatHandler {
+	return &ChatHandler{chat: chat, mcp: mcp}
+}
+
+func (h *ChatHandler) Chat(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req domain.ChatRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.Message == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+
+	tenantID, err := appCtx.RequireTenantID(ctx)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	authToken, err := appCtx.GetAuthToken(ctx)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "streaming unsupported"})
+		return
+	}
+
+	emit := func(eventType string, payload any) error {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		_, _ = c.Writer.Write([]byte("event: " + eventType + "\n"))
+		_, _ = c.Writer.Write([]byte("data: " + string(b) + "\n\n"))
+		flusher.Flush()
+		return nil
+	}
+
+	session, err := h.mcp.Connect(ctx, tenantID, authToken)
+	if err != nil {
+		session = nil
+	} else {
+		defer session.Close()
+	}
+
+	_ = h.chat.HandleChat(ctx, session, req, emit)
+}
+
+func (h *ChatHandler) Tools(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	tenantID, err := appCtx.RequireTenantID(ctx)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	authToken, err := appCtx.GetAuthToken(ctx)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	endpoint, _ := h.mcp.ResolveSSEEndpoint()
+	session, err := h.mcp.Connect(ctx, tenantID, authToken)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"mcp_connected":       false,
+			"tools":               []any{},
+			"mcp_endpoint":        endpoint,
+			"mcp_server_url_used": h.mcp.SanitizedServerURL(),
+			"error":               err.Error(),
+		})
+		return
+	}
+	defer session.Close()
+
+	tools, err := h.mcp.ListTools(ctx, session)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"mcp_connected":       false,
+			"tools":               []any{},
+			"mcp_endpoint":        endpoint,
+			"mcp_server_url_used": h.mcp.SanitizedServerURL(),
+			"error":               err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"mcp_connected":      true,
+		"tools":              tools,
+		"mcp_endpoint":       endpoint,
+		"mcp_server_url_used": h.mcp.SanitizedServerURL(),
+	})
+}
