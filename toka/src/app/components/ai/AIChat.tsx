@@ -96,15 +96,16 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   const parseSuiteeActions = (content: string): { cleaned: string; actions: SuiteeAction[] } => {
     const actions: SuiteeAction[] = [];
     const re = /```suitee_action\s*([\s\S]*?)```/g;
-    const cleaned = content.replace(re, (_, jsonText) => {
+    const cleaned = content.replace(re, (full, jsonText) => {
       try {
         const parsed = JSON.parse(String(jsonText).trim());
         if (parsed && typeof parsed === "object" && typeof parsed.title === "string") {
           actions.push(parsed as SuiteeAction);
+          return "";
         }
       } catch {
       }
-      return "";
+      return full;
     });
     return { cleaned: cleaned.trim(), actions };
   };
@@ -112,15 +113,16 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   const parseSuiteeCards = (content: string): { cleaned: string; blocks: SuiteeCardsBlock[] } => {
     const blocks: SuiteeCardsBlock[] = [];
     const re = /```suitee_cards\s*([\s\S]*?)```/g;
-    const cleaned = content.replace(re, (_, jsonText) => {
+    const cleaned = content.replace(re, (full, jsonText) => {
       try {
         const parsed = JSON.parse(String(jsonText).trim());
         if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) {
           blocks.push(parsed as SuiteeCardsBlock);
+          return "";
         }
       } catch {
       }
-      return "";
+      return full;
     });
     return { cleaned: cleaned.trim(), blocks };
   };
