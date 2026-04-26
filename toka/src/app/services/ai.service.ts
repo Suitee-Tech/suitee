@@ -63,27 +63,24 @@ const buildApiUrl = (path: string): string => {
   return url.toString();
 };
 
-const parseSSE = (chunk: string, onEvent: (evt: ChatStreamEvent) => void) => {
-  const blocks = chunk.split('\n\n').filter(Boolean);
-  for (const block of blocks) {
-    const lines = block.split('\n');
-    let eventType = '';
-    let dataLine = '';
-    for (const line of lines) {
-      if (line.startsWith('event:')) eventType = line.slice('event:'.length).trim();
-      if (line.startsWith('data:')) dataLine = line.slice('data:'.length).trim();
-    }
-    if (!eventType) continue;
-    let parsed: any = {};
-    if (dataLine) {
-      try {
-        parsed = JSON.parse(dataLine);
-      } catch {
-        parsed = {};
-      }
-    }
-    onEvent({ type: eventType as any, data: parsed } as ChatStreamEvent);
+const parseSSEBlock = (block: string, onEvent: (evt: ChatStreamEvent) => void) => {
+  const lines = block.split(/\r?\n/);
+  let eventType = '';
+  let dataLine = '';
+  for (const line of lines) {
+    if (line.startsWith('event:')) eventType = line.slice('event:'.length).trim();
+    if (line.startsWith('data:')) dataLine = line.slice('data:'.length).trim();
   }
+  if (!eventType) return;
+  let parsed: any = {};
+  if (dataLine) {
+    try {
+      parsed = JSON.parse(dataLine);
+    } catch {
+      parsed = {};
+    }
+  }
+  onEvent({ type: eventType as any, data: parsed } as ChatStreamEvent);
 };
 
 export const chatStream = async (
@@ -121,13 +118,13 @@ export const chatStream = async (
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split('\n\n');
+    const parts = buffer.split(/\r?\n\r?\n/);
     buffer = parts.pop() || '';
     for (const part of parts) {
-      parseSSE(part + '\n\n', onEvent);
+      if (part.trim()) parseSSEBlock(part, onEvent);
     }
   }
-  if (buffer.trim()) parseSSE(buffer, onEvent);
+  if (buffer.trim()) parseSSEBlock(buffer, onEvent);
 };
 
 export const listConversations = async (limit = 20): Promise<Conversation[]> => {
