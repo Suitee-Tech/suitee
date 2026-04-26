@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -23,7 +24,11 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	var req domain.ChatRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.Message == "" {
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+	if strings.TrimSpace(req.Message) == "" && req.Confirm == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}

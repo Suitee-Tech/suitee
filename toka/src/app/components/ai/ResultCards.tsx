@@ -8,9 +8,12 @@ export type SuiteeCardItem = {
   title: string;
   subtitle?: string;
   badges?: string[];
+  status_color?: "green" | "yellow" | "red" | "gray";
   open_path?: string;
   copy?: string;
   action_prompt?: string;
+  metadata?: Array<{ kind: "currency" | "date" | "phone" | "duration"; value: string }>;
+  details?: Array<{ label: string; value: string }>;
 };
 
 export type SuiteeCardsBlock = {
@@ -31,7 +34,25 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
       {block.title && <div className="text-xs text-muted-foreground">{block.title}</div>}
       <div className="space-y-2">
         {block.items.map((it, idx) => (
-          <Card key={it.key || `${it.title}_${idx}`} className="border-border/60 bg-background/60">
+          <Card
+            key={it.key || `${it.title}_${idx}`}
+            className="border-border/60 bg-background/60"
+            style={
+              it.status_color
+                ? {
+                    borderLeftWidth: 4,
+                    borderLeftColor:
+                      it.status_color === "green"
+                        ? "rgb(34 197 94)"
+                        : it.status_color === "yellow"
+                          ? "rgb(234 179 8)"
+                          : it.status_color === "red"
+                            ? "rgb(239 68 68)"
+                            : "rgb(156 163 175)",
+                  }
+                : undefined
+            }
+          >
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">{it.title}</CardTitle>
               {(it.subtitle || "").trim() !== "" && (
@@ -47,7 +68,27 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
                 </div>
               )}
             </CardHeader>
-            <CardContent className="pt-0" />
+            <CardContent className="pt-0 space-y-2">
+              {it.metadata && it.metadata.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {it.metadata.slice(0, 4).map((m, i) => (
+                    <span key={i} className="text-[11px] text-muted-foreground">
+                      {m.value}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {it.details && it.details.length > 0 && (
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                  {it.details.slice(0, 6).map((d, i) => (
+                    <div key={i} className="text-[11px] text-muted-foreground truncate">
+                      <span className="text-foreground/70">{d.label}: </span>
+                      {d.value}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
             <CardFooter className="gap-2">
               {it.open_path && (
                 <Button size="sm" variant="outline" onClick={() => onOpen(it.open_path!)}>
@@ -74,4 +115,3 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
     </div>
   );
 }
-
