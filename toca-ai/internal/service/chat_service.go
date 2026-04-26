@@ -81,6 +81,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 	history, _ := s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
 	history = trimHistory(history, 40)
+	isFirstTurn := isFirstTurn(history)
 
 	tools := []DeepseekTool{}
 	hasMCP := session != nil
@@ -220,6 +221,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			content := strings.TrimSpace(assistant.Content)
 			if autoTriggered && (content == "" || looksLikeGenericAssistantReply(content)) {
 				content = autoSummary
+			}
+			if isFirstTurn && looksLikeGenericAssistantReply(content) {
+				content = nonGenericFirstTurnReply(req.ScreenContext, hasMCP)
 			}
 			content = sanitizeAssistantOutput(content)
 			_ = s.repo.CreateMessage(ctx, &domain.Message{
@@ -382,6 +386,44 @@ func trimHistory(in []domain.Message, max int) []domain.Message {
 		return in
 	}
 	return in[len(in)-max:]
+}
+
+func isFirstTurn(history []domain.Message) bool {
+	userCount := 0
+	assistantCount := 0
+	for _, m := range history {
+		switch m.Role {
+		case domain.RoleUser:
+			userCount++
+		case domain.RoleAssistant:
+			if strings.TrimSpace(m.Content) != "" {
+				assistantCount++
+			}
+		}
+	}
+	return userCount == 1 && assistantCount == 0
+}
+
+func nonGenericFirstTurnReply(screenContext any, hasMCP bool) string {
+	label := screenLabelFromContext(screenContext)
+	if label == "" {
+		label = "tela atual"
+	}
+	if hasMCP {
+		return "Estou com o contexto de **" + label + "**. Use as ações recomendadas ou diga exatamente o que você quer fazer (ex.: “liste os leads sem corretor”, “mostre meus próximos eventos”, “resuma o pipeline”)."
+	}
+	return "Estou com o contexto de **" + label + "**, mas não consegui conectar às ferramentas do sistema agora. Diga o objetivo e eu ajudo com o passo a passo."
+}
+
+func screenLabelFromContext(screenContext any) string {
+	m, ok := screenContext.(map[string]any)
+	if !ok || m == nil {
+		return ""
+	}
+	if v, ok := m["label"].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
 }
 
 func isConfirmationMessage(msg string) bool {

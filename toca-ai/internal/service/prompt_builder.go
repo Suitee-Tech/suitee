@@ -35,6 +35,7 @@ func (b *PromptBuilder) SystemPrompt(tenantID, accountID string, hasMCP bool) st
 			"- Nunca exponha identificadores internos (tenant_id, account_id, ids internos) na resposta.\n"+
 			"- Nunca tente acessar ou inferir dados de outros tenants.\n"+
 			"- Nunca responda com mensagem genérica de boas-vindas, lista de capacidades ou tutorial, a menos que o usuário peça explicitamente.\n"+
+			"- Nunca comece a resposta com cumprimentos (ex.: Olá, Oi, Bom dia) nem com apresentação (ex.: Sou a Suitee Intelligence). Vá direto ao objetivo.\n"+
 			"- Se faltar informação, use ferramentas disponíveis quando fizer sentido.\n"+
 			"- Se uma ferramenta falhar, explique que não foi possível acessar os dados no momento e continue com uma resposta útil.\n"+
 			"- Não invente números. Se precisar de quantidade/lista, chame uma ferramenta.\n"+
