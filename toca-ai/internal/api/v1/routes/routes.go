@@ -2,7 +2,10 @@ package routes
 
 import (
 	"net/http"
+	"os"
+	"strings"
 
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
@@ -12,7 +15,7 @@ import (
 	"github.com/oginoino/toca/toca-ai/internal/api/v1/handlers"
 )
 
-func SetupRouter(cfg config.BaseConfig, chatHandler *handlers.ChatHandler, convHandler *handlers.ConversationHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, chatHandler *handlers.ChatHandler, convHandler *handlers.ConversationHandler, suggestionsHandler *handlers.SuggestionsHandler) *gin.Engine {
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
@@ -22,6 +25,89 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *handlers.ChatHandler, convH
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+
+	appEnv := os.Getenv("APP_ENV")
+	appMode := os.Getenv("APP_MODE")
+	isRelease := appMode == "release" || appEnv == "production" || appEnv == "prod"
+	allowedOrigins := os.Getenv("AI_ALLOWED_ORIGINS")
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("CORS_ALLOWED_ORIGINS")
+	}
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("ALLOWED_ORIGINS")
+	}
+	if allowedOrigins == "" {
+		allowedOrigins = os.Getenv("FRONTEND_URL")
+	}
+
+	parsedOrigins := make([]string, 0)
+	for _, o := range strings.Split(allowedOrigins, ",") {
+		o = strings.TrimSpace(o)
+		o = strings.TrimRight(o, "/")
+		if o != "" {
+			parsedOrigins = append(parsedOrigins, o)
+		}
+	}
+	if !isRelease && len(parsedOrigins) == 0 {
+		parsedOrigins = []string{
+			"http://localhost:5173",
+			"http://127.0.0.1:5173",
+			"http://localhost:3000",
+			"http://127.0.0.1:3000",
+		}
+	}
+	if isRelease {
+		if len(parsedOrigins) == 0 {
+			logger.Error("CORS origins must be configured via AI_ALLOWED_ORIGINS/CORS_ALLOWED_ORIGINS/ALLOWED_ORIGINS/FRONTEND_URL in release mode")
+			os.Exit(1)
+		}
+		for _, o := range parsedOrigins {
+			if o == "*" {
+				logger.Error("CORS wildcard origin is not allowed in release mode")
+				os.Exit(1)
+			}
+		}
+	}
+
+	corsConfig := cors.DefaultConfig()
+	corsConfig.AllowOrigins = parsedOrigins
+	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Tenant-Id", "X-Debug"}
+	corsConfig.AllowCredentials = true
+	allowedSet := map[string]struct{}{}
+	for _, o := range parsedOrigins {
+		o = strings.TrimSpace(strings.TrimRight(o, "/"))
+		if o != "" {
+			allowedSet[o] = struct{}{}
+		}
+	}
+	corsConfig.AllowOriginFunc = func(origin string) bool {
+		origin = strings.TrimSpace(strings.TrimRight(origin, "/"))
+		if origin == "" {
+			return false
+		}
+		if strings.HasPrefix(origin, "http://localhost:") ||
+			strings.HasPrefix(origin, "http://127.0.0.1:") ||
+			strings.HasPrefix(origin, "https://localhost:") ||
+			strings.HasPrefix(origin, "https://127.0.0.1:") ||
+			origin == "http://localhost" ||
+			origin == "http://127.0.0.1" ||
+			origin == "https://localhost" ||
+			origin == "https://127.0.0.1" {
+			return true
+		}
+		_, ok := allowedSet[origin]
+		return ok
+	}
+	corsMW := cors.New(corsConfig)
+	r.Use(func(c *gin.Context) {
+		if c.GetHeader("X-Forwarded-Host") != "" || c.GetHeader("X-Forwarded-For") != "" {
+			c.Next()
+			return
+		}
+		corsMW(c)
+	})
+
 	r.Use(metrics.GinMiddleware("toca-ai"))
 	r.GET("/metrics", metrics.Handler())
 
@@ -38,6 +124,7 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *handlers.ChatHandler, convH
 	})
 	v1.GET("/ai/tools", chatHandler.Tools)
 	v1.POST("/ai/chat", chatHandler.Chat)
+	v1.GET("/ai/suggestions", suggestionsHandler.Suggestions)
 
 	ai := v1.Group("/ai")
 	{

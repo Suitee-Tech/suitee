@@ -46,6 +46,7 @@ export type ToolsResponse = {
 
 export type ChatStreamEvent =
   | { type: 'message_start'; data: { conversation_id: string; mcp_connected?: boolean; tools_count?: number; build?: string } }
+  | { type: 'message_delta'; data: { conversation_id: string; content: string } }
   | { type: 'tool_start'; data: { tool_name: string; tool_call_id: string } }
   | { type: 'tool_end'; data: { tool_call_id: string; result_preview: string; has_error?: boolean } }
   | { type: 'message'; data: { conversation_id: string; content: string } }
@@ -127,23 +128,72 @@ export const chatStream = async (
   if (buffer.trim()) parseSSEBlock(buffer, onEvent);
 };
 
+export const confirmAction = async (
+  conversationId: string,
+  actionId: string,
+  inputs: Record<string, any>,
+  screenContext: any | undefined,
+  onEvent: (e: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const token = getAccessToken();
+  const tenantId = getTenantId();
+
+  const url = buildApiUrl('/ai/chat');
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
+    },
+    body: JSON.stringify({
+      conversation_id: conversationId,
+      confirm: { action_id: actionId, inputs },
+      screen_context: screenContext ?? undefined,
+    }),
+    signal,
+  });
+
+  if (!resp.ok || !resp.body) {
+    const text = await resp.text().catch(() => '');
+    throw new Error(text || `HTTP ${resp.status}`);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split(/\r?\n\r?\n/);
+    buffer = parts.pop() || '';
+    for (const part of parts) {
+      if (part.trim()) parseSSEBlock(part, onEvent);
+    }
+  }
+  if (buffer.trim()) parseSSEBlock(buffer, onEvent);
+};
+
 export const listConversations = async (limit = 20): Promise<Conversation[]> => {
-  const r = await api.get(`/ai/conversations?limit=${limit}`);
+  const r = await api.get(`ai/conversations?limit=${limit}`);
   return r.data?.data ?? r.data;
 };
 
 export const listMessages = async (conversationId: string, limit = 200): Promise<AIMessage[]> => {
-  const r = await api.get(`/ai/conversations/${conversationId}/messages?limit=${limit}`);
+  const r = await api.get(`ai/conversations/${conversationId}/messages?limit=${limit}`);
   return r.data?.data ?? r.data;
 };
 
 export const deleteConversation = async (conversationId: string): Promise<void> => {
-  await api.delete(`/ai/conversations/${conversationId}`);
+  await api.delete(`ai/conversations/${conversationId}`);
 };
 
 export const checkAIHealth = async (): Promise<boolean> => {
   try {
-    await api.get('/ai/health');
+    await api.get('ai/health');
     return true;
   } catch {
     return false;
@@ -151,6 +201,13 @@ export const checkAIHealth = async (): Promise<boolean> => {
 };
 
 export const listTools = async (): Promise<ToolsResponse> => {
-  const r = await api.get('/ai/tools');
+  const r = await api.get('ai/tools');
   return r.data?.data ?? r.data;
+};
+
+export const getSuggestions = async (screenLabel: string): Promise<Array<{ label: string; prompt: string }>> => {
+  const q = encodeURIComponent(screenLabel || 'Tela atual');
+  const r = await api.get(`ai/suggestions?screen_label=${q}`);
+  const data = r.data?.data ?? r.data;
+  return data?.suggestions ?? [];
 };

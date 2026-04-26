@@ -16,6 +16,15 @@ export default defineConfig({
       logStats: true,
     }),
   ],
+  server: {
+    proxy: {
+      '/api/v1/ai': {
+        target: 'http://localhost:8092',
+        changeOrigin: true,
+        secure: false,
+      },
+    },
+  },
   resolve: {
     alias: {
       // Alias @ to the src directory

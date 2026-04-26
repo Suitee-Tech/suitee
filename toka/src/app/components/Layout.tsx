@@ -129,6 +129,17 @@ export function Layout() {
  setIsExpanded(theme.sidebarStyle === "default");
  }, [theme.sidebarStyle]);
 
+ useEffect(() => {
+   const onKeyDown = (e: KeyboardEvent) => {
+     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+       e.preventDefault();
+       setIsAIPanelOpen(true);
+     }
+   };
+   window.addEventListener("keydown", onKeyDown);
+   return () => window.removeEventListener("keydown", onKeyDown);
+ }, []);
+
  const navigate = useNavigate();
 
  const isMinimal = theme.sidebarStyle === "minimal";

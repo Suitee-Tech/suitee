@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { toast } from "sonner";
-import { chatStream, listConversations, listMessages, listTools, ToolEvent } from "../../services/ai.service";
+import { chatStream, confirmAction, getSuggestions, listConversations, listMessages, listTools, ToolEvent } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
@@ -15,14 +15,16 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
+  streaming?: boolean;
 }
 
 interface AIChatProps {
   isOpen: boolean;
   onClose: () => void;
+  mode?: "panel" | "page";
 }
 
-export function AIChat({ isOpen, onClose }: AIChatProps) {
+export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -33,11 +35,14 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
   const [availableToolNames, setAvailableToolNames] = useState<string[] | null>(null);
+  const isPage = mode === "page";
+  const open = isPage ? true : isOpen;
   const abortRef = useRef<AbortController | null>(null);
   const gotAssistantMessageRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
+  const [executingActionId, setExecutingActionId] = useState<string | null>(null);
 
   const contextLabel = useMemo(() => {
     const p = location.pathname || "";
@@ -59,39 +64,25 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     [contextLabel, location.pathname, location.search],
   );
 
-  const suggestions = useMemo(
-    () => {
-      const has = (name: string) => (availableToolNames || []).includes(name);
-      const base: Array<{ label: string; prompt: string; requires?: string[] }> = [
-        { label: "Resumir contexto", prompt: `Resuma o contexto da tela (${contextLabel}) e sugira os próximos 3 passos.` },
-        { label: "Próximos eventos", prompt: "Mostre meus próximos 10 eventos na agenda, com data e título.", requires: ["get_calendar_events"] },
-        { label: "Leads recentes", prompt: "Liste 5 leads mais recentes.", requires: ["search_leads"] },
-        { label: "Imóveis recentes", prompt: "Liste 5 imóveis mais recentes.", requires: ["search_properties"] },
-        { label: "Pipeline", prompt: "Mostre um resumo do pipeline de deals com os principais estágios.", requires: ["get_deals_pipeline"] },
-      ];
+  const [suggestions, setSuggestions] = useState<Array<{ label: string; prompt: string }>>([]);
+  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
 
-      const contextual: Array<{ label: string; prompt: string; requires?: string[] }> = [];
-      if (contextLabel.startsWith("Leads")) {
-        contextual.push(
-          { label: "Leads · Novos", prompt: "Liste 10 leads com status novo.", requires: ["search_leads"] },
-          { label: "Leads · Sem corretor", prompt: "Liste 10 leads sem corretor atribuído.", requires: ["search_leads"] },
-        );
-      }
-      if (contextLabel === "Agenda") {
-        contextual.push({ label: "Agenda · Hoje", prompt: "Mostre meus compromissos de hoje, com hora e título.", requires: ["get_calendar_events"] });
-      }
-      if (contextLabel === "Mensagens") {
-        contextual.push({ label: "Sugestões de resposta", prompt: "Sugira 3 respostas curtas e objetivas para a última mensagem, mantendo tom profissional." });
-      }
-
-      const all = [...contextual, ...base];
-      return all.filter((s) => {
-        if (!s.requires || s.requires.length === 0) return true;
-        return s.requires.every((r) => has(r));
-      });
-    },
-    [availableToolNames, contextLabel],
-  );
+  useEffect(() => {
+    if (!open) return;
+    if (!showSuggestions) return;
+    if (messages.length > 0) return;
+    setIsLoadingSuggestions(true);
+    getSuggestions(contextLabel)
+      .then((s) => setSuggestions(s || []))
+      .catch(() =>
+        setSuggestions([
+          { label: "Resumir contexto", prompt: `Resuma o contexto da tela (${contextLabel}) e sugira os próximos 3 passos.` },
+          { label: "Próximos passos", prompt: "Liste os 3 próximos passos mais prováveis e o porquê." },
+          { label: "Checar pendências", prompt: "O que eu devo checar agora nesta tela? Seja objetivo." },
+        ]),
+      )
+      .finally(() => setIsLoadingSuggestions(false));
+  }, [contextLabel, open, messages.length, showSuggestions]);
 
   const parseSuiteeActions = (content: string): { cleaned: string; actions: SuiteeAction[] } => {
     const actions: SuiteeAction[] = [];
@@ -127,76 +118,13 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     return { cleaned: cleaned.trim(), blocks };
   };
 
-  const stripBoilerplate = (content: string) => {
-    if (content.includes("```suitee_cards") || content.includes("```suitee_action")) {
-      return content.trim();
-    }
-    const lines = content.split("\n");
-    const out: string[] = [];
-    let dropping = false;
-    let started = false;
-
-    for (const raw of lines) {
-      const line = raw.trim();
-      const low = line.toLowerCase();
-
-      if (line.startsWith("```suitee_")) {
-        dropping = false;
-        started = true;
-        out.push(raw);
-        continue;
-      }
-
-      if (!started) {
-        if (!line) continue;
-        if (
-          low.startsWith("olá") ||
-          low.startsWith("oi") ||
-          low.startsWith("bom dia") ||
-          low.startsWith("boa tarde") ||
-          low.startsWith("boa noite") ||
-          low.includes("bem-vindo") ||
-          low.includes("bem vindo") ||
-          low.includes("sou a suitee") ||
-          low.includes("sou seu assistente") ||
-          low.includes("seu assistente operacional")
-        ) {
-          continue;
-        }
-        started = true;
-      }
-
-      if (
-        low.includes("como posso ajudar") ||
-        low.includes("o que você gostaria de fazer") ||
-        low.includes("aqui estão algumas coisas que posso fazer")
-      ) {
-        dropping = true;
-        continue;
-      }
-
-      if (dropping) {
-        if (
-          line.startsWith("```suitee_") ||
-          line.startsWith("|") ||
-          line.startsWith("{") ||
-          line.startsWith("[") ||
-          low.includes("aqui estão os") ||
-          low.includes("resultado")
-        ) {
-          dropping = false;
-        } else {
-          if (line.startsWith("-") || line.startsWith("•") || line.startsWith("—")) continue;
-          if (low.includes("consultas") || low.includes("relat") || low.includes("ações") || low.includes("operacion") || low.includes("exemplos")) continue;
-          if (low.includes("pode me perguntar")) continue;
-          continue;
-        }
-      }
-
-      out.push(raw);
-    }
-
-    return out.join("\n").trim();
+  const getRenderableAssistantContent = (content: string, streaming?: boolean) => {
+    if (!streaming) return content;
+    const start = content.indexOf("```suitee_");
+    if (start < 0) return content;
+    const end = content.indexOf("```", start + 3);
+    if (end < 0) return content.slice(0, start).trim();
+    return content;
   };
 
   const scrollToBottom = () => {
@@ -205,15 +133,15 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, isTyping, isOpen]);
+  }, [messages, isTyping, open]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!open) return;
     setShowSuggestions(true);
-  }, [isOpen]);
+  }, [open]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!open) return;
     (async () => {
       try {
         const res = await listTools();
@@ -224,10 +152,10 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         setAvailableToolNames([]);
       }
     })();
-  }, [isOpen]);
+  }, [open]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!open) return;
     (async () => {
       try {
         const convs = await listConversations(1);
@@ -250,7 +178,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
       } catch {
       }
     })();
-  }, [isOpen]);
+  }, [open]);
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
@@ -281,6 +209,29 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
           if (evt.type === "message_start") {
             setCurrentConversationId(evt.data.conversation_id);
             setIsConnected(evt.data.mcp_connected !== false);
+            setShowSuggestions(false);
+          }
+          if (evt.type === "message_delta") {
+            const delta = evt.data.content || "";
+            if (!delta) return;
+            gotAssistantMessageRef.current = true;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && last.streaming) {
+                const updated: Message = { ...last, content: (last.content || "") + delta, streaming: true };
+                return [...prev.slice(0, -1), updated];
+              }
+              return [
+                ...prev,
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: delta,
+                  timestamp: new Date(),
+                  streaming: true,
+                },
+              ];
+            });
           }
           if (evt.type === "tool_start") {
             setActiveTools((prev) => [
@@ -304,18 +255,35 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
           if (evt.type === "message") {
             setIsTyping(false);
             gotAssistantMessageRef.current = true;
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: Date.now().toString(),
-                role: "assistant",
-                content: evt.data.content,
-                timestamp: new Date(),
-              },
-            ]);
+            setExecutingActionId(null);
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && last.streaming) {
+                const updated: Message = { ...last, content: evt.data.content, streaming: false };
+                return [...prev.slice(0, -1), updated];
+              }
+              return [
+                ...prev,
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: evt.data.content,
+                  timestamp: new Date(),
+                  streaming: false,
+                },
+              ];
+            });
           }
           if (evt.type === "done") {
             setIsTyping(false);
+            setExecutingActionId(null);
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && last.streaming) {
+                return [...prev.slice(0, -1), { ...last, streaming: false }];
+              }
+              return prev;
+            });
             if (!gotAssistantMessageRef.current) {
               setMessages((prev) => [
                 ...prev,
@@ -330,6 +298,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
           }
           if (evt.type === "error") {
             setIsTyping(false);
+            setExecutingActionId(null);
             const msg = evt.data.message || "Erro ao gerar resposta";
             toast.error(msg);
             setMessages((prev) => [
@@ -339,6 +308,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                 role: "assistant",
                 content: msg,
                 timestamp: new Date(),
+                streaming: false,
               },
             ]);
           }
@@ -363,6 +333,104 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
     }
   };
 
+  const executeAction = async (action: SuiteeAction, inputs: Record<string, any>) => {
+    const actionId = action.action_id || action.id || "";
+    if (!currentConversationId || !actionId) {
+      return sendMessage(action.confirm_message || "CONFIRMAR");
+    }
+    if (!action.inputs_schema) {
+      return sendMessage(action.confirm_message || "CONFIRMAR");
+    }
+
+    abortRef.current?.abort();
+    gotAssistantMessageRef.current = false;
+    setActiveTools([]);
+    setIsTyping(true);
+    setExecutingActionId(actionId);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      await confirmAction(
+        currentConversationId,
+        actionId,
+        inputs || {},
+        screenContext,
+        (evt) => {
+          if (evt.type === "message_start") {
+            setCurrentConversationId(evt.data.conversation_id);
+            setIsConnected(evt.data.mcp_connected !== false);
+          }
+          if (evt.type === "message_delta") {
+            const delta = evt.data.content || "";
+            if (!delta) return;
+            gotAssistantMessageRef.current = true;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && last.streaming) {
+                return [...prev.slice(0, -1), { ...last, content: (last.content || "") + delta, streaming: true }];
+              }
+              return [
+                ...prev,
+                { id: Date.now().toString(), role: "assistant", content: delta, timestamp: new Date(), streaming: true },
+              ];
+            });
+          }
+          if (evt.type === "tool_start") {
+            setActiveTools((prev) => [...prev, { tool_name: evt.data.tool_name, tool_call_id: evt.data.tool_call_id, status: "loading" }]);
+          }
+          if (evt.type === "tool_end") {
+            setActiveTools((prev) =>
+              prev.map((t) => (t.tool_call_id === evt.data.tool_call_id ? { ...t, status: "done", result_preview: evt.data.result_preview } : t)),
+            );
+          }
+          if (evt.type === "message") {
+            setIsTyping(false);
+            gotAssistantMessageRef.current = true;
+            setExecutingActionId(null);
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && last.streaming) {
+                return [...prev.slice(0, -1), { ...last, content: evt.data.content, streaming: false }];
+              }
+              return [...prev, { id: Date.now().toString(), role: "assistant", content: evt.data.content, timestamp: new Date(), streaming: false }];
+            });
+          }
+          if (evt.type === "done") {
+            setIsTyping(false);
+            setExecutingActionId(null);
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && last.streaming) {
+                return [...prev.slice(0, -1), { ...last, streaming: false }];
+              }
+              return prev;
+            });
+          }
+          if (evt.type === "error") {
+            setIsTyping(false);
+            setExecutingActionId(null);
+            const msg = evt.data.message || "Erro ao executar ação";
+            toast.error(msg);
+            setMessages((prev) => [...prev, { id: Date.now().toString(), role: "assistant", content: msg, timestamp: new Date(), streaming: false }]);
+          }
+        },
+        controller.signal,
+      );
+    } catch (e: any) {
+      setIsTyping(false);
+      setExecutingActionId(null);
+      if (e?.name !== "AbortError") {
+        toast.error("Erro ao executar ação");
+        setMessages((prev) => [
+          ...prev,
+          { id: Date.now().toString(), role: "assistant", content: "Não consegui executar essa ação agora. Tente novamente.", timestamp: new Date() },
+        ]);
+      }
+    }
+  };
+
   const handleSend = async () => {
     return sendMessage(input);
   };
@@ -375,8 +443,8 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
   }, []);
 
   useEffect(() => {
-    if (!isOpen) abortRef.current?.abort();
-  }, [isOpen]);
+    if (!open) abortRef.current?.abort();
+  }, [open]);
 
   const handleNewConversation = () => {
     abortRef.current?.abort();
@@ -389,27 +457,27 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
 
   return (
     <aside
-      className={`shrink-0 z-50 h-full relative ${
-        isMounted ? "transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""
-      } ${
-        isOpen 
-          ? isExpanded ? "w-0 md:w-[600px]" : "w-0 md:w-[400px]" 
-          : "w-0"
-      }`}
-      aria-hidden={!isOpen}
+      className={
+        isPage
+          ? "fixed inset-0 z-50"
+          : `shrink-0 z-50 h-full relative ${isMounted ? "transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""} ${
+              open ? (isExpanded ? "w-0 md:w-[600px]" : "w-0 md:w-[400px]") : "w-0"
+            }`
+      }
+      aria-hidden={!open}
       style={{ display: isMounted ? 'block' : 'none' }}
     >
       <div 
-        className={`fixed md:absolute top-0 right-0 h-full bg-card border-l border-border/50 shadow-2xl md:shadow-none flex flex-col z-50 ${
-          isMounted ? "transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""
-        } ${
-          isExpanded ? "w-full md:w-[600px]" : "w-full md:w-[400px]"
-        } ${
-          isOpen ? "translate-x-0" : "translate-x-full"
-        }`}
+        className={
+          isPage
+            ? "h-full w-full bg-card flex flex-col"
+            : `fixed md:absolute top-0 right-0 h-full bg-card border-l border-border/50 shadow-2xl md:shadow-none flex flex-col z-50 ${
+                isMounted ? "transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""
+              } ${isExpanded ? "w-full md:w-[600px]" : "w-full md:w-[400px]"} ${open ? "translate-x-0" : "translate-x-full"}`
+        }
         style={{ 
-          visibility: isOpen || isMounted === false ? 'visible' : 'hidden',
-          transitionDelay: isOpen || !isMounted ? '0ms' : '700ms',
+          visibility: open || isMounted === false ? 'visible' : 'hidden',
+          transitionDelay: open || !isMounted ? '0ms' : '700ms',
           display: isMounted ? 'flex' : 'none'
         }}
       >
@@ -468,10 +536,14 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gradient-to-b from-background to-muted/20">
           {messages.map((msg) => {
-            const raw = msg.role === "assistant" ? stripBoilerplate(msg.content) : msg.content;
-            const actionsParsed = msg.role === "assistant" ? parseSuiteeActions(raw) : { cleaned: raw, actions: [] as SuiteeAction[] };
-            const cardsParsed = msg.role === "assistant" ? parseSuiteeCards(actionsParsed.cleaned) : { cleaned: actionsParsed.cleaned, blocks: [] as SuiteeCardsBlock[] };
-            if (msg.role === "assistant" && !cardsParsed.cleaned && actionsParsed.actions.length === 0 && cardsParsed.blocks.length === 0) return null;
+            const raw = msg.role === "assistant" ? getRenderableAssistantContent(msg.content, msg.streaming) : msg.content;
+            const actionsParsed =
+              msg.role === "assistant" && !msg.streaming ? parseSuiteeActions(raw) : { cleaned: raw, actions: [] as SuiteeAction[] };
+            const cardsParsed =
+              msg.role === "assistant" && !msg.streaming
+                ? parseSuiteeCards(actionsParsed.cleaned)
+                : { cleaned: actionsParsed.cleaned, blocks: [] as SuiteeCardsBlock[] };
+            if (msg.role === "assistant" && !msg.streaming && !cardsParsed.cleaned && actionsParsed.actions.length === 0 && cardsParsed.blocks.length === 0) return null;
 
             return (
               <div
@@ -505,7 +577,14 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                 >
                   {msg.role === "assistant" ? (
                     <div className="space-y-3">
-                      {cardsParsed.cleaned && <MessageContent content={cardsParsed.cleaned} />}
+                      {cardsParsed.cleaned && (
+                        <div className="flex items-end gap-2">
+                          <div className="min-w-0 flex-1">
+                            <MessageContent content={cardsParsed.cleaned} />
+                          </div>
+                          {msg.streaming && <span className="inline-block h-4 w-2 rounded-sm bg-primary/60 animate-pulse" />}
+                        </div>
+                      )}
                       {cardsParsed.blocks.map((b, idx) => (
                         <ResultCards
                           key={`${msg.id}_cards_${idx}`}
@@ -526,7 +605,8 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
                         <ActionCard
                           key={`${msg.id}_${idx}`}
                           action={a}
-                          onPrimary={(action) => sendMessage(action.confirm_message || "CONFIRMAR")}
+                          isLoading={executingActionId === (a.action_id || a.id || "")}
+                          onPrimary={(action, inputs) => executeAction(action, inputs)}
                           onSecondary={(action) => {
                             setInput(action.prefill || "");
                             inputRef.current?.focus();
@@ -542,13 +622,16 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
             );
           })}
 
-          {showSuggestions && !isTyping && suggestions.length > 0 && (
+          {showSuggestions && !isTyping && (isLoadingSuggestions || suggestions.length > 0) && (
             <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">
               <div className="text-xs text-muted-foreground">
                 Ações recomendadas · {contextLabel}
               </div>
               <div className="flex flex-wrap gap-2">
-                {suggestions.map((s) => (
+                {isLoadingSuggestions && (
+                  <div className="text-xs text-muted-foreground">Carregando…</div>
+                )}
+                {!isLoadingSuggestions && suggestions.map((s) => (
                   <Button
                     key={s.label}
                     type="button"
@@ -592,7 +675,7 @@ export function AIChat({ isOpen, onClose }: AIChatProps) {
         </div>
 
         {/* Input Area */}
-        <div className={`border-t border-border/50 p-4 bg-background shrink-0 transition-opacity duration-700 ${isOpen ? "opacity-100 delay-300" : "opacity-0 delay-0"}`}>
+        <div className={`border-t border-border/50 p-4 bg-background shrink-0 ${isPage ? "" : "transition-opacity duration-700"} ${open ? "opacity-100 delay-300" : "opacity-0 delay-0"}`}>
           <form
             onSubmit={(e) => {
               e.preventDefault();

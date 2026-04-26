@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,9 @@ import (
 type DeepseekTool struct {
 	Type     string                `json:"type"`
 	Function DeepseekToolFunction   `json:"function"`
+	ReadOnly bool                  `json:"-"`
+	Domain   string                `json:"-"`
+	MinRole  string                `json:"-"`
 }
 
 type DeepseekToolFunction struct {
@@ -85,6 +89,27 @@ type deepseekChatResponse struct {
 	Usage DeepseekChatUsage `json:"usage"`
 }
 
+type deepseekToolCallDelta struct {
+	Index    int `json:"index,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Type     string `json:"type,omitempty"`
+	Function struct {
+		Name      string `json:"name,omitempty"`
+		Arguments string `json:"arguments,omitempty"`
+	} `json:"function,omitempty"`
+}
+
+type deepseekChatStreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content   string               `json:"content,omitempty"`
+			ToolCalls []deepseekToolCallDelta `json:"tool_calls,omitempty"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason,omitempty"`
+	} `json:"choices"`
+	Usage *DeepseekChatUsage `json:"usage,omitempty"`
+}
+
 func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, tools []DeepseekTool, maxTokens int) (DeepseekMessage, DeepseekChatUsage, error) {
 	req := deepseekChatRequest{
 		Model:       c.model,
@@ -123,6 +148,117 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek returned no choices")
 	}
 	return out.Choices[0].Message, out.Usage, nil
+}
+
+func (c *DeepseekClient) ChatStream(
+	ctx context.Context,
+	messages []DeepseekMessage,
+	tools []DeepseekTool,
+	maxTokens int,
+	onDelta func(text string),
+) (DeepseekMessage, DeepseekChatUsage, error) {
+	req := deepseekChatRequest{
+		Model:       c.model,
+		Messages:    messages,
+		Tools:       tools,
+		ToolChoice:  "auto",
+		MaxTokens:   maxTokens,
+		Temperature: 0.2,
+		Stream:      true,
+	}
+
+	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	if err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 32_000))
+		msg := strings.TrimSpace(string(b))
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+	}
+
+	var content strings.Builder
+	toolCalls := make([]DeepseekToolCall, 0)
+	usage := DeepseekChatUsage{}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			break
+		}
+
+		var chunk deepseekChatStreamChunk
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			continue
+		}
+		if chunk.Usage != nil {
+			usage = *chunk.Usage
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		d := chunk.Choices[0].Delta
+		if d.Content != "" {
+			content.WriteString(d.Content)
+			if onDelta != nil {
+				onDelta(d.Content)
+			}
+		}
+		if len(d.ToolCalls) > 0 {
+			for _, tc := range d.ToolCalls {
+				if tc.Index < 0 {
+					continue
+				}
+				for len(toolCalls) <= tc.Index {
+					toolCalls = append(toolCalls, DeepseekToolCall{
+						ID:   "",
+						Type: "function",
+						Function: DeepseekToolCallFunc{
+							Name:      "",
+							Arguments: "",
+						},
+					})
+				}
+				existing := toolCalls[tc.Index]
+				if tc.ID != "" {
+					existing.ID = tc.ID
+				}
+				if tc.Type != "" {
+					existing.Type = tc.Type
+				}
+				if tc.Function.Name != "" {
+					existing.Function.Name = tc.Function.Name
+				}
+				if tc.Function.Arguments != "" {
+					existing.Function.Arguments += tc.Function.Arguments
+				}
+				toolCalls[tc.Index] = existing
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, err
+	}
+
+	return DeepseekMessage{
+		Role:      "assistant",
+		Content:   content.String(),
+		ToolCalls: toolCalls,
+	}, usage, nil
 }
 
 func (c *DeepseekClient) ChatNoTools(ctx context.Context, messages []DeepseekMessage, maxTokens int) (DeepseekMessage, DeepseekChatUsage, error) {
