@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/google/uuid"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -103,6 +104,75 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		messages = append(messages, toDeepseekMessage(m))
 	}
 
+	autoTriggered := false
+	autoToolName := ""
+	autoSummary := ""
+
+	if hasMCP {
+		if toolName, args := autoToolForUserMessage(req.Message); toolName != "" {
+			autoTriggered = true
+			autoToolName = toolName
+			callID := "auto_" + uuid.NewString()
+			tc := DeepseekToolCall{
+				ID:   callID,
+				Type: "function",
+				Function: DeepseekToolCallFunc{
+					Name:      toolName,
+					Arguments: mustJSON(args),
+				},
+			}
+
+			_ = s.repo.CreateMessage(ctx, &domain.Message{
+				ID:             uuid.NewString(),
+				TenantID:       tenantID,
+				ConversationID: convID,
+				Role:           domain.RoleAssistant,
+				Content:        "",
+				ToolCalls:      map[string]any{"tool_calls": []DeepseekToolCall{tc}},
+			})
+			messages = append(messages, DeepseekMessage{
+				Role:      "assistant",
+				Content:   "",
+				ToolCalls: []DeepseekToolCall{tc},
+			})
+
+			if emit != nil {
+				_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: callID})
+			}
+			out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
+			preview := strings.TrimSpace(out)
+			if len(preview) > 200 {
+				preview = preview[:200]
+			}
+			if emit != nil {
+				_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: callID, ResultPreview: preview, HasError: hasError})
+			}
+
+			_ = s.repo.CreateMessage(ctx, &domain.Message{
+				ID:             uuid.NewString(),
+				TenantID:       tenantID,
+				ConversationID: convID,
+				Role:           domain.RoleTool,
+				Content:        out,
+				ToolCallID:     callID,
+				ToolName:       toolName,
+			})
+			messages = append(messages, DeepseekMessage{
+				Role:       "tool",
+				ToolCallID: callID,
+				Name:       toolName,
+				Content:    out,
+			})
+
+			autoSummary = summarizeToolResult(toolName, out, req.Message)
+			messages = append(messages, DeepseekMessage{
+				Role: "system",
+				Content: "Instruções: responda diretamente à última mensagem do usuário usando o resultado da ferramenta executada. " +
+					"Não faça introdução, não cumprimente e não descreva capacidades. Se não houver dados, explique isso e sugira próximos passos.",
+			})
+		}
+	}
+
 	for iteration := 0; iteration < s.maxIterations; iteration++ {
 		assistant, usage, err := s.deepseek.Chat(ctx, messages, tools, s.maxTokens)
 		if err != nil {
@@ -114,6 +184,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 		if len(assistant.ToolCalls) == 0 {
 			content := strings.TrimSpace(assistant.Content)
+			if autoTriggered && (content == "" || looksLikeGenericAssistantReply(content)) {
+				content = autoSummary
+			}
 			_ = s.repo.CreateMessage(ctx, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
@@ -250,4 +323,173 @@ func trimHistory(in []domain.Message, max int) []domain.Message {
 		return in
 	}
 	return in[len(in)-max:]
+}
+
+func autoToolForUserMessage(msg string) (string, map[string]any) {
+	m := strings.ToLower(strings.TrimSpace(msg))
+	if m == "" {
+		return "", nil
+	}
+
+	isQuestion := strings.Contains(m, "?") ||
+		strings.Contains(m, "liste") ||
+		strings.Contains(m, "listar") ||
+		strings.Contains(m, "mostre") ||
+		strings.Contains(m, "quais") ||
+		strings.Contains(m, "quantos") ||
+		strings.Contains(m, "quantas")
+
+	if !isQuestion {
+		return "", nil
+	}
+
+	if strings.Contains(m, "lead") {
+		limit := extractSmallInt(m)
+		if limit == 0 {
+			limit = 3
+		}
+		return "search_leads", map[string]any{"limit": limit}
+	}
+	if strings.Contains(m, "imóv") || strings.Contains(m, "imovel") || strings.Contains(m, "imóvel") || strings.Contains(m, "property") {
+		limit := extractSmallInt(m)
+		if limit == 0 {
+			limit = 3
+		}
+		return "search_properties", map[string]any{"limit": limit}
+	}
+	if strings.Contains(m, "agenda") || strings.Contains(m, "calend") || strings.Contains(m, "visita") || strings.Contains(m, "reuni") {
+		limit := extractSmallInt(m)
+		if limit == 0 {
+			limit = 10
+		}
+		return "get_calendar_events", map[string]any{"limit": limit}
+	}
+	if strings.Contains(m, "deal") || strings.Contains(m, "esteira") || strings.Contains(m, "pipeline") || strings.Contains(m, "negoci") {
+		return "get_deals_pipeline", map[string]any{}
+	}
+
+	return "", nil
+}
+
+func extractSmallInt(s string) int {
+	n := 0
+	for _, r := range s {
+		if unicode.IsDigit(r) {
+			n = n*10 + int(r-'0')
+			if n > 50 {
+				return 50
+			}
+		} else if n > 0 {
+			break
+		}
+	}
+	return n
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func looksLikeGenericAssistantReply(s string) bool {
+	x := strings.ToLower(s)
+	return strings.Contains(x, "como posso") ||
+		strings.Contains(x, "estou aqui para ajudar") ||
+		strings.Contains(x, "sou a") && strings.Contains(x, "intelligence") ||
+		strings.Contains(x, "posso fazer") ||
+		strings.Contains(x, "o que você precisa") ||
+		strings.Contains(x, "posso te ajudar") ||
+		strings.Contains(x, "posso ajudar")
+}
+
+func summarizeToolResult(toolName, output, userMessage string) string {
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(output), &obj); err != nil {
+		return "Não consegui interpretar a resposta da ferramenta. Tente novamente."
+	}
+
+	data, _ := obj["data"]
+	meta, _ := obj["meta"].(map[string]any)
+
+	switch toolName {
+	case "search_leads":
+		total := intFromAny(meta["total"])
+		if total == 0 {
+			return "Não encontrei leads para esse filtro. Se quiser, posso listar por outro status (ex.: novo, contato, agendado) ou criar um lead agora."
+		}
+		items, ok := data.([]any)
+		if !ok || len(items) == 0 {
+			return "Encontrei leads, mas não consegui listar os itens retornados. Quer que eu tente novamente com outro limite?"
+		}
+		lines := make([]string, 0, len(items)+2)
+		lines = append(lines, "Aqui estão alguns leads encontrados:")
+		for i, it := range items {
+			if i >= 10 {
+				break
+			}
+			m, _ := it.(map[string]any)
+			name, _ := m["name"].(string)
+			status, _ := m["status"].(string)
+			id, _ := m["id"].(string)
+			line := "- " + strings.TrimSpace(name)
+			if status != "" {
+				line += " (" + status + ")"
+			}
+			if id != "" {
+				line += " — " + id
+			}
+			lines = append(lines, line)
+		}
+		return strings.Join(lines, "\n")
+
+	case "search_properties":
+		total := intFromAny(meta["total"])
+		if total == 0 {
+			return "Não encontrei imóveis para esse filtro. Se quiser, posso buscar por tipo/status diferentes ou cadastrar um imóvel."
+		}
+		return "Encontrei imóveis. Quer que eu liste os 3 mais recentes ou filtre por status (available, sold, rented) e tipo (apartment, house, commercial)?"
+
+	case "get_calendar_events":
+		items, ok := data.([]any)
+		if !ok || len(items) == 0 {
+			return "Não encontrei compromissos na agenda para esse período/limite. Quer que eu busque com um limite maior?"
+		}
+		return "Encontrei eventos na agenda. Quer que eu mostre os próximos 10 com data e título?"
+
+	case "get_deals_pipeline":
+		items, ok := data.([]any)
+		if !ok || len(items) == 0 {
+			return "Não encontrei deals no pipeline com esse filtro. Quer que eu busque sem filtro de status?"
+		}
+		return "Encontrei deals no pipeline. Quer que eu liste os principais com estágio e valor?"
+	}
+
+	_ = userMessage
+	return "A ferramenta retornou dados. Quer que eu resuma os principais itens?"
+}
+
+func intFromAny(v any) int {
+	switch t := v.(type) {
+	case float64:
+		return int(t)
+	case int:
+		return t
+	case int64:
+		return int(t)
+	case string:
+		n := 0
+		for _, r := range t {
+			if unicode.IsDigit(r) {
+				n = n*10 + int(r-'0')
+				continue
+			}
+			break
+		}
+		return n
+	default:
+		return 0
+	}
 }
