@@ -5,19 +5,20 @@ WORKDIR /app
 
 RUN apk add --no-cache git
 
-COPY pkg/go.mod pkg/go.sum ./pkg/
-COPY toca-ai/go.mod ./toca-ai/
-COPY toca-ai/go.sum* ./toca-ai/
-
+COPY pkg/go.mod pkg/go.sum* ./pkg/
 WORKDIR /app/toca-ai
+COPY toca-ai/go.mod ./go.mod
+COPY toca-ai/go.sum* ./go.sum
+
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 WORKDIR /app
-COPY pkg/ ../pkg/
-COPY toca-ai/ .
+COPY pkg/ ./pkg/
+COPY toca-ai/ ./toca-ai/
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    cd /app/toca-ai && \
     CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
     -o /server ./cmd/server
