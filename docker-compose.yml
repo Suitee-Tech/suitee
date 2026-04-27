@@ -14,6 +14,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/postgres/init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
       - ./supabase/migrations/20260421120000_finalize_jsonb_rls.sql:/docker-entrypoint-initdb.d/002_finalize.sql:ro
+      - ./supabase/migrations/20260425120000_create_ai_tables.sql:/docker-entrypoint-initdb.d/003_ai_tables.sql:ro
+      - ./supabase/migrations/20260426120000_create_ai_tool_invocations.sql:/docker-entrypoint-initdb.d/004_ai_tool_invocations.sql:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d toca"]

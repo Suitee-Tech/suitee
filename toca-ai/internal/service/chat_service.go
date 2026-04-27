@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	appCtx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 	"github.com/oginoino/toca/toca-ai/internal/repository"
 )
@@ -50,6 +51,34 @@ func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBui
 	}
 }
 
+func (s *ChatService) emitPersistenceError(emit SSEEmitter, conversationID string) {
+	if emit == nil {
+		return
+	}
+	_ = emit("error", domain.ErrorEvent{Message: "Não consegui salvar o histórico desta conversa. Tente novamente."})
+	if strings.TrimSpace(conversationID) != "" {
+		_ = emit("done", map[string]any{"conversation_id": conversationID})
+	}
+}
+
+func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, conv *domain.Conversation) error {
+	if err := s.repo.CreateConversation(ctx, conv); err != nil {
+		logger.Error("Failed to persist conversation", map[string]interface{}{"error": err.Error(), "conversation_id": conv.ID})
+		s.emitPersistenceError(emit, conv.ID)
+		return err
+	}
+	return nil
+}
+
+func (s *ChatService) persistMessage(ctx context.Context, emit SSEEmitter, conversationID string, msg *domain.Message) error {
+	if err := s.repo.CreateMessage(ctx, msg); err != nil {
+		logger.Error("Failed to persist message", map[string]interface{}{"error": err.Error(), "conversation_id": msg.ConversationID})
+		s.emitPersistenceError(emit, conversationID)
+		return err
+	}
+	return nil
+}
+
 func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req domain.ChatRequest, emit SSEEmitter) error {
 	tenantID, err := appCtx.RequireTenantID(ctx)
 	if err != nil {
@@ -83,24 +112,28 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		if len(title) > 80 {
 			title = title[:80]
 		}
-		_ = s.repo.CreateConversation(ctx, &domain.Conversation{
+		if err := s.persistConversation(ctx, emit, &domain.Conversation{
 			ID:        convID,
 			TenantID:  tenantID,
 			AccountID: accountID,
 			Title:     title,
 			Metadata:  map[string]any{},
-		})
+		}); err != nil {
+			return err
+		}
 	}
 
 	if req.Confirm == nil {
 		userMsgID := uuid.NewString()
-		_ = s.repo.CreateMessage(ctx, &domain.Message{
+		if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 			ID:             userMsgID,
 			TenantID:       tenantID,
 			ConversationID: convID,
 			Role:           domain.RoleUser,
 			Content:        req.Message,
-		})
+		}); err != nil {
+			return err
+		}
 	}
 
 	history, _ := s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
@@ -301,7 +334,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				}
 			}
 			content = sanitizeAssistantOutput(content)
-			_ = s.repo.CreateMessage(ctx, &domain.Message{
+			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
 				ConversationID: convID,
@@ -309,7 +342,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				Content:        content,
 				TokensIn:       usage.PromptTokens,
 				TokensOut:      usage.CompletionTokens,
-			})
+			}); err != nil {
+				return err
+			}
 			if emit != nil {
 				_ = emit("message", map[string]any{"conversation_id": convID, "content": content})
 				_ = emit("done", map[string]any{"conversation_id": convID})
@@ -323,7 +358,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			content = sanitizeAssistantOutput(content)
 
 			toolCallsJSON := map[string]any{"tool_calls": assistant.ToolCalls}
-			_ = s.repo.CreateMessage(ctx, &domain.Message{
+			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
 				ConversationID: convID,
@@ -332,7 +367,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				ToolCalls:      toolCallsJSON,
 				TokensIn:       usage.PromptTokens,
 				TokensOut:      usage.CompletionTokens,
-			})
+			}); err != nil {
+				return err
+			}
 
 			if emit != nil {
 				_ = emit("message", map[string]any{"conversation_id": convID, "content": content})
@@ -342,7 +379,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}
 
 		toolCallsJSON := map[string]any{"tool_calls": assistant.ToolCalls}
-		_ = s.repo.CreateMessage(ctx, &domain.Message{
+		if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 			ID:             uuid.NewString(),
 			TenantID:       tenantID,
 			ConversationID: convID,
@@ -351,7 +388,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			ToolCalls:      toolCallsJSON,
 			TokensIn:       usage.PromptTokens,
 			TokensOut:      usage.CompletionTokens,
-		})
+		}); err != nil {
+			return err
+		}
 
 		messages = append(messages, DeepseekMessage{
 			Role:      "assistant",
@@ -399,7 +438,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		wg.Wait()
 
 		for _, tr := range results {
-			_ = s.repo.CreateMessage(ctx, &domain.Message{
+			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
 				ConversationID: convID,
@@ -407,7 +446,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				Content:        tr.content,
 				ToolCallID:     tr.callID,
 				ToolName:       tr.name,
-			})
+			}); err != nil {
+				return err
+			}
 			messages = append(messages, DeepseekMessage{
 				Role:       "tool",
 				ToolCallID: tr.callID,
@@ -1154,7 +1195,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 	}
 	s.recordToolInvocation(ctx, tenantID, accountID, conversationID, tc.Function.Name, args, preview, !hasError, hasError, int(duration.Milliseconds()))
 
-	_ = s.repo.CreateMessage(ctx, &domain.Message{
+	if err := s.persistMessage(ctx, emit, conversationID, &domain.Message{
 		ID:             uuid.NewString(),
 		TenantID:       tenantID,
 		ConversationID: conversationID,
@@ -1162,7 +1203,9 @@ func (s *ChatService) tryExecutePendingToolCall(
 		Content:        out,
 		ToolCallID:     tc.ID,
 		ToolName:       tc.Function.Name,
-	})
+	}); err != nil {
+		return true
+	}
 
 	messages = append(messages, DeepseekMessage{
 		Role:       "tool",
@@ -1186,7 +1229,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 	}
 
 	content := sanitizeAssistantOutput(strings.TrimSpace(assistant.Content))
-	_ = s.repo.CreateMessage(ctx, &domain.Message{
+	if err := s.persistMessage(ctx, emit, conversationID, &domain.Message{
 		ID:             uuid.NewString(),
 		TenantID:       tenantID,
 		ConversationID: conversationID,
@@ -1194,7 +1237,9 @@ func (s *ChatService) tryExecutePendingToolCall(
 		Content:        content,
 		TokensIn:       usage.PromptTokens,
 		TokensOut:      usage.CompletionTokens,
-	})
+	}); err != nil {
+		return true
+	}
 
 	if emit != nil {
 		_ = emit("message", map[string]any{"conversation_id": conversationID, "content": content})
