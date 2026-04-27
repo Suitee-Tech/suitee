@@ -70,6 +70,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
 
+  const lastConversationStorageKey = useMemo(
+    () => `suitee.ai.lastConversationId:${user?.email || "anon"}`,
+    [user?.email],
+  );
+
   const slashQuery = useMemo(() => {
     if (!input.startsWith("/")) return "";
     return input.slice(1);
@@ -264,6 +269,17 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   }, [currentConversationId]);
 
   useEffect(() => {
+    try {
+      if (currentConversationId) {
+        localStorage.setItem(lastConversationStorageKey, currentConversationId);
+      } else {
+        localStorage.removeItem(lastConversationStorageKey);
+      }
+    } catch {
+    }
+  }, [currentConversationId, lastConversationStorageKey]);
+
+  useEffect(() => {
     isTypingRef.current = isTyping;
   }, [isTyping]);
 
@@ -291,17 +307,29 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     (async () => {
       const seq = ++hydrationSeqRef.current;
       try {
-        const convs = await listConversations(1);
-        const latest = convs?.[0];
-        if (!latest) return;
-        const msgs = await listMessages(latest.id, 200);
+        let preferredId = "";
+        try {
+          preferredId = localStorage.getItem(lastConversationStorageKey) || "";
+        } catch {
+          preferredId = "";
+        }
+
+        let conversationId = preferredId;
+        if (!conversationId) {
+          const convs = await listConversations(1);
+          const latest = convs?.[0];
+          if (!latest) return;
+          conversationId = latest.id;
+        }
+
+        const msgs = await listMessages(conversationId, 200);
         if (seq !== hydrationSeqRef.current) return;
         if (hasUserInteractedRef.current) return;
         if (isTypingRef.current) return;
         if (messagesLenRef.current > 0) return;
         if (currentConversationIdRef.current) return;
 
-        setCurrentConversationId(latest.id);
+        setCurrentConversationId(conversationId);
         const ui: Message[] = [];
         for (const m of msgs) {
           if (m.role !== "user" && m.role !== "assistant") continue;
@@ -315,9 +343,13 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
         }
         setMessages(ui);
       } catch {
+        try {
+          localStorage.removeItem(lastConversationStorageKey);
+        } catch {
+        }
       }
     })();
-  }, [open]);
+  }, [open, lastConversationStorageKey]);
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
