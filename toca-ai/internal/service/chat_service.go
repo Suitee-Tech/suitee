@@ -210,6 +210,47 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 		if len(assistant.ToolCalls) == 0 {
 			content := strings.TrimSpace(fullContent)
+			lastToolName, lastToolOut := findLastToolInMessages(messages)
+			if lastToolName != "" && lastToolOut != "" && shouldReuseLastToolResult(req.Message) {
+				if interpreted, ok := s.llmInterpretToolResult(ctx, req.Message, lastToolName, lastToolOut); ok && strings.TrimSpace(interpreted) != "" {
+					content = interpreted
+				}
+			}
+			if hasMCP && session != nil && len(tools) > 0 && shouldAttemptAutoToolRouting(content) {
+				recentTools := buildRecentToolContextFromMessages(messages, 3)
+				if decision, ok := s.llmRouteTool(ctx, req.Message, req.ScreenContext, tools, recentTools); ok {
+					if decision.Action == "ask_user" && strings.TrimSpace(decision.Question) != "" {
+						content = strings.TrimSpace(decision.Question)
+					} else if decision.Action == "call_tool" && strings.TrimSpace(decision.ToolName) != "" {
+						if t, ok := toolIndex[decision.ToolName]; ok && t.ReadOnly {
+							args := decision.Args
+							if args == nil {
+								args = map[string]any{}
+							}
+							args = enrichToolArgsForScreen(decision.ToolName, args, req.ScreenContext).(map[string]any)
+							if emit != nil {
+								_ = emit("tool_start", domain.ToolEvent{ToolName: decision.ToolName, ToolCallID: "auto:" + decision.ToolName})
+							}
+							start := time.Now()
+							out, hasError, _ := s.mcp.CallTool(ctx, session, decision.ToolName, args)
+							duration := time.Since(start)
+							preview := strings.TrimSpace(out)
+							if len(preview) > 200 {
+								preview = preview[:200]
+							}
+							if emit != nil {
+								_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: "auto:" + decision.ToolName, ResultPreview: preview, HasError: hasError})
+							}
+							s.recordToolInvocation(ctx, tenantID, accountID, convID, decision.ToolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
+							if !hasError {
+								if interpreted, ok := s.llmInterpretToolResult(ctx, req.Message, decision.ToolName, out); ok && strings.TrimSpace(interpreted) != "" {
+									content = interpreted
+								}
+							}
+						}
+					}
+				}
+			}
 			if hasMCP && session != nil && len(tools) > 0 && shouldForceReadToolFallback(content, req.Message) {
 				if toolName, args := fallbackReadToolForUserMessage(req.Message, req.ScreenContext, toolIndex); toolName != "" {
 					if t, ok := toolIndex[toolName]; ok && t.ReadOnly {
@@ -229,7 +270,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 						}
 						s.recordToolInvocation(ctx, tenantID, accountID, convID, toolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
 						if !hasError {
-							if summary, ok := summarizeToolResult(toolName, out, req.Message); ok && strings.TrimSpace(summary) != "" {
+							if interpreted, ok := s.llmInterpretToolResult(ctx, req.Message, toolName, out); ok && strings.TrimSpace(interpreted) != "" {
+								content = interpreted
+							} else if summary, ok := summarizeToolResult(toolName, out, req.Message); ok && strings.TrimSpace(summary) != "" {
 								content = summary
 							}
 						}
@@ -613,6 +656,85 @@ func isConfirmationMessage(msg string) bool {
 	return strings.HasPrefix(m, "CONFIRMAR")
 }
 
+func shouldAttemptAutoToolRouting(assistantContent string) bool {
+	c := strings.TrimSpace(assistantContent)
+	if c == "" {
+		return true
+	}
+	return isLikelyBoilerplate(c)
+}
+
+func shouldReuseLastToolResult(userMessage string) bool {
+	u := strings.ToLower(strings.TrimSpace(userMessage))
+	if u == "" {
+		return false
+	}
+	if strings.Contains(u, "atualiz") ||
+		strings.Contains(u, "recalcule") ||
+		strings.Contains(u, "recalcular") ||
+		strings.Contains(u, "de novo") ||
+		strings.Contains(u, "novamente") ||
+		strings.Contains(u, "recarreg") {
+		return false
+	}
+	return true
+}
+
+func findLastToolInMessages(messages []DeepseekMessage) (string, string) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "tool" && strings.TrimSpace(messages[i].Content) != "" {
+			return strings.TrimSpace(messages[i].Name), messages[i].Content
+		}
+	}
+	return "", ""
+}
+
+func buildRecentToolContextFromMessages(messages []DeepseekMessage, limit int) string {
+	if limit <= 0 {
+		limit = 3
+	}
+	type it struct {
+		name    string
+		preview string
+	}
+	items := make([]it, 0, limit)
+	seen := map[string]struct{}{}
+	for i := len(messages) - 1; i >= 0 && len(items) < limit; i-- {
+		if messages[i].Role != "tool" {
+			continue
+		}
+		name := strings.TrimSpace(messages[i].Name)
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		p := strings.TrimSpace(messages[i].Content)
+		if len(p) > 240 {
+			p = p[:240]
+		}
+		items = append(items, it{name: name, preview: p})
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Ferramentas já executadas nesta conversa (para evitar repetir chamadas):\n")
+	for _, x := range items {
+		b.WriteString("- ")
+		b.WriteString(x.name)
+		if x.preview != "" {
+			b.WriteString(" (preview: ")
+			b.WriteString(strings.ReplaceAll(x.preview, "\n", " "))
+			b.WriteString(")")
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func shouldAppendToolSummary(content string) bool {
 	c := strings.TrimSpace(content)
 	if c == "" {
@@ -629,6 +751,104 @@ func shouldAppendToolSummary(content string) bool {
 		return true
 	}
 	return false
+}
+
+type toolRouterDecision struct {
+	Action   string         `json:"action"`
+	ToolName string         `json:"tool_name"`
+	Args     map[string]any `json:"args"`
+	Question string         `json:"question"`
+}
+
+func (s *ChatService) llmRouteTool(ctx context.Context, userMessage string, screenContext any, tools []DeepseekTool, recentToolsContext string) (toolRouterDecision, bool) {
+	label, path := screenFieldsFromContext(screenContext)
+	var ctxJSON string
+	if screenContext != nil {
+		if b, err := json.Marshal(screenContext); err == nil {
+			ctxJSON = string(b)
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString("Você é um roteador de ferramentas para a Suitee Intelligence.\n")
+	b.WriteString("Tarefa: decidir se deve chamar uma ferramenta read-only do MCP ou perguntar algo ao usuário.\n")
+	b.WriteString("Responda SOMENTE com JSON válido (sem Markdown, sem texto extra).\n")
+	b.WriteString("Schema:\n")
+	b.WriteString("{\"action\":\"call_tool|ask_user|no_tool\",\"tool_name\":\"\",\"args\":{},\"question\":\"\"}\n")
+	b.WriteString("Regras:\n")
+	b.WriteString("- Se precisar de dados atuais para responder, use action=call_tool.\n")
+	b.WriteString("- Só escolha ferramentas read-only (get_*, list_*, search_*, find_*, fetch_*).\n")
+	b.WriteString("- Se faltar contexto crítico, use action=ask_user com 1-2 perguntas objetivas.\n")
+	b.WriteString("- Se der para responder sem dados atuais, use action=no_tool.\n\n")
+	b.WriteString("Contexto de tela:\n")
+	b.WriteString("- label: " + strings.TrimSpace(label) + "\n")
+	b.WriteString("- path: " + strings.TrimSpace(path) + "\n")
+	if ctxJSON != "" {
+		b.WriteString("- screen_context_json: " + ctxJSON + "\n")
+	}
+	if strings.TrimSpace(recentToolsContext) != "" {
+		b.WriteString("\n")
+		b.WriteString(strings.TrimSpace(recentToolsContext))
+		b.WriteString("\n")
+	}
+	b.WriteString("\nFerramentas disponíveis:\n")
+	for _, t := range tools {
+		name := strings.TrimSpace(t.Function.Name)
+		desc := strings.TrimSpace(t.Function.Description)
+		if name == "" || desc == "" {
+			continue
+		}
+		b.WriteString("- " + name + ": " + desc + "\n")
+	}
+
+	msgs := []DeepseekMessage{
+		{Role: "system", Content: b.String()},
+		{Role: "user", Content: strings.TrimSpace(userMessage)},
+	}
+	assistant, _, err := s.deepseek.ChatNoTools(ctx, msgs, 512)
+	if err != nil {
+		return toolRouterDecision{}, false
+	}
+
+	raw := strings.TrimSpace(assistant.Content)
+	var out toolRouterDecision
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return toolRouterDecision{}, false
+	}
+	out.Action = strings.TrimSpace(out.Action)
+	out.ToolName = strings.TrimSpace(out.ToolName)
+	out.Question = strings.TrimSpace(out.Question)
+	if out.Action == "" {
+		return toolRouterDecision{}, false
+	}
+	return out, true
+}
+
+func (s *ChatService) llmInterpretToolResult(ctx context.Context, userMessage string, toolName string, toolOutput string) (string, bool) {
+	listWanted := userExplicitlyRequestsList(userMessage)
+
+	sys := "Você é a Suitee Intelligence.\n" +
+		"Você recebeu dados do sistema (MCP) em JSON.\n" +
+		"Use somente esses dados para responder. Não invente números.\n" +
+		"Responda em pt-BR e use Markdown estruturado.\n" +
+		"Faça análise/síntese (resumo, evidências, insights, próximos passos).\n" +
+		"Não escreva menu de opções genérico.\n"
+	if listWanted {
+		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` para listar entidades navegáveis com open_path.\n"
+	} else {
+		sys += "O usuário NÃO pediu listagem explícita. Não use ```suitee_cards```. Prefira resumo e agregações em Markdown.\n"
+	}
+
+	msgs := []DeepseekMessage{
+		{Role: "system", Content: sys},
+		{Role: "user", Content: strings.TrimSpace(userMessage)},
+		{Role: "system", Content: "Tool result (" + strings.TrimSpace(toolName) + "):\n" + toolOutput},
+	}
+	assistant, _, err := s.deepseek.ChatNoTools(ctx, msgs, s.maxTokens)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(assistant.Content), true
 }
 
 func indexToolsByName(tools []DeepseekTool) map[string]DeepseekTool {
