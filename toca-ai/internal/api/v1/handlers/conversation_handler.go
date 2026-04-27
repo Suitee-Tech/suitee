@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -21,12 +22,12 @@ func NewConversationHandler(repo repository.ConversationRepository) *Conversatio
 func (h *ConversationHandler) List(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(tenantID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 	accountID, err := appCtx.RequireAccountID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(accountID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
@@ -49,12 +50,12 @@ func (h *ConversationHandler) List(c *gin.Context) {
 func (h *ConversationHandler) Delete(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(tenantID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 	accountID, err := appCtx.RequireAccountID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(accountID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
@@ -80,12 +81,12 @@ func (h *ConversationHandler) Delete(c *gin.Context) {
 func (h *ConversationHandler) Clear(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(tenantID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 	accountID, err := appCtx.RequireAccountID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(accountID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
@@ -101,12 +102,12 @@ func (h *ConversationHandler) Clear(c *gin.Context) {
 func (h *ConversationHandler) ListMessages(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(tenantID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
 	accountID, err := appCtx.RequireAccountID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(accountID) == "" {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
