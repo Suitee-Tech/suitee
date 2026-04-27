@@ -26,6 +26,7 @@ jobs:
           - toca-calendar
           - toca-portal
           - toca-mcp
+          - toca-ai
     steps:
       - uses: actions/checkout@v4
 
