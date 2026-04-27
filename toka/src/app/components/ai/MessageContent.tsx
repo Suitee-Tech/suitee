@@ -3,7 +3,7 @@ import remarkGfm from 'remark-gfm';
 
 export function MessageContent({ content }: { content: string }) {
   return (
-    <div className="prose prose-sm max-w-none dark:prose-invert prose-a:text-primary prose-a:underline">
+    <div className="prose prose-sm max-w-none dark:prose-invert prose-a:text-primary prose-a:underline break-words">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -15,7 +15,7 @@ export function MessageContent({ content }: { content: string }) {
           th: ({ children }) => <th className="border border-border/60 bg-muted/30 px-3 py-2 text-left">{children}</th>,
           td: ({ children }) => <td className="border border-border/60 px-3 py-2 align-top">{children}</td>,
           code: ({ children }) => (
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all">{children}</code>
           ),
           pre: ({ children }) => (
             <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs leading-relaxed">{children}</pre>
@@ -29,4 +29,3 @@ export function MessageContent({ content }: { content: string }) {
     </div>
   );
 }
-
