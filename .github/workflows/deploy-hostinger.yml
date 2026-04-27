@@ -28,7 +28,7 @@ jobs:
       - name: Go tests
         run: |
           set -euo pipefail
-          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp)
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai)
           for m in "${modules[@]}"; do
             echo "== go test ./${m}"
             (cd "$m" && go test ./...)
@@ -40,7 +40,7 @@ jobs:
       - name: Go lint
         run: |
           set -euo pipefail
-          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp)
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai)
           for m in "${modules[@]}"; do
             echo "== golangci-lint ./${m}"
             (cd "$m" && golangci-lint run ./... --timeout=5m)
@@ -91,6 +91,8 @@ jobs:
           - toca-ops
           - toca-calendar
           - toca-portal
+          - toca-mcp
+          - toca-ai
           - frontend
     steps:
       - uses: actions/checkout@v4
