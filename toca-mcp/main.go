@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -74,6 +75,34 @@ func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string
 	}
 	
 	return mcp.NewToolResultText(string(respBody)), nil
+}
+
+func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, body []byte) (int, []byte, error) {
+	var reqBody io.Reader
+	if body != nil {
+		reqBody = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, gatewayURL+endpoint, reqBody)
+	if err != nil {
+		return 0, nil, err
+	}
+	if tenantID, ok := ctx.Value(tenantIDKey).(string); ok && tenantID != "" {
+		req.Header.Set("X-Tenant-Id", tenantID)
+	}
+	if auth, ok := ctx.Value(authKey).(string); ok && auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b, nil
 }
 
 func applyDryRun(endpoint string, dryRun bool) string {
@@ -245,32 +274,160 @@ func main() {
 	s.AddTool(toolWithMeta(mcp.NewTool("search_leads",
 		mcp.WithDescription("Search for leads in the CRM based on specific criteria. Respects tenant RBAC policies."),
 		mcp.WithString("status", mcp.Description("Filter by lead status (e.g. novo, contato, agendado)")),
+		mcp.WithString("search", mcp.Description("Free-text search (name, email, phone)")),
+		mcp.WithString("role", mcp.Description("Filter by lead role/type (buyer, seller, tenant, landlord)")),
+		mcp.WithBoolean("is_client", mcp.Description("Filter by whether the lead is already a client")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of leads to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := request.Params.Arguments.(map[string]interface{})
 		status, _ := args["status"].(string)
+		search, _ := args["search"].(string)
+		role, _ := args["role"].(string)
+		isClient, hasIsClient := args["is_client"].(bool)
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 10
 		}
-		endpoint := fmt.Sprintf("/api/v1/leads?status=%s&limit=%v", status, limit)
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/leads?limit=%v&offset=%v", limit, offset)
+		if strings.TrimSpace(status) != "" {
+			endpoint += "&status=" + url.QueryEscape(strings.TrimSpace(status))
+		}
+		if strings.TrimSpace(search) != "" {
+			endpoint += "&search=" + url.QueryEscape(strings.TrimSpace(search))
+		}
+		if strings.TrimSpace(role) != "" {
+			endpoint += "&role=" + url.QueryEscape(strings.TrimSpace(role))
+		}
+		if hasIsClient {
+			if isClient {
+				endpoint += "&is_client=true"
+			} else {
+				endpoint += "&is_client=false"
+			}
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
 	s.AddTool(toolWithMeta(mcp.NewTool("search_properties",
 		mcp.WithDescription("Search for properties in the inventory. Returns available real estate units based on filters."),
+		mcp.WithString("q", mcp.Description("Free-text query (bairro, endereço, título, etc.)")),
 		mcp.WithString("status", mcp.Description("Filter by status (e.g. available, sold, rented)")),
 		mcp.WithString("type", mcp.Description("Filter by property type (e.g. apartment, house, commercial)")),
+		mcp.WithString("listing_type", mcp.Description("Filter by listing type (rent, sale)")),
+		mcp.WithNumber("min_price", mcp.Description("Minimum price")),
+		mcp.WithNumber("max_price", mcp.Description("Maximum price")),
+		mcp.WithNumber("min_bedrooms", mcp.Description("Minimum bedrooms")),
+		mcp.WithNumber("min_bathrooms", mcp.Description("Minimum bathrooms")),
+		mcp.WithNumber("min_area", mcp.Description("Minimum area (m²)")),
+		mcp.WithNumber("max_area", mcp.Description("Maximum area (m²)")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of properties to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "inventory", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := request.Params.Arguments.(map[string]interface{})
+		q, _ := args["q"].(string)
 		status, _ := args["status"].(string)
 		pType, _ := args["type"].(string)
+		listingType, _ := args["listing_type"].(string)
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 10
 		}
-		endpoint := fmt.Sprintf("/api/v1/properties?status=%s&type=%s&limit=%v", status, pType, limit)
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/properties?limit=%v&offset=%v", limit, offset)
+		if strings.TrimSpace(q) != "" {
+			endpoint += "&q=" + url.QueryEscape(strings.TrimSpace(q))
+		}
+		if strings.TrimSpace(status) != "" {
+			endpoint += "&status=" + url.QueryEscape(strings.TrimSpace(status))
+		}
+		if strings.TrimSpace(pType) != "" {
+			endpoint += "&type=" + url.QueryEscape(strings.TrimSpace(pType))
+		}
+		if strings.TrimSpace(listingType) != "" {
+			endpoint += "&listing_type=" + url.QueryEscape(strings.TrimSpace(listingType))
+		}
+		if v, ok := args["min_price"].(float64); ok {
+			endpoint += fmt.Sprintf("&min_price=%v", v)
+		}
+		if v, ok := args["max_price"].(float64); ok {
+			endpoint += fmt.Sprintf("&max_price=%v", v)
+		}
+		if v, ok := args["min_bedrooms"].(float64); ok {
+			endpoint += fmt.Sprintf("&min_bedrooms=%d", int(v))
+		}
+		if v, ok := args["min_bathrooms"].(float64); ok {
+			endpoint += fmt.Sprintf("&min_bathrooms=%d", int(v))
+		}
+		if v, ok := args["min_area"].(float64); ok {
+			endpoint += fmt.Sprintf("&min_area=%v", v)
+		}
+		if v, ok := args["max_area"].(float64); ok {
+			endpoint += fmt.Sprintf("&max_area=%v", v)
+		}
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_lead_by_id",
+		mcp.WithDescription("Fetch a single lead by its ID (includes full details and history when available)."),
+		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
+	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		leadID := args["lead_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/leads/%s", leadID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_property_by_id",
+		mcp.WithDescription("Fetch a single property by its ID (includes owners and related entities when available)."),
+		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
+	), "inventory", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		propertyID := args["property_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s", propertyID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_deal_by_id",
+		mcp.WithDescription("Fetch a deal/negotiation by its ID, including current stage and key fields."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
+	), "deals", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		dealID := args["deal_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s", dealID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_contract_by_id",
+		mcp.WithDescription("Fetch a contract by its ID."),
+		mcp.WithString("contract_id", mcp.Required(), mcp.Description("Contract ID")),
+	), "contracts", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		contractID := args["contract_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/contracts/%s", contractID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("list_contract_templates",
+		mcp.WithDescription("List all contract templates available for the current tenant."),
+	), "contracts", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return makeGatewayRequest(ctx, gatewayURL, "GET", "/api/v1/contract-templates", nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_contract_template_by_id",
+		mcp.WithDescription("Fetch a contract template by its ID (including variables and base64 content)."),
+		mcp.WithString("template_id", mcp.Required(), mcp.Description("Contract template ID")),
+	), "contracts", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		templateID := args["template_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/contract-templates/%s", templateID)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -530,11 +687,13 @@ func main() {
 	})
 
 	s.AddTool(toolWithMeta(mcp.NewTool("add_deal_checklist_item",
-		mcp.WithDescription("Add a required document to the deal's due diligence checklist."),
-		mcp.WithString("deal_id", mcp.Required(), mcp.Description("The ID of the deal")),
-		mcp.WithString("document_name", mcp.Required(), mcp.Description("Name of the required document (e.g. ID, Proof of Income)")),
-		mcp.WithString("responsible_party", mcp.Required(), mcp.Description("Who must provide it (buyer, seller, broker)")),
-		mcp.WithBoolean("is_required", mcp.Description("Whether the document is strictly required to close the deal")),
+		mcp.WithDescription("Add a single item to the deal checklist (document requirement)."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
+		mcp.WithString("name", mcp.Required(), mcp.Description("Checklist item name (e.g. RG/CPF, comprovante de renda)")),
+		mcp.WithString("category", mcp.Required(), mcp.Description("Category (e.g. identity, income, property, contract, other)")),
+		mcp.WithString("party_id", mcp.Description("Optional party/signer ID to request from (if applicable)")),
+		mcp.WithBoolean("required", mcp.Description("Whether it is required to complete the deal")),
+		mcp.WithString("description", mcp.Description("Optional description/instructions")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
 	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if err := requireMinRole(ctx, "broker"); err != nil {
@@ -544,8 +703,97 @@ func main() {
 		dealID := args["deal_id"].(string)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
+		delete(args, "deal_id")
 		body, _ := json.Marshal(args)
 		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", dealID)
+		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("init_deal_checklist",
+		mcp.WithDescription("Replace the entire deal checklist (apply a template). Provide items_json as a JSON array of checklist items."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
+		mcp.WithString("items_json", mcp.Required(), mcp.Description("JSON array of items: [{\"name\":\"...\",\"category\":\"...\",\"required\":true,\"description\":\"...\",\"party_id\":\"...\"}]")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		dealID := args["deal_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		itemsStr := args["items_json"].(string)
+		var items any
+		if err := json.Unmarshal([]byte(itemsStr), &items); err != nil {
+			return mcp.NewToolResultError("invalid items_json"), nil
+		}
+		body, _ := json.Marshal(map[string]any{"items": items})
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", dealID)
+		return makeGatewayRequest(ctx, gatewayURL, "PUT", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("update_deal_checklist_item_status",
+		mcp.WithDescription("Update a checklist item status (approve/reject/upload/etc.)."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
+		mcp.WithString("item_id", mcp.Required(), mcp.Description("Checklist item ID")),
+		mcp.WithString("status", mcp.Required(), mcp.Description("New status (e.g. pending, solicited, uploaded, approved, rejected)")),
+		mcp.WithString("rejection_reason", mcp.Description("Reason when status is rejected")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		dealID := args["deal_id"].(string)
+		itemID := args["item_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		payload := map[string]any{
+			"status": args["status"],
+		}
+		if v, ok := args["rejection_reason"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["rejection_reason"] = strings.TrimSpace(v)
+		}
+		body, _ := json.Marshal(payload)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s", dealID, itemID)
+		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("remove_deal_checklist_item",
+		mcp.WithDescription("Remove an item from the deal checklist."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
+		mcp.WithString("item_id", mcp.Required(), mcp.Description("Checklist item ID")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		dealID := args["deal_id"].(string)
+		itemID := args["item_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s", dealID, itemID)
+		return makeGatewayRequest(ctx, gatewayURL, "DELETE", applyDryRun(endpoint, dryRun), nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("solicit_deal_checklist_item",
+		mcp.WithDescription("Mark a checklist item as solicited (requested from client)."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
+		mcp.WithString("item_id", mcp.Required(), mcp.Description("Checklist item ID")),
+		mcp.WithString("party_id", mcp.Description("Optional party/signer ID to request from")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		dealID := args["deal_id"].(string)
+		itemID := args["item_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		payload := map[string]any{}
+		if v, ok := args["party_id"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["party_id"] = strings.TrimSpace(v)
+		}
+		body, _ := json.Marshal(payload)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s/solicit", dealID, itemID)
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -601,6 +849,150 @@ func main() {
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
+	s.AddTool(toolWithMeta(mcp.NewTool("add_lead_note_from_screen",
+		mcp.WithDescription("Add a note to the lead currently in context (tela atual). lead_id can be omitted when the caller can infer it from screen context."),
+		mcp.WithString("lead_id", mcp.Description("Lead ID (optional when inferred from screen context)")),
+		mcp.WithString("content", mcp.Required(), mcp.Description("The content of the note")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "crm", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		leadID, _ := args["lead_id"].(string)
+		leadID = strings.TrimSpace(leadID)
+		if leadID == "" {
+			return mcp.NewToolResultError("missing lead_id"), nil
+		}
+		dryRun, _ := args["dry_run"].(bool)
+		body, _ := json.Marshal(map[string]string{"content": args["content"].(string)})
+		endpoint := fmt.Sprintf("/api/v1/leads/%s/notes", leadID)
+		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("update_lead",
+		mcp.WithDescription("Update an existing lead (status, assigned broker, contact info, role, qualification)."),
+		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
+		mcp.WithString("name", mcp.Description("Lead name")),
+		mcp.WithString("email", mcp.Description("Lead email")),
+		mcp.WithString("phone", mcp.Description("Lead phone")),
+		mcp.WithString("status", mcp.Description("Lead status (e.g. novo, contato, agendado)")),
+		mcp.WithString("assigned_broker_id", mcp.Description("Assign a broker (account ID) to this lead")),
+		mcp.WithString("role", mcp.Description("Client role (owner, buyer, tenant, guarantor)")),
+		mcp.WithString("captacao_property_id", mcp.Description("Link this lead as captação to a property (property ID)")),
+		mcp.WithString("owner_lead_id", mcp.Description("Link this lead as owner lead ID (lead ID)")),
+		mcp.WithString("qualification_json", mcp.Description("JSON object with qualification fields")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "crm", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		leadID := args["lead_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+
+		payload := map[string]interface{}{}
+		if v, ok := args["name"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["name"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["email"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["email"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["phone"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["phone"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["status"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["status"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["assigned_broker_id"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["assigned_broker_id"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["role"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["role"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["captacao_property_id"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["captacao_property_id"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["owner_lead_id"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["owner_lead_id"] = strings.TrimSpace(v)
+		}
+		if v, ok := args["qualification_json"].(string); ok && strings.TrimSpace(v) != "" {
+			var q any
+			if err := json.Unmarshal([]byte(v), &q); err != nil {
+				return mcp.NewToolResultError("invalid qualification_json"), nil
+			}
+			payload["qualification"] = q
+		}
+
+		body, _ := json.Marshal(payload)
+		endpoint := fmt.Sprintf("/api/v1/leads/%s", leadID)
+		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("link_lead_to_property",
+		mcp.WithDescription("Link a lead to a property as 'interested lead' (economiza cliques de vínculo)."),
+		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
+		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
+		mcp.WithString("source", mcp.Description("Optional source (e.g. whatsapp, portal, indicação)")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "inventory", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		propertyID := args["property_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		payload := map[string]interface{}{
+			"lead_id": args["lead_id"],
+		}
+		if v, ok := args["source"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["source"] = strings.TrimSpace(v)
+		}
+		body, _ := json.Marshal(payload)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/interested-leads", propertyID)
+		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("unlink_lead_from_property",
+		mcp.WithDescription("Remove an interested lead from a property."),
+		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
+		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "inventory", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		propertyID := args["property_id"].(string)
+		leadID := args["lead_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/interested-leads/%s", propertyID, leadID)
+		return makeGatewayRequest(ctx, gatewayURL, "DELETE", applyDryRun(endpoint, dryRun), nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("set_property_active_deal",
+		mcp.WithDescription("Set or clear the active deal linked to a property (setar deal ativo no imóvel)."),
+		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
+		mcp.WithString("deal_id", mcp.Description("Deal ID. Use empty string to clear.")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
+	), "inventory", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		propertyID := args["property_id"].(string)
+		dryRun, _ := args["dry_run"].(bool)
+		payload := map[string]interface{}{}
+		if v, ok := args["deal_id"].(string); ok {
+			payload["deal_id"] = strings.TrimSpace(v)
+		} else {
+			payload["deal_id"] = ""
+		}
+		body, _ := json.Marshal(payload)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/active-deal", propertyID)
+		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
+	})
+
 	s.AddTool(toolWithMeta(mcp.NewTool("create_appointment",
 		mcp.WithDescription("Schedule a new appointment, meeting, or visit in the calendar."),
 		mcp.WithString("title", mcp.Required(), mcp.Description("Title of the event")),
@@ -621,9 +1013,10 @@ func main() {
 	})
 
 	s.AddTool(toolWithMeta(mcp.NewTool("update_deal_status",
-		mcp.WithDescription("Move a deal to a new stage in the negotiation pipeline (Esteira Digital)."),
+		mcp.WithDescription("Move a deal to a new stage in the negotiation pipeline."),
 		mcp.WithString("deal_id", mcp.Required(), mcp.Description("The ID of the deal")),
-		mcp.WithString("status", mcp.Required(), mcp.Description("New status (e.g. proposal, due_diligence, contract, won, lost)")),
+		mcp.WithString("status", mcp.Required(), mcp.Description("New status: NEGOTIATION | PROPOSAL | ANALYSIS | CONTRACT | CONVERTED | CANCELLED")),
+		mcp.WithString("notes", mcp.Description("Optional notes explaining why the deal moved to this status")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
 	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if err := requireMinRole(ctx, "broker"); err != nil {
@@ -632,9 +1025,204 @@ func main() {
 		args := request.Params.Arguments.(map[string]interface{})
 		dealID := args["deal_id"].(string)
 		dryRun, _ := args["dry_run"].(bool)
-		body, _ := json.Marshal(map[string]string{"status": args["status"].(string)})
+		rawStatus := strings.TrimSpace(args["status"].(string))
+		status := strings.ToUpper(rawStatus)
+		switch {
+		case strings.HasPrefix(status, "NEG"):
+			status = "NEGOTIATION"
+		case strings.HasPrefix(status, "PRO"):
+			status = "PROPOSAL"
+		case strings.HasPrefix(status, "ANA"):
+			status = "ANALYSIS"
+		case strings.HasPrefix(status, "CONTR"):
+			status = "CONTRACT"
+		case strings.HasPrefix(status, "CONVE") || strings.HasPrefix(status, "WON"):
+			status = "CONVERTED"
+		case strings.HasPrefix(status, "CANC") || strings.HasPrefix(status, "LOST"):
+			status = "CANCELLED"
+		}
+		payload := map[string]any{"status": status}
+		if v, ok := args["notes"].(string); ok && strings.TrimSpace(v) != "" {
+			payload["notes"] = strings.TrimSpace(v)
+		}
+		body, _ := json.Marshal(payload)
 		endpoint := fmt.Sprintf("/api/v1/deals/%s/status", dealID)
 		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("create_deal_from_lead_and_property",
+		mcp.WithDescription("Create a deal for a lead + property, auto-filling broker_id from /auth/me and owner_id from the property. Optionally links the lead as interested and sets the active deal on the property."),
+		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID (customer)")),
+		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
+		mcp.WithString("type", mcp.Description("Deal type: SALE or RENT (optional; defaults from property.listing_type)")),
+		mcp.WithNumber("value", mcp.Description("Deal value (optional; defaults from property pricing)")),
+		mcp.WithBoolean("link_interested", mcp.Description("When true, links lead to property as interested (default true)")),
+		mcp.WithBoolean("set_active_deal", mcp.Description("When true, sets the created deal as property active_deal (default true)")),
+		mcp.WithString("source", mcp.Description("Source for interested link (default mcp)")),
+		mcp.WithBoolean("dry_run", mcp.Description("When true, returns a preview without persisting changes.")),
+	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		leadID := strings.TrimSpace(args["lead_id"].(string))
+		propertyID := strings.TrimSpace(args["property_id"].(string))
+		dryRun, _ := args["dry_run"].(bool)
+
+		status, b, err := doGatewayRequest(ctx, gatewayURL, "GET", "/api/v1/auth/me", nil)
+		if err != nil {
+			return mcp.NewToolResultError("failed to fetch broker identity"), nil
+		}
+		if status >= 400 {
+			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, string(b))), nil
+		}
+		var meWrap struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(b, &meWrap)
+		brokerID := strings.TrimSpace(meWrap.Data.ID)
+		if brokerID == "" {
+			return mcp.NewToolResultError("broker id missing"), nil
+		}
+
+		status, pb, err := doGatewayRequest(ctx, gatewayURL, "GET", fmt.Sprintf("/api/v1/properties/%s", propertyID), nil)
+		if err != nil {
+			return mcp.NewToolResultError("failed to fetch property"), nil
+		}
+		if status >= 400 {
+			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, string(pb))), nil
+		}
+		var propWrap struct {
+			Data struct {
+				ListingType string `json:"listing_type"`
+				Owner       struct {
+					ID string `json:"id"`
+				} `json:"owner"`
+				Owners []struct {
+					ID string `json:"id"`
+				} `json:"owners"`
+				Pricing struct {
+					SalePrice *struct {
+						CurrentAmount float64 `json:"current_amount"`
+					} `json:"sale_price"`
+					RentPrice *struct {
+						CurrentAmount float64 `json:"current_amount"`
+					} `json:"rent_price"`
+				} `json:"pricing"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(pb, &propWrap)
+
+		ownerID := strings.TrimSpace(propWrap.Data.Owner.ID)
+		if ownerID == "" && len(propWrap.Data.Owners) > 0 {
+			ownerID = strings.TrimSpace(propWrap.Data.Owners[0].ID)
+		}
+		if ownerID == "" {
+			return mcp.NewToolResultError("owner id missing on property"), nil
+		}
+
+		dealType := ""
+		if v, ok := args["type"].(string); ok {
+			dealType = strings.ToUpper(strings.TrimSpace(v))
+		}
+		if dealType == "" {
+			if strings.EqualFold(strings.TrimSpace(propWrap.Data.ListingType), "rent") {
+				dealType = "RENT"
+			} else {
+				dealType = "SALE"
+			}
+		}
+
+		value := 0.0
+		if v, ok := args["value"].(float64); ok && v > 0 {
+			value = v
+		} else {
+			if dealType == "RENT" && propWrap.Data.Pricing.RentPrice != nil {
+				value = propWrap.Data.Pricing.RentPrice.CurrentAmount
+			}
+			if dealType == "SALE" && propWrap.Data.Pricing.SalePrice != nil {
+				value = propWrap.Data.Pricing.SalePrice.CurrentAmount
+			}
+		}
+		if value <= 0 {
+			return mcp.NewToolResultError("deal value missing (provide value or set pricing on property)"), nil
+		}
+
+		linkInterested := true
+		if v, ok := args["link_interested"].(bool); ok {
+			linkInterested = v
+		}
+		setActive := true
+		if v, ok := args["set_active_deal"].(bool); ok {
+			setActive = v
+		}
+		source := "mcp"
+		if v, ok := args["source"].(string); ok && strings.TrimSpace(v) != "" {
+			source = strings.TrimSpace(v)
+		}
+
+		createPayload := map[string]any{
+			"type":        dealType,
+			"property_id": propertyID,
+			"owner_id":    ownerID,
+			"customer_id": leadID,
+			"lead_id":     leadID,
+			"broker_id":   brokerID,
+			"value":       value,
+		}
+		createBody, _ := json.Marshal(createPayload)
+
+		if dryRun {
+			preview, _ := json.MarshalIndent(map[string]any{
+				"create_deal":     createPayload,
+				"link_interested": linkInterested,
+				"set_active_deal": setActive,
+				"source":          source,
+			}, "", "  ")
+			return mcp.NewToolResultText(string(preview)), nil
+		}
+
+		status, created, err := doGatewayRequest(ctx, gatewayURL, "POST", "/api/v1/deals", createBody)
+		if err != nil {
+			return mcp.NewToolResultError("failed to create deal"), nil
+		}
+		if status >= 400 {
+			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, string(created))), nil
+		}
+
+		var dealWrap struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(created, &dealWrap)
+		dealID := strings.TrimSpace(dealWrap.Data.ID)
+		if dealID == "" {
+			return mcp.NewToolResultError("created deal id missing"), nil
+		}
+
+		ops := []map[string]any{
+			{"op": "create_deal", "deal_id": dealID},
+		}
+
+		if linkInterested {
+			body, _ := json.Marshal(map[string]any{"lead_id": leadID, "source": source})
+			_, _, _ = doGatewayRequest(ctx, gatewayURL, "POST", fmt.Sprintf("/api/v1/properties/%s/interested-leads", propertyID), body)
+			ops = append(ops, map[string]any{"op": "link_interested", "property_id": propertyID, "lead_id": leadID})
+		}
+		if setActive {
+			body, _ := json.Marshal(map[string]any{"deal_id": dealID})
+			_, _, _ = doGatewayRequest(ctx, gatewayURL, "PATCH", fmt.Sprintf("/api/v1/properties/%s/active-deal", propertyID), body)
+			ops = append(ops, map[string]any{"op": "set_active_deal", "property_id": propertyID, "deal_id": dealID})
+		}
+
+		out, _ := json.MarshalIndent(map[string]any{
+			"deal_id": dealID,
+			"ops":     ops,
+		}, "", "  ")
+		return mcp.NewToolResultText(string(out)), nil
 	})
 
 	// ==========================================
