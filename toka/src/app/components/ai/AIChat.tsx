@@ -22,6 +22,8 @@ import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { useAuth } from "../../context/AuthContext";
 import { UserAvatar } from "../UserAvatar";
+import { SlashMenu } from "./SlashMenu";
+import { filterSlashCommands, type SlashCommand } from "./slashCommands";
 
 interface Message {
   id: string;
@@ -65,6 +67,20 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+
+  const lastConversationStorageKey = useMemo(
+    () => `suitee.ai.lastConversationId:${user?.email || "anon"}`,
+    [user?.email],
+  );
+
+  const slashQuery = useMemo(() => {
+    if (!input.startsWith("/")) return "";
+    return input.slice(1);
+  }, [input]);
+
+  const slashCommands = useMemo(() => (slashOpen ? filterSlashCommands(slashQuery) : []), [slashOpen, slashQuery]);
 
   const userName = useMemo(() => {
     const full = (user?.fullname || `${user?.firstname ?? ""} ${user?.lastname ?? ""}`).trim();
@@ -235,12 +251,33 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   }, [messages, isTyping, open]);
 
   useEffect(() => {
+    if (!slashOpen) return;
+    setSlashActiveIndex((i) => {
+      if (slashCommands.length <= 0) return 0;
+      if (i < 0) return 0;
+      if (i > slashCommands.length - 1) return slashCommands.length - 1;
+      return i;
+    });
+  }, [slashOpen, slashCommands.length]);
+
+  useEffect(() => {
     messagesLenRef.current = messages.length;
   }, [messages.length]);
 
   useEffect(() => {
     currentConversationIdRef.current = currentConversationId;
   }, [currentConversationId]);
+
+  useEffect(() => {
+    try {
+      if (currentConversationId) {
+        localStorage.setItem(lastConversationStorageKey, currentConversationId);
+      } else {
+        localStorage.removeItem(lastConversationStorageKey);
+      }
+    } catch {
+    }
+  }, [currentConversationId, lastConversationStorageKey]);
 
   useEffect(() => {
     isTypingRef.current = isTyping;
@@ -270,17 +307,29 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     (async () => {
       const seq = ++hydrationSeqRef.current;
       try {
-        const convs = await listConversations(1);
-        const latest = convs?.[0];
-        if (!latest) return;
-        const msgs = await listMessages(latest.id, 200);
+        let preferredId = "";
+        try {
+          preferredId = localStorage.getItem(lastConversationStorageKey) || "";
+        } catch {
+          preferredId = "";
+        }
+
+        let conversationId = preferredId;
+        if (!conversationId) {
+          const convs = await listConversations(1);
+          const latest = convs?.[0];
+          if (!latest) return;
+          conversationId = latest.id;
+        }
+
+        const msgs = await listMessages(conversationId, 200);
         if (seq !== hydrationSeqRef.current) return;
         if (hasUserInteractedRef.current) return;
         if (isTypingRef.current) return;
         if (messagesLenRef.current > 0) return;
         if (currentConversationIdRef.current) return;
 
-        setCurrentConversationId(latest.id);
+        setCurrentConversationId(conversationId);
         const ui: Message[] = [];
         for (const m of msgs) {
           if (m.role !== "user" && m.role !== "assistant") continue;
@@ -294,15 +343,21 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
         }
         setMessages(ui);
       } catch {
+        try {
+          localStorage.removeItem(lastConversationStorageKey);
+        } catch {
+        }
       }
     })();
-  }, [open]);
+  }, [open, lastConversationStorageKey]);
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     hasUserInteractedRef.current = true;
+    setSlashOpen(false);
+    setSlashActiveIndex(0);
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -570,7 +625,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     if (!open) abortRef.current?.abort();
   }, [open]);
 
-  const handleNewConversation = () => {
+  const handleNewConversation = useCallback(() => {
     abortRef.current?.abort();
     setCurrentConversationId(null);
     currentConversationIdRef.current = null;
@@ -578,8 +633,28 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     setIsTyping(false);
     setMessages([]);
     setShowSuggestions(true);
+    setInput("");
+    setSlashOpen(false);
+    setSlashActiveIndex(0);
     hasUserInteractedRef.current = false;
-  };
+  }, []);
+
+  const handleSlashSelect = useCallback(
+    (cmd: SlashCommand) => {
+      setSlashOpen(false);
+      setSlashActiveIndex(0);
+      setInput("");
+      if (cmd.kind === "action" && cmd.action === "clear") {
+        handleNewConversation();
+        inputRef.current?.focus();
+        return;
+      }
+      if (cmd.expand) {
+        sendMessage(cmd.expand);
+      }
+    },
+    [handleNewConversation, sendMessage],
+  );
 
   return (
     <aside
@@ -874,7 +949,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   </div>
               <div className="pt-2 text-sm space-y-2">
                 {activeTools.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 max-w-full overflow-hidden">
                     {activeTools.map((t) => (
                       <ToolCallBadge key={t.tool_call_id} toolName={t.tool_name} status={t.status} resultPreview={t.result_preview} />
                     ))}
@@ -896,15 +971,53 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (slashOpen) return;
               handleSend();
             }}
             className="flex gap-2 relative max-w-3xl mx-auto"
           >
             <div className="relative flex-1">
+              <SlashMenu
+                open={slashOpen}
+                query={slashQuery}
+                commands={slashCommands}
+                activeIndex={slashActiveIndex}
+                onSelect={handleSlashSelect}
+              />
               <Input
                 ref={inputRef}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setInput(v);
+                  const openNow = v.startsWith("/");
+                  setSlashOpen(openNow);
+                  if (openNow) setSlashActiveIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  if (!slashOpen) return;
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setSlashOpen(false);
+                    return;
+                  }
+                  if (slashCommands.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSlashActiveIndex((i) => (i + 1) % slashCommands.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSlashActiveIndex((i) => (i - 1 + slashCommands.length) % slashCommands.length);
+                    return;
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const cmd = slashCommands[slashActiveIndex] ?? slashCommands[0];
+                    if (cmd) handleSlashSelect(cmd);
+                  }
+                }}
                 placeholder="Pergunte à Suitee Intelligence..."
                 className="w-full rounded-full border border-border/50 bg-muted/30 pl-5 pr-12 py-3.5 text-[15px] outline-none transition-all focus:border-primary/50 focus:bg-background focus:ring-4 focus:ring-primary/10 shadow-sm placeholder:text-muted-foreground/70"
               />
@@ -912,9 +1025,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                 type="submit"
                 size="icon"
                 className={`absolute right-1.5 top-1.5 h-9 w-9 rounded-full shrink-0 transition-all ${
-                  input.trim() && !isTyping ? 'bg-primary text-primary-foreground shadow-md hover:scale-105' : 'bg-muted text-muted-foreground'
+                  input.trim() && !isTyping && !slashOpen
+                    ? "bg-primary text-primary-foreground shadow-md hover:scale-105"
+                    : "bg-muted text-muted-foreground"
                 }`}
-                disabled={!input.trim() || isTyping}
+                disabled={!input.trim() || isTyping || slashOpen}
               >
                 <Send className="h-4 w-4 ml-0.5" />
               </Button>
