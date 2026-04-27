@@ -56,11 +56,33 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   }, [location.pathname]);
 
   const screenContext = useMemo(
-    () => ({
-      path: location.pathname,
-      search: location.search,
-      label: contextLabel,
-    }),
+    () => {
+      const path = location.pathname || "";
+      let entity = "";
+      let entity_id = "";
+      const leadMatch = path.match(/^\/leads\/([^/]+)/);
+      if (leadMatch?.[1]) {
+        entity = "lead";
+        entity_id = leadMatch[1];
+      }
+      const propMatch = path.match(/^\/(imoveis|properties)\/([^/]+)/);
+      if (propMatch?.[2]) {
+        entity = "property";
+        entity_id = propMatch[2];
+      }
+      const dealMatch = path.match(/^\/esteira\/deals\/([^/]+)/);
+      if (dealMatch?.[1]) {
+        entity = "deal";
+        entity_id = dealMatch[1];
+      }
+      return {
+        path,
+        search: location.search,
+        label: contextLabel,
+        entity,
+        entity_id,
+      };
+    },
     [contextLabel, location.pathname, location.search],
   );
 
@@ -72,7 +94,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     if (!showSuggestions) return;
     if (messages.length > 0) return;
     setIsLoadingSuggestions(true);
-    getSuggestions(contextLabel)
+    getSuggestions(contextLabel, location.pathname)
       .then((s) => setSuggestions(s || []))
       .catch(() =>
         setSuggestions([
@@ -82,7 +104,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
         ]),
       )
       .finally(() => setIsLoadingSuggestions(false));
-  }, [contextLabel, open, messages.length, showSuggestions]);
+  }, [contextLabel, open, messages.length, showSuggestions, location.pathname]);
 
   const parseSuiteeActions = (content: string): { cleaned: string; actions: SuiteeAction[] } => {
     const actions: SuiteeAction[] = [];
@@ -294,6 +316,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   timestamp: new Date(),
                 },
               ]);
+              setShowSuggestions(true);
             }
           }
           if (evt.type === "error") {
@@ -311,6 +334,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                 streaming: false,
               },
             ]);
+            setShowSuggestions(true);
           }
         },
         controller.signal,

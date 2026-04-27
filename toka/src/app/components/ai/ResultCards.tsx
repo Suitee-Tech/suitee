@@ -105,7 +105,7 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
               {it.action_prompt && (
                 <Button size="sm" onClick={() => onAction(it.action_prompt!)}>
                   <Wand2 className="h-4 w-4" />
-                  Ação
+                  Sugerir próximos passos
                 </Button>
               )}
             </CardFooter>

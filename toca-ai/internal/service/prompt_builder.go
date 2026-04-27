@@ -32,24 +32,27 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 	mcpNote := "Você não tem acesso a ferramentas do sistema agora. Responda apenas com base no contexto da conversa."
 	if ctx.HasMCP {
 		mcpNote = "Você tem acesso a ferramentas do sistema (MCP).\n" +
-			"- Use ferramentas sempre que a pergunta exigir dados reais do sistema.\n" +
+			"Regras de uso de ferramentas:\n" +
+			"- Para listagem/análise/comparação/contagem, chame a ferramenta correspondente imediatamente e só então responda.\n" +
 			"- Nunca invente números. Se precisar de quantidade/lista/status, chame ferramenta.\n" +
+			"- Não peça confirmação para ferramentas read-only.\n" +
+			"- Para ferramentas que alteram dados, sempre peça confirmação com blocos suitee_action.\n" +
 			"- Se uma ferramenta falhar, explique objetivamente e proponha próximo passo.\n"
+
 		if len(ctx.AvailableTools) > 0 {
-			mcpNote += "- Intenções comuns → ferramenta:\n" +
-				"  - listar/buscar imóveis: search_properties\n" +
-				"  - listar/buscar leads: search_leads\n" +
-				"  - detalhes de lead: get_lead_by_id\n" +
-				"  - detalhes de imóvel: get_property_by_id\n" +
-				"  - agenda/compromissos: get_calendar_events\n" +
-				"  - pipeline/deals: get_deals_pipeline\n" +
-				"  - atualizar lead: update_lead\n" +
-				"  - vincular/remover lead↔imóvel: link_lead_to_property / unlink_lead_from_property\n" +
-				"  - setar deal ativo no imóvel: set_property_active_deal\n" +
-				"  - mover deal de etapa: update_deal_status\n" +
-				"  - criar deal (lead+imóvel + set active): create_deal_from_lead_and_property\n" +
-				"  - adicionar nota no lead (tela atual): add_lead_note_from_screen\n" +
-				"  - checklist do deal: add_deal_checklist_item / init_deal_checklist / update_deal_checklist_item_status / solicit_deal_checklist_item / remove_deal_checklist_item\n"
+			lines := make([]string, 0, len(ctx.AvailableTools))
+			for _, t := range ctx.AvailableTools {
+				name := strings.TrimSpace(t.Function.Name)
+				desc := strings.TrimSpace(t.Function.Description)
+				if name == "" || desc == "" {
+					continue
+				}
+				lines = append(lines, "- "+name+": "+desc)
+			}
+			sort.Strings(lines)
+			if len(lines) > 0 {
+				mcpNote += "\nFerramentas disponíveis nesta sessão:\n" + strings.Join(lines, "\n") + "\n"
+			}
 		}
 	}
 
@@ -101,6 +104,8 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"  \"tool_name\": \"<nome da ferramenta>\",\n"+
 			"  \"title\": \"<título curto>\",\n"+
 			"  \"description\": \"<uma frase objetiva>\",\n"+
+			"  \"confirm_message\": \"CONFIRMAR <tool_name>\",\n" +
+			"  \"prefill\": \"<texto opcional para preencher o input>\",\n" +
 			"  \"primary_label\": \"Executar\",\n"+
 			"  \"secondary_label\": \"Editar\",\n"+
 			"  \"inputs_schema\": {\"type\":\"object\", \"properties\": { ... } },\n"+
