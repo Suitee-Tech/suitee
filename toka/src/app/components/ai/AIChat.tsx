@@ -67,6 +67,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const open = isPage ? true : isOpen;
   const abortRef = useRef<AbortController | null>(null);
   const gotAssistantMessageRef = useRef(false);
+  const isToolingRef = useRef(false);
   const hasUserInteractedRef = useRef(false);
   const hydrationSeqRef = useRef(0);
   const messagesLenRef = useRef(0);
@@ -454,8 +455,10 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             setCurrentConversationId(evt.data.conversation_id);
             setIsConnected(evt.data.mcp_connected !== false);
             setShowSuggestions(false);
+            isToolingRef.current = false;
           }
           if (evt.type === "message_delta") {
+            if (isToolingRef.current) return;
             const delta = evt.data.content || "";
             if (!delta) return;
             gotAssistantMessageRef.current = true;
@@ -478,6 +481,23 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             });
           }
           if (evt.type === "tool_start") {
+            isToolingRef.current = true;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant") {
+                return [...prev.slice(0, -1), { ...last, content: "Analisando...", streaming: true }];
+              }
+              return [
+                ...prev,
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: "Analisando...",
+                  timestamp: new Date(),
+                  streaming: true,
+                },
+              ];
+            });
             setActiveTools((prev) => [
               ...prev,
               {
@@ -499,6 +519,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "message") {
             setIsTyping(false);
             gotAssistantMessageRef.current = true;
+            isToolingRef.current = false;
             setExecutingActionId(null);
             setMessages((prev) => {
               const last = prev[prev.length - 1];
@@ -521,6 +542,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "done") {
             setIsTyping(false);
             setExecutingActionId(null);
+            isToolingRef.current = false;
             setMessages((prev) => {
               const last = prev[prev.length - 1];
               if (last && last.role === "assistant" && last.streaming) {
@@ -544,6 +566,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "error") {
             setIsTyping(false);
             setExecutingActionId(null);
+            isToolingRef.current = false;
             const msg = evt.data.message || "Erro ao gerar resposta";
             toast.error(msg);
             setMessages((prev) => [
@@ -610,8 +633,10 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "message_start") {
             setCurrentConversationId(evt.data.conversation_id);
             setIsConnected(evt.data.mcp_connected !== false);
+            isToolingRef.current = false;
           }
           if (evt.type === "message_delta") {
+            if (isToolingRef.current) return;
             const delta = evt.data.content || "";
             if (!delta) return;
             gotAssistantMessageRef.current = true;
@@ -627,6 +652,17 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             });
           }
           if (evt.type === "tool_start") {
+            isToolingRef.current = true;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant") {
+                return [...prev.slice(0, -1), { ...last, content: "Analisando...", streaming: true }];
+              }
+              return [
+                ...prev,
+                { id: Date.now().toString(), role: "assistant", content: "Analisando...", timestamp: new Date(), streaming: true },
+              ];
+            });
             setActiveTools((prev) => [...prev, { tool_name: evt.data.tool_name, tool_call_id: evt.data.tool_call_id, status: "loading" }]);
           }
           if (evt.type === "tool_end") {
@@ -637,6 +673,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "message") {
             setIsTyping(false);
             gotAssistantMessageRef.current = true;
+            isToolingRef.current = false;
             setExecutingActionId(null);
             setMessages((prev) => {
               const last = prev[prev.length - 1];
@@ -649,6 +686,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "done") {
             setIsTyping(false);
             setExecutingActionId(null);
+            isToolingRef.current = false;
             setMessages((prev) => {
               const last = prev[prev.length - 1];
               if (last && last.role === "assistant" && last.streaming) {
@@ -660,6 +698,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           if (evt.type === "error") {
             setIsTyping(false);
             setExecutingActionId(null);
+            isToolingRef.current = false;
             const msg = evt.data.message || "Erro ao executar ação";
             toast.error(msg);
             setMessages((prev) => [...prev, { id: Date.now().toString(), role: "assistant", content: msg, timestamp: new Date(), streaming: false }]);
