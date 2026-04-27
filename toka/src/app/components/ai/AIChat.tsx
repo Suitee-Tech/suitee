@@ -1,14 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles, X, Send, User, Minimize2, Maximize2, Wand2, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Sparkles, X, Send, Minimize2, Maximize2, Wand2, Plus, Clock, Trash2 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { toast } from "sonner";
-import { chatStream, confirmAction, getSuggestions, listConversations, listMessages, listTools, ToolEvent } from "../../services/ai.service";
+import {
+  chatStream,
+  confirmAction,
+  deleteConversation,
+  getSuggestions,
+  listConversations,
+  listMessages,
+  listTools,
+  type Conversation,
+  ToolEvent,
+} from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
 import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { useAuth } from "../../context/AuthContext";
+import { UserAvatar } from "../UserAvatar";
 
 interface Message {
   id: string;
@@ -27,6 +40,7 @@ interface AIChatProps {
 export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [isExpanded, setIsExpanded] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -48,6 +62,64 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [executingActionId, setExecutingActionId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+
+  const userName = useMemo(() => {
+    const full = (user?.fullname || `${user?.firstname ?? ""} ${user?.lastname ?? ""}`).trim();
+    return full || user?.email || "Você";
+  }, [user?.email, user?.firstname, user?.fullname, user?.lastname]);
+
+  const formatConversationTime = useCallback((iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  }, []);
+
+  const refreshConversations = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const list = await listConversations(30);
+      setConversations(list || []);
+    } catch {
+      setConversations([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const loadConversation = useCallback(
+    async (id: string) => {
+      if (!id) return;
+      abortRef.current?.abort();
+      gotAssistantMessageRef.current = false;
+      hasUserInteractedRef.current = true;
+      setActiveTools([]);
+      setIsTyping(false);
+      setExecutingActionId(null);
+      setShowSuggestions(false);
+      setCurrentConversationId(id);
+      try {
+        const msgs = await listMessages(id, 200);
+        const ui: Message[] = [];
+        for (const m of msgs) {
+          if (m.role !== "user" && m.role !== "assistant") continue;
+          if (m.role === "assistant" && !m.content) continue;
+          ui.push({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            timestamp: new Date(m.created_at),
+          });
+        }
+        setMessages(ui);
+      } catch {
+        toast.error("Não foi possível carregar a conversa");
+      }
+    },
+    [],
+  );
 
   const contextLabel = useMemo(() => {
     const p = location.pathname || "";
@@ -561,6 +633,18 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-muted-foreground hover:bg-muted"
+              onClick={() => {
+                setHistoryOpen(true);
+                refreshConversations();
+              }}
+              title="Histórico"
+            >
+              <Clock className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-muted-foreground hover:bg-muted"
               onClick={handleNewConversation}
               title="Nova conversa"
             >
@@ -587,6 +671,86 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           </div>
         </div>
 
+        <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+          <DialogContent className="sm:max-w-[640px]">
+            <DialogHeader>
+              <DialogTitle>Histórico</DialogTitle>
+            </DialogHeader>
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setHistoryOpen(false);
+                  handleNewConversation();
+                }}
+              >
+                Nova conversa
+              </Button>
+              <Button type="button" variant="outline" onClick={refreshConversations} disabled={historyLoading}>
+                Atualizar
+              </Button>
+            </div>
+            <div className="max-h-[60vh] overflow-y-auto space-y-2">
+              {historyLoading && <div className="text-sm text-muted-foreground">Carregando…</div>}
+              {!historyLoading && conversations.length === 0 && (
+                <div className="text-sm text-muted-foreground">Nenhuma conversa encontrada.</div>
+              )}
+              {!historyLoading &&
+                conversations.map((c) => {
+                  const selected = c.id === currentConversationId;
+                  const title = (c.title || "").trim() || `Conversa ${c.id.slice(0, 6)}`;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setHistoryOpen(false);
+                        loadConversation(c.id);
+                      }}
+                      className={`w-full text-left rounded-2xl border px-4 py-3 transition-colors ${
+                        selected ? "border-primary/30 bg-primary/5" : "border-border/60 bg-background hover:bg-muted/30"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{title}</div>
+                          <div className="text-[11px] text-muted-foreground mt-0.5">
+                            Atualizado: {formatConversationTime(c.updated_at)}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 text-muted-foreground hover:bg-muted"
+                          onClick={async (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!confirm("Excluir esta conversa?")) return;
+                            try {
+                              await deleteConversation(c.id);
+                              toast.success("Conversa excluída");
+                              if (currentConversationIdRef.current === c.id) {
+                                handleNewConversation();
+                              }
+                              await refreshConversations();
+                            } catch {
+                              toast.error("Não foi possível excluir");
+                            }
+                          }}
+                          title="Excluir"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          </DialogContent>
+        </Dialog>
+
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gradient-to-b from-background to-muted/20">
           {messages.map((msg) => {
@@ -602,28 +766,27 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             return (
               <div
                 key={msg.id}
-                className={`flex gap-4 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
+                className={`flex gap-3 sm:gap-4 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
               >
+                {msg.role === "user" ? (
+                  <div className="shrink-0">
+                    <UserAvatar
+                      name={userName}
+                      avatarUrl={user?.avatar_url}
+                      className="h-8 w-8 shadow-sm"
+                      fallbackClassName="bg-secondary text-secondary-foreground"
+                    />
+                  </div>
+                ) : (
+                  <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group">
+                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 group-hover:animate-ai-pulse transition-opacity" />
+                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
+                    <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
+                    <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
+                  </div>
+                )}
                 <div
-                  className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${
-                    msg.role === "user"
-                      ? "bg-secondary text-secondary-foreground overflow-hidden"
-                      : "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group"
-                  }`}
-                >
-                  {msg.role === "user" ? (
-                    <User className="h-4 w-4 relative z-10" />
-                  ) : (
-                    <>
-                      <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 group-hover:animate-ai-pulse transition-opacity" />
-                      <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
-                      <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
-                      <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
-                    </>
-                  )}
-                </div>
-                <div
-                  className={`max-w-[85%] text-sm leading-relaxed ${
+                  className={`max-w-[92%] sm:max-w-[85%] text-sm leading-relaxed ${
                     msg.role === "user"
                       ? "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm px-5 py-3 shadow-sm"
                       : "text-foreground pt-1"
