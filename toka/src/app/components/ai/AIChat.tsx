@@ -157,6 +157,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
       const list = await listConversations(30);
       setConversations(list || []);
     } catch {
+      toast.error("Não foi possível atualizar o histórico");
     } finally {
       setHistoryLoading(false);
     }
