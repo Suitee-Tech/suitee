@@ -7,23 +7,23 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 # Copy dependencies first (better layer caching)
-COPY pkg/go.mod pkg/go.sum* /pkg/
+COPY pkg/go.mod pkg/go.sum* ./pkg/
+WORKDIR /app/toca-mcp
 COPY toca-mcp/go.mod ./go.mod
 COPY toca-mcp/go.sum* ./go.sum
 
 # Download dependencies
-WORKDIR /app
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
 WORKDIR /app
-COPY pkg/ /pkg/
-COPY toca-mcp/ .
+COPY pkg/ ./pkg/
+COPY toca-mcp/ ./toca-mcp/
 
 # Build with optimizations
-WORKDIR /app
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    cd /app/toca-mcp && \
     CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
     -o /server main.go
