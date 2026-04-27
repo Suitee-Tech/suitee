@@ -156,6 +156,8 @@ func (h *SuggestionsHandler) generateSuggestions(
 			"Instruções:\n" +
 			"- Sugestões devem mapear para ações que as ferramentas disponíveis suportam para esta tela.\n" +
 			"- Não invente capacidades.\n" +
+			"- Não mencione nomes de ferramentas no texto (ex.: get_*, search_*, update_*). Escreva a intenção do usuário.\n" +
+			"- Evite verbos genéricos como \"buscar\" no label. Prefira verbos como: Liste, Mostre, Resuma, Compare, Filtre.\n" +
 			"- Cada prompt deve ser uma instrução direta e específica (ex.: listar/filtrar/analisar/comparar/atualizar).\n",
 	}
 
