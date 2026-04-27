@@ -1,0 +1,81 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/pkg/tracing"
+	"github.com/oginoino/toca/toca-ai/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-ai/internal/api/v1/routes"
+	"github.com/oginoino/toca/toca-ai/internal/repository"
+	"github.com/oginoino/toca/toca-ai/internal/service"
+)
+
+func main() {
+	shutdown, err := tracing.InitProvider("toca-ai")
+	if err == nil {
+		defer shutdown(context.Background())
+	} else {
+		log.Printf("Failed to initialize OpenTelemetry: %v", err)
+	}
+
+	cfg := config.LoadBaseConfig()
+
+	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
+	if err != nil {
+		log.Fatalf("Failed to connect to Postgres: %v", err)
+	}
+	defer pgDB.Close()
+
+	deepseekAPIKey := config.GetEnv("DEEPSEEK_API_KEY", "")
+	deepseekBaseURL := config.GetEnv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
+	deepseekModel := config.GetEnv("DEEPSEEK_MODEL", "deepseek-chat")
+	mcpServerURL := config.GetEnv("MCP_SERVER_URL", "http://toca-mcp:8090")
+	maxIterations := config.GetEnvInt("AI_MAX_ITERATIONS", 5)
+	timeoutSeconds := config.GetEnvInt("AI_REQUEST_TIMEOUT_SECONDS", 120)
+
+	timeout := time.Duration(timeoutSeconds) * time.Second
+	deepseek := service.NewDeepseekClient(deepseekAPIKey, deepseekBaseURL, deepseekModel, timeout)
+	mcpClient := service.NewMCPClient(mcpServerURL)
+	prompts := service.NewPromptBuilder()
+	repo := repository.NewConversationPostgresRepository(pgDB)
+	toolInvRepo := repository.NewToolInvocationPostgresRepository(pgDB)
+	chatSvc := service.NewChatService(deepseek, mcpClient, prompts, repo, toolInvRepo, maxIterations, 2048)
+
+	chatHandler := handlers.NewChatHandler(chatSvc, mcpClient)
+	convHandler := handlers.NewConversationHandler(repo)
+	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient)
+	r := routes.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler)
+	r.Use(tracing.Middleware("toca-ai"))
+
+	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
+	health.RegisterGin(r, "toca-ai", readiness)
+
+	srv := &http.Server{
+		Addr:    ":" + cfg.Port,
+		Handler: r,
+	}
+
+	go func() {
+		log.Printf("Starting AI service on port %s", cfg.Port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("listen: %s\n", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+}
