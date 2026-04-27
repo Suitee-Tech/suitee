@@ -14,13 +14,24 @@ import {
   listMessages,
   listTools,
   type Conversation,
+  type AIMessage,
   ToolEvent,
 } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
 import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { useAuth } from "../../context/AuthContext";
 import { UserAvatar } from "../UserAvatar";
 import { SlashMenu } from "./SlashMenu";
@@ -68,6 +79,14 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationPreviews, setConversationPreviews] = useState<Record<string, string>>({});
+  const conversationPreviewsRef = useRef<Record<string, string>>({});
+  const previewSeqRef = useRef(0);
+  const [confirmState, setConfirmState] = useState<
+    | { open: false }
+    | { open: true; mode: "clear" }
+    | { open: true; mode: "delete"; conversationId: string; title: string }
+  >({ open: false });
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
 
@@ -106,6 +125,55 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     }
   }, []);
 
+  useEffect(() => {
+    if (!historyOpen) return;
+    refreshConversations();
+  }, [historyOpen, refreshConversations]);
+
+  useEffect(() => {
+    conversationPreviewsRef.current = conversationPreviews;
+  }, [conversationPreviews]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    if (conversations.length === 0) return;
+    const seq = ++previewSeqRef.current;
+    const targets = conversations
+      .slice(0, 15)
+      .map((c) => c.id)
+      .filter((id) => !conversationPreviewsRef.current[id]);
+    if (targets.length === 0) return;
+
+    const sanitize = (s: string) => {
+      const stripped = s
+        .replace(/```suitee_(cards|action)[\s\S]*?```/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (stripped.length <= 140) return stripped;
+      return stripped.slice(0, 140).trim() + "…";
+    };
+
+    Promise.all(
+      targets.map(async (id) => {
+        try {
+          const msgs = (await listMessages(id, 200)) as AIMessage[];
+          const last = [...msgs].reverse().find((m) => m.role === "assistant" || m.role === "user");
+          const preview = sanitize(last?.content || "");
+          return { id, preview };
+        } catch {
+          return { id, preview: "" };
+        }
+      }),
+    ).then((rows) => {
+      if (seq !== previewSeqRef.current) return;
+      setConversationPreviews((prev) => {
+        const next = { ...prev };
+        for (const r of rows) next[r.id] = r.preview;
+        return next;
+      });
+    });
+  }, [historyOpen, conversations]);
+
   const loadConversation = useCallback(
     async (id: string) => {
       if (!id) return;
@@ -131,6 +199,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           });
         }
         setMessages(ui);
+        inputRef.current?.focus();
       } catch {
         toast.error("Não foi possível carregar a conversa");
       }
@@ -747,12 +816,12 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           </div>
         </div>
 
-        <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-          <DialogContent className="sm:max-w-[640px]">
-            <DialogHeader>
-              <DialogTitle>Histórico</DialogTitle>
-            </DialogHeader>
-            <div className="flex items-center justify-between gap-2">
+        <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+          <SheetContent side="right" className="w-full sm:max-w-[520px] p-0">
+            <SheetHeader className="px-5 py-4 border-b border-border/60">
+              <SheetTitle>Histórico</SheetTitle>
+            </SheetHeader>
+            <div className="flex items-center justify-between gap-2 px-5 pt-4">
               <Button
                 type="button"
                 variant="secondary"
@@ -768,16 +837,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   type="button"
                   variant="destructive"
                   onClick={async () => {
-                    if (!confirm("Limpar todo o histórico de conversas?")) return;
-                    try {
-                      await clearConversations();
-                      toast.success("Histórico limpo");
-                      setHistoryOpen(false);
-                      handleNewConversation();
-                      await refreshConversations();
-                    } catch {
-                      toast.error("Não foi possível limpar o histórico");
-                    }
+                    setConfirmState({ open: true, mode: "clear" });
                   }}
                   disabled={historyLoading}
                 >
@@ -788,65 +848,134 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                 </Button>
               </div>
             </div>
-            <div className="max-h-[60vh] overflow-y-auto space-y-2">
+            <div className="flex-1 overflow-y-auto space-y-4 px-5 py-4">
               {historyLoading && <div className="text-sm text-muted-foreground">Carregando…</div>}
               {!historyLoading && conversations.length === 0 && (
                 <div className="text-sm text-muted-foreground">Nenhuma conversa encontrada.</div>
               )}
-              {!historyLoading &&
-                conversations.map((c) => {
-                  const selected = c.id === currentConversationId;
-                  const title = (c.title || "").trim() || `Conversa ${c.id.slice(0, 6)}`;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        setHistoryOpen(false);
-                        loadConversation(c.id);
-                      }}
-                      className={`w-full text-left rounded-2xl border px-4 py-3 transition-colors ${
-                        selected ? "border-primary/30 bg-primary/5" : "border-border/60 bg-background hover:bg-muted/30"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">{title}</div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5">
-                            Atualizado: {formatConversationTime(c.updated_at)}
-                          </div>
+              {!historyLoading && (
+                <div className="space-y-4">
+                  {["Hoje", "Ontem", "Últimos 7 dias", "Mais antigas"].map((bucket) => {
+                    const now = new Date();
+                    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                    const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+                    const startOf7d = startOfToday - 7 * 24 * 60 * 60 * 1000;
+                    const group = conversations.filter((c) => {
+                      const t = new Date(c.updated_at).getTime();
+                      if (Number.isNaN(t)) return bucket === "Mais antigas";
+                      if (bucket === "Hoje") return t >= startOfToday;
+                      if (bucket === "Ontem") return t >= startOfYesterday && t < startOfToday;
+                      if (bucket === "Últimos 7 dias") return t >= startOf7d && t < startOfYesterday;
+                      return t < startOf7d;
+                    });
+                    if (group.length === 0) return null;
+                    return (
+                      <div key={bucket} className="space-y-2">
+                        <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">{bucket}</div>
+                        <div className="space-y-2">
+                          {group.map((c) => {
+                            const selected = c.id === currentConversationId;
+                            const title = (c.title || "").trim() || `Conversa ${c.id.slice(0, 6)}`;
+                            const preview = (conversationPreviews[c.id] || "").trim();
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => {
+                                  setHistoryOpen(false);
+                                  loadConversation(c.id);
+                                }}
+                                className={`w-full text-left rounded-2xl border px-4 py-3 transition-colors ${
+                                  selected
+                                    ? "border-primary/30 bg-primary/5"
+                                    : "border-border/60 bg-background hover:bg-muted/30"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold truncate">{title}</div>
+                                    {preview && <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{preview}</div>}
+                                    <div className="text-[11px] text-muted-foreground mt-1.5">
+                                      Atualizado: {formatConversationTime(c.updated_at)}
+                                    </div>
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8 text-muted-foreground hover:bg-muted shrink-0"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setConfirmState({ open: true, mode: "delete", conversationId: c.id, title });
+                                    }}
+                                    title="Excluir"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 text-muted-foreground hover:bg-muted"
-                          onClick={async (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (!confirm("Excluir esta conversa?")) return;
-                            try {
-                              await deleteConversation(c.id);
-                              toast.success("Conversa excluída");
-                              if (currentConversationIdRef.current === c.id) {
-                                handleNewConversation();
-                              }
-                              await refreshConversations();
-                            } catch {
-                              toast.error("Não foi possível excluir");
-                            }
-                          }}
-                          title="Excluir"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
                       </div>
-                    </button>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </DialogContent>
-        </Dialog>
+          </SheetContent>
+        </Sheet>
+
+        <AlertDialog
+          open={confirmState.open}
+          onOpenChange={(o) => {
+            if (!o) setConfirmState({ open: false });
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {confirmState.open && confirmState.mode === "clear" ? "Limpar histórico?" : "Excluir conversa?"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {confirmState.open && confirmState.mode === "clear"
+                  ? "Isso remove todas as conversas do histórico desta conta. Você pode iniciar novas conversas depois."
+                  : "Essa ação não pode ser desfeita."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={async () => {
+                  if (!confirmState.open) return;
+                  try {
+                    if (confirmState.mode === "clear") {
+                      await clearConversations();
+                      toast.success("Histórico limpo");
+                      handleNewConversation();
+                      await refreshConversations();
+                    } else {
+                      await deleteConversation(confirmState.conversationId);
+                      toast.success("Conversa excluída");
+                      if (currentConversationIdRef.current === confirmState.conversationId) {
+                        handleNewConversation();
+                      }
+                      await refreshConversations();
+                    }
+                  } catch {
+                    toast.error("Não foi possível concluir a ação");
+                  } finally {
+                    setConfirmState({ open: false });
+                  }
+                }}
+              >
+                Confirmar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gradient-to-b from-background to-muted/20">
