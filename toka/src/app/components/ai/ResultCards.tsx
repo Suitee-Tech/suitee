@@ -29,6 +29,21 @@ type Props = {
 };
 
 export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
+  const labelForMeta = (kind: "currency" | "date" | "phone" | "duration" | string) => {
+    switch (kind) {
+      case "currency":
+        return "Valor";
+      case "date":
+        return "Data";
+      case "phone":
+        return "Telefone";
+      case "duration":
+        return "Duração";
+      default:
+        return "";
+    }
+  };
+
   return (
     <div className="space-y-3">
       {block.title && <div className="text-xs text-muted-foreground">{block.title}</div>}
@@ -73,13 +88,14 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
                 <div className="flex flex-wrap gap-2">
                   {it.metadata.slice(0, 4).map((m, i) => (
                     <span key={i} className="text-[11px] text-muted-foreground">
+                      <span className="text-foreground/70">{labelForMeta(m.kind)}: </span>
                       {m.value}
                     </span>
                   ))}
                 </div>
               )}
               {it.details && it.details.length > 0 && (
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                   {it.details.slice(0, 6).map((d, i) => (
                     <div key={i} className="text-[11px] text-muted-foreground truncate">
                       <span className="text-foreground/70">{d.label}: </span>
@@ -89,7 +105,7 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
                 </div>
               )}
             </CardContent>
-            <CardFooter className="gap-2">
+            <CardFooter className="gap-2 flex-wrap">
               {it.open_path && (
                 <Button size="sm" variant="outline" onClick={() => onOpen(it.open_path!)}>
                   <ExternalLink className="h-4 w-4" />
