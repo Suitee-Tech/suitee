@@ -96,6 +96,43 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     [user?.email],
   );
 
+  const historyCacheStorageKey = useMemo(() => {
+    let tenant = "no_tenant";
+    try {
+      tenant = localStorage.getItem("current_company_id") || "no_tenant";
+    } catch {
+      tenant = "no_tenant";
+    }
+    return `suitee.ai.historyCache:${tenant}:${user?.email || "anon"}`;
+  }, [user?.email]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(historyCacheStorageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        conversations?: Conversation[];
+        previews?: Record<string, string>;
+      };
+      if (Array.isArray(parsed.conversations)) setConversations(parsed.conversations);
+      if (parsed.previews && typeof parsed.previews === "object") setConversationPreviews(parsed.previews);
+    } catch {
+    }
+  }, [historyCacheStorageKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        historyCacheStorageKey,
+        JSON.stringify({
+          conversations,
+          previews: conversationPreviews,
+        }),
+      );
+    } catch {
+    }
+  }, [conversations, conversationPreviews, historyCacheStorageKey]);
+
   const slashQuery = useMemo(() => {
     if (!input.startsWith("/")) return "";
     return input.slice(1);
@@ -120,7 +157,6 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
       const list = await listConversations(30);
       setConversations(list || []);
     } catch {
-      setConversations([]);
     } finally {
       setHistoryLoading(false);
     }
@@ -992,11 +1028,23 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   try {
                     if (confirmState.mode === "clear") {
                       await clearConversations();
+                      setConversations([]);
+                      setConversationPreviews({});
+                      try {
+                        localStorage.removeItem(historyCacheStorageKey);
+                      } catch {
+                      }
                       toast.success("Histórico limpo");
                       handleNewConversation();
                       await refreshConversations();
                     } else {
                       await deleteConversation(confirmState.conversationId);
+                      setConversations((prev) => prev.filter((c) => c.id !== confirmState.conversationId));
+                      setConversationPreviews((prev) => {
+                        const next = { ...prev };
+                        delete next[confirmState.conversationId];
+                        return next;
+                      });
                       toast.success("Conversa excluída");
                       if (currentConversationIdRef.current === confirmState.conversationId) {
                         handleNewConversation();
