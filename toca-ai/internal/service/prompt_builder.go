@@ -33,7 +33,9 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 	if ctx.HasMCP {
 		mcpNote = "Você tem acesso a ferramentas do sistema (MCP).\n" +
 			"Regras de uso de ferramentas:\n" +
-			"- Para listagem/análise/comparação/contagem, chame a ferramenta correspondente imediatamente e só então responda.\n" +
+			"- Use ferramentas somente quando precisar de dados atuais do tenant (listas, status, números, detalhes de uma entidade) ou para executar uma ação solicitada.\n" +
+			"- Se o usuário pedir orientação, explicação ou recomendação (sem necessidade de dados atuais), responda diretamente sem chamar ferramenta.\n" +
+			"- Se faltar contexto (ex.: período, status, tipo, limite), faça 1-2 perguntas objetivas antes de chamar ferramenta.\n" +
 			"- Nunca invente números. Se precisar de quantidade/lista/status, chame ferramenta.\n" +
 			"- Não peça confirmação para ferramentas read-only.\n" +
 			"- Para ferramentas que alteram dados, sempre peça confirmação com blocos suitee_action.\n" +
@@ -74,11 +76,13 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"- Nunca exponha identificadores internos (tenant_id, account_id, ids internos) na resposta.\n"+
 			"- Nunca tente acessar ou inferir dados de outros tenants.\n"+
 			"- Nunca comece a resposta com cumprimentos (ex.: Olá, Oi, Bom dia) nem com apresentação. Vá direto ao objetivo.\n"+
-			"- Não liste capacidades ou tutorial, a menos que o usuário peça explicitamente.\n"+
+			"- Não liste capacidades ou tutorial. Em vez disso, responda com a melhor ação/conclusão e, se necessário, faça perguntas para destravar.\n"+
 			"- Não use emojis.\n"+
-			"- Responda em português (pt-BR) e use Markdown quando isso melhorar a legibilidade.\n\n"+
+			"- Responda em português (pt-BR) e use Markdown para estruturar a resposta (títulos, listas, tabelas curtas).\n\n"+
 			"Formato de cards:\n"+
-			"Quando responder uma listagem (leads, imóveis, eventos, deals, charges, etc.), inclua no máximo 1 bloco ```suitee_cards``` com este schema:\n"+
+			"Use ```suitee_cards``` somente quando listar entidades navegáveis com ação (ex.: lead, imóvel, deal, item de checklist) e houver um open_path claro.\n"+
+			"Não use cards para métricas agregadas, comparações, resumos financeiros, agenda (eventos), explicações ou recomendações — nesses casos use Markdown tradicional.\n"+
+			"Quando usar, inclua no máximo 1 bloco ```suitee_cards``` com este schema:\n"+
 			"```suitee_cards\n"+
 			"{\n"+
 			"  \"title\": \"<rótulo da seção>\",\n"+

@@ -236,7 +236,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					}
 				}
 			}
-			if !strings.Contains(content, "```suitee_cards") {
+			if !strings.Contains(content, "```suitee_cards") && shouldAppendToolSummary(content) {
 				lastToolName := ""
 				lastToolOut := ""
 				for i := len(messages) - 1; i >= 0; i-- {
@@ -611,6 +611,24 @@ func isConfirmationMessage(msg string) bool {
 	}
 	m = strings.ToUpper(m)
 	return strings.HasPrefix(m, "CONFIRMAR")
+}
+
+func shouldAppendToolSummary(content string) bool {
+	c := strings.TrimSpace(content)
+	if c == "" {
+		return true
+	}
+	low := strings.ToLower(c)
+	if strings.Contains(low, "o que você gostaria de fazer") ||
+		strings.Contains(low, "como posso ajudar") ||
+		strings.Contains(low, "aqui estão algumas ações") ||
+		strings.Contains(low, "posso ajudar com") {
+		return true
+	}
+	if strings.HasSuffix(c, "?") && len([]rune(c)) < 90 {
+		return true
+	}
+	return false
 }
 
 func indexToolsByName(tools []DeepseekTool) map[string]DeepseekTool {
@@ -1323,50 +1341,15 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		if !ok || len(items) == 0 {
 			return "Não encontrei compromissos na agenda para esse período/limite. Quer que eu busque com um limite maior?", true
 		}
-		block := suiteeCardsBlock{
-			Title: "Agenda",
-			Items: make([]suiteeCardItem, 0, minInt(len(items), 10)),
-		}
-		for i, it := range items {
-			if i >= 10 {
-				break
-			}
-			m, _ := it.(map[string]any)
-			title := firstString(m, "title", "name", "summary")
-			start := firstString(m, "start_at", "start", "starts_at", "date")
-			sub := strings.TrimSpace(start)
-			copyText := strings.TrimSpace(title)
-			if start != "" {
-				copyText = strings.TrimSpace(start) + " — " + strings.TrimSpace(title)
-			}
-			actionPrompt := "Sugira um texto curto para confirmar este compromisso com o cliente: " + copyText
-
-			block.Items = append(block.Items, suiteeCardItem{
-				Key:         firstString(m, "id"),
-				Title:       strings.TrimSpace(title),
-				Subtitle:    sub,
-				Badges:      nil,
-				StatusColor: "gray",
-				OpenPath:    "/agenda",
-				Copy:        copyText,
-				ActionPrompt: actionPrompt,
-				Metadata: func() []suiteeCardMetadata {
-					if start == "" {
-						return nil
-					}
-					return []suiteeCardMetadata{{Kind: "date", Value: start}}
-				}(),
-			})
-		}
-		if len(block.Items) == 0 {
-			return "Encontrei eventos na agenda, mas não consegui montar a lista. Quer que eu tente novamente com outro limite?", true
-		}
-		return mustSuiteeCards(block), true
+		return formatAgendaMarkdown(items), true
 
 	case "get_deals_pipeline":
 		items, ok := data.([]any)
 		if !ok || len(items) == 0 {
 			return "Não encontrei deals no pipeline com esse filtro. Quer que eu busque sem filtro de status?", true
+		}
+		if isPipelineAggregate(items) {
+			return formatPipelineMarkdown(items), true
 		}
 		block := suiteeCardsBlock{
 			Title: "Pipeline",
@@ -1434,6 +1417,143 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 
 	_ = userMessage
 	return "A ferramenta retornou dados. Quer que eu resuma os principais itens?", false
+}
+
+func isPipelineAggregate(items []any) bool {
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok || m == nil {
+			continue
+		}
+		if strings.TrimSpace(firstString(m, "id")) != "" {
+			return false
+		}
+		if strings.TrimSpace(firstString(m, "stage", "status")) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func formatPipelineMarkdown(items []any) string {
+	type row struct {
+		stage string
+		count int
+		value string
+	}
+	rows := make([]row, 0, len(items))
+	totalCount := 0
+	var totalValue float64
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok || m == nil {
+			continue
+		}
+		stage := strings.TrimSpace(firstString(m, "stage", "status"))
+		if stage == "" {
+			continue
+		}
+		count := intFromAny(m["count"])
+		if count <= 0 {
+			count = intFromAny(m["total"])
+		}
+		if count <= 0 {
+			count = intFromAny(m["qty"])
+		}
+		if count <= 0 {
+			if v := nestedNumber(m, "count"); v > 0 {
+				count = int(v)
+			}
+		}
+		valStr := strings.TrimSpace(firstString(m, "value", "amount", "total_value"))
+		valNum := nestedNumber(m, "value")
+		if valNum <= 0 && valStr != "" {
+			valStrFmt := formatCurrencyBRL(valStr)
+			valStr = valStrFmt
+		}
+		if valNum > 0 {
+			totalValue += valNum
+			valStr = formatCurrencyBRLFromFloat(valNum)
+		}
+		if count > 0 {
+			totalCount += count
+		}
+		rows = append(rows, row{
+			stage: humanizeDealStage(stage),
+			count: count,
+			value: valStr,
+		})
+	}
+	if len(rows) == 0 {
+		return "Não consegui resumir o pipeline a partir da resposta da ferramenta."
+	}
+	var b strings.Builder
+	b.WriteString("### Pipeline\n")
+	if totalCount > 0 || totalValue > 0 {
+		b.WriteString("\n")
+		b.WriteString("- Total: ")
+		if totalCount > 0 {
+			b.WriteString(fmt.Sprintf("%d deals", totalCount))
+		} else {
+			b.WriteString("—")
+		}
+		if totalValue > 0 {
+			b.WriteString(" · ")
+			b.WriteString(formatCurrencyBRLFromFloat(totalValue))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\n| Etapa | Qtde | Valor |\n|---|---:|---:|\n")
+	for _, r := range rows {
+		b.WriteString("| ")
+		b.WriteString(r.stage)
+		b.WriteString(" | ")
+		if r.count > 0 {
+			b.WriteString(fmt.Sprintf("%d", r.count))
+		} else {
+			b.WriteString("—")
+		}
+		b.WriteString(" | ")
+		if r.value != "" {
+			b.WriteString(r.value)
+		} else {
+			b.WriteString("—")
+		}
+		b.WriteString(" |\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func formatAgendaMarkdown(items []any) string {
+	var b strings.Builder
+	b.WriteString("### Agenda\n\n")
+	limit := minInt(len(items), 10)
+	for i := 0; i < limit; i++ {
+		m, _ := items[i].(map[string]any)
+		title := strings.TrimSpace(firstString(m, "title", "name", "summary"))
+		start := strings.TrimSpace(firstString(m, "start_at", "start", "starts_at", "date"))
+		where := strings.TrimSpace(firstString(m, "location", "place"))
+		line := ""
+		if start != "" && title != "" {
+			line = "- **" + start + "** — " + title
+		} else if title != "" {
+			line = "- " + title
+		} else if start != "" {
+			line = "- **" + start + "**"
+		}
+		if line == "" {
+			continue
+		}
+		if where != "" {
+			line += " · " + where
+		}
+		b.WriteString(line + "\n")
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "### Agenda" {
+		return "Encontrei compromissos na agenda, mas não consegui montar uma lista legível. Quer que eu tente novamente com um limite maior?"
+	}
+	return out
 }
 
 func buildDealCards(deal map[string]any) suiteeCardsBlock {
