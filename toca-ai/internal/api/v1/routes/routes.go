@@ -129,6 +129,7 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *handlers.ChatHandler, convH
 	ai := v1.Group("/ai")
 	{
 		ai.GET("/conversations", convHandler.List)
+		ai.DELETE("/conversations", convHandler.Clear)
 		ai.DELETE("/conversations/:id", convHandler.Delete)
 		ai.GET("/conversations/:id/messages", convHandler.ListMessages)
 	}
