@@ -17,8 +17,9 @@
 **/dist
 **/build
 **/*.exe
-/server
-/*/server
+**/server
+!**/cmd/server
+!**/cmd/server/**
 scripts/seed-mock-data/seed-mock-data
 
 # Python
