@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   chatStream,
   confirmAction,
+  clearConversations,
   deleteConversation,
   getSuggestions,
   listConversations,
@@ -762,9 +763,30 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               >
                 Nova conversa
               </Button>
-              <Button type="button" variant="outline" onClick={refreshConversations} disabled={historyLoading}>
-                Atualizar
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={async () => {
+                    if (!confirm("Limpar todo o histórico de conversas?")) return;
+                    try {
+                      await clearConversations();
+                      toast.success("Histórico limpo");
+                      setHistoryOpen(false);
+                      handleNewConversation();
+                      await refreshConversations();
+                    } catch {
+                      toast.error("Não foi possível limpar o histórico");
+                    }
+                  }}
+                  disabled={historyLoading}
+                >
+                  Limpar histórico
+                </Button>
+                <Button type="button" variant="outline" onClick={refreshConversations} disabled={historyLoading}>
+                  Atualizar
+                </Button>
+              </div>
             </div>
             <div className="max-h-[60vh] overflow-y-auto space-y-2">
               {historyLoading && <div className="text-sm text-muted-foreground">Carregando…</div>}
