@@ -1,6 +1,8 @@
 # ====== Go ======
-server
-*/server
+/server
+/*/server
+!**/cmd/server
+!**/cmd/server/**
 scripts/seed-mock-data/seed-mock-data
 vendor/
 go.work
