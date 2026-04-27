@@ -671,19 +671,30 @@ func shouldForceReadToolFallback(assistantContent string, userMessage string) bo
 	if u == "" {
 		return false
 	}
-	wantsData := strings.Contains(u, "listar") ||
+	wantsData := strings.HasPrefix(u, "/") ||
+		strings.Contains(u, "listar") ||
 		strings.Contains(u, "liste") ||
 		strings.Contains(u, "mostre") ||
-		strings.Contains(u, "buscar") ||
-		strings.Contains(u, "procure") ||
-		strings.Contains(u, "encontre") ||
+		strings.Contains(u, "exiba") ||
+		strings.Contains(u, "quais ") ||
+		strings.Contains(u, "me traga") ||
 		strings.Contains(u, "recent") ||
 		strings.Contains(u, "últim") ||
 		strings.Contains(u, "ultim") ||
-		strings.Contains(u, "analis") ||
-		strings.Contains(u, "compare") ||
-		strings.Contains(u, "destaque") ||
-		strings.Contains(u, "cadast")
+		strings.Contains(u, "taxa") ||
+		strings.Contains(u, "convers") ||
+		strings.Contains(u, "funil") ||
+		strings.Contains(u, "propor") ||
+		strings.Contains(u, "percent") ||
+		strings.Contains(u, "porcent") ||
+		strings.Contains(u, "distrib") ||
+		strings.Contains(u, "quebra") ||
+		strings.Contains(u, "kpi") ||
+		strings.Contains(u, "métrica") ||
+		strings.Contains(u, "metrica") ||
+		strings.Contains(u, "performance") ||
+		strings.Contains(u, "fechad") ||
+		strings.Contains(u, "ganh")
 	if !wantsData {
 		return false
 	}
@@ -734,6 +745,20 @@ func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolI
 	}
 
 	wantsDetail := strings.Contains(msg, "detalh") || strings.Contains(msg, "resum") || strings.Contains(msg, "este ") || strings.Contains(msg, "essa ")
+	wantsAnalytics := strings.Contains(msg, "taxa") ||
+		strings.Contains(msg, "convers") ||
+		strings.Contains(msg, "funil") ||
+		strings.Contains(msg, "propor") ||
+		strings.Contains(msg, "percent") ||
+		strings.Contains(msg, "porcent") ||
+		strings.Contains(msg, "distrib") ||
+		strings.Contains(msg, "quebra") ||
+		strings.Contains(msg, "kpi") ||
+		strings.Contains(msg, "métrica") ||
+		strings.Contains(msg, "metrica") ||
+		strings.Contains(msg, "performance") ||
+		strings.Contains(msg, "fechad") ||
+		strings.Contains(msg, "ganh")
 
 	switch entity {
 	case "lead":
@@ -757,6 +782,18 @@ func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolI
 	}
 
 	switch {
+	case wantsAnalytics:
+		if (strings.Contains(msg, "lead") || strings.Contains(label, "lead")) && !strings.Contains(msg, "deal") && !strings.Contains(msg, "negóci") && !strings.Contains(msg, "negocia") {
+			if _, ok := toolIndex["search_leads"]; ok {
+				if limit < 50 {
+					limit = 200
+				}
+				return "search_leads", map[string]any{"limit": limit}
+			}
+		}
+		if _, ok := toolIndex["get_deals_pipeline"]; ok {
+			return "get_deals_pipeline", map[string]any{}
+		}
 	case strings.Contains(msg, "lead") || strings.Contains(label, "lead"):
 		if _, ok := toolIndex["search_leads"]; ok {
 			return "search_leads", map[string]any{"limit": limit}
@@ -1038,10 +1075,17 @@ func sanitizeAssistantOutput(s string) string {
 	if orig == "" {
 		return ""
 	}
-	s = strings.TrimSpace(stripAssistantBoilerplate(orig))
-	if s == "" {
-		s = orig
+	stripped := strings.TrimSpace(stripAssistantBoilerplate(orig))
+	if stripped == "" {
+		if isLikelyBoilerplate(orig) {
+			return "Para eu avançar com isso, preciso alinhar 2 pontos:\n\n" +
+				"- Qual período devo considerar? (ex.: últimos 30 dias)\n" +
+				"- O que conta como “fechado” aqui: **Convertido**, **Contrato**, ou outro status?\n\n" +
+				"Se você preferir, eu posso assumir **últimos 30 dias** e começar agora."
+		}
+		stripped = orig
 	}
+	s = stripped
 
 	var b strings.Builder
 	b.Grow(len(s))
@@ -1064,6 +1108,20 @@ func sanitizeAssistantOutput(s string) string {
 		return strings.TrimSpace(orig)
 	}
 	return out
+}
+
+func isLikelyBoilerplate(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	return strings.Contains(low, "como posso ajudar") ||
+		strings.Contains(low, "o que você gostaria de fazer") ||
+		strings.Contains(low, "o que você gostaria de consultar") ||
+		strings.Contains(low, "o que você gostaria de analisar") ||
+		strings.Contains(low, "o que você gostaria de consultar ou analisar") ||
+		strings.Contains(low, "o que você precisa") ||
+		strings.Contains(low, "aqui estão algumas") ||
+		strings.Contains(low, "ações possíveis") ||
+		strings.Contains(low, "você está na tela") ||
+		strings.Contains(low, "posso ajudar com")
 }
 
 func isEmojiRune(r rune) bool {
@@ -1105,7 +1163,13 @@ func stripAssistantBoilerplate(s string) string {
 			}
 		}
 
-		if strings.Contains(low, "como posso ajudar") || strings.Contains(low, "o que você gostaria de fazer") || strings.Contains(low, "aqui estão algumas coisas que posso fazer") {
+		if strings.Contains(low, "como posso ajudar") ||
+			strings.Contains(low, "o que você gostaria de fazer") ||
+			strings.Contains(low, "o que você gostaria de consultar") ||
+			strings.Contains(low, "o que você gostaria de analisar") ||
+			strings.Contains(low, "o que você gostaria de consultar ou analisar") ||
+			strings.Contains(low, "o que você precisa") ||
+			strings.Contains(low, "aqui estão algumas coisas que posso fazer") {
 			inCapabilities = true
 			continue
 		}
@@ -1137,12 +1201,20 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 
 	data, _ := obj["data"]
 	meta, _ := obj["meta"].(map[string]any)
+	listWanted := userExplicitlyRequestsList(userMessage)
 
 	switch toolName {
 	case "create_deal_from_lead_and_property":
 		dealID := firstString(obj, "deal_id")
 		if dealID == "" {
 			return "A ação foi executada, mas não consegui identificar o deal criado.", true
+		}
+		if !listWanted {
+			out := "### Deal criado\n\n" +
+				"- ID: " + dealID + "\n" +
+				"- Próximo passo sugerido: revisar checklist e avançar para proposta.\n\n" +
+				"Quer que eu abra o deal ou inicie o checklist?"
+			return out, true
 		}
 		opsCount := 0
 		if ops, ok := obj["ops"].([]any); ok {
@@ -1173,6 +1245,9 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		items, ok := data.([]any)
 		if !ok || len(items) == 0 {
 			return "Encontrei leads, mas não consegui listar os itens retornados. Quer que eu tente novamente com outro limite?", true
+		}
+		if !listWanted {
+			return formatLeadsMarkdown(items, total), true
 		}
 		block := suiteeCardsBlock{
 			Title: "Leads",
@@ -1254,6 +1329,9 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		items, ok := data.([]any)
 		if !ok || len(items) == 0 {
 			return "Encontrei imóveis, mas não consegui listar os itens retornados. Quer que eu tente novamente com outro filtro?", true
+		}
+		if !listWanted {
+			return formatPropertiesMarkdown(items, total), true
 		}
 		block := suiteeCardsBlock{
 			Title: "Imóveis",
@@ -1348,6 +1426,9 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		if !ok || len(items) == 0 {
 			return "Não encontrei deals no pipeline com esse filtro. Quer que eu busque sem filtro de status?", true
 		}
+		if !listWanted {
+			return formatPipelineMarkdown(items), true
+		}
 		if isPipelineAggregate(items) {
 			return formatPipelineMarkdown(items), true
 		}
@@ -1412,11 +1493,195 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		if !ok || dm == nil {
 			return "Encontrei dados do deal, mas não consegui montar a visualização. Tente novamente.", true
 		}
+		if !listWanted {
+			return formatDealMarkdown(dm), true
+		}
 		return mustSuiteeCards(buildDealCards(dm)), true
 	}
 
 	_ = userMessage
 	return "A ferramenta retornou dados. Quer que eu resuma os principais itens?", false
+}
+
+func userExplicitlyRequestsList(userMessage string) bool {
+	u := strings.ToLower(strings.TrimSpace(userMessage))
+	if u == "" {
+		return false
+	}
+	if strings.HasPrefix(u, "/leads") || strings.HasPrefix(u, "/imoveis") || strings.HasPrefix(u, "/imóveis") || strings.HasPrefix(u, "/pipeline") {
+		return true
+	}
+	return strings.Contains(u, "liste") ||
+		strings.Contains(u, "listar") ||
+		strings.Contains(u, "mostre") ||
+		strings.Contains(u, "mostra") ||
+		strings.Contains(u, "exiba") ||
+		strings.Contains(u, "exibir") ||
+		strings.Contains(u, "me traga") ||
+		strings.Contains(u, "me mostre") ||
+		strings.Contains(u, "lista ") ||
+		strings.Contains(u, "quais ")
+}
+
+func formatLeadsMarkdown(items []any, total int) string {
+	statusCounts := map[string]int{}
+	sample := make([]string, 0, 5)
+	for i, it := range items {
+		m, _ := it.(map[string]any)
+		if m == nil {
+			continue
+		}
+		status := humanizeLeadStatus(firstString(m, "status", "stage"))
+		if status != "" {
+			statusCounts[status]++
+		}
+		if i < 5 {
+			name := strings.TrimSpace(firstString(m, "name", "full_name", "title"))
+			assignee := strings.TrimSpace(firstString(m, "assignee_name", "broker_name", "owner_name"))
+			line := "- " + name
+			if status != "" {
+				line += " · " + status
+			}
+			if assignee != "" {
+				line += " · " + assignee
+			}
+			sample = append(sample, line)
+		}
+	}
+	var b strings.Builder
+	b.WriteString("### Leads\n\n")
+	if total > 0 {
+		b.WriteString("- Total encontrado: " + fmt.Sprintf("%d", total) + "\n")
+	}
+	if len(statusCounts) > 0 {
+		b.WriteString("- Amostra por status: ")
+		i := 0
+		for st, c := range statusCounts {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(st + " (" + fmt.Sprintf("%d", c) + ")")
+			i++
+			if i >= 4 {
+				break
+			}
+		}
+		b.WriteString("\n")
+	}
+	if len(sample) > 0 {
+		b.WriteString("\n**Amostra (até 5):**\n")
+		b.WriteString(strings.Join(sample, "\n"))
+	}
+	b.WriteString("\n\nSe quiser, eu posso **listar** os leads em cards com ações (Abrir/Copiar/Próximos passos).")
+	return strings.TrimSpace(b.String())
+}
+
+func formatPropertiesMarkdown(items []any, total int) string {
+	typeCounts := map[string]int{}
+	statusCounts := map[string]int{}
+	sample := make([]string, 0, 5)
+	for i, it := range items {
+		m, _ := it.(map[string]any)
+		if m == nil {
+			continue
+		}
+		pt := humanizePropertyType(firstString(m, "type", "property_type"))
+		st := humanizePropertyStatus(firstString(m, "status"))
+		if pt != "" {
+			typeCounts[pt]++
+		}
+		if st != "" {
+			statusCounts[st]++
+		}
+		if i < 5 {
+			title := strings.TrimSpace(firstString(m, "title", "name", "reference", "code"))
+			price := formatCurrencyBRL(firstString(m, "price", "value"))
+			line := "- " + title
+			if price != "" {
+				line += " · " + price
+			}
+			if st != "" {
+				line += " · " + st
+			}
+			sample = append(sample, line)
+		}
+	}
+	var b strings.Builder
+	b.WriteString("### Imóveis\n\n")
+	if total > 0 {
+		b.WriteString("- Total encontrado: " + fmt.Sprintf("%d", total) + "\n")
+	}
+	if len(typeCounts) > 0 {
+		b.WriteString("- Tipos (amostra): ")
+		i := 0
+		for t, c := range typeCounts {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(t + " (" + fmt.Sprintf("%d", c) + ")")
+			i++
+			if i >= 4 {
+				break
+			}
+		}
+		b.WriteString("\n")
+	}
+	if len(statusCounts) > 0 {
+		b.WriteString("- Status (amostra): ")
+		i := 0
+		for st, c := range statusCounts {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(st + " (" + fmt.Sprintf("%d", c) + ")")
+			i++
+			if i >= 4 {
+				break
+			}
+		}
+		b.WriteString("\n")
+	}
+	if len(sample) > 0 {
+		b.WriteString("\n**Amostra (até 5):**\n")
+		b.WriteString(strings.Join(sample, "\n"))
+	}
+	b.WriteString("\n\nSe quiser, eu posso **listar** os imóveis em cards com ações (Abrir/Copiar/Próximos passos).")
+	return strings.TrimSpace(b.String())
+}
+
+func formatDealMarkdown(deal map[string]any) string {
+	dealID := strings.TrimSpace(firstString(deal, "display_id", "displayId"))
+	if dealID == "" {
+		dealID = strings.TrimSpace(firstString(deal, "id"))
+	}
+	status := humanizeDealStage(firstString(deal, "status", "stage"))
+	dealType := humanizeDealType(firstString(deal, "type"))
+	value := nestedNumber(deal, "value")
+	customer := strings.TrimSpace(firstString(deal, "customer_name", "customerName"))
+	updatedAt := strings.TrimSpace(firstString(deal, "updated_at"))
+
+	var b strings.Builder
+	b.WriteString("### Deal\n\n")
+	if dealID != "" {
+		b.WriteString("- Identificador: " + dealID + "\n")
+	}
+	if dealType != "" {
+		b.WriteString("- Tipo: " + dealType + "\n")
+	}
+	if status != "" {
+		b.WriteString("- Etapa/status: " + status + "\n")
+	}
+	if value > 0 {
+		b.WriteString("- Valor: " + formatCurrencyBRLFromFloat(value) + "\n")
+	}
+	if customer != "" {
+		b.WriteString("- Cliente: " + customer + "\n")
+	}
+	if updatedAt != "" {
+		b.WriteString("- Atualizado em: " + updatedAt + "\n")
+	}
+	b.WriteString("\nQuer que eu resuma as pendências do checklist e sugira o próximo passo para avançar este deal?")
+	return strings.TrimSpace(b.String())
 }
 
 func isPipelineAggregate(items []any) bool {
@@ -1440,9 +1705,11 @@ func formatPipelineMarkdown(items []any) string {
 		stage string
 		count int
 		value string
+		isClosed bool
 	}
 	rows := make([]row, 0, len(items))
 	totalCount := 0
+	closedCount := 0
 	var totalValue float64
 	for _, it := range items {
 		m, ok := it.(map[string]any)
@@ -1453,6 +1720,9 @@ func formatPipelineMarkdown(items []any) string {
 		if stage == "" {
 			continue
 		}
+		stageHuman := humanizeDealStage(stage)
+		stageLow := strings.ToLower(stageHuman)
+		isClosed := strings.Contains(stageLow, "convert") || strings.Contains(stageLow, "fech") || strings.Contains(stageLow, "ganh") || strings.Contains(stageLow, "contrat")
 		count := intFromAny(m["count"])
 		if count <= 0 {
 			count = intFromAny(m["total"])
@@ -1477,11 +1747,15 @@ func formatPipelineMarkdown(items []any) string {
 		}
 		if count > 0 {
 			totalCount += count
+			if isClosed {
+				closedCount += count
+			}
 		}
 		rows = append(rows, row{
-			stage: humanizeDealStage(stage),
+			stage: stageHuman,
 			count: count,
 			value: valStr,
+			isClosed: isClosed,
 		})
 	}
 	if len(rows) == 0 {
@@ -1500,6 +1774,14 @@ func formatPipelineMarkdown(items []any) string {
 		if totalValue > 0 {
 			b.WriteString(" · ")
 			b.WriteString(formatCurrencyBRLFromFloat(totalValue))
+		}
+		if totalCount > 0 && closedCount > 0 {
+			b.WriteString(" · ")
+			b.WriteString("Fechados: ")
+			b.WriteString(fmt.Sprintf("%d", closedCount))
+			b.WriteString(" (")
+			b.WriteString(fmt.Sprintf("%.1f", (float64(closedCount)/float64(totalCount))*100))
+			b.WriteString("%)")
 		}
 		b.WriteString("\n")
 	}
@@ -1521,6 +1803,16 @@ func formatPipelineMarkdown(items []any) string {
 		}
 		b.WriteString(" |\n")
 	}
+	b.WriteString("\n### Insights\n")
+	if totalCount > 0 && closedCount == 0 {
+		b.WriteString("\n- Não identifiquei nenhuma etapa claramente “fechada/convertida” nos dados retornados. Me diga qual etapa conta como fechamento para eu calcular corretamente.\n")
+	} else if totalCount > 0 {
+		b.WriteString("\n- Conversão aproximada para etapas finais (fechado/convertido/contrato): ")
+		b.WriteString(fmt.Sprintf("%.1f", (float64(closedCount)/float64(totalCount))*100))
+		b.WriteString("%.\n")
+	}
+	b.WriteString("\n### Próximos passos\n")
+	b.WriteString("\n- Se você me disser o período (ex.: últimos 30 dias) e qual etapa é “fechamento”, eu recalculo e detalho gargalos por etapa.\n")
 	return strings.TrimSpace(b.String())
 }
 
