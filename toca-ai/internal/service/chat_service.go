@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -149,6 +150,23 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			})
 		}
 	}
+	if req.ScreenContext != nil {
+		entity, entityID := screenEntityFromContext(req.ScreenContext)
+		if entityID == "" {
+			_, p := screenFieldsFromContext(req.ScreenContext)
+			entity, entityID = entityFromPath(p)
+		}
+		if entityID != "" {
+			messages = append(messages, DeepseekMessage{
+				Role: "system",
+				Content: "Contexto de entidade:\n" +
+					"- entity: " + entity + "\n" +
+					"- entity_id: " + entityID + "\n" +
+					"Instruções:\n" +
+					"- Quando chamar ferramentas que aceitam lead_id/property_id/deal_id e o usuário não especificar, use entity_id como default.\n",
+			})
+		}
+	}
 
 	if isNewConversation {
 		history, _ = s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
@@ -166,15 +184,14 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		return nil
 	}
 
-	if hasMCP && len(tools) > 0 {
-		if extra := s.autoFetchContext(ctx, session, tenantID, accountID, convID, req.Message, req.ScreenContext, emit); strings.TrimSpace(extra) != "" {
-			messages = append(messages, DeepseekMessage{Role: "system", Content: extra})
-		}
-	}
-
 	for iteration := 0; iteration < s.maxIterations; iteration++ {
+		var streamed strings.Builder
 		assistant, usage, err := s.deepseek.ChatStream(ctx, messages, tools, s.maxTokens, func(text string) {
-			if emit == nil || strings.TrimSpace(text) == "" {
+			if strings.TrimSpace(text) == "" {
+				return
+			}
+			streamed.WriteString(text)
+			if emit == nil {
 				return
 			}
 			_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: text})
@@ -185,9 +202,61 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			}
 			return nil
 		}
+		fullContent := assistant.Content
+		if strings.TrimSpace(fullContent) == "" {
+			fullContent = streamed.String()
+		}
 
 		if len(assistant.ToolCalls) == 0 {
-			content := sanitizeAssistantOutput(strings.TrimSpace(assistant.Content))
+			content := strings.TrimSpace(fullContent)
+			if hasMCP && session != nil && len(tools) > 0 && shouldForceReadToolFallback(content, req.Message) {
+				if toolName, args := fallbackReadToolForUserMessage(req.Message, req.ScreenContext, toolIndex); toolName != "" {
+					if t, ok := toolIndex[toolName]; ok && t.ReadOnly {
+						args = enrichToolArgsForScreen(toolName, args, req.ScreenContext).(map[string]any)
+						if emit != nil {
+							_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: "auto:" + toolName})
+						}
+						start := time.Now()
+						out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
+						duration := time.Since(start)
+						preview := strings.TrimSpace(out)
+						if len(preview) > 200 {
+							preview = preview[:200]
+						}
+						if emit != nil {
+							_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: "auto:" + toolName, ResultPreview: preview, HasError: hasError})
+						}
+						s.recordToolInvocation(ctx, tenantID, accountID, convID, toolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
+						if !hasError {
+							if summary, ok := summarizeToolResult(toolName, out, req.Message); ok && strings.TrimSpace(summary) != "" {
+								content = summary
+							}
+						}
+					}
+				}
+			}
+			if !strings.Contains(content, "```suitee_cards") {
+				lastToolName := ""
+				lastToolOut := ""
+				for i := len(messages) - 1; i >= 0; i-- {
+					if messages[i].Role == "tool" && strings.TrimSpace(messages[i].Content) != "" {
+						lastToolName = strings.TrimSpace(messages[i].Name)
+						lastToolOut = messages[i].Content
+						break
+					}
+				}
+				if lastToolName != "" && lastToolOut != "" {
+					if summary, ok := summarizeToolResult(lastToolName, lastToolOut, req.Message); ok && strings.TrimSpace(summary) != "" {
+						content = strings.TrimSpace(content)
+						if content == "" {
+							content = summary
+						} else {
+							content = content + "\n\n" + summary
+						}
+					}
+				}
+			}
+			content = sanitizeAssistantOutput(content)
 			_ = s.repo.CreateMessage(ctx, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
@@ -205,7 +274,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}
 
 		if requiresConfirmation(assistant.ToolCalls, toolIndex) {
-			content := strings.TrimSpace(assistant.Content)
+			content := strings.TrimSpace(fullContent)
 			content = appendSuiteeActionBlocksIfMissing(content, assistant.ToolCalls, toolIndex, req.ScreenContext)
 			content = sanitizeAssistantOutput(content)
 
@@ -234,7 +303,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			TenantID:       tenantID,
 			ConversationID: convID,
 			Role:           domain.RoleAssistant,
-			Content:        sanitizeAssistantOutput(strings.TrimSpace(assistant.Content)),
+			Content:        sanitizeAssistantOutput(strings.TrimSpace(fullContent)),
 			ToolCalls:      toolCallsJSON,
 			TokensIn:       usage.PromptTokens,
 			TokensOut:      usage.CompletionTokens,
@@ -242,7 +311,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 		messages = append(messages, DeepseekMessage{
 			Role:      "assistant",
-			Content:   assistant.Content,
+			Content:   fullContent,
 			ToolCalls: assistant.ToolCalls,
 		})
 
@@ -310,104 +379,6 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	return nil
 }
 
-func (s *ChatService) autoFetchContext(
-	ctx context.Context,
-	session *MCPSession,
-	tenantID string,
-	accountID string,
-	conversationID string,
-	userMessage string,
-	screenContext any,
-	emit SSEEmitter,
-) string {
-	if session == nil {
-		return ""
-	}
-	msg := strings.ToLower(strings.TrimSpace(userMessage))
-	if msg == "" {
-		return ""
-	}
-	label := strings.ToLower(screenLabelFromContext(screenContext))
-
-	wantsData := strings.Contains(msg, "listar") ||
-		strings.Contains(msg, "liste") ||
-		strings.Contains(msg, "mostre") ||
-		strings.Contains(msg, "buscar") ||
-		strings.Contains(msg, "procure") ||
-		strings.Contains(msg, "encontre") ||
-		strings.Contains(msg, "recent") ||
-		strings.Contains(msg, "últim") ||
-		strings.Contains(msg, "ultim") ||
-		strings.Contains(msg, "analis") ||
-		strings.Contains(msg, "compare") ||
-		strings.Contains(msg, "destaque")
-	if !wantsData {
-		return ""
-	}
-
-	limit := 20
-	for i := 0; i < len(msg); i++ {
-		if msg[i] < '0' || msg[i] > '9' {
-			continue
-		}
-		n := 0
-		for i < len(msg) && msg[i] >= '0' && msg[i] <= '9' {
-			n = n*10 + int(msg[i]-'0')
-			i++
-		}
-		if n > 0 && n <= 200 {
-			limit = n
-		}
-		break
-	}
-
-	toolName := ""
-	args := map[string]any{}
-	switch {
-	case strings.Contains(msg, "lead") || strings.Contains(label, "lead"):
-		toolName = "search_leads"
-		args["limit"] = limit
-	case strings.Contains(msg, "imóve") || strings.Contains(msg, "imove") || strings.Contains(msg, "propriedad") || strings.Contains(label, "imóve") || strings.Contains(label, "imove"):
-		toolName = "search_properties"
-		args["limit"] = limit
-	case strings.Contains(msg, "agenda") || strings.Contains(msg, "compromiss") || strings.Contains(msg, "calend") || strings.Contains(label, "agenda") || strings.Contains(label, "calend"):
-		toolName = "get_calendar_events"
-		args["limit"] = limit
-	case strings.Contains(msg, "pipeline") || strings.Contains(msg, "deal") || strings.Contains(msg, "negocia") || strings.Contains(label, "pipeline") || strings.Contains(label, "negocia"):
-		toolName = "get_deals_pipeline"
-	}
-	if toolName == "" {
-		return ""
-	}
-
-	if emit != nil {
-		_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: "auto:" + toolName})
-	}
-	start := time.Now()
-	out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
-	duration := time.Since(start)
-	preview := strings.TrimSpace(out)
-	if len(preview) > 200 {
-		preview = preview[:200]
-	}
-	if emit != nil {
-		_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: "auto:" + toolName, ResultPreview: preview, HasError: hasError})
-	}
-	s.recordToolInvocation(ctx, tenantID, accountID, conversationID, toolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
-	if hasError {
-		return "Tentei buscar dados reais via MCP com a ferramenta " + toolName + ", mas houve erro. Explique o problema de forma objetiva e proponha um próximo passo."
-	}
-
-	return "Dados reais do sistema (MCP) para responder ao pedido do usuário:\n" +
-		"- ferramenta: " + toolName + "\n" +
-		"- argumentos: " + fmt.Sprintf("%v", args) + "\n" +
-		"- saída (JSON/texto):\n" + out + "\n\n" +
-		"Instruções:\n" +
-		"- Use os dados acima para responder diretamente ao pedido.\n" +
-		"- Não descreva capacidades nem pergunte “como posso ajudar?”.\n" +
-		"- Se for leads/imóveis, devolva um resumo + 1 bloco suitee_cards com os itens mais relevantes e um ranking claro.\n"
-}
-
 func toDeepseekMessage(m domain.Message) DeepseekMessage {
 	msg := DeepseekMessage{
 		Role:    string(m.Role),
@@ -457,17 +428,6 @@ func isFirstTurn(history []domain.Message) bool {
 	return userCount == 1 && assistantCount == 0
 }
 
-func nonGenericFirstTurnReply(screenContext any, hasMCP bool) string {
-	label := screenLabelFromContext(screenContext)
-	if label == "" {
-		label = "tela atual"
-	}
-	if hasMCP {
-		return "Estou com o contexto de **" + label + "**. Use as ações recomendadas ou diga exatamente o que você quer fazer (ex.: “liste os leads sem corretor”, “mostre meus próximos eventos”, “resuma o pipeline”)."
-	}
-	return "Estou com o contexto de **" + label + "**, mas não consegui conectar às ferramentas do sistema agora. Diga o objetivo e eu ajudo com o passo a passo."
-}
-
 func screenFieldsFromContext(screenContext any) (string, string) {
 	m, ok := screenContext.(map[string]any)
 	if !ok || m == nil {
@@ -478,9 +438,37 @@ func screenFieldsFromContext(screenContext any) (string, string) {
 	return strings.TrimSpace(label), strings.TrimSpace(path)
 }
 
-func screenLabelFromContext(screenContext any) string {
-	label, _ := screenFieldsFromContext(screenContext)
-	return label
+func entityFromPath(path string) (string, string) {
+	p := strings.TrimSpace(path)
+	p = strings.TrimSuffix(p, "/")
+	if p == "" {
+		return "", ""
+	}
+	if m := regexp.MustCompile(`^/leads/([^/]+)$`).FindStringSubmatch(p); len(m) == 2 {
+		return "lead", m[1]
+	}
+	if m := regexp.MustCompile(`^/(imoveis|properties)/([^/]+)$`).FindStringSubmatch(p); len(m) == 3 {
+		return "property", m[2]
+	}
+	if m := regexp.MustCompile(`^/esteira/deals/([^/]+)$`).FindStringSubmatch(p); len(m) == 2 {
+		return "deal", m[1]
+	}
+	return "", ""
+}
+
+func screenEntityFromContext(screenContext any) (string, string) {
+	m, ok := screenContext.(map[string]any)
+	if !ok || m == nil {
+		return "", ""
+	}
+	entity, _ := m["entity"].(string)
+	entityID, _ := m["entity_id"].(string)
+	entity = strings.TrimSpace(entity)
+	entityID = strings.TrimSpace(entityID)
+	if entity != "" && entityID != "" {
+		return entity, entityID
+	}
+	return entity, entityID
 }
 
 func findFirstStringByKeys(v any, keys map[string]struct{}) string {
@@ -509,6 +497,14 @@ func findFirstStringByKeys(v any, keys map[string]struct{}) string {
 }
 
 func screenLeadIDFromContext(screenContext any) string {
+	entity, entityID := screenEntityFromContext(screenContext)
+	if entity == "lead" && entityID != "" {
+		return entityID
+	}
+	_, path := screenFieldsFromContext(screenContext)
+	if entity, entityID = entityFromPath(path); entity == "lead" && entityID != "" {
+		return entityID
+	}
 	return findFirstStringByKeys(screenContext, map[string]struct{}{
 		"lead_id":        {},
 		"leadId":         {},
@@ -518,11 +514,36 @@ func screenLeadIDFromContext(screenContext any) string {
 }
 
 func screenPropertyIDFromContext(screenContext any) string {
+	entity, entityID := screenEntityFromContext(screenContext)
+	if entity == "property" && entityID != "" {
+		return entityID
+	}
+	_, path := screenFieldsFromContext(screenContext)
+	if entity, entityID = entityFromPath(path); entity == "property" && entityID != "" {
+		return entityID
+	}
 	return findFirstStringByKeys(screenContext, map[string]struct{}{
 		"property_id":        {},
 		"propertyId":         {},
 		"selectedPropertyId": {},
 		"currentPropertyId":  {},
+	})
+}
+
+func screenDealIDFromContext(screenContext any) string {
+	entity, entityID := screenEntityFromContext(screenContext)
+	if entity == "deal" && entityID != "" {
+		return entityID
+	}
+	_, path := screenFieldsFromContext(screenContext)
+	if entity, entityID = entityFromPath(path); entity == "deal" && entityID != "" {
+		return entityID
+	}
+	return findFirstStringByKeys(screenContext, map[string]struct{}{
+		"deal_id":        {},
+		"dealId":         {},
+		"selectedDealId": {},
+		"currentDealId":  {},
 	})
 }
 
@@ -572,6 +593,12 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		if _, ok := m["set_active_deal"]; !ok {
 			m["set_active_deal"] = true
 		}
+	case "update_deal_status", "get_deal_by_id":
+		if v, _ := m["deal_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenDealIDFromContext(screenContext); id != "" {
+				m["deal_id"] = id
+			}
+		}
 	}
 	return m
 }
@@ -620,11 +647,124 @@ func requiresConfirmation(calls []DeepseekToolCall, toolIndex map[string]Deepsee
 	return false
 }
 
+func shouldForceReadToolFallback(assistantContent string, userMessage string) bool {
+	u := strings.ToLower(strings.TrimSpace(userMessage))
+	if u == "" {
+		return false
+	}
+	wantsData := strings.Contains(u, "listar") ||
+		strings.Contains(u, "liste") ||
+		strings.Contains(u, "mostre") ||
+		strings.Contains(u, "buscar") ||
+		strings.Contains(u, "procure") ||
+		strings.Contains(u, "encontre") ||
+		strings.Contains(u, "recent") ||
+		strings.Contains(u, "últim") ||
+		strings.Contains(u, "ultim") ||
+		strings.Contains(u, "analis") ||
+		strings.Contains(u, "compare") ||
+		strings.Contains(u, "destaque") ||
+		strings.Contains(u, "cadast")
+	if !wantsData {
+		return false
+	}
+	a := strings.ToLower(strings.TrimSpace(assistantContent))
+	if a == "" {
+		return true
+	}
+	if strings.Contains(a, "o que você gostaria de fazer") ||
+		strings.Contains(a, "qual dessas opções") ||
+		strings.Contains(a, "como posso ajudar") ||
+		strings.Contains(a, "posso:") ||
+		strings.Contains(a, "posso ") {
+		return true
+	}
+	if strings.HasSuffix(a, "?") && len([]rune(a)) < 80 {
+		return true
+	}
+	return false
+}
+
+func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolIndex map[string]DeepseekTool) (string, map[string]any) {
+	msg := strings.ToLower(strings.TrimSpace(userMessage))
+	if msg == "" {
+		return "", nil
+	}
+	label, path := screenFieldsFromContext(screenContext)
+	label = strings.ToLower(label)
+
+	entity, entityID := screenEntityFromContext(screenContext)
+	if entityID == "" {
+		entity, entityID = entityFromPath(path)
+	}
+
+	limit := 20
+	for i := 0; i < len(msg); i++ {
+		if msg[i] < '0' || msg[i] > '9' {
+			continue
+		}
+		n := 0
+		for i < len(msg) && msg[i] >= '0' && msg[i] <= '9' {
+			n = n*10 + int(msg[i]-'0')
+			i++
+		}
+		if n > 0 && n <= 200 {
+			limit = n
+		}
+		break
+	}
+
+	wantsDetail := strings.Contains(msg, "detalh") || strings.Contains(msg, "resum") || strings.Contains(msg, "este ") || strings.Contains(msg, "essa ")
+
+	switch entity {
+	case "lead":
+		if wantsDetail {
+			if _, ok := toolIndex["get_lead_by_id"]; ok && entityID != "" {
+				return "get_lead_by_id", map[string]any{"lead_id": entityID}
+			}
+		}
+	case "property":
+		if wantsDetail {
+			if _, ok := toolIndex["get_property_by_id"]; ok && entityID != "" {
+				return "get_property_by_id", map[string]any{"property_id": entityID}
+			}
+		}
+	case "deal":
+		if wantsDetail || strings.Contains(msg, "checklist") || strings.Contains(msg, "document") {
+			if _, ok := toolIndex["get_deal_by_id"]; ok && entityID != "" {
+				return "get_deal_by_id", map[string]any{"deal_id": entityID}
+			}
+		}
+	}
+
+	switch {
+	case strings.Contains(msg, "lead") || strings.Contains(label, "lead"):
+		if _, ok := toolIndex["search_leads"]; ok {
+			return "search_leads", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "imóve") || strings.Contains(msg, "imove") || strings.Contains(msg, "propriedad") || strings.Contains(label, "imóve") || strings.Contains(label, "imove"):
+		if _, ok := toolIndex["search_properties"]; ok {
+			return "search_properties", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "agenda") || strings.Contains(msg, "compromiss") || strings.Contains(msg, "calend"):
+		if _, ok := toolIndex["get_calendar_events"]; ok {
+			return "get_calendar_events", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "pipeline") || strings.Contains(msg, "deal") || strings.Contains(msg, "negocia") || strings.Contains(msg, "negóci") || strings.Contains(msg, "esteira"):
+		if _, ok := toolIndex["get_deals_pipeline"]; ok {
+			return "get_deals_pipeline", map[string]any{}
+		}
+	}
+	return "", nil
+}
+
 type suiteeAction struct {
 	ActionID       string `json:"action_id"`
 	ToolName       string `json:"tool_name"`
 	Title          string `json:"title"`
 	Description    string `json:"description,omitempty"`
+	ConfirmMessage string `json:"confirm_message,omitempty"`
+	Prefill        string `json:"prefill,omitempty"`
 	PrimaryLabel   string `json:"primary_label,omitempty"`
 	SecondaryLabel string `json:"secondary_label,omitempty"`
 	InputsSchema   any    `json:"inputs_schema,omitempty"`
@@ -658,6 +798,8 @@ func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolC
 			ToolName:       tc.Function.Name,
 			Title:          title,
 			Description:    "Posso executar esta ação no sistema. Revise os campos e confirme para continuar.",
+			ConfirmMessage: "CONFIRMAR " + tc.Function.Name,
+			Prefill:        "CONFIRMAR " + tc.Function.Name,
 			PrimaryLabel:   "Executar",
 			SecondaryLabel: "Editar",
 		}
@@ -831,117 +973,6 @@ func findPendingToolCalls(history []domain.Message, toolIndex map[string]Deepsee
 	return nil
 }
 
-func autoToolForUserMessage(msg string) (string, map[string]any) {
-	m := strings.ToLower(strings.TrimSpace(msg))
-	if m == "" {
-		return "", nil
-	}
-
-	isQuestion := strings.Contains(m, "?") ||
-		strings.Contains(m, "liste") ||
-		strings.Contains(m, "listar") ||
-		strings.Contains(m, "mostre") ||
-		strings.Contains(m, "quais") ||
-		strings.Contains(m, "quantos") ||
-		strings.Contains(m, "quantas")
-
-	if !isQuestion {
-		return "", nil
-	}
-
-	if strings.Contains(m, "lead") {
-		limit := extractSmallInt(m)
-		if limit == 0 {
-			limit = 10
-		}
-		args := map[string]any{"limit": limit}
-		if st := extractLeadStatus(m); st != "" {
-			args["status"] = st
-		}
-		return "search_leads", args
-	}
-	if strings.Contains(m, "imóv") || strings.Contains(m, "imovel") || strings.Contains(m, "imóvel") || strings.Contains(m, "property") {
-		limit := extractSmallInt(m)
-		if limit == 0 {
-			limit = 10
-		}
-		args := map[string]any{"limit": limit}
-		if st := extractPropertyStatus(m); st != "" {
-			args["status"] = st
-		}
-		if t := extractPropertyType(m); t != "" {
-			args["type"] = t
-		}
-		return "search_properties", args
-	}
-	if strings.Contains(m, "agenda") || strings.Contains(m, "calend") || strings.Contains(m, "visita") || strings.Contains(m, "reuni") {
-		limit := extractSmallInt(m)
-		if limit == 0 {
-			limit = 10
-		}
-		return "get_calendar_events", map[string]any{"limit": limit}
-	}
-	if strings.Contains(m, "deal") || strings.Contains(m, "esteira") || strings.Contains(m, "pipeline") || strings.Contains(m, "negoci") {
-		return "get_deals_pipeline", map[string]any{}
-	}
-
-	return "", nil
-}
-
-func extractLeadStatus(m string) string {
-	switch {
-	case strings.Contains(m, "status novo") || strings.Contains(m, "leads novos") || strings.Contains(m, "novos"):
-		return "novo"
-	case strings.Contains(m, "contato"):
-		return "contato"
-	case strings.Contains(m, "agend"):
-		return "agendado"
-	default:
-		return ""
-	}
-}
-
-func extractPropertyStatus(m string) string {
-	switch {
-	case strings.Contains(m, "available") || strings.Contains(m, "dispon") || strings.Contains(m, "livre"):
-		return "available"
-	case strings.Contains(m, "sold") || strings.Contains(m, "vend"):
-		return "sold"
-	case strings.Contains(m, "rented") || strings.Contains(m, "alug"):
-		return "rented"
-	default:
-		return ""
-	}
-}
-
-func extractPropertyType(m string) string {
-	switch {
-	case strings.Contains(m, "apto") || strings.Contains(m, "apart"):
-		return "apartment"
-	case strings.Contains(m, "casa"):
-		return "house"
-	case strings.Contains(m, "comercial") || strings.Contains(m, "loja") || strings.Contains(m, "sala"):
-		return "commercial"
-	default:
-		return ""
-	}
-}
-
-func extractSmallInt(s string) int {
-	n := 0
-	for _, r := range s {
-		if unicode.IsDigit(r) {
-			n = n*10 + int(r-'0')
-			if n > 50 {
-				return 50
-			}
-		} else if n > 0 {
-			break
-		}
-	}
-	return n
-}
-
 func mustJSON(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -984,9 +1015,13 @@ func (s *ChatService) recordToolInvocation(ctx context.Context, tenantID, accoun
 }
 
 func sanitizeAssistantOutput(s string) string {
-	s = strings.TrimSpace(s)
+	orig := strings.TrimSpace(s)
+	if orig == "" {
+		return ""
+	}
+	s = strings.TrimSpace(stripAssistantBoilerplate(orig))
 	if s == "" {
-		return s
+		s = orig
 	}
 
 	var b strings.Builder
@@ -1005,7 +1040,11 @@ func sanitizeAssistantOutput(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return strings.TrimSpace(b.String())
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return strings.TrimSpace(orig)
+	}
+	return out
 }
 
 func isEmojiRune(r rune) bool {
@@ -1017,20 +1056,6 @@ func isEmojiRune(r rune) bool {
 	default:
 		return false
 	}
-}
-
-func looksLikeGenericAssistantReply(s string) bool {
-	x := strings.ToLower(s)
-	return strings.Contains(x, "como posso") ||
-		strings.Contains(x, "bem-vindo") ||
-		strings.Contains(x, "bem vindo") ||
-		strings.Contains(x, "aqui estão algumas coisas que posso fazer") ||
-		strings.Contains(x, "estou aqui para ajudar") ||
-		strings.Contains(x, "sou a") && strings.Contains(x, "intelligence") ||
-		strings.Contains(x, "posso fazer") ||
-		strings.Contains(x, "o que você precisa") ||
-		strings.Contains(x, "posso te ajudar") ||
-		strings.Contains(x, "posso ajudar")
 }
 
 func stripAssistantBoilerplate(s string) string {
@@ -1095,6 +1120,32 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 	meta, _ := obj["meta"].(map[string]any)
 
 	switch toolName {
+	case "create_deal_from_lead_and_property":
+		dealID := firstString(obj, "deal_id")
+		if dealID == "" {
+			return "A ação foi executada, mas não consegui identificar o deal criado.", true
+		}
+		opsCount := 0
+		if ops, ok := obj["ops"].([]any); ok {
+			opsCount = len(ops)
+		}
+		block := suiteeCardsBlock{
+			Title: "Deal",
+			Items: []suiteeCardItem{
+				{
+					Key:         dealID,
+					Title:       "Deal criado",
+					Subtitle:    "ID " + dealID,
+					Badges:      []string{fmt.Sprintf("%d operações", opsCount)},
+					StatusColor: "green",
+					OpenPath:    "/esteira/deals/" + dealID,
+					Copy:        dealID,
+					ActionPrompt: "Sugira os próximos passos imediatos para este deal (checklist, proposta e pendências).",
+				},
+			},
+		}
+		return mustSuiteeCards(block), true
+
 	case "search_leads":
 		total := intFromAny(meta["total"])
 		if total == 0 {
@@ -1118,6 +1169,8 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			status := firstString(m, "status", "stage")
 			assignee := firstString(m, "assignee_name", "broker_name", "owner_name")
 			phone := firstString(m, "phone", "whatsapp")
+			email := firstString(m, "email")
+			createdAt := firstString(m, "created_at", "createdAt")
 
 			sub := strings.TrimSpace(assignee)
 			if sub == "" && phone != "" {
@@ -1141,14 +1194,32 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 			actionPrompt := "Sugira os próximos 3 passos para o lead \"" + strings.TrimSpace(name) + "\" com base no status atual."
 
+			metadata := make([]suiteeCardMetadata, 0, 2)
+			if phone != "" {
+				metadata = append(metadata, suiteeCardMetadata{Kind: "phone", Value: phone})
+			}
+			if createdAt != "" {
+				metadata = append(metadata, suiteeCardMetadata{Kind: "date", Value: createdAt})
+			}
+			details := make([]suiteeCardDetail, 0, 4)
+			if email != "" {
+				details = append(details, suiteeCardDetail{Label: "Email", Value: email})
+			}
+			if assignee != "" {
+				details = append(details, suiteeCardDetail{Label: "Responsável", Value: assignee})
+			}
+
 			block.Items = append(block.Items, suiteeCardItem{
 				Key:         id,
 				Title:       strings.TrimSpace(name),
 				Subtitle:    sub,
 				Badges:      badges,
+				StatusColor: statusColorFromStatus(status),
 				OpenPath:    openPath,
 				Copy:        copyText,
 				ActionPrompt: actionPrompt,
+				Metadata:    metadata,
+				Details:     details,
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1179,6 +1250,18 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			status := firstString(m, "status")
 			pType := firstString(m, "type", "property_type")
 			price := firstString(m, "price", "value")
+			if price == "" {
+				if v := nestedNumber(m, "pricing", "sale_price", "current_amount"); v > 0 {
+					price = fmt.Sprintf("%.0f", v)
+				} else if v := nestedNumber(m, "pricing", "rent_price", "current_amount"); v > 0 {
+					price = fmt.Sprintf("%.0f", v)
+				}
+			}
+			neighborhood := nestedString(m, "address", "neighborhood")
+			city := nestedString(m, "address", "city")
+			bedrooms := nestedNumber(m, "features", "bedrooms")
+			bathrooms := nestedNumber(m, "features", "bathrooms")
+			area := nestedNumber(m, "areas", "total")
 
 			badges := make([]string, 0, 3)
 			if pType != "" {
@@ -1196,14 +1279,36 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			copyText := strings.TrimSpace(title)
 			actionPrompt := "Resuma os pontos fortes do imóvel \"" + strings.TrimSpace(title) + "\" e sugira o melhor próximo passo comercial."
 
+			metadata := make([]suiteeCardMetadata, 0, 2)
+			if price != "" {
+				metadata = append(metadata, suiteeCardMetadata{Kind: "currency", Value: price})
+			}
+			details := make([]suiteeCardDetail, 0, 6)
+			loc := strings.TrimSpace(strings.Trim(strings.Join([]string{neighborhood, city}, " · "), " ·"))
+			if loc != "" {
+				details = append(details, suiteeCardDetail{Label: "Local", Value: loc})
+			}
+			if bedrooms > 0 {
+				details = append(details, suiteeCardDetail{Label: "Quartos", Value: fmt.Sprintf("%d", int(bedrooms))})
+			}
+			if bathrooms > 0 {
+				details = append(details, suiteeCardDetail{Label: "Banheiros", Value: fmt.Sprintf("%d", int(bathrooms))})
+			}
+			if area > 0 {
+				details = append(details, suiteeCardDetail{Label: "Área", Value: fmt.Sprintf("%.0f m²", area)})
+			}
+
 			block.Items = append(block.Items, suiteeCardItem{
 				Key:         id,
 				Title:       strings.TrimSpace(title),
 				Subtitle:    sub,
 				Badges:      badges,
+				StatusColor: statusColorFromStatus(status),
 				OpenPath:    openPath,
 				Copy:        copyText,
 				ActionPrompt: actionPrompt,
+				Metadata:    metadata,
+				Details:     details,
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1239,9 +1344,16 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 				Title:       strings.TrimSpace(title),
 				Subtitle:    sub,
 				Badges:      nil,
+				StatusColor: "gray",
 				OpenPath:    "/agenda",
 				Copy:        copyText,
 				ActionPrompt: actionPrompt,
+				Metadata: func() []suiteeCardMetadata {
+					if start == "" {
+						return nil
+					}
+					return []suiteeCardMetadata{{Kind: "date", Value: start}}
+				}(),
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1292,19 +1404,255 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 				Title:       strings.TrimSpace(title),
 				Subtitle:    sub,
 				Badges:      badges,
+				StatusColor: statusColorFromStatus(stage),
 				OpenPath:    openPath,
 				Copy:        copyText,
 				ActionPrompt: actionPrompt,
+				Metadata: func() []suiteeCardMetadata {
+					if value == "" {
+						return nil
+					}
+					return []suiteeCardMetadata{{Kind: "currency", Value: value}}
+				}(),
 			})
 		}
 		if len(block.Items) == 0 {
 			return "Encontrei deals no pipeline, mas não consegui montar a lista. Quer que eu tente novamente com outro filtro?", true
 		}
 		return mustSuiteeCards(block), true
+
+	case "get_deal_by_id", "update_deal_status", "init_deal_checklist", "add_deal_checklist_item", "update_deal_checklist_item_status", "solicit_deal_checklist_item", "remove_deal_checklist_item":
+		dm, ok := data.(map[string]any)
+		if !ok || dm == nil {
+			return "Encontrei dados do deal, mas não consegui montar a visualização. Tente novamente.", true
+		}
+		return mustSuiteeCards(buildDealCards(dm)), true
 	}
 
 	_ = userMessage
 	return "A ferramenta retornou dados. Quer que eu resuma os principais itens?", false
+}
+
+func buildDealCards(deal map[string]any) suiteeCardsBlock {
+	dealID := firstString(deal, "id")
+	displayID := firstString(deal, "display_id", "displayId")
+	status := firstString(deal, "status", "stage")
+	dealType := firstString(deal, "type")
+	value := nestedNumber(deal, "value")
+	customerName := firstString(deal, "customer_name", "customerName")
+	propertyID := firstString(deal, "property_id")
+	ownerID := firstString(deal, "owner_id")
+	customerID := firstString(deal, "customer_id")
+	updatedAt := firstString(deal, "updated_at")
+
+	title := strings.TrimSpace(displayID)
+	if title == "" {
+		title = strings.TrimSpace(dealID)
+	}
+	if title == "" {
+		title = "Deal"
+	}
+	title = "Deal " + title
+
+	sub := strings.TrimSpace(customerName)
+	if sub == "" {
+		sub = strings.TrimSpace(customerID)
+	}
+	if value > 0 {
+		if sub == "" {
+			sub = fmt.Sprintf("R$ %.0f", value)
+		} else {
+			sub = sub + " · " + fmt.Sprintf("R$ %.0f", value)
+		}
+	}
+
+	badges := make([]string, 0, 4)
+	if dealType != "" {
+		badges = append(badges, dealType)
+	}
+	if status != "" {
+		badges = append(badges, status)
+	}
+
+	details := make([]suiteeCardDetail, 0, 6)
+	if propertyID != "" {
+		details = append(details, suiteeCardDetail{Label: "Imóvel", Value: propertyID})
+	}
+	if customerID != "" {
+		details = append(details, suiteeCardDetail{Label: "Cliente", Value: customerID})
+	}
+	if ownerID != "" {
+		details = append(details, suiteeCardDetail{Label: "Proprietário", Value: ownerID})
+	}
+
+	meta := make([]suiteeCardMetadata, 0, 2)
+	if value > 0 {
+		meta = append(meta, suiteeCardMetadata{Kind: "currency", Value: fmt.Sprintf("R$ %.0f", value)})
+	}
+	if updatedAt != "" {
+		meta = append(meta, suiteeCardMetadata{Kind: "date", Value: updatedAt})
+	}
+
+	items := make([]suiteeCardItem, 0, 10)
+	if dealID != "" {
+		items = append(items, suiteeCardItem{
+			Key:         dealID,
+			Title:       title,
+			Subtitle:    sub,
+			Badges:      badges,
+			StatusColor: statusColorFromStatus(status),
+			OpenPath:    "/esteira/deals/" + dealID,
+			Copy:        title,
+			ActionPrompt: "Sugira os próximos passos imediatos para avançar este deal, considerando status e checklist.",
+			Metadata:    meta,
+			Details:     details,
+		})
+	}
+
+	checklist, _ := deal["checklist"].([]any)
+	if len(checklist) > 0 && dealID != "" {
+		pending := 0
+		approved := 0
+		rejected := 0
+		uploaded := 0
+		for _, it := range checklist {
+			m, _ := it.(map[string]any)
+			switch strings.ToUpper(firstString(m, "status")) {
+			case "APPROVED":
+				approved++
+			case "REJECTED":
+				rejected++
+			case "UPLOADED":
+				uploaded++
+			default:
+				pending++
+			}
+		}
+		if len(items) > 0 {
+			if pending > 0 {
+				items[0].Badges = append(items[0].Badges, fmt.Sprintf("%d pendente(s)", pending))
+			}
+			if rejected > 0 {
+				items[0].Badges = append(items[0].Badges, fmt.Sprintf("%d reprovado(s)", rejected))
+			}
+			if approved > 0 {
+				items[0].Badges = append(items[0].Badges, fmt.Sprintf("%d aprovado(s)", approved))
+			}
+			if uploaded > 0 {
+				items[0].Badges = append(items[0].Badges, fmt.Sprintf("%d enviado(s)", uploaded))
+			}
+		}
+
+		for i, it := range checklist {
+			if len(items) >= 10 {
+				break
+			}
+			m, _ := it.(map[string]any)
+			itemID := firstString(m, "id")
+			name := firstString(m, "name")
+			category := firstString(m, "category")
+			st := firstString(m, "status")
+			required := boolFromAny(m["required"])
+			solicited := boolFromAny(m["solicited"])
+			fileName := firstString(m, "file_name")
+			reason := firstString(m, "rejection_reason")
+			uploadedAt := firstString(m, "uploaded_at")
+			solicitedAt := firstString(m, "solicited_at")
+
+			b := make([]string, 0, 4)
+			if category != "" {
+				b = append(b, category)
+			}
+			if st != "" {
+				b = append(b, st)
+			}
+			if required {
+				b = append(b, "obrigatório")
+			}
+			if solicited {
+				b = append(b, "solicitado")
+			}
+
+			meta := make([]suiteeCardMetadata, 0, 1)
+			if uploadedAt != "" {
+				meta = append(meta, suiteeCardMetadata{Kind: "date", Value: uploadedAt})
+			} else if solicitedAt != "" {
+				meta = append(meta, suiteeCardMetadata{Kind: "date", Value: solicitedAt})
+			}
+
+			det := make([]suiteeCardDetail, 0, 3)
+			if fileName != "" {
+				det = append(det, suiteeCardDetail{Label: "Arquivo", Value: fileName})
+			}
+			if reason != "" {
+				det = append(det, suiteeCardDetail{Label: "Motivo", Value: reason})
+			}
+
+			title := strings.TrimSpace(name)
+			if title == "" {
+				title = "Item " + fmt.Sprintf("%d", i+1)
+			}
+			items = append(items, suiteeCardItem{
+				Key:         itemID,
+				Title:       title,
+				Subtitle:    strings.TrimSpace(category),
+				Badges:      b,
+				StatusColor: checklistStatusColor(st),
+				OpenPath:    "/esteira/deals/" + dealID,
+				Copy:        title + " — " + strings.TrimSpace(st),
+				ActionPrompt: "Sugira o próximo passo objetivo para este item do checklist (" + title + ") considerando o status atual.",
+				Metadata:    meta,
+				Details:     det,
+			})
+		}
+	}
+
+	titleBlock := "Deal"
+	if len(checklist) > 0 {
+		titleBlock = "Deal e checklist"
+	}
+	if len(items) == 0 {
+		items = append(items, suiteeCardItem{
+			Title: "Deal encontrado",
+			Badges: []string{
+				strings.TrimSpace(status),
+			},
+		})
+	}
+	return suiteeCardsBlock{Title: titleBlock, Items: items}
+}
+
+func checklistStatusColor(status string) string {
+	s := strings.ToUpper(strings.TrimSpace(status))
+	switch s {
+	case "APPROVED":
+		return "green"
+	case "REJECTED":
+		return "red"
+	case "UPLOADED":
+		return "yellow"
+	case "PENDING":
+		return "gray"
+	default:
+		return statusColorFromStatus(status)
+	}
+}
+
+func boolFromAny(v any) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		return strings.EqualFold(strings.TrimSpace(t), "true") || strings.TrimSpace(t) == "1" || strings.EqualFold(strings.TrimSpace(t), "yes")
+	case float64:
+		return t != 0
+	case int:
+		return t != 0
+	case int64:
+		return t != 0
+	default:
+		return false
+	}
 }
 
 func firstString(m map[string]any, keys ...string) string {
@@ -1343,14 +1691,89 @@ type suiteeCardItem struct {
 	Title        string   `json:"title"`
 	Subtitle     string   `json:"subtitle,omitempty"`
 	Badges       []string `json:"badges,omitempty"`
+	StatusColor  string   `json:"status_color,omitempty"`
 	OpenPath     string   `json:"open_path,omitempty"`
 	Copy         string   `json:"copy,omitempty"`
 	ActionPrompt string   `json:"action_prompt,omitempty"`
+	Metadata     []suiteeCardMetadata `json:"metadata,omitempty"`
+	Details      []suiteeCardDetail   `json:"details,omitempty"`
+}
+
+type suiteeCardMetadata struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+type suiteeCardDetail struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
 }
 
 type suiteeCardsBlock struct {
 	Title string          `json:"title,omitempty"`
 	Items []suiteeCardItem `json:"items"`
+}
+
+func statusColorFromStatus(status string) string {
+	s := strings.ToLower(strings.TrimSpace(status))
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "cancel") || strings.Contains(s, "cancell") || strings.Contains(s, "perd") || strings.Contains(s, "lost") || strings.Contains(s, "reprov") || strings.Contains(s, "rejected") {
+		return "red"
+	}
+	if strings.Contains(s, "sold") || strings.Contains(s, "vend") || strings.Contains(s, "rented") || strings.Contains(s, "alug") || strings.Contains(s, "inactive") || strings.Contains(s, "inativ") {
+		return "gray"
+	}
+	if strings.Contains(s, "analysis") || strings.Contains(s, "analis") || strings.Contains(s, "proposal") || strings.Contains(s, "propos") || strings.Contains(s, "contract") || strings.Contains(s, "contrat") || strings.Contains(s, "negotiat") || strings.Contains(s, "negocia") {
+		return "yellow"
+	}
+	if strings.Contains(s, "novo") || strings.Contains(s, "new") {
+		return "yellow"
+	}
+	if strings.Contains(s, "available") || strings.Contains(s, "dispon") || strings.Contains(s, "published") || strings.Contains(s, "public") || strings.Contains(s, "contato") || strings.Contains(s, "agend") || strings.Contains(s, "convert") || strings.Contains(s, "won") {
+		return "green"
+	}
+	return "gray"
+}
+
+func nestedString(m map[string]any, keys ...string) string {
+	var cur any = m
+	for _, k := range keys {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return ""
+		}
+		cur = obj[k]
+	}
+	if s, ok := cur.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
+}
+
+func nestedNumber(m map[string]any, keys ...string) float64 {
+	var cur any = m
+	for _, k := range keys {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return 0
+		}
+		cur = obj[k]
+	}
+	switch t := cur.(type) {
+	case float64:
+		return t
+	case int:
+		return float64(t)
+	case int64:
+		return float64(t)
+	case json.Number:
+		f, _ := t.Float64()
+		return f
+	default:
+		return 0
+	}
 }
 
 func mustSuiteeCards(block suiteeCardsBlock) string {
