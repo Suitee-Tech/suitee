@@ -97,6 +97,13 @@ api.interceptors.request.use(
      config.headers.Authorization = `Bearer ${token}`
    }
  }
+  try {
+    const tenantId = localStorage.getItem('current_company_id')
+    if (tenantId) {
+      config.headers['X-Tenant-Id'] = tenantId
+    }
+  } catch {
+  }
  if (import.meta.env.DEV && getEnv('VITE_API_DEBUG') === 'true') {
    config.headers['X-Debug'] = 'true';
  }

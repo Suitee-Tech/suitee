@@ -34,7 +34,7 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 	}
 
 	tenantID, err := appCtx.RequireTenantID(ctx)
-	if err != nil {
+	if err != nil || strings.TrimSpace(tenantID) == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
@@ -74,7 +74,10 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		defer session.Close()
 	}
 
-	_ = h.chat.HandleChat(ctx, session, req, emit)
+	if err := h.chat.HandleChat(ctx, session, req, emit); err != nil {
+		_ = emit("error", domain.ErrorEvent{Message: "Não consegui salvar ou processar esta conversa. Tente novamente."})
+		_ = emit("done", map[string]any{"conversation_id": req.ConversationID})
+	}
 }
 
 func (h *ChatHandler) Tools(c *gin.Context) {
