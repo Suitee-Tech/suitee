@@ -949,7 +949,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   </div>
               <div className="pt-2 text-sm space-y-2">
                 {activeTools.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 max-w-full overflow-hidden">
                     {activeTools.map((t) => (
                       <ToolCallBadge key={t.tool_call_id} toolName={t.tool_name} status={t.status} resultPreview={t.result_preview} />
                     ))}
