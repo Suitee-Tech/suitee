@@ -39,6 +39,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const open = isPage ? true : isOpen;
   const abortRef = useRef<AbortController | null>(null);
   const gotAssistantMessageRef = useRef(false);
+  const hasUserInteractedRef = useRef(false);
+  const hydrationSeqRef = useRef(0);
+  const messagesLenRef = useRef(0);
+  const currentConversationIdRef = useRef<string | null>(null);
+  const isTypingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
@@ -56,11 +61,33 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   }, [location.pathname]);
 
   const screenContext = useMemo(
-    () => ({
-      path: location.pathname,
-      search: location.search,
-      label: contextLabel,
-    }),
+    () => {
+      const path = location.pathname || "";
+      let entity = "";
+      let entity_id = "";
+      const leadMatch = path.match(/^\/leads\/([^/]+)/);
+      if (leadMatch?.[1]) {
+        entity = "lead";
+        entity_id = leadMatch[1];
+      }
+      const propMatch = path.match(/^\/(imoveis|properties)\/([^/]+)/);
+      if (propMatch?.[2]) {
+        entity = "property";
+        entity_id = propMatch[2];
+      }
+      const dealMatch = path.match(/^\/esteira\/deals\/([^/]+)/);
+      if (dealMatch?.[1]) {
+        entity = "deal";
+        entity_id = dealMatch[1];
+      }
+      return {
+        path,
+        search: location.search,
+        label: contextLabel,
+        entity,
+        entity_id,
+      };
+    },
     [contextLabel, location.pathname, location.search],
   );
 
@@ -72,7 +99,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     if (!showSuggestions) return;
     if (messages.length > 0) return;
     setIsLoadingSuggestions(true);
-    getSuggestions(contextLabel)
+    getSuggestions(contextLabel, location.pathname)
       .then((s) => setSuggestions(s || []))
       .catch(() =>
         setSuggestions([
@@ -82,7 +109,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
         ]),
       )
       .finally(() => setIsLoadingSuggestions(false));
-  }, [contextLabel, open, messages.length, showSuggestions]);
+  }, [contextLabel, open, messages.length, showSuggestions, location.pathname]);
 
   const parseSuiteeActions = (content: string): { cleaned: string; actions: SuiteeAction[] } => {
     const actions: SuiteeAction[] = [];
@@ -136,6 +163,18 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   }, [messages, isTyping, open]);
 
   useEffect(() => {
+    messagesLenRef.current = messages.length;
+  }, [messages.length]);
+
+  useEffect(() => {
+    currentConversationIdRef.current = currentConversationId;
+  }, [currentConversationId]);
+
+  useEffect(() => {
+    isTypingRef.current = isTyping;
+  }, [isTyping]);
+
+  useEffect(() => {
     if (!open) return;
     setShowSuggestions(true);
   }, [open]);
@@ -157,12 +196,19 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   useEffect(() => {
     if (!open) return;
     (async () => {
+      const seq = ++hydrationSeqRef.current;
       try {
         const convs = await listConversations(1);
         const latest = convs?.[0];
         if (!latest) return;
-        setCurrentConversationId(latest.id);
         const msgs = await listMessages(latest.id, 200);
+        if (seq !== hydrationSeqRef.current) return;
+        if (hasUserInteractedRef.current) return;
+        if (isTypingRef.current) return;
+        if (messagesLenRef.current > 0) return;
+        if (currentConversationIdRef.current) return;
+
+        setCurrentConversationId(latest.id);
         const ui: Message[] = [];
         for (const m of msgs) {
           if (m.role !== "user" && m.role !== "assistant") continue;
@@ -184,6 +230,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     if (!text.trim()) return;
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
+    hasUserInteractedRef.current = true;
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -294,6 +341,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   timestamp: new Date(),
                 },
               ]);
+              setShowSuggestions(true);
             }
           }
           if (evt.type === "error") {
@@ -311,6 +359,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                 streaming: false,
               },
             ]);
+            setShowSuggestions(true);
           }
         },
         controller.signal,
@@ -336,14 +385,17 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const executeAction = async (action: SuiteeAction, inputs: Record<string, any>) => {
     const actionId = action.action_id || action.id || "";
     if (!currentConversationId || !actionId) {
+      hasUserInteractedRef.current = true;
       return sendMessage(action.confirm_message || "CONFIRMAR");
     }
     if (!action.inputs_schema) {
+      hasUserInteractedRef.current = true;
       return sendMessage(action.confirm_message || "CONFIRMAR");
     }
 
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
+    hasUserInteractedRef.current = true;
     setActiveTools([]);
     setIsTyping(true);
     setExecutingActionId(actionId);
@@ -449,10 +501,12 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const handleNewConversation = () => {
     abortRef.current?.abort();
     setCurrentConversationId(null);
+    currentConversationIdRef.current = null;
     setActiveTools([]);
     setIsTyping(false);
     setMessages([]);
     setShowSuggestions(true);
+    hasUserInteractedRef.current = false;
   };
 
   return (
