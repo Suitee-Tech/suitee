@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1178,7 +1179,7 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 			badges := make([]string, 0, 3)
 			if status != "" {
-				badges = append(badges, status)
+				badges = append(badges, humanizeLeadStatus(status))
 			}
 			if assignee != "" {
 				badges = append(badges, assignee)
@@ -1257,6 +1258,7 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 					price = fmt.Sprintf("%.0f", v)
 				}
 			}
+			priceFmt := formatCurrencyBRL(price)
 			neighborhood := nestedString(m, "address", "neighborhood")
 			city := nestedString(m, "address", "city")
 			bedrooms := nestedNumber(m, "features", "bedrooms")
@@ -1265,12 +1267,12 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 
 			badges := make([]string, 0, 3)
 			if pType != "" {
-				badges = append(badges, pType)
+				badges = append(badges, humanizePropertyType(pType))
 			}
 			if status != "" {
-				badges = append(badges, status)
+				badges = append(badges, humanizePropertyStatus(status))
 			}
-			sub := strings.TrimSpace(price)
+			sub := strings.TrimSpace(priceFmt)
 
 			openPath := ""
 			if id != "" {
@@ -1280,8 +1282,8 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			actionPrompt := "Resuma os pontos fortes do imóvel \"" + strings.TrimSpace(title) + "\" e sugira o melhor próximo passo comercial."
 
 			metadata := make([]suiteeCardMetadata, 0, 2)
-			if price != "" {
-				metadata = append(metadata, suiteeCardMetadata{Kind: "currency", Value: price})
+			if priceFmt != "" {
+				metadata = append(metadata, suiteeCardMetadata{Kind: "currency", Value: priceFmt})
 			}
 			details := make([]suiteeCardDetail, 0, 6)
 			loc := strings.TrimSpace(strings.Trim(strings.Join([]string{neighborhood, city}, " · "), " ·"))
@@ -1379,12 +1381,13 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			title := firstString(m, "title", "name", "customer_name")
 			stage := firstString(m, "stage", "status")
 			value := firstString(m, "value", "amount", "total_value")
+			valueFmt := formatCurrencyBRL(value)
 
 			badges := make([]string, 0, 2)
 			if stage != "" {
-				badges = append(badges, stage)
+				badges = append(badges, humanizeDealStage(stage))
 			}
-			sub := strings.TrimSpace(value)
+			sub := strings.TrimSpace(valueFmt)
 
 			openPath := "/esteira"
 			if id != "" {
@@ -1392,10 +1395,10 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 			copyText := strings.TrimSpace(title)
 			if stage != "" {
-				copyText += " — " + stage
+				copyText += " — " + humanizeDealStage(stage)
 			}
-			if value != "" {
-				copyText += " — " + value
+			if valueFmt != "" {
+				copyText += " — " + valueFmt
 			}
 			actionPrompt := "Sugira a próxima ação mais provável para avançar este deal: \"" + strings.TrimSpace(title) + "\"."
 
@@ -1409,10 +1412,10 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 				Copy:        copyText,
 				ActionPrompt: actionPrompt,
 				Metadata: func() []suiteeCardMetadata {
-					if value == "" {
+					if valueFmt == "" {
 						return nil
 					}
-					return []suiteeCardMetadata{{Kind: "currency", Value: value}}
+					return []suiteeCardMetadata{{Kind: "currency", Value: valueFmt}}
 				}(),
 			})
 		}
@@ -1468,10 +1471,10 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 
 	badges := make([]string, 0, 4)
 	if dealType != "" {
-		badges = append(badges, dealType)
+		badges = append(badges, humanizeDealType(dealType))
 	}
 	if status != "" {
-		badges = append(badges, status)
+		badges = append(badges, humanizeDealStage(status))
 	}
 
 	details := make([]suiteeCardDetail, 0, 6)
@@ -1487,7 +1490,7 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 
 	meta := make([]suiteeCardMetadata, 0, 2)
 	if value > 0 {
-		meta = append(meta, suiteeCardMetadata{Kind: "currency", Value: fmt.Sprintf("R$ %.0f", value)})
+		meta = append(meta, suiteeCardMetadata{Kind: "currency", Value: formatCurrencyBRLFromFloat(value)})
 	}
 	if updatedAt != "" {
 		meta = append(meta, suiteeCardMetadata{Kind: "date", Value: updatedAt})
@@ -1561,16 +1564,16 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 
 			b := make([]string, 0, 4)
 			if category != "" {
-				b = append(b, category)
+				b = append(b, humanizeChecklistCategory(category))
 			}
 			if st != "" {
-				b = append(b, st)
+				b = append(b, humanizeChecklistStatus(st))
 			}
 			if required {
-				b = append(b, "obrigatório")
+				b = append(b, "Obrigatório")
 			}
 			if solicited {
-				b = append(b, "solicitado")
+				b = append(b, "Solicitado")
 			}
 
 			meta := make([]suiteeCardMetadata, 0, 1)
@@ -1595,11 +1598,11 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 			items = append(items, suiteeCardItem{
 				Key:         itemID,
 				Title:       title,
-				Subtitle:    strings.TrimSpace(category),
+				Subtitle:    strings.TrimSpace(humanizeChecklistCategory(category)),
 				Badges:      b,
 				StatusColor: checklistStatusColor(st),
 				OpenPath:    "/esteira/deals/" + dealID,
-				Copy:        title + " — " + strings.TrimSpace(st),
+				Copy:        title + " — " + strings.TrimSpace(humanizeChecklistStatus(st)),
 				ActionPrompt: "Sugira o próximo passo objetivo para este item do checklist (" + title + ") considerando o status atual.",
 				Metadata:    meta,
 				Details:     det,
@@ -1635,6 +1638,185 @@ func checklistStatusColor(status string) string {
 		return "gray"
 	default:
 		return statusColorFromStatus(status)
+	}
+}
+
+func formatCurrencyBRL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	low := strings.ToLower(s)
+	if strings.Contains(low, "r$") {
+		return s
+	}
+	clean := make([]rune, 0, len(s))
+	for _, r := range s {
+		if (r >= '0' && r <= '9') || r == '.' || r == ',' {
+			clean = append(clean, r)
+		}
+	}
+	x := strings.ReplaceAll(string(clean), ".", "")
+	x = strings.ReplaceAll(x, ",", ".")
+	f, err := strconv.ParseFloat(x, 64)
+	if err != nil || f <= 0 {
+		return s
+	}
+	return formatCurrencyBRLFromFloat(f)
+}
+
+func formatCurrencyBRLFromFloat(f float64) string {
+	if f <= 0 {
+		return ""
+	}
+	n := int64(f + 0.5)
+	return "R$ " + formatIntThousands(n)
+}
+
+func formatIntThousands(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	if len(s) <= 3 {
+		return s
+	}
+	var out []byte
+	rem := len(s) % 3
+	if rem == 0 {
+		rem = 3
+	}
+	out = append(out, s[:rem]...)
+	for i := rem; i < len(s); i += 3 {
+		out = append(out, '.')
+		out = append(out, s[i:i+3]...)
+	}
+	return string(out)
+}
+
+func humanizePropertyType(t string) string {
+	s := strings.ToLower(strings.TrimSpace(t))
+	switch s {
+	case "apartment", "apartamento", "apto":
+		return "Apartamento"
+	case "house", "casa":
+		return "Casa"
+	case "commercial", "comercial":
+		return "Comercial"
+	case "land", "terreno":
+		return "Terreno"
+	default:
+		return strings.TrimSpace(t)
+	}
+}
+
+func humanizePropertyStatus(st string) string {
+	s := strings.ToLower(strings.TrimSpace(st))
+	switch s {
+	case "prospecting", "captacao", "captação":
+		return "Em captação"
+	case "in_portfolio", "portfolio", "portfólio":
+		return "Em portfólio"
+	case "published", "anunciado":
+		return "Anunciado"
+	case "negotiation", "em_negociacao", "em_negociação":
+		return "Em negociação"
+	case "closed", "fechado":
+		return "Fechado"
+	case "sold", "vendido":
+		return "Vendido"
+	case "rented", "alugado":
+		return "Alugado"
+	default:
+		return strings.TrimSpace(st)
+	}
+}
+
+func humanizeDealStage(st string) string {
+	s := strings.ToUpper(strings.TrimSpace(st))
+	switch s {
+	case "NEGOTIATION":
+		return "Negociação"
+	case "PROPOSAL":
+		return "Proposta"
+	case "ANALYSIS":
+		return "Análise"
+	case "CONTRACT":
+		return "Contrato"
+	case "CONVERTED":
+		return "Convertido"
+	case "CANCELLED":
+		return "Cancelado"
+	default:
+		return strings.TrimSpace(st)
+	}
+}
+
+func humanizeDealType(t string) string {
+	s := strings.ToUpper(strings.TrimSpace(t))
+	switch s {
+	case "SALE":
+		return "Venda"
+	case "RENT":
+		return "Locação"
+	default:
+		return strings.TrimSpace(t)
+	}
+}
+
+func humanizeLeadStatus(st string) string {
+	s := strings.ToLower(strings.TrimSpace(st))
+	switch s {
+	case "novo", "new":
+		return "Novo"
+	case "contato", "contact":
+		return "Contato"
+	case "agendado", "scheduled":
+		return "Agendado"
+	default:
+		x := strings.TrimSpace(st)
+		if x == "" {
+			return ""
+		}
+		r := []rune(x)
+		if len(r) == 0 {
+			return ""
+		}
+		r[0] = []rune(strings.ToUpper(string(r[0])))[0]
+		return string(r)
+	}
+}
+
+func humanizeChecklistCategory(c string) string {
+	s := strings.ToLower(strings.TrimSpace(c))
+	switch s {
+	case "identity":
+		return "Identidade"
+	case "income":
+		return "Renda"
+	case "property":
+		return "Imóvel"
+	case "contract":
+		return "Contrato"
+	case "other":
+		return "Outros"
+	default:
+		return strings.TrimSpace(c)
+	}
+}
+
+func humanizeChecklistStatus(st string) string {
+	s := strings.ToUpper(strings.TrimSpace(st))
+	switch s {
+	case "PENDING":
+		return "Pendente"
+	case "SOLICITED":
+		return "Solicitado"
+	case "UPLOADED":
+		return "Enviado"
+	case "APPROVED":
+		return "Aprovado"
+	case "REJECTED":
+		return "Reprovado"
+	default:
+		return strings.TrimSpace(st)
 	}
 }
 
