@@ -77,6 +77,27 @@ func (h *ConversationHandler) Delete(c *gin.Context) {
 	response.Success(c, "ok", gin.H{"deleted": true})
 }
 
+func (h *ConversationHandler) Clear(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := appCtx.RequireTenantID(ctx)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	accountID, err := appCtx.RequireAccountID(ctx)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	deleted, err := h.repo.SoftDeleteAllConversations(ctx, tenantID, accountID)
+	if err != nil {
+		response.InternalServerError(c, "failed to clear conversations")
+		return
+	}
+	response.Success(c, "ok", gin.H{"deleted": deleted})
+}
+
 func (h *ConversationHandler) ListMessages(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
@@ -110,4 +131,3 @@ func (h *ConversationHandler) ListMessages(c *gin.Context) {
 	}
 	response.Success(c, "ok", msgs)
 }
-

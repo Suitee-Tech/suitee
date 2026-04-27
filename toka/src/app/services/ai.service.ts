@@ -191,6 +191,11 @@ export const deleteConversation = async (conversationId: string): Promise<void> 
   await api.delete(`ai/conversations/${conversationId}`);
 };
 
+export const clearConversations = async (): Promise<{ deleted: number }> => {
+  const r = await api.delete(`ai/conversations`);
+  return r.data?.data ?? r.data;
+};
+
 export const checkAIHealth = async (): Promise<boolean> => {
   try {
     await api.get('ai/health');

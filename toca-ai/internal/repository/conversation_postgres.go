@@ -13,6 +13,7 @@ type ConversationRepository interface {
 	CreateConversation(ctx context.Context, conv *domain.Conversation) error
 	ListConversations(ctx context.Context, tenantID, accountID string, limit int) ([]domain.Conversation, error)
 	SoftDeleteConversation(ctx context.Context, id, tenantID, accountID string) (bool, error)
+	SoftDeleteAllConversations(ctx context.Context, tenantID, accountID string) (int, error)
 	CreateMessage(ctx context.Context, msg *domain.Message) error
 	ListMessages(ctx context.Context, conversationID, tenantID, accountID string, limit int) ([]domain.Message, error)
 }
@@ -91,6 +92,22 @@ func (r *conversationPostgresRepository) SoftDeleteConversation(ctx context.Cont
 		return false, err
 	}
 	return n > 0, nil
+}
+
+func (r *conversationPostgresRepository) SoftDeleteAllConversations(ctx context.Context, tenantID, accountID string) (int, error) {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE ai.conversations
+		SET deleted_at = NOW(), updated_at = NOW()
+		WHERE tenant_id = $1 AND account_id = $2 AND deleted_at IS NULL
+	`, tenantID, accountID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
 }
 
 func (r *conversationPostgresRepository) CreateMessage(ctx context.Context, msg *domain.Message) error {
