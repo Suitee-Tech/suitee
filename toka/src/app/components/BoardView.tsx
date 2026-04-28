@@ -17,8 +17,8 @@ import {
  Key,
  Home
 } from "lucide-react";
-import { Lead, LeadStatus } from "../data";
-import { Agent } from "../context/CRMContext";
+import { Lead, LeadStatus, resolvePropertyDisplay } from "../data";
+import { Agent, useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { getAvatarThumbUrl } from "../lib/media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
@@ -184,6 +184,7 @@ function Card({
  onAssignLead: (leadId: string, agentId: string) => void;
 }) {
  const navigate = useNavigate();
+ const { properties } = useCRM();
  const [{ isDragging }, dragRef] = useDrag(() => ({
  type: ItemTypes.CARD,
  item: { id: lead.id },
@@ -238,7 +239,7 @@ function Card({
  <div className="flex items-center justify-between text-sm">
  <div className="flex items-center text-muted-foreground truncate max-w-[70%]">
  <Building2 className="w-4 h-4 mr-2 text-muted-foreground shrink-0" />
- <span className="truncate">{lead.property}</span>
+  <span className="truncate">{resolvePropertyDisplay(lead.property, properties)}</span>
  </div>
  <div className="flex items-center gap-1.5" title={assignedAgent ? `Atribuído a ${assignedAgent.name}` : "Sem responsável"}>
  <LeadAssigneePicker

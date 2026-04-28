@@ -42,7 +42,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../services/lead.service";
-import { LeadStatus, Lead, LeadType, LeadSource } from "../data";
+import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "../data";
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
@@ -770,7 +770,10 @@ export function LeadDetails() {
                               {(() => {
                                 const propId = apiLead?.captacao_property_id || lead.property;
                                 const p = properties.find(pp => pp.id === propId);
-                                return p ? `${p.address.street}, ${p.address.number} - ${p.address.neighborhood}` : (editInterest.preferred_location || lead.property || 'Nao informado');
+                                if (p) return `${p.address.street}, ${p.address.number} - ${p.address.neighborhood}`;
+                                if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
+                                if (lead.property) return resolvePropertyDisplay(lead.property, properties);
+                                return 'Nao informado';
                               })()}
                             </p>
                           )}
@@ -827,7 +830,11 @@ export function LeadDetails() {
                         ) : (
                           <p className="text-sm font-bold text-foreground flex items-center gap-1">
                             <MapPin className="w-4 h-4 text-muted-foreground" />
-                            {editInterest.preferred_location || lead.property || 'Nao informado'}
+                            {(() => {
+                              if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
+                              if (lead.property) return resolvePropertyDisplay(lead.property, properties);
+                              return 'Nao informado';
+                            })()}
                           </p>
                         )}
                       </div>
@@ -960,7 +967,11 @@ export function LeadDetails() {
                         ) : (
                           <p className="text-sm font-bold text-foreground flex items-center gap-1">
                             <MapPin className="w-4 h-4 text-muted-foreground" />
-                            {editInterest.preferred_location || lead.property || 'Nao informado'}
+                            {(() => {
+                              if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
+                              if (lead.property) return resolvePropertyDisplay(lead.property, properties);
+                              return 'Nao informado';
+                            })()}
                           </p>
                         )}
                       </div>
@@ -1096,7 +1107,11 @@ export function LeadDetails() {
                             placeholder="Ex: Centro, Zona Sul..."
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                         ) : (
-                          <p className="text-sm font-bold text-foreground">{editInterest.preferred_location || lead.property || 'Nao informado'}</p>
+                          <p className="text-sm font-bold text-foreground">{(() => {
+                            if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
+                            if (lead.property) return resolvePropertyDisplay(lead.property, properties);
+                            return 'Nao informado';
+                          })()}</p>
                         )}
                       </div>
 

@@ -23,6 +23,7 @@ import { useAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useEffect, useState } from "react";
+import { resolvePropertyDisplay } from "../data";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
 import { brokerService } from "../services/broker.service";
@@ -129,7 +130,7 @@ export function Dashboard() {
  .map(l => ({
  id: l.id,
  name: l.name,
- interest: l.property || 'Interesse Geral',
+ interest: resolvePropertyDisplay(l.property, properties),
  status: l.status,
  sla: 'Novo Lead', // Simplified for now
  time: 'Recente', // Simplified
