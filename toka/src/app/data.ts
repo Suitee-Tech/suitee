@@ -69,6 +69,20 @@ export function formatPropertyAddress(address: PropertyAddress): string {
  return `${parts} - ${address.neighborhood}, ${address.city} - ${address.stateCode}`;
 }
 
+export function resolvePropertyDisplay(
+ value: string | undefined,
+ properties: Property[],
+): string {
+ if (!value) return 'Interesse Geral';
+ const property = properties.find((p) => p.id === value);
+ if (property) {
+  if (property.title?.trim()) return property.title;
+  if (property.address) return formatPropertyAddress(property.address);
+  return property.displayId || property.id;
+ }
+ return value;
+}
+
 export interface Property {
  id: string;
  displayId?: string;

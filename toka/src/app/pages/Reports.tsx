@@ -52,7 +52,7 @@ import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { ContractStatus } from "../types";
-import { formatPropertyAddress } from "../data";
+import { formatPropertyAddress, resolvePropertyDisplay } from "../data";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
 import { ChartCard } from "../components/reports/ChartCard";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
@@ -582,14 +582,14 @@ export function Reports() {
  records: matched.map((l) => ({
  id: l.id,
  label: l.name,
- sublabel: l.property,
+    sublabel: resolvePropertyDisplay(l.property, properties),
  value: currency(l.budget),
  status: l.status,
  statusColor: "bg-primary-50 text-primary-700 border-primary-200",
  })),
  });
  },
- [filteredData.leads]
+ [filteredData.leads, properties]
  );
 
  const handleDrillDownDealStage = useCallback(

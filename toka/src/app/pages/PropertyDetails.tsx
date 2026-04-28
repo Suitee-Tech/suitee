@@ -107,7 +107,7 @@ export function PropertyDetails() {
  return currentAgents;
  }, [agents, user]);
 
- const interestedLeads = React.useMemo(() => property ? leads.filter(l => l.property === property.title) : [], [leads, property]);
+ const interestedLeads = React.useMemo(() => property ? leads.filter(l => l.property === property.id || l.property === property.title) : [], [leads, property]);
  const formatCurrency = React.useCallback((val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val), []);
 
  if (!property) {
