@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-ai/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-ai/internal/api/v1/routes"
@@ -28,6 +29,7 @@ func main() {
 	}
 
 	cfg := config.LoadBaseConfig()
+	logger.Setup(cfg.Logger)
 
 	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
@@ -41,6 +43,21 @@ func main() {
 	mcpServerURL := config.GetEnv("MCP_SERVER_URL", "http://toca-mcp:8090")
 	maxIterations := config.GetEnvInt("AI_MAX_ITERATIONS", 5)
 	timeoutSeconds := config.GetEnvInt("AI_REQUEST_TIMEOUT_SECONDS", 120)
+
+	if cfg.AppMode == "release" {
+		if deepseekAPIKey == "" {
+			logger.Error("missing required env var", "key", "DEEPSEEK_API_KEY")
+			os.Exit(1)
+		}
+		if cfg.Database.ServiceURI == "" {
+			logger.Error("missing required config", "key", "DATABASE_URI_SERVICE")
+			os.Exit(1)
+		}
+		if cfg.JWT.SupabaseJWKSURL == "" {
+			logger.Error("missing required config", "key", "SUPABASE_JWKS_URL")
+			os.Exit(1)
+		}
+	}
 
 	timeout := time.Duration(timeoutSeconds) * time.Second
 	deepseek := service.NewDeepseekClient(deepseekAPIKey, deepseekBaseURL, deepseekModel, timeout)

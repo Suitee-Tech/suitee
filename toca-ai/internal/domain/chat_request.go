@@ -38,4 +38,5 @@ type MessageDeltaEvent struct {
 
 type ErrorEvent struct {
 	Message string `json:"message"`
+	Debug   string `json:"debug,omitempty"`
 }
