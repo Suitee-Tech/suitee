@@ -42,6 +42,7 @@ import settingsService from "../services/settings.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 import { useRouletteAudit } from "../hooks/useRouletteConfig";
 import { useCan } from "../../lib/permissions/usePermission";
+import { resolvePropertyDisplay } from "../data";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
@@ -75,7 +76,7 @@ const LEAD_STAGES = [
 ];
 
 export function LeadRoulette() {
-  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents, refreshBrokers } = useCRM();
+  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents, refreshBrokers, properties } = useCRM();
   const { focusMode } = useFocusMode();
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
   const [configTab, setConfigTab] = useState<'regras' | 'pools'>('regras');
@@ -514,7 +515,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  id: leadObj?.displayId || leadId.slice(0, 8) || '—',
  uniqueKey: `history-${String(h.id || `${leadId}-${brokerId}`)}`,
  name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
- intent: leadObj?.property || h.stage || '—',
+  intent: leadObj?.property ? resolvePropertyDisplay(leadObj.property, properties) : (h.stage || '—'),
  broker: brokerObj?.name || brokerId.slice(0, 6),
  status: String(h.stage || ''),
  time: h.created_at ? new Date(h.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
@@ -525,7 +526,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  .catch(() => {
  // silencioso — WS ainda pode preencher
  });
- }, [activeTab, leads, agents]);
+ }, [activeTab, leads, agents, properties]);
 
  const handleLeadAssigned = useCallback((event: any) => {
    const leadId = event.payload?.lead_id as string | undefined;
@@ -543,7 +544,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
      id: leadObj?.displayId || leadId.slice(0, 8),
      uniqueKey,
      name: leadObj?.name || `Lead ${leadId.slice(0, 6)}`,
-     intent: leadObj?.property || stage || '—',
+     intent: leadObj?.property ? resolvePropertyDisplay(leadObj.property, properties) : (stage || '—'),
      broker: brokerObj?.name || brokerId.slice(0, 6),
      status: stage || '',
      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -560,7 +561,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
        setRouletteLastIndex(idx);
      }
    }
- }, [activeRouletteAgents, agents, leads, stageBrokerPoolsMap]);
+ }, [activeRouletteAgents, agents, leads, stageBrokerPoolsMap, properties]);
 
  useWsSubscription("lead_assigned", handleLeadAssigned);
 
@@ -578,7 +579,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  return {
  id: h.id,
  lead: leadObj?.name || `Lead ${String(h.lead_id || '').slice(0, 6)}`,
- intent: leadObj?.property || h.stage || '—',
+   intent: leadObj?.property ? resolvePropertyDisplay(leadObj.property, properties) : (h.stage || '—'),
  broker: brokerObj?.name || String(h.to_broker_id || '').slice(0, 6),
  status: isSla ? 'redirecionado' : 'aceito',
  time: h.created_at ? new Date(h.created_at).toLocaleString() : '',
@@ -588,7 +589,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  setHistoryData(mapped);
  })
  .catch(() => setHistoryData([]));
- }, [activeTab, leads, agents]);
+ }, [activeTab, leads, agents, properties]);
 
  const toggleBrokerStatus = (brokerId: string, currentStatus: string) => {
     setActiveRouletteAgents(prev => {
