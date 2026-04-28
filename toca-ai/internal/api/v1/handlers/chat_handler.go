@@ -94,9 +94,25 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		)
 
 		exposeDebug := strings.TrimSpace(c.GetHeader("X-Debug")) == "1" || strings.ToLower(strings.TrimSpace(os.Getenv("APP_MODE"))) != "release"
-		ev := domain.ErrorEvent{Message: "Não consegui salvar ou processar esta conversa. Tente novamente."}
+		userMessage := "Não consegui salvar ou processar esta conversa. Tente novamente."
+		debugMessage := ""
+		if sseErr, ok := err.(*service.SSEError); ok && sseErr != nil {
+			if strings.TrimSpace(sseErr.Message) != "" {
+				userMessage = sseErr.Message
+			}
+			if strings.TrimSpace(sseErr.ConversationID) != "" {
+				conversationID = strings.TrimSpace(sseErr.ConversationID)
+			}
+			debugMessage = sseErr.Debug
+		}
+
+		ev := domain.ErrorEvent{Message: userMessage}
 		if exposeDebug {
-			ev.Debug = err.Error()
+			if strings.TrimSpace(debugMessage) != "" {
+				ev.Debug = debugMessage
+			} else {
+				ev.Debug = err.Error()
+			}
 		}
 		_ = emit("error", ev)
 		_ = emit("done", map[string]any{"conversation_id": conversationID})

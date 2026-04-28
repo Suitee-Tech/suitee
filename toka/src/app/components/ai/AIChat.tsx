@@ -603,10 +603,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             }
           }
           if (evt.type === "error") {
-            console.error("[Suitee Intelligence] SSE error", evt.data);
+            console.error("[Suitee Intelligence] SSE error", evt.data, JSON.stringify(evt.data || {}));
             setIsTyping(false);
             setExecutingActionId(null);
             isToolingRef.current = false;
+            gotAssistantMessageRef.current = true;
             const msg = evt.data.message || "Erro ao gerar resposta";
             toast.error(msg);
             setMessages((prev) => [
@@ -736,10 +737,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             });
           }
           if (evt.type === "error") {
-            console.error("[Suitee Intelligence] SSE error (action)", evt.data);
+            console.error("[Suitee Intelligence] SSE error (action)", evt.data, JSON.stringify(evt.data || {}));
             setIsTyping(false);
             setExecutingActionId(null);
             isToolingRef.current = false;
+            gotAssistantMessageRef.current = true;
             const msg = evt.data.message || "Erro ao executar ação";
             toast.error(msg);
             setMessages((prev) => [...prev, { id: Date.now().toString(), role: "assistant", content: msg, timestamp: new Date(), streaming: false }]);
