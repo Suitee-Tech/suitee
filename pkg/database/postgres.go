@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -141,12 +142,17 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 // cannot leak across requests.
 func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 	tenantID, _ := appCtx.GetTenantID(ctx)
-	if tenantID != "" {
-		claims := map[string]interface{}{
-			"app_metadata": map[string]interface{}{
-				"tenant_id": tenantID,
-			},
+	accountID, _ := appCtx.GetAccountID(ctx)
+	claims := map[string]interface{}{}
+	if strings.TrimSpace(accountID) != "" {
+		claims["sub"] = accountID
+	}
+	if strings.TrimSpace(tenantID) != "" {
+		claims["app_metadata"] = map[string]interface{}{
+			"tenant_id": tenantID,
 		}
+	}
+	if len(claims) > 0 {
 		claimsJSON, err := json.Marshal(claims)
 		if err == nil {
 			_, err = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', $1, false)", string(claimsJSON))
