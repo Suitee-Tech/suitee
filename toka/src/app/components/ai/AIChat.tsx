@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles, X, Send, Minimize2, Maximize2, Wand2, Plus, Clock, Trash2 } from "lucide-react";
+import { Sparkles, X, Send, Square, Minimize2, Maximize2, Wand2, Plus, Clock, Trash2, List, BarChart3, Filter } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { toast } from "sonner";
 import {
   chatStream,
@@ -74,7 +75,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
   const currentConversationIdRef = useRef<string | null>(null);
   const isTypingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [executingActionId, setExecutingActionId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -771,6 +772,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     if (!open) abortRef.current?.abort();
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+  }, [open]);
+
   const handleNewConversation = useCallback(() => {
     abortRef.current?.abort();
     setCurrentConversationId(null);
@@ -802,6 +808,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     [handleNewConversation, sendMessage],
   );
 
+  const greetingName = useMemo(() => {
+    const first = (userName || "").trim().split(/\s+/)[0];
+    return first || userName;
+  }, [userName]);
+
   return (
     <aside
       className={
@@ -811,6 +822,8 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               open ? (isExpanded ? "w-0 md:w-[600px]" : "w-0 md:w-[400px]") : "w-0"
             }`
       }
+      role="complementary"
+      aria-label="Suitee Intelligence"
       aria-hidden={!open}
       style={{ display: isMounted ? 'block' : 'none' }}
     >
@@ -832,8 +845,8 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
         <div className="flex items-center justify-between border-b border-border/50 bg-background/50 backdrop-blur-sm px-4 py-3 shrink-0 h-16">
           <div className="flex items-center gap-3">
             <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary overflow-visible group border border-primary/20">
-                <div className="absolute inset-[-2px] rounded-full border border-primary/30 animate-ai-pulse" />
-                <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full animate-ai-core" />
+                <div className="absolute inset-[-2px] rounded-full border border-primary/30 motion-safe:animate-ai-pulse" />
+                <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full motion-safe:animate-ai-core" />
                 <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
                 <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/50 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 rounded-full z-10" />
                 <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
@@ -842,10 +855,10 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               <h3 className="text-sm font-semibold tracking-tight">Suitee Intelligence</h3>
               <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5 uppercase tracking-wider font-medium">
                 <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/70 opacity-75"></span>
+                  <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/70 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
                 </span>
-                {isConnected === false ? "Desconectado" : "Conectado ao MCP"}
+                <span aria-live="polite">{isConnected === false ? "Desconectado" : "Conectado ao MCP"}</span>
               </p>
             </div>
           </div>
@@ -859,6 +872,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                 refreshConversations();
               }}
               title="Histórico"
+              aria-label="Histórico"
             >
               <Clock className="h-4 w-4" />
             </Button>
@@ -868,6 +882,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               className="h-8 w-8 text-muted-foreground hover:bg-muted"
               onClick={handleNewConversation}
               title="Nova conversa"
+              aria-label="Nova conversa"
             >
               <Plus className="h-4 w-4" />
             </Button>
@@ -877,6 +892,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               className="h-8 w-8 text-muted-foreground hover:bg-muted"
               onClick={() => setIsExpanded(!isExpanded)}
               title={isExpanded ? "Reduzir painel" : "Expandir painel"}
+              aria-label={isExpanded ? "Reduzir painel" : "Expandir painel"}
             >
               {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </Button>
@@ -886,6 +902,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
               onClick={onClose}
               title="Fechar inteligência"
+              aria-label="Fechar inteligência"
             >
               <X className="h-4 w-4" />
             </Button>
@@ -1093,7 +1110,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   </div>
                 ) : (
                   <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group">
-                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 group-hover:animate-ai-pulse transition-opacity" />
+                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 motion-safe:group-hover:animate-ai-pulse transition-opacity" />
                     <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
                     <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
                     <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
@@ -1155,10 +1172,17 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
 
           {showSuggestions && !isTyping && (isLoadingSuggestions || suggestions.length > 0) && (
             <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">
-              <div className="text-xs text-muted-foreground">
-                Ações recomendadas · {contextLabel}
+              <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+                <Sparkles className="h-5 w-5 text-primary" />
+                <div>Olá, {greetingName}. Como posso ajudar?</div>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="text-sm text-muted-foreground">
+                Vejo que você está em <span className="font-medium text-foreground">{contextLabel}</span>
+              </div>
+              <div className="text-[11px] text-muted-foreground/70">
+                Cmd/Ctrl+K abrir · / comandos · Esc fechar
+              </div>
+              <div className="flex flex-wrap gap-2 pt-2">
                 {isLoadingSuggestions && (
                   <div className="text-xs text-muted-foreground">Carregando…</div>
                 )}
@@ -1168,10 +1192,28 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="rounded-full"
+                    className="rounded-full gap-1.5"
                     onClick={() => sendMessage(s.prompt)}
                   >
-                    {s.label}
+                    {(() => {
+                      const l = (s.label || "").toLowerCase();
+                      const Icon =
+                        l.includes("listar") || l.includes("mostrar")
+                          ? List
+                          : l.includes("resumir") || l.includes("analisar")
+                            ? BarChart3
+                            : l.includes("filtrar")
+                              ? Filter
+                              : l.includes("criar") || l.includes("novo")
+                                ? Plus
+                                : Sparkles;
+                      return (
+                        <>
+                          <Icon className="h-3.5 w-3.5" />
+                          <span>{s.label}</span>
+                        </>
+                      );
+                    })()}
                   </Button>
                 ))}
               </div>
@@ -1181,8 +1223,8 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
           {isTyping && (
             <div className="flex gap-4">
                   <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible">
-                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 animate-ai-pulse" />
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full animate-ai-core" />
+                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 motion-safe:animate-ai-pulse" />
+                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full motion-safe:animate-ai-core" />
                     <div className="absolute inset-0 bg-white/40 dark:bg-white/10 rounded-full z-10" />
                     <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
                   </div>
@@ -1223,8 +1265,9 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                 activeIndex={slashActiveIndex}
                 onSelect={handleSlashSelect}
               />
-              <Input
+              <Textarea
                 ref={inputRef}
+                rows={1}
                 value={input}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -1234,6 +1277,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   if (openNow) setSlashActiveIndex(0);
                 }}
                 onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !slashOpen) {
+                    e.preventDefault();
+                    handleSend();
+                    return;
+                  }
                   if (!slashOpen) return;
                   if (e.key === "Escape") {
                     e.stopPropagation();
@@ -1258,22 +1306,38 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
                   }
                 }}
                 placeholder="Pergunte à Suitee Intelligence..."
-                className="w-full rounded-full border border-border/50 bg-muted/30 pl-5 pr-12 py-3.5 text-[15px] outline-none transition-all focus:border-primary/50 focus:bg-background focus:ring-4 focus:ring-primary/10 shadow-sm placeholder:text-muted-foreground/70"
+                className="w-full rounded-3xl border border-border/50 bg-muted/30 pl-5 pr-12 py-3.5 text-[15px] outline-none transition-all focus:border-primary/50 focus:bg-background focus:ring-4 focus:ring-primary/10 shadow-sm placeholder:text-muted-foreground/70 max-h-[160px] overflow-y-auto"
               />
-              <Button
-                type="submit"
-                size="icon"
-                className={`absolute right-1.5 top-1.5 h-9 w-9 rounded-full shrink-0 transition-all ${
-                  input.trim() && !isTyping && !slashOpen
-                    ? "bg-primary text-primary-foreground shadow-md hover:scale-105"
-                    : "bg-muted text-muted-foreground"
-                }`}
-                disabled={!input.trim() || isTyping || slashOpen}
-              >
-                <Send className="h-4 w-4 ml-0.5" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type={isTyping ? "button" : "submit"}
+                    size="icon"
+                    className={`absolute right-1.5 top-1.5 h-9 w-9 rounded-full shrink-0 transition-all ${
+                      isTyping
+                        ? "bg-destructive text-destructive-foreground shadow-md hover:scale-105"
+                        : input.trim() && !slashOpen
+                          ? "bg-primary text-primary-foreground shadow-md hover:scale-105"
+                          : "bg-muted text-muted-foreground"
+                    }`}
+                    disabled={isTyping ? false : !input.trim() || slashOpen}
+                    onClick={() => {
+                      if (!isTyping) return;
+                      abortRef.current?.abort();
+                    }}
+                    title={isTyping ? "Parar geração" : "Enviar"}
+                    aria-label={isTyping ? "Parar geração" : "Enviar"}
+                  >
+                    {isTyping ? <Square className="h-4 w-4" /> : <Send className="h-4 w-4 ml-0.5" />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top" sideOffset={6}>
+                  {isTyping ? "Parar geração" : "Enviar"}
+                </TooltipContent>
+              </Tooltip>
             </div>
           </form>
+          <div className="mt-2 text-center text-[11px] text-muted-foreground/60">Enter para enviar · Shift+Enter para nova linha</div>
           <div className="mt-3 text-center text-[11px] text-muted-foreground/70 flex items-center justify-center gap-1.5">
             <Wand2 className="w-3 h-3" />
             A inteligência pode cometer erros. Verifique informações importantes.
