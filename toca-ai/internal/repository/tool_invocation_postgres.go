@@ -32,6 +32,16 @@ func (r *toolInvocationPostgresRepository) Create(ctx context.Context, inv *doma
 	}
 	argsJSON, _ := json.Marshal(args)
 
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		_, err := r.db.ExecContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			INSERT INTO ai.tool_invocations (
+				id, conversation_id, tenant_id, account_id, tool_name, args, result_preview, success, has_error, duration_ms, created_at
+			) SELECT $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM __jwt
+		`, claims, inv.ID, inv.ConversationID, inv.TenantID, inv.AccountID, inv.ToolName, argsJSON, nullIfEmpty(inv.ResultPreview), inv.Success, inv.HasError, nullIfZero(inv.DurationMS), inv.CreatedAt)
+		return err
+	}
+
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO ai.tool_invocations (
 			id, conversation_id, tenant_id, account_id, tool_name, args, result_preview, success, has_error, duration_ms, created_at
