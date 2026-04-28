@@ -117,13 +117,16 @@ As variáveis de aplicação ficam exclusivamente no `~/toca/.env` da VPS (não 
 No VPS, todos os serviços se comunicam via rede Docker interna — não há URLs públicas entre serviços:
 
 ```env
-SUPABASE_DB_URL=postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true
-DATABASE_URI_SERVICE=postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+SUPABASE_DB_URL=postgres://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres?sslmode=require
+DATABASE_URI_SERVICE=postgres://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres?sslmode=require
 RABBITMQ_URI=amqp://guest:guest@rabbitmq:5672/
 REDIS_URI=redis://redis:6379/
 FRONTEND_URL=https://app.suitee.com.br
 GATEWAY_URL=https://api.suitee.com.br
 ```
+
+### Nota importante sobre Supabase Pooler (PgBouncer)
+Evite usar URLs com `pgbouncer=true` (porta `6543`) para `SUPABASE_DB_URL` e `DATABASE_URI_SERVICE`. O PgBouncer em modo transaction pooling quebra configurações de sessão como `set_config('request.jwt.claims', ...)`, o que pode causar falhas de persistência em tabelas com RLS (ex.: `ai.conversations`, `ai.messages`).
 
 ---
 
