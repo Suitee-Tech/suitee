@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -37,11 +38,19 @@ func (r *conversationPostgresRepository) CreateConversation(ctx context.Context,
 	}
 	metadataJSON, _ := json.Marshal(metadata)
 
-	query := `
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		_, err := r.db.ExecContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			INSERT INTO ai.conversations (id, tenant_id, account_id, title, metadata, created_at, updated_at)
+			SELECT $2, $3, $4, $5, $6, $7, $8 FROM __jwt
+		`, claims, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSON, conv.CreatedAt, conv.UpdatedAt)
+		return err
+	}
+
+	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO ai.conversations (id, tenant_id, account_id, title, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`
-	_, err := r.db.ExecContext(ctx, query, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSON, conv.CreatedAt, conv.UpdatedAt)
+	`, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSON, conv.CreatedAt, conv.UpdatedAt)
 	return err
 }
 
@@ -50,13 +59,29 @@ func (r *conversationPostgresRepository) ListConversations(ctx context.Context, 
 		limit = 20
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT id::text, tenant_id::text, account_id::text, COALESCE(title, ''), metadata, created_at, updated_at, deleted_at
-		FROM ai.conversations
-		WHERE tenant_id = $1 AND account_id = $2 AND deleted_at IS NULL
-		ORDER BY updated_at DESC
-		LIMIT $3
-	`, tenantID, accountID, limit)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		rows, err = r.db.QueryContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			SELECT id::text, tenant_id::text, account_id::text, COALESCE(title, ''), metadata, created_at, updated_at, deleted_at
+			FROM ai.conversations
+			WHERE tenant_id = $2 AND account_id = $3 AND deleted_at IS NULL
+				AND EXISTS (SELECT 1 FROM __jwt)
+			ORDER BY updated_at DESC
+			LIMIT $4
+		`, claims, tenantID, accountID, limit)
+	} else {
+		rows, err = r.db.QueryContext(ctx, `
+			SELECT id::text, tenant_id::text, account_id::text, COALESCE(title, ''), metadata, created_at, updated_at, deleted_at
+			FROM ai.conversations
+			WHERE tenant_id = $1 AND account_id = $2 AND deleted_at IS NULL
+			ORDER BY updated_at DESC
+			LIMIT $3
+		`, tenantID, accountID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -79,11 +104,25 @@ func (r *conversationPostgresRepository) ListConversations(ctx context.Context, 
 }
 
 func (r *conversationPostgresRepository) SoftDeleteConversation(ctx context.Context, id, tenantID, accountID string) (bool, error) {
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE ai.conversations
-		SET deleted_at = NOW(), updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND account_id = $3 AND deleted_at IS NULL
-	`, id, tenantID, accountID)
+	var (
+		res sql.Result
+		err error
+	)
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		res, err = r.db.ExecContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			UPDATE ai.conversations
+			SET deleted_at = NOW(), updated_at = NOW()
+			FROM __jwt
+			WHERE id = $2 AND tenant_id = $3 AND account_id = $4 AND deleted_at IS NULL
+		`, claims, id, tenantID, accountID)
+	} else {
+		res, err = r.db.ExecContext(ctx, `
+			UPDATE ai.conversations
+			SET deleted_at = NOW(), updated_at = NOW()
+			WHERE id = $1 AND tenant_id = $2 AND account_id = $3 AND deleted_at IS NULL
+		`, id, tenantID, accountID)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -95,11 +134,25 @@ func (r *conversationPostgresRepository) SoftDeleteConversation(ctx context.Cont
 }
 
 func (r *conversationPostgresRepository) SoftDeleteAllConversations(ctx context.Context, tenantID, accountID string) (int, error) {
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE ai.conversations
-		SET deleted_at = NOW(), updated_at = NOW()
-		WHERE tenant_id = $1 AND account_id = $2 AND deleted_at IS NULL
-	`, tenantID, accountID)
+	var (
+		res sql.Result
+		err error
+	)
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		res, err = r.db.ExecContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			UPDATE ai.conversations
+			SET deleted_at = NOW(), updated_at = NOW()
+			FROM __jwt
+			WHERE tenant_id = $2 AND account_id = $3 AND deleted_at IS NULL
+		`, claims, tenantID, accountID)
+	} else {
+		res, err = r.db.ExecContext(ctx, `
+			UPDATE ai.conversations
+			SET deleted_at = NOW(), updated_at = NOW()
+			WHERE tenant_id = $1 AND account_id = $2 AND deleted_at IS NULL
+		`, tenantID, accountID)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -121,6 +174,26 @@ func (r *conversationPostgresRepository) CreateMessage(ctx context.Context, msg 
 		toolCallsJSON, _ = json.Marshal(msg.ToolCalls)
 	}
 
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		_, err := r.db.ExecContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			INSERT INTO ai.messages (
+				id, tenant_id, conversation_id, role, content, tool_calls, tool_call_id, tool_name, tokens_in, tokens_out, created_at
+			) SELECT $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM __jwt
+		`, claims, msg.ID, msg.TenantID, msg.ConversationID, string(msg.Role), msg.Content, toolCallsJSON, nullIfEmpty(msg.ToolCallID), nullIfEmpty(msg.ToolName), nullIfZero(msg.TokensIn), nullIfZero(msg.TokensOut), msg.CreatedAt)
+		if err != nil {
+			return err
+		}
+
+		_, _ = r.db.ExecContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			UPDATE ai.conversations SET updated_at = NOW()
+			FROM __jwt
+			WHERE id = $2 AND tenant_id = $3
+		`, claims, msg.ConversationID, msg.TenantID)
+		return nil
+	}
+
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO ai.messages (
 			id, tenant_id, conversation_id, role, content, tool_calls, tool_call_id, tool_name, tokens_in, tokens_out, created_at
@@ -139,14 +212,31 @@ func (r *conversationPostgresRepository) ListMessages(ctx context.Context, conve
 		limit = 200
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT m.id::text, m.tenant_id::text, m.conversation_id::text, m.role, m.content, m.tool_calls, COALESCE(m.tool_call_id, ''), COALESCE(m.tool_name, ''), COALESCE(m.tokens_in, 0), COALESCE(m.tokens_out, 0), m.created_at
-		FROM ai.messages m
-		JOIN ai.conversations c ON c.id = m.conversation_id
-		WHERE m.conversation_id = $1 AND m.tenant_id = $2 AND c.account_id = $3 AND c.deleted_at IS NULL
-		ORDER BY m.created_at ASC
-		LIMIT $4
-	`, conversationID, tenantID, accountID, limit)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if claims, ok := jwtClaimsFromContext(ctx); ok {
+		rows, err = r.db.QueryContext(ctx, `
+			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
+			SELECT m.id::text, m.tenant_id::text, m.conversation_id::text, m.role, m.content, m.tool_calls, COALESCE(m.tool_call_id, ''), COALESCE(m.tool_name, ''), COALESCE(m.tokens_in, 0), COALESCE(m.tokens_out, 0), m.created_at
+			FROM ai.messages m
+			JOIN ai.conversations c ON c.id = m.conversation_id
+			WHERE m.conversation_id = $2 AND m.tenant_id = $3 AND c.account_id = $4 AND c.deleted_at IS NULL
+				AND EXISTS (SELECT 1 FROM __jwt)
+			ORDER BY m.created_at ASC
+			LIMIT $5
+		`, claims, conversationID, tenantID, accountID, limit)
+	} else {
+		rows, err = r.db.QueryContext(ctx, `
+			SELECT m.id::text, m.tenant_id::text, m.conversation_id::text, m.role, m.content, m.tool_calls, COALESCE(m.tool_call_id, ''), COALESCE(m.tool_name, ''), COALESCE(m.tokens_in, 0), COALESCE(m.tokens_out, 0), m.created_at
+			FROM ai.messages m
+			JOIN ai.conversations c ON c.id = m.conversation_id
+			WHERE m.conversation_id = $1 AND m.tenant_id = $2 AND c.account_id = $3 AND c.deleted_at IS NULL
+			ORDER BY m.created_at ASC
+			LIMIT $4
+		`, conversationID, tenantID, accountID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
