@@ -51,7 +51,7 @@ export type ChatStreamEvent =
   | { type: 'tool_end'; data: { tool_call_id: string; result_preview: string; has_error?: boolean } }
   | { type: 'message'; data: { conversation_id: string; content: string } }
   | { type: 'done'; data: { conversation_id: string } }
-  | { type: 'error'; data: { message: string } };
+  | { type: 'error'; data: { message: string; debug?: string } };
 
 const getTenantId = (): string | null => {
   if (typeof window === 'undefined') return null;
@@ -108,6 +108,7 @@ export const chatStream = async (
 
   if (!resp.ok || !resp.body) {
     const text = await resp.text().catch(() => '');
+    console.error('[Suitee Intelligence] /ai/chat non-2xx', { status: resp.status, body: text });
     throw new Error(text || `HTTP ${resp.status}`);
   }
 
@@ -157,6 +158,7 @@ export const confirmAction = async (
 
   if (!resp.ok || !resp.body) {
     const text = await resp.text().catch(() => '');
+    console.error('[Suitee Intelligence] /ai/chat non-2xx (confirm)', { status: resp.status, body: text });
     throw new Error(text || `HTTP ${resp.status}`);
   }
 

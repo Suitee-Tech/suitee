@@ -3,10 +3,12 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 	"github.com/oginoino/toca/toca-ai/internal/service"
 )
@@ -75,8 +77,29 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 	}
 
 	if err := h.chat.HandleChat(ctx, session, req, emit); err != nil {
-		_ = emit("error", domain.ErrorEvent{Message: "Não consegui salvar ou processar esta conversa. Tente novamente."})
-		_ = emit("done", map[string]any{"conversation_id": req.ConversationID})
+		accountID, _ := appCtx.GetAccountID(ctx)
+		conversationID := strings.TrimSpace(req.ConversationID)
+		if conversationID == "" && req.Confirm != nil {
+			conversationID = strings.TrimSpace(req.Confirm.ConversationID)
+		}
+
+		logger.Error(
+			"Chat handler failed",
+			"error", err.Error(),
+			"tenant_id", tenantID,
+			"account_id", accountID,
+			"conversation_id", conversationID,
+			"has_mcp_session", session != nil,
+			"has_confirm", req.Confirm != nil,
+		)
+
+		exposeDebug := strings.TrimSpace(c.GetHeader("X-Debug")) == "1" || strings.ToLower(strings.TrimSpace(os.Getenv("APP_MODE"))) != "release"
+		ev := domain.ErrorEvent{Message: "Não consegui salvar ou processar esta conversa. Tente novamente."}
+		if exposeDebug {
+			ev.Debug = err.Error()
+		}
+		_ = emit("error", ev)
+		_ = emit("done", map[string]any{"conversation_id": conversationID})
 	}
 }
 
