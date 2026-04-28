@@ -136,7 +136,17 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}
 	}
 
-	history, _ := s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
+	history, err := s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
+	if err != nil {
+		logger.Error(
+			"Failed to list messages",
+			"error", err.Error(),
+			"tenant_id", tenantID,
+			"account_id", accountID,
+			"conversation_id", convID,
+		)
+		history = nil
+	}
 	history = trimHistory(history, 40)
 
 	tools := []DeepseekTool{}
@@ -146,6 +156,13 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			tools = t
 			hasMCP = true
 		} else {
+			logger.Error(
+				"Failed to list MCP tools",
+				"error", err.Error(),
+				"tenant_id", tenantID,
+				"account_id", accountID,
+				"conversation_id", convID,
+			)
 			hasMCP = false
 		}
 	}
@@ -203,7 +220,17 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	}
 
 	if isNewConversation {
-		history, _ = s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
+		history, err = s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
+		if err != nil {
+			logger.Error(
+				"Failed to list messages after conversation create",
+				"error", err.Error(),
+				"tenant_id", tenantID,
+				"account_id", accountID,
+				"conversation_id", convID,
+			)
+			history = nil
+		}
 	}
 
 	if req.Confirm != nil {
@@ -231,6 +258,14 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: text})
 		})
 		if err != nil {
+			logger.Error(
+				"DeepSeek stream failed",
+				"error", err.Error(),
+				"tenant_id", tenantID,
+				"account_id", accountID,
+				"conversation_id", convID,
+				"iteration", iteration,
+			)
 			if emit != nil {
 				_ = emit("error", domain.ErrorEvent{Message: err.Error()})
 			}
@@ -1321,7 +1356,7 @@ func (s *ChatService) recordToolInvocation(ctx context.Context, tenantID, accoun
 	if m, ok := args.(map[string]any); ok && m != nil {
 		argsMap = m
 	}
-	_ = s.toolInvRepo.Create(ctx, &domain.ToolInvocation{
+	if err := s.toolInvRepo.Create(ctx, &domain.ToolInvocation{
 		ID:             uuid.NewString(),
 		ConversationID: conversationID,
 		TenantID:       tenantID,
@@ -1332,7 +1367,16 @@ func (s *ChatService) recordToolInvocation(ctx context.Context, tenantID, accoun
 		Success:        success,
 		HasError:       hasError,
 		DurationMS:     durationMS,
-	})
+	}); err != nil {
+		logger.Error(
+			"Failed to persist tool invocation",
+			"error", err.Error(),
+			"tenant_id", tenantID,
+			"account_id", accountID,
+			"conversation_id", conversationID,
+			"tool_name", toolName,
+		)
+	}
 }
 
 func sanitizeAssistantOutput(s string) string {
