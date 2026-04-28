@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User, Building2, ShoppingBag, Key, Home } from "lucide-react";
 import { useNavigate } from "react-router";
-import { Lead } from "../data";
-import { Agent } from "../context/CRMContext";
+import { Lead, resolvePropertyDisplay } from "../data";
+import { Agent, useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { getAvatarThumbUrl } from "../lib/media";
 import { formatPhoneBR } from "../utils/masks";
@@ -39,6 +39,7 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
 
 export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListViewProps) {
  const navigate = useNavigate();
+ const { properties } = useCRM();
  const agentById = useMemo(() => {
   const m: Record<string, Agent> = {};
   for (const a of agents) {
@@ -130,7 +131,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  </td>
  <td className="px-6 py-4 whitespace-nowrap">
  <div className="flex items-center text-sm text-foreground font-medium">
- {lead.property}
+ {resolvePropertyDisplay(lead.property, properties)}
  <ExternalLink className="w-3.5 h-3.5 ml-2 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:text-primary-600" />
  </div>
  </td>
