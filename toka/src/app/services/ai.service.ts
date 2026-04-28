@@ -64,6 +64,20 @@ const buildApiUrl = (path: string): string => {
   return url.toString();
 };
 
+const shouldDebugAI = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (localStorage.getItem('suitee.ai.debug') === '1') return true;
+  } catch {
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('ai_debug') === '1') return true;
+  } catch {
+  }
+  return false;
+};
+
 const parseSSEBlock = (block: string, onEvent: (evt: ChatStreamEvent) => void) => {
   const lines = block.split(/\r?\n/);
   let eventType = '';
@@ -93,6 +107,7 @@ export const chatStream = async (
 ): Promise<void> => {
   const token = getAccessToken();
   const tenantId = getTenantId();
+  const debugAI = shouldDebugAI();
 
   const url = buildApiUrl('/ai/chat');
   const resp = await fetch(url, {
@@ -101,6 +116,7 @@ export const chatStream = async (
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
+      ...(debugAI ? { 'X-Debug': '1' } : {}),
     },
     body: JSON.stringify({ conversation_id: conversationId ?? undefined, message, screen_context: screenContext ?? undefined }),
     signal,
@@ -139,6 +155,7 @@ export const confirmAction = async (
 ): Promise<void> => {
   const token = getAccessToken();
   const tenantId = getTenantId();
+  const debugAI = shouldDebugAI();
 
   const url = buildApiUrl('/ai/chat');
   const resp = await fetch(url, {
@@ -147,6 +164,7 @@ export const confirmAction = async (
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
+      ...(debugAI ? { 'X-Debug': '1' } : {}),
     },
     body: JSON.stringify({
       conversation_id: conversationId,
