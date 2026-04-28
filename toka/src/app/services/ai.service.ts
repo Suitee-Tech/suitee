@@ -109,7 +109,7 @@ export const chatStream = async (
   const tenantId = getTenantId();
   const debugAI = shouldDebugAI();
 
-  const url = buildApiUrl('/ai/chat');
+  const url = buildApiUrl(debugAI ? '/ai/chat?debug=1' : '/ai/chat');
   const resp = await fetch(url, {
     method: 'POST',
     headers: {
@@ -157,7 +157,7 @@ export const confirmAction = async (
   const tenantId = getTenantId();
   const debugAI = shouldDebugAI();
 
-  const url = buildApiUrl('/ai/chat');
+  const url = buildApiUrl(debugAI ? '/ai/chat?debug=1' : '/ai/chat');
   const resp = await fetch(url, {
     method: 'POST',
     headers: {
