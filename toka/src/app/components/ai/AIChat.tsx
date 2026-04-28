@@ -589,6 +589,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
               return prev;
             });
             if (!gotAssistantMessageRef.current) {
+              console.warn("[Suitee Intelligence] stream done sem mensagem renderizável", evt.data);
               setMessages((prev) => [
                 ...prev,
                 {
@@ -602,6 +603,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             }
           }
           if (evt.type === "error") {
+            console.error("[Suitee Intelligence] SSE error", evt.data);
             setIsTyping(false);
             setExecutingActionId(null);
             isToolingRef.current = false;
@@ -734,6 +736,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
             });
           }
           if (evt.type === "error") {
+            console.error("[Suitee Intelligence] SSE error (action)", evt.data);
             setIsTyping(false);
             setExecutingActionId(null);
             isToolingRef.current = false;
