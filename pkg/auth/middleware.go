@@ -182,6 +182,17 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				accountID = claims.Subject
 			}
 
+			if strings.TrimSpace(accountID) == "" {
+				logger.Warn("Unauthorized access attempt: empty account_id", map[string]interface{}{
+					"ip":     c.ClientIP(),
+					"path":   path,
+					"method": c.Request.Method,
+				})
+				response.Unauthorized(c, "invalid token: missing account_id")
+				c.Abort()
+				return
+			}
+
 			if claims.AppMetadata != nil {
 				if claims.AppMetadata.TenantID != "" {
 					tenantID = claims.AppMetadata.TenantID

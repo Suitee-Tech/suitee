@@ -40,6 +40,11 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
+	accountID, err := appCtx.RequireAccountID(ctx)
+	if err != nil || strings.TrimSpace(accountID) == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
 	authToken, err := appCtx.GetAuthToken(ctx)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
@@ -77,7 +82,6 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 	}
 
 	if err := h.chat.HandleChat(ctx, session, req, emit); err != nil {
-		accountID, _ := appCtx.GetAccountID(ctx)
 		conversationID := strings.TrimSpace(req.ConversationID)
 		if conversationID == "" && req.Confirm != nil {
 			conversationID = strings.TrimSpace(req.Confirm.ConversationID)
@@ -93,7 +97,18 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 			"has_confirm", req.Confirm != nil,
 		)
 
-		exposeDebug := strings.TrimSpace(c.GetHeader("X-Debug")) == "1" || strings.ToLower(strings.TrimSpace(os.Getenv("APP_MODE"))) != "release"
+		isRelease := strings.ToLower(strings.TrimSpace(os.Getenv("APP_MODE"))) == "release"
+		debugRequested := strings.TrimSpace(c.GetHeader("X-Debug")) == "1" || strings.TrimSpace(c.Query("debug")) == "1"
+		exposeDebug := !isRelease
+		if isRelease && debugRequested {
+			userRole, _ := appCtx.GetUserRole(ctx)
+			userPermission, _ := appCtx.GetUserPermission(ctx)
+			functionalRole, _ := appCtx.GetFunctionalRole(ctx)
+			isPrivileged := userRole == "admin" || userRole == "owner" || userRole == "service" ||
+				userPermission == "admin" || userPermission == "owner" || userPermission == "service" ||
+				functionalRole == "admin" || functionalRole == "owner" || functionalRole == "service"
+			exposeDebug = isPrivileged
+		}
 		userMessage := "Não consegui salvar ou processar esta conversa. Tente novamente."
 		debugMessage := ""
 		if sseErr, ok := err.(*service.SSEError); ok && sseErr != nil {
