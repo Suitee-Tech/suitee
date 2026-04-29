@@ -138,6 +138,9 @@ export function LeadDetails() {
         const mappedHistory = data.history.map(h => ({
           id: h.id,
           type: h.action === 'NOTE' ? 'note' : h.action === 'STATUS_CHANGED' ? 'status' : 'system',
+          badge: h.action === 'NOTE' ? { label: 'Nota', bg: 'bg-primary-50', border: 'border-primary-200', color: 'text-primary-700' }
+            : h.action === 'STATUS_CHANGED' ? { label: 'Status', bg: 'bg-amber-50', border: 'border-amber-200', color: 'text-amber-700' }
+              : { label: 'Sistema', bg: 'bg-muted', border: 'border-border', color: 'text-muted-foreground' },
           title: h.action === 'NOTE' ? 'Nota adicionada'
             : h.action === 'STATUS_CHANGED' ? (
               <span className="inline-flex items-center gap-2 flex-wrap">
@@ -1233,7 +1236,14 @@ export function LeadDetails() {
                             </div>
                             <div className="flex-1 pt-1.5">
                               <div className="flex items-baseline justify-between gap-4 mb-1">
-                                <h4 className="text-sm font-bold text-foreground">{event.title}</h4>
+                                <h4 className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
+                                  {event.badge ? (
+                                    <span className={clsx("px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md border", event.badge.bg, event.badge.border, event.badge.color)}>
+                                      {event.badge.label}
+                                    </span>
+                                  ) : null}
+                                  {event.title}
+                                </h4>
                                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
                                   <Clock className="w-3 h-3" /> {event.date}
                                 </span>
