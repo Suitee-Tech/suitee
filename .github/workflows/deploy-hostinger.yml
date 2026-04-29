@@ -190,12 +190,25 @@ jobs:
             # pois isso quebra set_config('request.jwt.claims', ...) e causa falhas de persistência no AI.
             if grep -Eqi "^SUPABASE_DB_URL=.*(:6543|pgbouncer=true)" ~/toca/.env; then
               echo "ERRO: SUPABASE_DB_URL está apontando para PgBouncer (6543/pgbouncer=true)."
-              echo "Use conexão DIRECT/session (porta 5432, sem pgbouncer=true)."
+              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou PgBouncer em SESSION (pooler.supabase.com:5432)."
               exit 1
             fi
             if grep -Eqi "^DATABASE_URI_SERVICE=.*(:6543|pgbouncer=true)" ~/toca/.env; then
               echo "ERRO: DATABASE_URI_SERVICE está apontando para PgBouncer (6543/pgbouncer=true)."
-              echo "Use conexão DIRECT/service (porta 5432, sem pgbouncer=true)."
+              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou PgBouncer em SESSION (pooler.supabase.com:5432)."
+              exit 1
+            fi
+
+            # Valida credenciais de Postgres ANTES do deploy (evita restart loop + circuit breaker por auth falha).
+            # Usa env-file para não vazar segredos no comando/log.
+            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$SUPABASE_DB_URL" -c "select 1" >/dev/null'; then
+              echo "ERRO: falha ao autenticar/conectar no Postgres via SUPABASE_DB_URL."
+              echo "Verifique usuário/senha e se está usando DIRECT (5432) ou Pooler SESSION (5432)."
+              exit 1
+            fi
+            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -c "select 1" >/dev/null'; then
+              echo "ERRO: falha ao autenticar/conectar no Postgres via DATABASE_URI_SERVICE."
+              echo "Verifique usuário/senha e se está usando DIRECT (5432) ou Pooler SESSION (5432)."
               exit 1
             fi
 
@@ -204,10 +217,18 @@ jobs:
             docker compose -f docker-compose.prod.yml up -d --remove-orphans
             
             docker compose -f docker-compose.prod.yml ps --format "table {{.Name}}\t{{.Status}}"
-            
+           
+            for i in $(seq 1 30); do
+              if docker compose -f docker-compose.prod.yml ps --format "{{.Name}} {{.Status}}" | grep -E "(Exited|Restarting|unhealthy|Dead)"; then
+                sleep 2
+                continue
+              fi
+              break
+            done
+
             if docker compose -f docker-compose.prod.yml ps --format "{{.Name}} {{.Status}}" | grep -E "(Exited|Restarting|unhealthy|Dead)"; then
               echo "ERRO: um ou mais serviços não subiram corretamente."
-              docker compose -f docker-compose.prod.yml logs --tail=50
+              docker compose -f docker-compose.prod.yml logs --tail=200
               exit 1
             fi
             
