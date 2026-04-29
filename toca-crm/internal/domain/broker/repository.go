@@ -12,6 +12,7 @@ type Repository interface {
 	SetPaused(ctx context.Context, brokerID, tenantID string, paused bool) (bool, error)
 	Delete(ctx context.Context, id, tenantID string) error
 	List(ctx context.Context, tenantID string) ([]*Broker, error)
+	Search(ctx context.Context, tenantID string, filter BrokerFilter) ([]*Broker, int64, error)
 	GetPerformance(ctx context.Context, brokerID, tenantID string) (*BrokerPerformance, error)
 }
 

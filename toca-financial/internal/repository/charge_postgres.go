@@ -164,6 +164,129 @@ func (r *chargePostgresRepository) ListByPartyIDs(ctx context.Context, tenantID 
 	return out, total, nil
 }
 
+func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if v := strings.TrimSpace(filter.ContractID); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.Status); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.ReferenceMonth); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if len(filter.PartyIDs) > 0 {
+		where = append(where, fmt.Sprintf("(metadata->>'tenant_party_id') = ANY($%d)", argN))
+		args = append(args, filter.PartyIDs)
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.CustomerID); v != "" {
+		where = append(where, fmt.Sprintf("((metadata->>'customer_id') = $%d OR (metadata->>'tenant_party_id') = $%d)", argN, argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.CustomerName); v != "" {
+		where = append(where, fmt.Sprintf("(COALESCE(metadata->>'customer_name','') ILIKE $%d OR COALESCE(metadata->>'description','') ILIKE $%d)", argN, argN))
+		args = append(args, "%"+v+"%")
+		argN++
+	}
+	if v := strings.TrimSpace(filter.DealID); v != "" {
+		where = append(where, fmt.Sprintf("((metadata->>'deal_id') = $%d OR (metadata->>'contract_id') = $%d)", argN, argN))
+		args = append(args, v)
+		argN++
+	}
+
+	amountExpr := "COALESCE((metadata->>'total_amount')::numeric, (metadata->>'amount')::numeric, 0)"
+	if filter.MinAmount != nil {
+		where = append(where, amountExpr+fmt.Sprintf(" >= $%d", argN))
+		args = append(args, *filter.MinAmount)
+		argN++
+	}
+	if filter.MaxAmount != nil {
+		where = append(where, amountExpr+fmt.Sprintf(" <= $%d", argN))
+		args = append(args, *filter.MaxAmount)
+		argN++
+	}
+
+	if filter.DueFrom != nil {
+		where = append(where, fmt.Sprintf("(metadata->>'due_date')::timestamptz >= $%d", argN))
+		args = append(args, *filter.DueFrom)
+		argN++
+	}
+	if filter.DueTo != nil {
+		where = append(where, fmt.Sprintf("(metadata->>'due_date')::timestamptz <= $%d", argN))
+		args = append(args, *filter.DueTo)
+		argN++
+	}
+
+	if filter.PaidFrom != nil {
+		where = append(where, fmt.Sprintf("NULLIF(metadata->>'paid_at','')::timestamptz >= $%d", argN))
+		args = append(args, *filter.PaidFrom)
+		argN++
+	}
+	if filter.PaidTo != nil {
+		where = append(where, fmt.Sprintf("NULLIF(metadata->>'paid_at','')::timestamptz <= $%d", argN))
+		args = append(args, *filter.PaidTo)
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.PaymentMethod); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'payment_method') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
 func (r *chargePostgresRepository) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata

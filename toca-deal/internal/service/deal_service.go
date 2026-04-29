@@ -433,6 +433,11 @@ func (s *DealService) ListByCustomerIDs(ctx context.Context, tenantID string, cu
 	return s.repo.ListByCustomerIDs(ctx, tenantID, customerIDs, limit, offset)
 }
 
+func (s *DealService) Search(ctx context.Context, tenantID string, filter deal.DealFilter, brokerScopeID string) ([]*deal.Deal, int64, error) {
+	filter.BrokerScopeID = brokerScopeID
+	return s.repo.Search(ctx, tenantID, filter)
+}
+
 func (s *DealService) ListBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
 	return s.repo.FindBySignerEmail(ctx, email)
 }

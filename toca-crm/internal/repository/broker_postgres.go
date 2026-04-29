@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -96,6 +97,100 @@ func (r *brokerPostgresRepository) List(ctx context.Context, tenantID string) ([
 	}
 
 	return brokers, nil
+}
+
+func (r *brokerPostgresRepository) Search(ctx context.Context, tenantID string, filter broker.BrokerFilter) ([]*broker.Broker, int64, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	args := make([]interface{}, 0, 10)
+	args = append(args, tenantID)
+	argN := 2
+
+	var where strings.Builder
+	where.WriteString(" WHERE tenant_id = $1 AND deleted_at IS NULL")
+
+	if s := strings.TrimSpace(filter.Search); s != "" {
+		where.WriteString(fmt.Sprintf(" AND ((metadata->>'Name') ILIKE $%d OR (metadata->>'Email') ILIKE $%d)", argN, argN))
+		args = append(args, "%"+s+"%")
+		argN++
+	}
+
+	if len(filter.Specialties) > 0 {
+		where.WriteString(fmt.Sprintf(" AND (metadata->'Specialties') ?| $%d", argN))
+		args = append(args, filter.Specialties)
+		argN++
+	}
+
+	if len(filter.Regions) > 0 {
+		where.WriteString(fmt.Sprintf(" AND (metadata->'Regions') ?| $%d", argN))
+		args = append(args, filter.Regions)
+		argN++
+	}
+
+	if filter.Active != nil {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Active') = $%d", argN))
+		args = append(args, fmt.Sprintf("%t", *filter.Active))
+		argN++
+	}
+
+	if filter.Paused != nil {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Paused') = $%d", argN))
+		args = append(args, fmt.Sprintf("%t", *filter.Paused))
+		argN++
+	}
+
+	if r := strings.TrimSpace(filter.Role); r != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Role') = $%d", argN))
+		args = append(args, r)
+		argN++
+	}
+
+	if filter.IsPriority != nil {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'IsPriority') = $%d", argN))
+		args = append(args, fmt.Sprintf("%t", *filter.IsPriority))
+		argN++
+	}
+
+	var total int64
+	countQuery := "SELECT COUNT(*) FROM crm.brokers" + where.String()
+	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	where.WriteString(fmt.Sprintf(" ORDER BY created_at DESC LIMIT $%d OFFSET $%d", argN, argN+1))
+	args = append(args, limit, offset)
+
+	query := "SELECT metadata FROM crm.brokers" + where.String()
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]*broker.Broker, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var b broker.Broker
+		if err := json.Unmarshal(metadata, &b); err != nil {
+			return nil, 0, err
+		}
+		result = append(result, &b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return result, total, nil
 }
 
 func (r *brokerPostgresRepository) GetPerformance(ctx context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error) {

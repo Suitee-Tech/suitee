@@ -42,6 +42,19 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"- Para ferramentas que alteram dados, sempre peça confirmação com blocos suitee_action.\n" +
 			"- Se uma ferramenta falhar, explique objetivamente e proponha próximo passo.\n"
 
+		mcpNote += "\nRegras de seleção de ferramenta (search vs get):\n" +
+			"- Se você tiver um ID exato, use get_*_by_id.\n" +
+			"- Se você tiver um campo único (email/phone/display_id), prefira get_lead_by_email / get_lead_by_phone / get_lead_by_display_id.\n" +
+			"- Se você tiver nome, endereço, faixa de preço/valor, status ou precisar listar/filtrar, use search_*.\n" +
+			"- Paginação: sempre use limit <= 50. Se precisar de mais resultados, use offset e faça chamadas adicionais.\n" +
+			"\nMapa rápido (intenção -> tool):\n" +
+			"- Corretores: search_brokers, get_broker_by_id\n" +
+			"- Leads: search_leads, get_lead_by_id, get_lead_by_email, get_lead_by_phone, get_lead_by_display_id\n" +
+			"- Imóveis: search_properties, get_property_by_id\n" +
+			"- Deals: search_deals, get_deal_by_id\n" +
+			"- Financeiro: search_charges, search_transactions, search_transfers, search_invoices\n" +
+			"- Agenda: search_appointments, get_appointment_by_id\n"
+
 		if len(ctx.AvailableTools) > 0 {
 			lines := make([]string, 0, len(ctx.AvailableTools))
 			for _, t := range ctx.AvailableTools {

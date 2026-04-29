@@ -31,6 +31,9 @@ func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status,
 func (m *mockChargeRepo) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockChargeRepo) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return nil, nil
 }
@@ -77,6 +80,9 @@ func (m *mockTransferRepo) List(ctx context.Context, tenantID, contractID, owner
 func (m *mockTransferRepo) UpdateStatus(ctx context.Context, tenantID, id string, status transfer.Status) error {
 	return nil
 }
+func (m *mockTransferRepo) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	return nil, 0, nil
+}
 
 type mockTxRepo struct {
 	created []*transaction.Transaction
@@ -92,6 +98,9 @@ func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Trans
 func (m *mockTxRepo) Update(ctx context.Context, t *transaction.Transaction) error { return nil }
 func (m *mockTxRepo) Delete(ctx context.Context, id string, tenantID string) error                  { return nil }
 func (m *mockTxRepo) List(ctx context.Context, tenantID string, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
+	return nil, 0, nil
+}
+func (m *mockTxRepo) Search(ctx context.Context, tenantID string, filter transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {
 	return nil, 0, nil
 }
 func (m *mockTxRepo) GetStats(ctx context.Context, tenantID string) (map[string]interface{}, error) {

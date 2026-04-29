@@ -154,6 +154,10 @@ func (s *ChargeService) ListByPartyIDs(ctx context.Context, tenantID string, par
 	return s.repo.ListByPartyIDs(ctx, tenantID, partyIDs, status, referenceMonth, limit, offset)
 }
 
+func (s *ChargeService) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
+	return s.repo.Search(ctx, tenantID, filter)
+}
+
 func (s *ChargeService) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
 	return s.repo.ListOverdue(ctx, tenantID)
 }

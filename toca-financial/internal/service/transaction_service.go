@@ -54,3 +54,7 @@ func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) er
 func (s *TransactionService) List(ctx context.Context, tenantID, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
 	return s.repo.List(ctx, tenantID, contractID, limit, offset)
 }
+
+func (s *TransactionService) Search(ctx context.Context, tenantID string, filter transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {
+	return s.repo.Search(ctx, tenantID, filter)
+}

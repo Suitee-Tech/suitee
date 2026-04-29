@@ -12,6 +12,10 @@ type ListFilters struct {
 	EndDate    string
 	Status     string
 	Type       string
+	ClientName string
+	AgentName  string
+	Priority   string
+	Search     string
 	Limit      int64
 	Offset     int64
 }

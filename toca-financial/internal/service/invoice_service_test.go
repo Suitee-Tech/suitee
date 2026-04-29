@@ -38,6 +38,9 @@ func (m *mockInvoiceRepo) Update(ctx context.Context, inv *invoice.Invoice) erro
 func (m *mockInvoiceRepo) List(ctx context.Context, tenantID string, status *invoice.Status, referenceID *string) ([]*invoice.Invoice, error) {
 	return m.invoices, m.listErr
 }
+func (m *mockInvoiceRepo) Search(ctx context.Context, tenantID string, filter invoice.SearchFilter) ([]*invoice.Invoice, int64, error) {
+	return m.invoices, int64(len(m.invoices)), m.listErr
+}
 
 func TestInvoiceService_Create(t *testing.T) {
 	repo := &mockInvoiceRepo{}

@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -182,7 +183,6 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 func (h *TransactionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	contractID := c.Query("contract_id")
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -190,7 +190,79 @@ func (h *TransactionHandler) List(c *gin.Context) {
 		return
 	}
 
-	transactions, total, err := h.service.List(c.Request.Context(), tenantID, contractID, limit, offset)
+	parseTime := func(v string) (*time.Time, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			return &t, nil
+		}
+		return nil, err
+	}
+
+	parseFloatPtr := func(v string) (*float64, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return nil, err
+		}
+		return &f, nil
+	}
+
+	minAmount, err := parseFloatPtr(c.Query("min_amount"))
+	if err != nil {
+		response.ValidationError(c, "invalid min_amount value")
+		return
+	}
+	maxAmount, err := parseFloatPtr(c.Query("max_amount"))
+	if err != nil {
+		response.ValidationError(c, "invalid max_amount value")
+		return
+	}
+	dateFrom, err := parseTime(c.Query("date_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid date_from value")
+		return
+	}
+	dateTo, err := parseTime(c.Query("date_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid date_to value")
+		return
+	}
+
+	txType := c.Query("type")
+	switch strings.ToLower(strings.TrimSpace(txType)) {
+	case "income":
+		txType = string(transaction.TypeReceita)
+	case "expense":
+		txType = string(transaction.TypeDespesa)
+	}
+
+	filter := transaction.SearchFilter{
+		ContractID:  c.Query("contract_id"),
+		Category:    c.Query("category"),
+		Type:        txType,
+		MinAmount:   minAmount,
+		MaxAmount:   maxAmount,
+		DateFrom:    dateFrom,
+		DateTo:      dateTo,
+		Status:      c.Query("status"),
+		Description: c.Query("description"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	transactions, total, err := h.service.Search(c.Request.Context(), tenantID, filter)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)
