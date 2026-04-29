@@ -37,20 +37,21 @@ func (r *conversationPostgresRepository) CreateConversation(ctx context.Context,
 		metadata = map[string]any{}
 	}
 	metadataJSON, _ := json.Marshal(metadata)
+	metadataJSONString := string(metadataJSON)
 
 	if claims, ok := jwtClaimsFromContext(ctx); ok {
 		_, err := r.db.ExecContext(ctx, `
 			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
 			INSERT INTO ai.conversations (id, tenant_id, account_id, title, metadata, created_at, updated_at)
-			SELECT $2, $3, $4, $5, $6, $7, $8 FROM __jwt
-		`, claims, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSON, conv.CreatedAt, conv.UpdatedAt)
+			SELECT $2, $3, $4, $5, $6::jsonb, $7, $8 FROM __jwt
+		`, claims, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSONString, conv.CreatedAt, conv.UpdatedAt)
 		return err
 	}
 
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO ai.conversations (id, tenant_id, account_id, title, metadata, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSON, conv.CreatedAt, conv.UpdatedAt)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+	`, conv.ID, conv.TenantID, conv.AccountID, conv.Title, metadataJSONString, conv.CreatedAt, conv.UpdatedAt)
 	return err
 }
 
@@ -173,14 +174,18 @@ func (r *conversationPostgresRepository) CreateMessage(ctx context.Context, msg 
 	if msg.ToolCalls != nil {
 		toolCallsJSON, _ = json.Marshal(msg.ToolCalls)
 	}
+	var toolCallsJSONString any = nil
+	if len(toolCallsJSON) > 0 {
+		toolCallsJSONString = string(toolCallsJSON)
+	}
 
 	if claims, ok := jwtClaimsFromContext(ctx); ok {
 		_, err := r.db.ExecContext(ctx, `
 			WITH __jwt AS (SELECT set_config('request.jwt.claims', $1, true) AS _)
 			INSERT INTO ai.messages (
 				id, tenant_id, conversation_id, role, content, tool_calls, tool_call_id, tool_name, tokens_in, tokens_out, created_at
-			) SELECT $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM __jwt
-		`, claims, msg.ID, msg.TenantID, msg.ConversationID, string(msg.Role), msg.Content, toolCallsJSON, nullIfEmpty(msg.ToolCallID), nullIfEmpty(msg.ToolName), nullIfZero(msg.TokensIn), nullIfZero(msg.TokensOut), msg.CreatedAt)
+			) SELECT $2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12 FROM __jwt
+		`, claims, msg.ID, msg.TenantID, msg.ConversationID, string(msg.Role), msg.Content, toolCallsJSONString, nullIfEmpty(msg.ToolCallID), nullIfEmpty(msg.ToolName), nullIfZero(msg.TokensIn), nullIfZero(msg.TokensOut), msg.CreatedAt)
 		if err != nil {
 			return err
 		}
@@ -197,8 +202,8 @@ func (r *conversationPostgresRepository) CreateMessage(ctx context.Context, msg 
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO ai.messages (
 			id, tenant_id, conversation_id, role, content, tool_calls, tool_call_id, tool_name, tokens_in, tokens_out, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-	`, msg.ID, msg.TenantID, msg.ConversationID, string(msg.Role), msg.Content, toolCallsJSON, nullIfEmpty(msg.ToolCallID), nullIfEmpty(msg.ToolName), nullIfZero(msg.TokensIn), nullIfZero(msg.TokensOut), msg.CreatedAt)
+		) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)
+	`, msg.ID, msg.TenantID, msg.ConversationID, string(msg.Role), msg.Content, toolCallsJSONString, nullIfEmpty(msg.ToolCallID), nullIfEmpty(msg.ToolName), nullIfZero(msg.TokensIn), nullIfZero(msg.TokensOut), msg.CreatedAt)
 	if err != nil {
 		return err
 	}
