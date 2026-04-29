@@ -1,6 +1,7 @@
 import { useParams, useNavigate, Link } from "react-router";
 import {
   ArrowLeft,
+  ArrowRight,
   Mail,
   Phone,
   Building2,
@@ -57,6 +58,7 @@ import { usePermissionsContext } from "../../lib/permissions/PermissionsContext"
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 import { getAvatarThumbUrl } from "../lib/media";
+import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -85,6 +87,11 @@ const fmt = (v: number) =>
 
 const fmtDate = (d: string) => {
   try { return new Date(d).toLocaleDateString('pt-BR'); } catch { return d; }
+};
+
+const leadStatusLabel = (status?: string) => {
+  if (!status) return "—";
+  return apiLeadStatusToLeadStatus[status] || status;
 };
 
 // ── Component ──────────────────────────────────────────────────────
@@ -131,14 +138,32 @@ export function LeadDetails() {
         const mappedHistory = data.history.map(h => ({
           id: h.id,
           type: h.action === 'NOTE' ? 'note' : h.action === 'STATUS_CHANGED' ? 'status' : 'system',
+          badge: h.action === 'NOTE' ? { label: 'Nota', bg: 'bg-primary-50', border: 'border-primary-200', color: 'text-primary-700' }
+            : h.action === 'STATUS_CHANGED' ? { label: 'Status', bg: 'bg-amber-50', border: 'border-amber-200', color: 'text-amber-700' }
+              : { label: 'Sistema', bg: 'bg-muted', border: 'border-border', color: 'text-muted-foreground' },
           title: h.action === 'NOTE' ? 'Nota adicionada'
-            : h.action === 'STATUS_CHANGED' ? `Status alterado para ${h.new_status}`
+            : h.action === 'STATUS_CHANGED' ? (
+              <span className="inline-flex items-center gap-2 flex-wrap">
+                <span>Status atualizado</span>
+                {h.previous_status ? (
+                  <>
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-muted border border-border text-muted-foreground">
+                      {leadStatusLabel(h.previous_status)}
+                    </span>
+                    <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                  </>
+                ) : null}
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-primary-50 border border-primary-200 text-primary-700">
+                  {leadStatusLabel(h.new_status)}
+                </span>
+              </span>
+            )
               : h.details || h.action,
           desc: h.details || '',
           date: new Date(h.timestamp).toLocaleString('pt-BR'),
-          icon: h.action === 'NOTE' ? FileText : CheckCircle2,
-          color: h.action === 'NOTE' ? 'text-primary-600' : 'text-muted-foreground',
-          bg: h.action === 'NOTE' ? 'bg-primary-100' : 'bg-muted'
+          icon: h.action === 'NOTE' ? FileText : h.action === 'STATUS_CHANGED' ? TrendingUp : CheckCircle2,
+          color: h.action === 'NOTE' ? 'text-primary-600' : h.action === 'STATUS_CHANGED' ? 'text-amber-700' : 'text-muted-foreground',
+          bg: h.action === 'NOTE' ? 'bg-primary-100' : h.action === 'STATUS_CHANGED' ? 'bg-amber-50' : 'bg-muted'
         })).reverse();
         setHistory(mappedHistory);
       }
@@ -1211,7 +1236,14 @@ export function LeadDetails() {
                             </div>
                             <div className="flex-1 pt-1.5">
                               <div className="flex items-baseline justify-between gap-4 mb-1">
-                                <h4 className="text-sm font-bold text-foreground">{event.title}</h4>
+                                <h4 className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
+                                  {event.badge ? (
+                                    <span className={clsx("px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md border", event.badge.bg, event.badge.border, event.badge.color)}>
+                                      {event.badge.label}
+                                    </span>
+                                  ) : null}
+                                  {event.title}
+                                </h4>
                                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
                                   <Clock className="w-3 h-3" /> {event.date}
                                 </span>
