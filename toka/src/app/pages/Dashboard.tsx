@@ -274,17 +274,23 @@ export function Dashboard() {
  )}>
  {task.status === 'completed' ? <CheckCircle2 className="w-3 h-3" /> : <div className="w-1.5 h-1.5 bg-primary-500 rounded-full" />}
  </div>
- <div className="w-[calc(100%-2rem)] md:w-[calc(50%-1.5rem)] p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted dark:hover:bg-slate-700 transition-colors">
+ <div className="w-[calc(100%-2rem)] md:w-[calc(50%-1.5rem)] min-w-0 overflow-hidden p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted dark:hover:bg-slate-700 transition-colors">
  <div className="flex items-center justify-between mb-1">
  <span className="text-xs font-bold text-muted-foreground dark:text-muted-foreground">{task.time}</span>
  {(task.type === 'visita' || task.type === 'vistoria') && <MapPin className="w-3.5 h-3.5 text-muted-foreground" />}
  {task.type === 'ligacao' && <Phone className="w-3.5 h-3.5 text-muted-foreground" />}
  {task.type !== 'visita' && task.type !== 'vistoria' && task.type !== 'ligacao' && <FileText className="w-3.5 h-3.5 text-muted-foreground" />}
  </div>
- <h4 className={clsx("text-sm font-semibold text-foreground ", task.status === 'completed' && "line-through text-muted-foreground dark:text-muted-foreground")}>
+ <h4
+ title={task.title}
+ className={clsx(
+ "text-sm font-semibold text-foreground break-words [overflow-wrap:anywhere] line-clamp-2",
+ task.status === 'completed' && "line-through text-muted-foreground dark:text-muted-foreground"
+ )}
+ >
  {task.title}
  </h4>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-1">{task.client}</p>
+ <p title={task.client} className="text-xs text-muted-foreground dark:text-muted-foreground mt-1 truncate">{task.client}</p>
  </div>
  </div>
  ))}
