@@ -128,6 +128,13 @@ GATEWAY_URL=https://api.suitee.com.br
 ### Nota importante sobre Supabase Pooler (PgBouncer)
 Evite usar URLs com `pgbouncer=true` (porta `6543`) para `SUPABASE_DB_URL` e `DATABASE_URI_SERVICE`. O PgBouncer em modo transaction pooling quebra configurações de sessão como `set_config('request.jwt.claims', ...)`, o que pode causar falhas de persistência em tabelas com RLS (ex.: `ai.conversations`, `ai.messages`).
 
+Se o seu VPS não tem conectividade IPv6, a URL `db.<project-ref>.supabase.co:5432` pode falhar com `dial tcp [IPv6] ...: network is unreachable`. Nesse caso, use o Pooler em modo SESSION (porta 5432) do Supabase:
+
+```env
+SUPABASE_DB_URL=postgres://postgres:<password>@aws-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+DATABASE_URI_SERVICE=postgres://postgres:<password>@aws-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+```
+
 ---
 
 ## 6. Otimizações de Performance
