@@ -63,7 +63,14 @@ func (s *ChatService) emitPersistenceError(emit SSEEmitter, conversationID strin
 
 func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, conv *domain.Conversation) error {
 	if err := s.repo.CreateConversation(ctx, conv); err != nil {
-		logger.Error("Failed to persist conversation", map[string]interface{}{"error": err.Error(), "conversation_id": conv.ID})
+		tenantID, _ := appCtx.GetTenantID(ctx)
+		accountID, _ := appCtx.GetAccountID(ctx)
+		logger.Error("Failed to persist conversation", map[string]interface{}{
+			"error":           err.Error(),
+			"conversation_id": conv.ID,
+			"tenant_id":       tenantID,
+			"account_id":      accountID,
+		})
 		return &SSEError{
 			Message:        "Não consegui salvar o histórico desta conversa. Tente novamente.",
 			Debug:          err.Error(),
@@ -75,7 +82,14 @@ func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, 
 
 func (s *ChatService) persistMessage(ctx context.Context, emit SSEEmitter, conversationID string, msg *domain.Message) error {
 	if err := s.repo.CreateMessage(ctx, msg); err != nil {
-		logger.Error("Failed to persist message", map[string]interface{}{"error": err.Error(), "conversation_id": msg.ConversationID})
+		tenantID, _ := appCtx.GetTenantID(ctx)
+		accountID, _ := appCtx.GetAccountID(ctx)
+		logger.Error("Failed to persist message", map[string]interface{}{
+			"error":           err.Error(),
+			"conversation_id": msg.ConversationID,
+			"tenant_id":       tenantID,
+			"account_id":      accountID,
+		})
 		return &SSEError{
 			Message:        "Não consegui salvar o histórico desta conversa. Tente novamente.",
 			Debug:          err.Error(),
