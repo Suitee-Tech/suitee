@@ -235,6 +235,24 @@ jobs:
               exit 1
             fi
 
+            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -v ON_ERROR_STOP=1 -q <<'\''SQL'\'' >/dev/null
+BEGIN;
+SELECT set_config('\''request.jwt.claims'\'', '\''{"sub":"00000000-0000-0000-0000-000000000001","app_metadata":{"tenant_id":"00000000-0000-0000-0000-000000000002"}}'\'', true);
+INSERT INTO ai.conversations (id, tenant_id, account_id, title, metadata, created_at, updated_at)
+VALUES (gen_random_uuid(), '\''00000000-0000-0000-0000-000000000002'\'', '\''00000000-0000-0000-0000-000000000001'\'', '\''deploy_check'\'', '\''{}'\''::jsonb, NOW(), NOW());
+INSERT INTO ai.messages (id, tenant_id, conversation_id, role, content, created_at)
+SELECT gen_random_uuid(), tenant_id, id, '\''user'\'', '\''deploy_check_message'\'', NOW()
+FROM ai.conversations
+WHERE title = '\''deploy_check'\''
+ORDER BY created_at DESC
+LIMIT 1;
+ROLLBACK;
+SQL'; then
+              echo "ERRO: teste de escrita em ai.conversations/ai.messages falhou (RLS/permissões/extension)."
+              echo "Verifique DATABASE_URI_SERVICE e se a role tem permissão para inserir no schema ai."
+              exit 1
+            fi
+
             # Pull latest images and restart containers
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --remove-orphans
