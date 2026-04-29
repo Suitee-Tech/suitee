@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
 
 interface AuditTrailPanelProps {
  entityId?: string;
@@ -70,6 +71,25 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry['entityType'], { label: string; c
  ticket: { label: 'Ticket', color: 'text-orange-700', bg: 'bg-orange-50' },
  property: { label: 'Imovel', color: 'text-green-700', bg: 'bg-green-50' },
  deal: { label: 'Negociacao', color: 'text-pink-700', bg: 'bg-pink-50' },
+};
+
+const dealStatusLabels: Record<string, string> = {
+ NEGOTIATION: "Em Negociação",
+ PROPOSAL: "Proposta",
+ ANALYSIS: "Análise",
+ CONTRACT: "Contrato",
+ CONVERTED: "Concluído",
+ CANCELLED: "Perdido",
+};
+
+const formatAuditValue = (field: string, value: string) => {
+ if (!value) return value;
+ const v = value.trim();
+ if (!v) return value;
+ const f = (field || "").toLowerCase();
+ if (f.includes("status")) return apiLeadStatusToLeadStatus[v] || dealStatusLabels[v] || value;
+ if (f.includes("etapa") || f.includes("stage")) return dealStatusLabels[v] || value;
+ return value;
 };
 
 function formatTimestamp(ts: string): { date: string; time: string; relative: string } {
@@ -131,8 +151,10 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  const inChanges = e.changes.some(
  (ch) =>
  ch.field.toLowerCase().includes(q) ||
- ch.oldValue.toLowerCase().includes(q) ||
- ch.newValue.toLowerCase().includes(q)
+    ch.oldValue.toLowerCase().includes(q) ||
+    ch.newValue.toLowerCase().includes(q) ||
+    formatAuditValue(ch.field, ch.oldValue).toLowerCase().includes(q) ||
+    formatAuditValue(ch.field, ch.newValue).toLowerCase().includes(q)
  );
  const inAction = (ACTION_CONFIG[e.action]?.label || '').toLowerCase().includes(q);
  const inEntityType = (ENTITY_TYPE_LABELS[e.entityType]?.label || '').toLowerCase().includes(q);
@@ -168,8 +190,8 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  entry.entityId,
  actionLabel,
  ch.field,
- ch.oldValue,
- ch.newValue,
+   formatAuditValue(ch.field, ch.oldValue),
+   formatAuditValue(ch.field, ch.newValue),
  ].map(v => `"${(v || '').replace(/"/g, '""')}"`).join(sep));
  });
  });
@@ -196,8 +218,10 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
  const actionLabel = ACTION_CONFIG[entry.action]?.label || entry.action;
  const changesText = entry.changes.map(ch => {
- if (ch.oldValue) return `${ch.field}: ${ch.oldValue} → ${ch.newValue}`;
- return `${ch.field}: ${ch.newValue}`;
+ const oldV = formatAuditValue(ch.field, ch.oldValue);
+ const newV = formatAuditValue(ch.field, ch.newValue);
+ if (oldV) return `${ch.field}: ${oldV} → ${newV}`;
+ return `${ch.field}: ${newV}`;
  }).join("; ");
 
  return `<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};">
@@ -593,16 +617,16 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  {ch.oldValue ? (
  <>
  <span className="px-2 py-0.5 bg-rose-50 text-rose-700 rounded border border-rose-100 font-medium line-through">
- {ch.oldValue}
+ {formatAuditValue(ch.field, ch.oldValue)}
  </span>
  <ArrowRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
  <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">
- {ch.newValue}
+ {formatAuditValue(ch.field, ch.newValue)}
  </span>
  </>
  ) : (
  <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">
- {ch.newValue}
+ {formatAuditValue(ch.field, ch.newValue)}
  </span>
  )}
  </div>
