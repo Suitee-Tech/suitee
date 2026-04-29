@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -302,7 +303,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 	status := c.Query("status")
 	search := c.Query("search")
 	leadRole := c.Query("role")
-	if scope == "tenant" && len(strings.TrimSpace(search)) < 2 {
+	if scope == "tenant" && len(strings.TrimSpace(search)) < 2 && c.Query("email") == "" && c.Query("phone") == "" && c.Query("display_id") == "" {
 		response.ValidationError(c, "search required for tenant scope")
 		return
 	}
@@ -345,7 +346,269 @@ func (h *LeadHandler) List(c *gin.Context) {
 		}
 	}
 
-	leads, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset, status, search, leadRole, isClient, brokerID)
+	parseCSV := func(v string) []string {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil
+		}
+		parts := strings.Split(v, ",")
+		out := make([]string, 0, len(parts))
+		seen := map[string]struct{}{}
+		for _, p := range parts {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			p = strings.ToUpper(p)
+			if _, ok := seen[p]; ok {
+				continue
+			}
+			seen[p] = struct{}{}
+			out = append(out, p)
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+
+	parseTime := func(v string) (*time.Time, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			return &t, nil
+		}
+		return nil, fmt.Errorf("invalid time")
+	}
+
+	parseIntPtr := func(v string) (*int, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		i, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, err
+		}
+		return &i, nil
+	}
+
+	parseFloatPtr := func(v string) (*float64, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return nil, err
+		}
+		return &f, nil
+	}
+
+	parseBoolPtr := func(v string) (*bool, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return nil, err
+		}
+		return &b, nil
+	}
+
+	assignedFrom, err := parseTime(c.Query("assigned_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid assigned_from value")
+		return
+	}
+	assignedTo, err := parseTime(c.Query("assigned_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid assigned_to value")
+		return
+	}
+	expiresBefore, err := parseTime(c.Query("expires_before"))
+	if err != nil {
+		response.ValidationError(c, "invalid expires_before value")
+		return
+	}
+	expiresAfter, err := parseTime(c.Query("expires_after"))
+	if err != nil {
+		response.ValidationError(c, "invalid expires_after value")
+		return
+	}
+	createdFrom, err := parseTime(c.Query("created_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid created_from value")
+		return
+	}
+	createdTo, err := parseTime(c.Query("created_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid created_to value")
+		return
+	}
+	updatedFrom, err := parseTime(c.Query("updated_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid updated_from value")
+		return
+	}
+	updatedTo, err := parseTime(c.Query("updated_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid updated_to value")
+		return
+	}
+	lastInteractionFrom, err := parseTime(c.Query("last_interaction_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid last_interaction_from value")
+		return
+	}
+	lastInteractionTo, err := parseTime(c.Query("last_interaction_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid last_interaction_to value")
+		return
+	}
+
+	escalationLevelMin, err := parseIntPtr(c.Query("escalation_level_min"))
+	if err != nil {
+		response.ValidationError(c, "invalid escalation_level_min value")
+		return
+	}
+	rouletteRetriesMin, err := parseIntPtr(c.Query("roulette_retries_min"))
+	if err != nil {
+		response.ValidationError(c, "invalid roulette_retries_min value")
+		return
+	}
+	staleDays, err := parseIntPtr(c.Query("stale_days"))
+	if err != nil {
+		response.ValidationError(c, "invalid stale_days value")
+		return
+	}
+
+	interestMinPrice, err := parseFloatPtr(c.Query("interest_min_price"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_min_price value")
+		return
+	}
+	interestMaxPrice, err := parseFloatPtr(c.Query("interest_max_price"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_max_price value")
+		return
+	}
+	interestBedroomsMin, err := parseIntPtr(c.Query("interest_bedrooms_min"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_bedrooms_min value")
+		return
+	}
+	interestBathroomsMin, err := parseIntPtr(c.Query("interest_bathrooms_min"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_bathrooms_min value")
+		return
+	}
+	interestParkingMin, err := parseIntPtr(c.Query("interest_parking_min"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_parking_min value")
+		return
+	}
+	interestAreaMin, err := parseFloatPtr(c.Query("interest_area_min"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_area_min value")
+		return
+	}
+	interestAreaMax, err := parseFloatPtr(c.Query("interest_area_max"))
+	if err != nil {
+		response.ValidationError(c, "invalid interest_area_max value")
+		return
+	}
+
+	qualified, err := parseBoolPtr(c.Query("qualified"))
+	if err != nil {
+		response.ValidationError(c, "invalid qualified value")
+		return
+	}
+	unassigned, err := parseBoolPtr(c.Query("unassigned"))
+	if err != nil {
+		response.ValidationError(c, "invalid unassigned value")
+		return
+	}
+	isCaptacao, err := parseBoolPtr(c.Query("is_captacao"))
+	if err != nil {
+		response.ValidationError(c, "invalid is_captacao value")
+		return
+	}
+
+	filter := lead.LeadFilter{
+		Limit:  limit,
+		Offset: offset,
+
+		Status:   status,
+		StatusIn: parseCSV(c.Query("status_in")),
+		Search:   search,
+
+		DisplayID:  c.Query("display_id"),
+		Email:      c.Query("email"),
+		Phone:      c.Query("phone"),
+		AccountID:  c.Query("account_id"),
+		ContractID: c.Query("contract_id"),
+
+		Source:   c.Query("source"),
+		SourceIn: parseCSV(c.Query("source_in")),
+
+		Tag:       c.Query("tag"),
+		Qualified: qualified,
+
+		Role:     leadRole,
+		IsClient: isClient,
+
+		AssignedBrokerID: c.Query("assigned_broker_id"),
+		Unassigned:       unassigned,
+		BrokerScopeID:    brokerID,
+
+		AssignedFrom: assignedFrom,
+		AssignedTo:   assignedTo,
+
+		ExpiresBefore: expiresBefore,
+		ExpiresAfter:  expiresAfter,
+
+		EscalationLevelMin: escalationLevelMin,
+		RouletteRetriesMin: rouletteRetriesMin,
+		TierID:             c.Query("tier_id"),
+
+		CreatedFrom: createdFrom,
+		CreatedTo:   createdTo,
+		UpdatedFrom: updatedFrom,
+		UpdatedTo:   updatedTo,
+
+		LastInteractionFrom: lastInteractionFrom,
+		LastInteractionTo:   lastInteractionTo,
+		StaleDays:           staleDays,
+
+		PropertyID:         c.Query("property_id"),
+		CaptacaoPropertyID: c.Query("captacao_property_id"),
+		OwnerLeadID:        c.Query("owner_lead_id"),
+		IsCaptacao:         isCaptacao,
+
+		InterestType:         c.Query("interest_type"),
+		InterestLocation:     c.Query("interest_location"),
+		InterestMinPrice:     interestMinPrice,
+		InterestMaxPrice:     interestMaxPrice,
+		InterestBedroomsMin:  interestBedroomsMin,
+		InterestBathroomsMin: interestBathroomsMin,
+		InterestParkingMin:   interestParkingMin,
+		InterestAreaMin:      interestAreaMin,
+		InterestAreaMax:      interestAreaMax,
+
+		NoteSearch: c.Query("note_search"),
+	}
+
+	leads, total, err := h.service.List(c.Request.Context(), tenantID, filter)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)
@@ -358,6 +621,75 @@ func (h *LeadHandler) List(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Leads retrieved successfully", dto.MapLeadsToDTO(leads), page, int(limit), total)
+}
+
+func (h *LeadHandler) GetByEmail(c *gin.Context) {
+	email := c.Param("email")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	l, err := h.service.GetByEmail(c.Request.Context(), tenantID, email)
+	if err != nil || l == nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
+}
+
+func (h *LeadHandler) GetByPhone(c *gin.Context) {
+	phone := c.Param("phone")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	l, err := h.service.GetByPhone(c.Request.Context(), tenantID, phone)
+	if err != nil || l == nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
+}
+
+func (h *LeadHandler) GetByDisplayID(c *gin.Context) {
+	displayID := c.Param("display_id")
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	l, err := h.service.GetByDisplayID(c.Request.Context(), tenantID, displayID)
+	if err != nil || l == nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+
+	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
 // GetByID godoc

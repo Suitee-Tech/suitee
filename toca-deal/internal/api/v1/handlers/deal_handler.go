@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -328,13 +329,100 @@ func (h *DealHandler) List(c *gin.Context) {
 		customerIDs = uniq
 	}
 
-	var deals []*deal.Deal
-	var total int64
-	if len(customerIDs) > 0 {
-		deals, total, err = h.service.ListByCustomerIDs(c.Request.Context(), tenantID, customerIDs, limit, offset, brokerID)
-	} else {
-		deals, total, err = h.service.List(c.Request.Context(), tenantID, limit, offset, brokerID)
+	parseTime := func(v string) (*time.Time, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			return &t, nil
+		}
+		return nil, fmt.Errorf("invalid time")
 	}
+
+	parseFloatPtr := func(v string) (*float64, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return nil, err
+		}
+		return &f, nil
+	}
+
+	createdFrom, err := parseTime(c.Query("created_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid created_from value")
+		return
+	}
+	createdTo, err := parseTime(c.Query("created_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid created_to value")
+		return
+	}
+	minValue, err := parseFloatPtr(c.Query("min_value"))
+	if err != nil {
+		response.ValidationError(c, "invalid min_value value")
+		return
+	}
+	maxValue, err := parseFloatPtr(c.Query("max_value"))
+	if err != nil {
+		response.ValidationError(c, "invalid max_value value")
+		return
+	}
+
+	var dealStatus deal.Status
+	if v := strings.TrimSpace(c.Query("status")); v != "" {
+		dealStatus = deal.Status(strings.ToUpper(v))
+	}
+	var dealType deal.Type
+	if v := strings.TrimSpace(c.Query("type")); v != "" {
+		switch strings.ToLower(v) {
+		case "sale", "venda", "vend":
+			dealType = deal.TypeSale
+		case "rent", "locacao", "locação":
+			dealType = deal.TypeRent
+		default:
+			dealType = deal.Type(strings.ToUpper(v))
+		}
+	}
+
+	filter := deal.DealFilter{
+		Limit:  limit,
+		Offset: offset,
+
+		Status: dealStatus,
+		Type:   dealType,
+
+		MinValue: minValue,
+		MaxValue: maxValue,
+
+		PropertyID:      c.Query("property_id"),
+		PropertyAddress: c.Query("property_address"),
+
+		PartyName:  c.Query("party_name"),
+		PartyEmail: c.Query("party_email"),
+		LeadID:     c.Query("lead_id"),
+
+		BrokerID: c.Query("broker_id"),
+
+		CreatedFrom: createdFrom,
+		CreatedTo:   createdTo,
+
+		Search: c.Query("search"),
+
+		CustomerIDs: customerIDs,
+	}
+
+	deals, total, err := h.service.Search(c.Request.Context(), tenantID, filter, brokerID)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)

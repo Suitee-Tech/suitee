@@ -1,6 +1,37 @@
 package deal
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+type DealFilter struct {
+	Limit  int64
+	Offset int64
+
+	Status Status
+	Type   Type
+
+	MinValue *float64
+	MaxValue *float64
+
+	PropertyID      string
+	PropertyAddress string
+
+	PartyName  string
+	PartyEmail string
+	LeadID     string
+
+	BrokerID      string
+	BrokerScopeID string
+
+	CreatedFrom *time.Time
+	CreatedTo   *time.Time
+
+	Search string
+
+	CustomerIDs []string
+}
 
 type Repository interface {
 	Create(ctx context.Context, deal *Deal) error
@@ -20,4 +51,5 @@ type Repository interface {
 	FindBySignerIdentity(ctx context.Context, document, email string) ([]*Deal, error)
 	GetStats(ctx context.Context, tenantID string) (int64, float64, error)
 	GetStatsScoped(ctx context.Context, tenantID, accountID string) (int64, float64, error)
+	Search(ctx context.Context, tenantID string, filter DealFilter) ([]*Deal, int64, error)
 }

@@ -27,6 +27,18 @@ type Broker struct {
 	UpdatedAt      time.Time      `bson:"updated_at"`
 }
 
+type BrokerFilter struct {
+	Search      string
+	Specialties []string
+	Regions     []string
+	Active      *bool
+	Paused      *bool
+	Role        string
+	IsPriority  *bool
+	Limit       int64
+	Offset      int64
+}
+
 func New(name, role, email, tenantID string) *Broker {
 	now := time.Now()
 	return &Broker{

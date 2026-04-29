@@ -146,8 +146,33 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 	argPos := 2
 
 	if filter.Query != "" {
-		where = append(where, "metadata->>'title' ILIKE $"+fmt.Sprint(argPos))
+		where = append(where, "(metadata->>'title' ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,street}','') ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,neighborhood}','') ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,city}','') ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,formatted_address}','') ILIKE $"+fmt.Sprint(argPos)+")")
 		args = append(args, "%"+filter.Query+"%")
+		argPos++
+	}
+	if filter.Address != "" {
+		where = append(where, "(COALESCE(metadata#>>'{address,street}','') ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,formatted_address}','') ILIKE $"+fmt.Sprint(argPos)+")")
+		args = append(args, "%"+filter.Address+"%")
+		argPos++
+	}
+	if filter.Neighborhood != "" {
+		where = append(where, "COALESCE(metadata#>>'{address,neighborhood}','') ILIKE $"+fmt.Sprint(argPos))
+		args = append(args, "%"+filter.Neighborhood+"%")
+		argPos++
+	}
+	if filter.City != "" {
+		where = append(where, "COALESCE(metadata#>>'{address,city}','') ILIKE $"+fmt.Sprint(argPos))
+		args = append(args, "%"+filter.City+"%")
+		argPos++
+	}
+	if filter.State != "" {
+		where = append(where, "(COALESCE(metadata#>>'{address,state}','') ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,stateCode}','') ILIKE $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,state_code}','') ILIKE $"+fmt.Sprint(argPos)+")")
+		args = append(args, "%"+filter.State+"%")
+		argPos++
+	}
+	if filter.ZipCode != "" {
+		where = append(where, "(COALESCE(metadata#>>'{address,postalCode}','') = $"+fmt.Sprint(argPos)+" OR COALESCE(metadata#>>'{address,postal_code}','') = $"+fmt.Sprint(argPos)+")")
+		args = append(args, filter.ZipCode)
 		argPos++
 	}
 	if filter.Status != "" {
@@ -193,6 +218,28 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 	if filter.MaxPrice != nil {
 		where = append(where, "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0) <= $"+fmt.Sprint(argPos))
 		args = append(args, *filter.MaxPrice)
+		argPos++
+	}
+	if filter.MinBedrooms != nil {
+		where = append(where, "COALESCE((metadata#>>'{features,bedrooms}')::int, 0) >= $"+fmt.Sprint(argPos))
+		args = append(args, *filter.MinBedrooms)
+		argPos++
+	}
+	if filter.MinBathrooms != nil {
+		where = append(where, "COALESCE((metadata#>>'{features,bathrooms}')::int, 0) >= $"+fmt.Sprint(argPos))
+		args = append(args, *filter.MinBathrooms)
+		argPos++
+	}
+
+	areaExpr := "COALESCE(NULLIF((metadata#>>'{areas,total_area_m2}')::numeric,0), NULLIF((metadata#>>'{areas,usable_area_m2}')::numeric,0), NULLIF((metadata#>>'{areas,built_area_m2}')::numeric,0), 0)"
+	if filter.MinArea != nil {
+		where = append(where, areaExpr+" >= $"+fmt.Sprint(argPos))
+		args = append(args, *filter.MinArea)
+		argPos++
+	}
+	if filter.MaxArea != nil {
+		where = append(where, areaExpr+" <= $"+fmt.Sprint(argPos))
+		args = append(args, *filter.MaxArea)
 		argPos++
 	}
 

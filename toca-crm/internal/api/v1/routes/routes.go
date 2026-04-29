@@ -93,6 +93,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// Everyone who is logged in should be able to read leads for communication/mentions
 		leadsProtected.GET("", auth.RequirePermission(permissionProvider, ""), leadHandler.List)
+		leadsProtected.GET("/by-email/:email", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByEmail)
+		leadsProtected.GET("/by-phone/:phone", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByPhone)
+		leadsProtected.GET("/by-display-id/:display_id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByDisplayID)
 		leadsProtected.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Update)
 		leadsProtected.PATCH("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Patch)
 		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)

@@ -114,6 +114,11 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 		Offset: offset,
 		Query:  c.Query("q"),
 	}
+	filter.Address = c.Query("address")
+	filter.Neighborhood = c.Query("neighborhood")
+	filter.City = c.Query("city")
+	filter.State = c.Query("state")
+	filter.ZipCode = c.Query("zip_code")
 
 	if status := c.Query("status"); status != "" {
 		filter.Status = property.PropertyStatus(status)

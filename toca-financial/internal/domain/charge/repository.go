@@ -1,8 +1,36 @@
 package charge
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
+
+type SearchFilter struct {
+	ContractID     string
+	ReferenceMonth string
+	Status         string
+
+	PartyIDs []string
+
+	CustomerID   string
+	CustomerName string
+	DealID       string
+
+	MinAmount *float64
+	MaxAmount *float64
+
+	DueFrom  *time.Time
+	DueTo    *time.Time
+	PaidFrom *time.Time
+	PaidTo   *time.Time
+
+	PaymentMethod string
+
+	Limit  int64
+	Offset int64
+}
 
 type RepositoryInterface interface {
 	Create(ctx context.Context, c *Charge) error
@@ -10,6 +38,7 @@ type RepositoryInterface interface {
 	Update(ctx context.Context, c *Charge) error
 	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)
 	ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)
+	Search(ctx context.Context, tenantID string, filter SearchFilter) ([]*Charge, int64, error)
 	ListOverdue(ctx context.Context, tenantID string) ([]*Charge, error)
 	BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status Status) error
 	ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*Charge, error)
