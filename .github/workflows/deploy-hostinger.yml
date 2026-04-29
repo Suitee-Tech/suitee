@@ -186,16 +186,24 @@ jobs:
             done
 
             # Valida URIs do Postgres para serviços que dependem de sessão/claims (RLS).
-            # Não use PgBouncer transaction pooling (6543 + pgbouncer=true) para SUPABASE_DB_URL/DATABASE_URI_SERVICE,
+            # Não use PgBouncer transaction pooling (porta 6543) para SUPABASE_DB_URL/DATABASE_URI_SERVICE,
             # pois isso quebra set_config('request.jwt.claims', ...) e causa falhas de persistência no AI.
-            if grep -Eqi "^SUPABASE_DB_URL=.*(:6543|pgbouncer=true)" ~/toca/.env; then
-              echo "ERRO: SUPABASE_DB_URL está apontando para PgBouncer (6543/pgbouncer=true)."
-              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou PgBouncer em SESSION (pooler.supabase.com:5432)."
+            if grep -Eqi "^SUPABASE_DB_URL=.*:6543" ~/toca/.env; then
+              echo "ERRO: SUPABASE_DB_URL está apontando para PgBouncer transaction pooling (porta 6543)."
+              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou Pooler em SESSION (pooler.supabase.com:5432)."
               exit 1
             fi
-            if grep -Eqi "^DATABASE_URI_SERVICE=.*(:6543|pgbouncer=true)" ~/toca/.env; then
-              echo "ERRO: DATABASE_URI_SERVICE está apontando para PgBouncer (6543/pgbouncer=true)."
-              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou PgBouncer em SESSION (pooler.supabase.com:5432)."
+            if grep -Eqi "^DATABASE_URI_SERVICE=.*:6543" ~/toca/.env; then
+              echo "ERRO: DATABASE_URI_SERVICE está apontando para PgBouncer transaction pooling (porta 6543)."
+              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou Pooler em SESSION (pooler.supabase.com:5432)."
+              exit 1
+            fi
+            if ! grep -Eqi "^SUPABASE_DB_URL=.*:5432" ~/toca/.env; then
+              echo "ERRO: SUPABASE_DB_URL deve usar porta 5432 (DIRECT ou Pooler SESSION)."
+              exit 1
+            fi
+            if ! grep -Eqi "^DATABASE_URI_SERVICE=.*:5432" ~/toca/.env; then
+              echo "ERRO: DATABASE_URI_SERVICE deve usar porta 5432 (DIRECT ou Pooler SESSION)."
               exit 1
             fi
 
@@ -209,6 +217,21 @@ jobs:
             if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -c "select 1" >/dev/null'; then
               echo "ERRO: falha ao autenticar/conectar no Postgres via DATABASE_URI_SERVICE."
               echo "Verifique usuário/senha e se está usando DIRECT (5432) ou Pooler SESSION (5432)."
+              exit 1
+            fi
+
+            # Aplica migrations idempotentes necessárias para o Suitee Intelligence (evita 'relation does not exist' e RLS/policies ausentes).
+            if [ -d ~/toca/supabase/migrations ]; then
+              docker run --rm \
+                --env-file ~/toca/.env \
+                -v ~/toca/supabase/migrations:/migrations:ro \
+                postgres:16-alpine \
+                sh -lc 'set -e; for f in $(ls -1 /migrations/*.sql 2>/dev/null | sort); do psql "$DATABASE_URI_SERVICE" -v ON_ERROR_STOP=1 -f "$f" >/dev/null; done'
+            fi
+
+            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -tAc "select to_regclass('\''ai.conversations'\'') is not null and to_regclass('\''ai.messages'\'') is not null;" | grep -qi t'; then
+              echo "ERRO: tabelas do Suitee Intelligence não encontradas (ai.conversations/ai.messages)."
+              echo "Verifique migrations em supabase/migrations e permissões do DATABASE_URI_SERVICE."
               exit 1
             fi
 
