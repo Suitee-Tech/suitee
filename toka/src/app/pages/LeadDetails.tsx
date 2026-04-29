@@ -1,6 +1,7 @@
 import { useParams, useNavigate, Link } from "react-router";
 import {
   ArrowLeft,
+  ArrowRight,
   Mail,
   Phone,
   Building2,
@@ -57,6 +58,7 @@ import { usePermissionsContext } from "../../lib/permissions/PermissionsContext"
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 import { getAvatarThumbUrl } from "../lib/media";
+import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -85,6 +87,11 @@ const fmt = (v: number) =>
 
 const fmtDate = (d: string) => {
   try { return new Date(d).toLocaleDateString('pt-BR'); } catch { return d; }
+};
+
+const leadStatusLabel = (status?: string) => {
+  if (!status) return "—";
+  return apiLeadStatusToLeadStatus[status] || status;
 };
 
 // ── Component ──────────────────────────────────────────────────────
@@ -132,13 +139,28 @@ export function LeadDetails() {
           id: h.id,
           type: h.action === 'NOTE' ? 'note' : h.action === 'STATUS_CHANGED' ? 'status' : 'system',
           title: h.action === 'NOTE' ? 'Nota adicionada'
-            : h.action === 'STATUS_CHANGED' ? `Status alterado para ${h.new_status}`
+            : h.action === 'STATUS_CHANGED' ? (
+              <span className="inline-flex items-center gap-2 flex-wrap">
+                <span>Status atualizado</span>
+                {h.previous_status ? (
+                  <>
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-muted border border-border text-muted-foreground">
+                      {leadStatusLabel(h.previous_status)}
+                    </span>
+                    <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                  </>
+                ) : null}
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-primary-50 border border-primary-200 text-primary-700">
+                  {leadStatusLabel(h.new_status)}
+                </span>
+              </span>
+            )
               : h.details || h.action,
           desc: h.details || '',
           date: new Date(h.timestamp).toLocaleString('pt-BR'),
-          icon: h.action === 'NOTE' ? FileText : CheckCircle2,
-          color: h.action === 'NOTE' ? 'text-primary-600' : 'text-muted-foreground',
-          bg: h.action === 'NOTE' ? 'bg-primary-100' : 'bg-muted'
+          icon: h.action === 'NOTE' ? FileText : h.action === 'STATUS_CHANGED' ? TrendingUp : CheckCircle2,
+          color: h.action === 'NOTE' ? 'text-primary-600' : h.action === 'STATUS_CHANGED' ? 'text-amber-700' : 'text-muted-foreground',
+          bg: h.action === 'NOTE' ? 'bg-primary-100' : h.action === 'STATUS_CHANGED' ? 'bg-amber-50' : 'bg-muted'
         })).reverse();
         setHistory(mappedHistory);
       }
