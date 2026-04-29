@@ -113,3 +113,90 @@ func (r *invoicePostgresRepository) List(ctx context.Context, tenantID string, s
 	}
 	return out, nil
 }
+
+func (r *invoicePostgresRepository) Search(ctx context.Context, tenantID string, filter invoice.SearchFilter) ([]*invoice.Invoice, int64, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if v := strings.TrimSpace(filter.ReferenceID); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_id') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.CustomerID); v != "" {
+		where = append(where, fmt.Sprintf("((metadata->>'payer_id') = $%d OR (metadata->>'customer_id') = $%d)", argN, argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.CustomerName); v != "" {
+		where = append(where, fmt.Sprintf("COALESCE(metadata->>'customer_name','') ILIKE $%d", argN))
+		args = append(args, "%"+v+"%")
+		argN++
+	}
+	if v := strings.TrimSpace(filter.Status); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if filter.MinAmount != nil {
+		where = append(where, fmt.Sprintf("COALESCE((metadata->>'amount')::numeric, 0) >= $%d", argN))
+		args = append(args, *filter.MinAmount)
+		argN++
+	}
+	if filter.MaxAmount != nil {
+		where = append(where, fmt.Sprintf("COALESCE((metadata->>'amount')::numeric, 0) <= $%d", argN))
+		args = append(args, *filter.MaxAmount)
+		argN++
+	}
+	if filter.IssuedFrom != nil {
+		where = append(where, fmt.Sprintf("created_at >= $%d", argN))
+		args = append(args, *filter.IssuedFrom)
+		argN++
+	}
+	if filter.IssuedTo != nil {
+		where = append(where, fmt.Sprintf("created_at <= $%d", argN))
+		args = append(args, *filter.IssuedTo)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.invoices "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.invoices %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*invoice.Invoice, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var inv invoice.Invoice
+		if err := json.Unmarshal(metadata, &inv); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &inv)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}

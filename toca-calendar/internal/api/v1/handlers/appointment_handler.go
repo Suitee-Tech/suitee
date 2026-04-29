@@ -263,6 +263,10 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 		EndDate:    endDate,
 		Status:     c.Query("status"),
 		Type:       c.Query("type"),
+		ClientName: c.Query("client_name"),
+		AgentName:  c.Query("agent_name"),
+		Priority:   c.Query("priority"),
+		Search:     c.Query("search"),
 		Limit:      limit,
 		Offset:     offset,
 	}

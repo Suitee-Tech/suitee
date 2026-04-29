@@ -42,6 +42,63 @@ func (r *leadPostgresRepository) GetByID(ctx context.Context, id string) (*lead.
 	return &l, nil
 }
 
+func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'Email') = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, email).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("lead not found: %w", err)
+	}
+	var l lead.Lead
+	json.Unmarshal(metadata, &l)
+	return &l, nil
+}
+
+func (r *leadPostgresRepository) GetByPhone(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'Phone') = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, phone).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("lead not found: %w", err)
+	}
+	var l lead.Lead
+	json.Unmarshal(metadata, &l)
+	return &l, nil
+}
+
+func (r *leadPostgresRepository) GetByDisplayID(ctx context.Context, tenantID, displayID string) (*lead.Lead, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'DisplayID') = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, displayID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("lead not found: %w", err)
+	}
+	var l lead.Lead
+	json.Unmarshal(metadata, &l)
+	return &l, nil
+}
+
 func (r *leadPostgresRepository) ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 50
@@ -181,48 +238,287 @@ func (r *leadPostgresRepository) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-func (r *leadPostgresRepository) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*lead.Lead, int64, error) {
+func (r *leadPostgresRepository) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
+	limit := filter.Limit
 	if limit <= 0 {
 		limit = 10
 	}
+	offset := filter.Offset
 	if offset < 0 {
 		offset = 0
 	}
 
-	args := make([]interface{}, 0, 8)
+	args := make([]interface{}, 0, 18)
 	args = append(args, tenantID)
 	argN := 2
 
 	var where strings.Builder
 	where.WriteString(" WHERE tenant_id = $1 AND deleted_at IS NULL")
 
-	if status != "" {
+	if v := strings.TrimSpace(filter.DisplayID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'DisplayID') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.Email); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Email') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.Phone); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Phone') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.AccountID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'AccountID') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.ContractID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'ContractID') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.Source); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Source') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if len(filter.SourceIn) > 0 {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Source') = ANY($%d)", argN))
+		args = append(args, filter.SourceIn)
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.Status); v != "" {
 		where.WriteString(fmt.Sprintf(" AND (metadata->>'Status') = $%d", argN))
-		args = append(args, status)
+		args = append(args, v)
+		argN++
+	} else if len(filter.StatusIn) > 0 {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'Status') = ANY($%d)", argN))
+		args = append(args, filter.StatusIn)
 		argN++
 	}
 
-	if s := strings.TrimSpace(search); s != "" {
-		where.WriteString(fmt.Sprintf(" AND ((metadata->>'Name') ILIKE $%d OR (metadata->>'Email') ILIKE $%d OR (metadata->>'Phone') ILIKE $%d)", argN, argN, argN))
-		args = append(args, "%"+s+"%")
-		argN++
+	if filter.Qualified != nil && *filter.Qualified {
+		where.WriteString(" AND (metadata->>'Status') = ANY(ARRAY['QUALIFIED','VISIT_SCHEDULED','PROPOSAL','NEGOTIATION'])")
 	}
 
-	if role != "" {
+	if v := strings.TrimSpace(filter.Role); v != "" {
 		where.WriteString(fmt.Sprintf(" AND (metadata->>'Role') = $%d", argN))
-		args = append(args, role)
+		args = append(args, v)
 		argN++
 	}
-
-	if isClient != nil {
+	if filter.IsClient != nil {
 		where.WriteString(fmt.Sprintf(" AND (metadata->>'IsClient') = $%d", argN))
-		args = append(args, fmt.Sprintf("%t", *isClient))
+		args = append(args, fmt.Sprintf("%t", *filter.IsClient))
 		argN++
 	}
 
-	if brokerID != "" {
+	if v := strings.TrimSpace(filter.AssignedBrokerID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'AssignedBrokerID') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if filter.Unassigned != nil {
+		if *filter.Unassigned {
+			where.WriteString(" AND COALESCE(metadata->>'AssignedBrokerID','') = ''")
+		} else {
+			where.WriteString(" AND COALESCE(metadata->>'AssignedBrokerID','') <> ''")
+		}
+	}
+	if v := strings.TrimSpace(filter.BrokerScopeID); v != "" {
 		where.WriteString(fmt.Sprintf(" AND ((metadata->>'AssignedBrokerID') = $%d OR COALESCE(metadata->>'AssignedBrokerID','') = '')", argN))
-		args = append(args, brokerID)
+		args = append(args, v)
+		argN++
+	}
+
+	if filter.AssignedFrom != nil {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'AssignedAt','')::timestamptz >= $%d", argN))
+		args = append(args, *filter.AssignedFrom)
+		argN++
+	}
+	if filter.AssignedTo != nil {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'AssignedAt','')::timestamptz <= $%d", argN))
+		args = append(args, *filter.AssignedTo)
+		argN++
+	}
+	if filter.ExpiresBefore != nil {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'ExpiresAt','')::timestamptz <= $%d", argN))
+		args = append(args, *filter.ExpiresBefore)
+		argN++
+	}
+	if filter.ExpiresAfter != nil {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'ExpiresAt','')::timestamptz >= $%d", argN))
+		args = append(args, *filter.ExpiresAfter)
+		argN++
+	}
+
+	if filter.EscalationLevelMin != nil {
+		where.WriteString(fmt.Sprintf(" AND COALESCE(NULLIF(metadata->>'EscalationLevel','')::int, 0) >= $%d", argN))
+		args = append(args, *filter.EscalationLevelMin)
+		argN++
+	}
+	if filter.RouletteRetriesMin != nil {
+		where.WriteString(fmt.Sprintf(" AND COALESCE(NULLIF(metadata->>'RouletteRetries','')::int, 0) >= $%d", argN))
+		args = append(args, *filter.RouletteRetriesMin)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.TierID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->'SLARetries') ? $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+
+	if filter.CreatedFrom != nil {
+		where.WriteString(fmt.Sprintf(" AND created_at >= $%d", argN))
+		args = append(args, *filter.CreatedFrom)
+		argN++
+	}
+	if filter.CreatedTo != nil {
+		where.WriteString(fmt.Sprintf(" AND created_at <= $%d", argN))
+		args = append(args, *filter.CreatedTo)
+		argN++
+	}
+	if filter.UpdatedFrom != nil {
+		where.WriteString(fmt.Sprintf(" AND updated_at >= $%d", argN))
+		args = append(args, *filter.UpdatedFrom)
+		argN++
+	}
+	if filter.UpdatedTo != nil {
+		where.WriteString(fmt.Sprintf(" AND updated_at <= $%d", argN))
+		args = append(args, *filter.UpdatedTo)
+		argN++
+	}
+
+	if filter.LastInteractionFrom != nil {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'LastInteraction','')::timestamptz >= $%d", argN))
+		args = append(args, *filter.LastInteractionFrom)
+		argN++
+	}
+	if filter.LastInteractionTo != nil {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'LastInteraction','')::timestamptz <= $%d", argN))
+		args = append(args, *filter.LastInteractionTo)
+		argN++
+	}
+	if filter.StaleDays != nil && *filter.StaleDays > 0 {
+		where.WriteString(fmt.Sprintf(" AND NULLIF(metadata->>'LastInteraction','')::timestamptz < NOW() - ($%d::int * INTERVAL '1 day')", argN))
+		args = append(args, *filter.StaleDays)
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.PropertyID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->'PropertyIDs') @> $%d::jsonb", argN))
+		args = append(args, fmt.Sprintf(`["%s"]`, v))
+		argN++
+	}
+	if v := strings.TrimSpace(filter.CaptacaoPropertyID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'CaptacaoPropertyID') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.OwnerLeadID); v != "" {
+		where.WriteString(fmt.Sprintf(" AND (metadata->>'OwnerLeadID') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if filter.IsCaptacao != nil {
+		if *filter.IsCaptacao {
+			where.WriteString(" AND COALESCE(metadata->>'CaptacaoPropertyID','') <> ''")
+		} else {
+			where.WriteString(" AND COALESCE(metadata->>'CaptacaoPropertyID','') = ''")
+		}
+	}
+
+	interestTypeExpr := "COALESCE(metadata#>>'{PropertyInterest,type}', metadata#>>'{PropertyInterest,Type}')"
+	interestLocExpr := "COALESCE(metadata#>>'{PropertyInterest,preferred_location}', metadata#>>'{PropertyInterest,PreferredLocation}')"
+	interestMinPriceExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,price_range,min}')::numeric,0), NULLIF((metadata#>>'{PropertyInterest,PriceRange,Min}')::numeric,0), 0)"
+	interestMaxPriceExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,price_range,max}')::numeric,0), NULLIF((metadata#>>'{PropertyInterest,PriceRange,Max}')::numeric,0), 0)"
+	interestBedroomsExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,features,bedrooms}')::int,0), NULLIF((metadata#>>'{PropertyInterest,Features,Bedrooms}')::int,0), 0)"
+	interestBathroomsExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,features,bathrooms}')::int,0), NULLIF((metadata#>>'{PropertyInterest,Features,Bathrooms}')::int,0), 0)"
+	interestParkingExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,features,parking}')::int,0), NULLIF((metadata#>>'{PropertyInterest,Features,Parking}')::int,0), 0)"
+	interestAreaMinExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,features,area_min}')::numeric,0), NULLIF((metadata#>>'{PropertyInterest,Features,AreaMin}')::numeric,0), 0)"
+	interestAreaMaxExpr := "COALESCE(NULLIF((metadata#>>'{PropertyInterest,features,area_max}')::numeric,0), NULLIF((metadata#>>'{PropertyInterest,Features,AreaMax}')::numeric,0), 0)"
+
+	if v := strings.TrimSpace(filter.InterestType); v != "" {
+		where.WriteString(fmt.Sprintf(" AND %s = $%d", interestTypeExpr, argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.InterestLocation); v != "" {
+		where.WriteString(fmt.Sprintf(" AND %s ILIKE $%d", interestLocExpr, argN))
+		args = append(args, "%"+v+"%")
+		argN++
+	}
+	if filter.InterestMinPrice != nil {
+		where.WriteString(fmt.Sprintf(" AND %s >= $%d", interestMinPriceExpr, argN))
+		args = append(args, *filter.InterestMinPrice)
+		argN++
+	}
+	if filter.InterestMaxPrice != nil {
+		where.WriteString(fmt.Sprintf(" AND %s <= $%d", interestMaxPriceExpr, argN))
+		args = append(args, *filter.InterestMaxPrice)
+		argN++
+	}
+	if filter.InterestBedroomsMin != nil {
+		where.WriteString(fmt.Sprintf(" AND %s >= $%d", interestBedroomsExpr, argN))
+		args = append(args, *filter.InterestBedroomsMin)
+		argN++
+	}
+	if filter.InterestBathroomsMin != nil {
+		where.WriteString(fmt.Sprintf(" AND %s >= $%d", interestBathroomsExpr, argN))
+		args = append(args, *filter.InterestBathroomsMin)
+		argN++
+	}
+	if filter.InterestParkingMin != nil {
+		where.WriteString(fmt.Sprintf(" AND %s >= $%d", interestParkingExpr, argN))
+		args = append(args, *filter.InterestParkingMin)
+		argN++
+	}
+	if filter.InterestAreaMin != nil {
+		where.WriteString(fmt.Sprintf(" AND %s >= $%d", interestAreaMinExpr, argN))
+		args = append(args, *filter.InterestAreaMin)
+		argN++
+	}
+	if filter.InterestAreaMax != nil {
+		where.WriteString(fmt.Sprintf(" AND %s <= $%d", interestAreaMaxExpr, argN))
+		args = append(args, *filter.InterestAreaMax)
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.NoteSearch); v != "" {
+		where.WriteString(fmt.Sprintf(" AND EXISTS (SELECT 1 FROM jsonb_array_elements(metadata->'History') h WHERE h->>'Details' ILIKE $%d)", argN))
+		args = append(args, "%"+v+"%")
+		argN++
+	}
+
+	if v := strings.TrimSpace(filter.Tag); v != "" {
+		tag := strings.ToUpper(v)
+		clauses := []string{
+			fmt.Sprintf("UPPER(COALESCE(metadata->>'Source','')) = $%d", argN),
+			fmt.Sprintf("UPPER(COALESCE(metadata->>'Role','')) = $%d", argN),
+			fmt.Sprintf("UPPER(COALESCE(%s,'')) = $%d", interestTypeExpr, argN),
+			fmt.Sprintf("COALESCE(%s,'') ILIKE $%d", interestLocExpr, argN+1),
+		}
+		if tag == "CAPTACAO" || tag == "CAPTAÇÃO" {
+			clauses = append(clauses, "LOWER(COALESCE(metadata->>'Role','')) = 'owner'", "COALESCE(metadata->>'CaptacaoPropertyID','') <> ''")
+		}
+		if tag == "LOCACAO" || tag == "LOCAÇÃO" {
+			clauses = append(clauses, "LOWER(COALESCE(metadata->>'Role','')) = 'tenant'")
+		}
+		if tag == "COMPRA_VENDA" || tag == "COMPRA E VENDA" {
+			clauses = append(clauses, "LOWER(COALESCE(metadata->>'Role','')) = 'buyer'")
+		}
+		where.WriteString(" AND (" + strings.Join(clauses, " OR ") + ")")
+		args = append(args, tag, "%"+tag+"%")
+		argN += 2
+	}
+
+	if s := strings.TrimSpace(filter.Search); s != "" {
+		where.WriteString(fmt.Sprintf(" AND ((metadata->>'Name') ILIKE $%d OR (metadata->>'Email') ILIKE $%d OR (metadata->>'Phone') ILIKE $%d OR (metadata->>'DisplayID') ILIKE $%d OR COALESCE(%s,'') ILIKE $%d)", argN, argN, argN, argN, interestLocExpr, argN))
+		args = append(args, "%"+s+"%")
 		argN++
 	}
 

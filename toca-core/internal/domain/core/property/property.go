@@ -69,6 +69,11 @@ type Property struct {
 type PropertyFilter struct {
 	TenantID             string
 	Query                string
+	Address              string
+	Neighborhood         string
+	City                 string
+	State                string
+	ZipCode              string
 	Status               PropertyStatus
 	PropertyType         PropertyType
 	ListingType          ListingType

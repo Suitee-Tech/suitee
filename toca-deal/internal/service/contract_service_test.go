@@ -61,6 +61,9 @@ func (m *mockDealRepo) GetStats(ctx context.Context, tenantID string) (int64, fl
 func (m *mockDealRepo) GetStatsScoped(ctx context.Context, tenantID, accountID string) (int64, float64, error) {
 	return 0, 0, nil
 }
+func (m *mockDealRepo) Search(ctx context.Context, tenantID string, filter deal.DealFilter) ([]*deal.Deal, int64, error) {
+	return nil, 0, nil
+}
 
 type mockContractRepo struct {
 	c *contract.Contract

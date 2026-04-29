@@ -71,6 +71,10 @@ func (s *InvoiceService) List(ctx context.Context, tenantID string, status *invo
 	return invoices, nil
 }
 
+func (s *InvoiceService) Search(ctx context.Context, tenantID string, filter invoice.SearchFilter) ([]*invoice.Invoice, int64, error) {
+	return s.repo.Search(ctx, tenantID, filter)
+}
+
 func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
 	log := logger.FromContext(ctx).With("operation", "invoice.pay", "tenantID", tenantID, "invoiceID", id)
 

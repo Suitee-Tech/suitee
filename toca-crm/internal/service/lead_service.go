@@ -270,6 +270,18 @@ func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error
 	return s.repo.GetByID(ctx, id)
 }
 
+func (s *LeadService) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
+	return s.repo.GetByEmail(ctx, tenantID, email)
+}
+
+func (s *LeadService) GetByPhone(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	return s.repo.GetByPhone(ctx, tenantID, phone)
+}
+
+func (s *LeadService) GetByDisplayID(ctx context.Context, tenantID, displayID string) (*lead.Lead, error) {
+	return s.repo.GetByDisplayID(ctx, tenantID, displayID)
+}
+
 func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Lead, preserveAssignedBroker bool) error {
 	if !preserveAssignedBroker || l == nil || l.ID == "" {
 		return s.Update(ctx, l)
@@ -378,8 +390,8 @@ func (s *LeadService) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)
 }
 
-func (s *LeadService) List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*lead.Lead, int64, error) {
-	return s.repo.List(ctx, tenantID, limit, offset, status, search, role, isClient, brokerID)
+func (s *LeadService) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
+	return s.repo.List(ctx, tenantID, filter)
 }
 
 func (s *LeadService) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {
