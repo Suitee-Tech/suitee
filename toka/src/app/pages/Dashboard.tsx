@@ -265,16 +265,16 @@ export function Dashboard() {
  </div>
  <div className="p-5 flex-1">
  {dashboardTasks.length > 0 ? (
- <div className="space-y-6 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 dark:before:via-slate-700 before:to-transparent">
+ <div className="space-y-6 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 dark:before:via-slate-700 before:to-transparent">
  {dashboardTasks.map((task) => (
- <div key={task.id} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
+ <div key={task.id} className="relative flex items-start gap-3 group is-active">
  <div className={clsx(
- "flex items-center justify-center w-5 h-5 rounded-full border-2 bg-card shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10",
+ "flex items-center justify-center w-5 h-5 rounded-full border-2 bg-card shrink-0 z-10 mt-1",
  task.status === 'completed' ? "border-emerald-500 text-emerald-500" : "border-primary-500 text-primary-500"
  )}>
  {task.status === 'completed' ? <CheckCircle2 className="w-3 h-3" /> : <div className="w-1.5 h-1.5 bg-primary-500 rounded-full" />}
  </div>
- <div className="w-[calc(100%-2rem)] md:w-[calc(50%-1.5rem)] min-w-0 overflow-hidden p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted dark:hover:bg-slate-700 transition-colors">
+ <div className="flex-1 min-w-0 overflow-hidden p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted dark:hover:bg-slate-700 transition-colors">
  <div className="flex items-center justify-between mb-1">
  <span className="text-xs font-bold text-muted-foreground dark:text-muted-foreground">{task.time}</span>
  {(task.type === 'visita' || task.type === 'vistoria') && <MapPin className="w-3.5 h-3.5 text-muted-foreground" />}
