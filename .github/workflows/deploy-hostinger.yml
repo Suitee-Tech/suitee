@@ -188,12 +188,12 @@ jobs:
             # Valida URIs do Postgres para serviços que dependem de sessão/claims (RLS).
             # Não use PgBouncer transaction pooling (6543 + pgbouncer=true) para SUPABASE_DB_URL/DATABASE_URI_SERVICE,
             # pois isso quebra set_config('request.jwt.claims', ...) e causa falhas de persistência no AI.
-            if grep -E "^SUPABASE_DB_URL=.*(:6543|pgbouncer=true)" -i ~/toca/.env; then
+            if grep -Eqi "^SUPABASE_DB_URL=.*(:6543|pgbouncer=true)" ~/toca/.env; then
               echo "ERRO: SUPABASE_DB_URL está apontando para PgBouncer (6543/pgbouncer=true)."
               echo "Use conexão DIRECT/session (porta 5432, sem pgbouncer=true)."
               exit 1
             fi
-            if grep -E "^DATABASE_URI_SERVICE=.*(:6543|pgbouncer=true)" -i ~/toca/.env; then
+            if grep -Eqi "^DATABASE_URI_SERVICE=.*(:6543|pgbouncer=true)" ~/toca/.env; then
               echo "ERRO: DATABASE_URI_SERVICE está apontando para PgBouncer (6543/pgbouncer=true)."
               echo "Use conexão DIRECT/service (porta 5432, sem pgbouncer=true)."
               exit 1
