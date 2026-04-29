@@ -112,6 +112,26 @@ func (r *appointmentPostgresRepository) List(ctx context.Context, tenantID strin
 		args = append(args, filters.Type)
 		argN++
 	}
+	if filters.ClientName != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'client') ILIKE $%d", argN))
+		args = append(args, "%"+filters.ClientName+"%")
+		argN++
+	}
+	if filters.AgentName != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'agent') ILIKE $%d", argN))
+		args = append(args, "%"+filters.AgentName+"%")
+		argN++
+	}
+	if filters.Priority != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'priority') = $%d", argN))
+		args = append(args, filters.Priority)
+		argN++
+	}
+	if s := strings.TrimSpace(filters.Search); s != "" {
+		where = append(where, fmt.Sprintf("((metadata->>'title') ILIKE $%d OR (metadata->>'client') ILIKE $%d OR (metadata->>'agent') ILIKE $%d)", argN, argN, argN))
+		args = append(args, "%"+s+"%")
+		argN++
+	}
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64

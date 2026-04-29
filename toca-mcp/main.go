@@ -115,6 +115,16 @@ func applyDryRun(endpoint string, dryRun bool) string {
 	return endpoint + "?dry_run=true"
 }
 
+func getStringArg(args map[string]interface{}, key string) string {
+	if args == nil {
+		return ""
+	}
+	if v, ok := args[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
 func roleRank(role string) int {
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "authenticated":
@@ -273,30 +283,94 @@ func main() {
 
 	s.AddTool(toolWithMeta(mcp.NewTool("search_leads",
 		mcp.WithDescription("Search for leads in the CRM based on specific criteria. Respects tenant RBAC policies."),
-		mcp.WithString("status", mcp.Description("Filter by lead status (e.g. novo, contato, agendado)")),
-		mcp.WithString("search", mcp.Description("Free-text search (name, email, phone)")),
+		mcp.WithString("status", mcp.Description("Filter by lead status (e.g. NEW, CONTACTED, QUALIFIED)")),
+		mcp.WithString("status_in", mcp.Description("CSV list of lead statuses (e.g. NEW,CONTACTED,QUALIFIED)")),
+		mcp.WithString("search", mcp.Description("Free-text search (name, email, phone, display_id, preferred_location)")),
 		mcp.WithString("role", mcp.Description("Filter by lead role/type (buyer, seller, tenant, landlord)")),
 		mcp.WithBoolean("is_client", mcp.Description("Filter by whether the lead is already a client")),
+		mcp.WithString("display_id", mcp.Description("Exact match by DisplayID")),
+		mcp.WithString("email", mcp.Description("Exact match by email")),
+		mcp.WithString("phone", mcp.Description("Exact match by phone")),
+		mcp.WithString("account_id", mcp.Description("Filter by AccountID")),
+		mcp.WithString("contract_id", mcp.Description("Filter by ContractID")),
+		mcp.WithString("source", mcp.Description("Filter by Source")),
+		mcp.WithString("source_in", mcp.Description("CSV list of sources")),
+		mcp.WithString("tag", mcp.Description("Filter by derived tag")),
+		mcp.WithBoolean("qualified", mcp.Description("Shortcut for qualified statuses")),
+		mcp.WithString("assigned_broker_id", mcp.Description("Filter by assigned broker ID")),
+		mcp.WithBoolean("unassigned", mcp.Description("Filter for unassigned leads")),
+		mcp.WithString("assigned_from", mcp.Description("AssignedAt >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("assigned_to", mcp.Description("AssignedAt <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("expires_before", mcp.Description("ExpiresAt <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("expires_after", mcp.Description("ExpiresAt >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithNumber("escalation_level_min", mcp.Description("EscalationLevel >= N")),
+		mcp.WithNumber("roulette_retries_min", mcp.Description("RouletteRetries >= N")),
+		mcp.WithString("tier_id", mcp.Description("Filter by SLARetries tier key")),
+		mcp.WithString("created_from", mcp.Description("CreatedAt >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("created_to", mcp.Description("CreatedAt <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("updated_from", mcp.Description("UpdatedAt >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("updated_to", mcp.Description("UpdatedAt <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("last_interaction_from", mcp.Description("LastInteraction >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("last_interaction_to", mcp.Description("LastInteraction <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithNumber("stale_days", mcp.Description("LastInteraction < NOW() - N days")),
+		mcp.WithString("property_id", mcp.Description("Filter by PropertyID in PropertyIDs array")),
+		mcp.WithString("captacao_property_id", mcp.Description("Filter by CaptacaoPropertyID")),
+		mcp.WithString("owner_lead_id", mcp.Description("Filter by OwnerLeadID")),
+		mcp.WithBoolean("is_captacao", mcp.Description("CaptacaoPropertyID != ''")),
+		mcp.WithString("interest_type", mcp.Description("Filter by property interest type")),
+		mcp.WithString("interest_location", mcp.Description("ILIKE match on preferred location")),
+		mcp.WithNumber("interest_min_price", mcp.Description("Min interest price")),
+		mcp.WithNumber("interest_max_price", mcp.Description("Max interest price")),
+		mcp.WithNumber("interest_bedrooms_min", mcp.Description("Min bedrooms")),
+		mcp.WithNumber("interest_bathrooms_min", mcp.Description("Min bathrooms")),
+		mcp.WithNumber("interest_parking_min", mcp.Description("Min parking")),
+		mcp.WithNumber("interest_area_min", mcp.Description("Min area")),
+		mcp.WithNumber("interest_area_max", mcp.Description("Max area")),
+		mcp.WithString("note_search", mcp.Description("ILIKE match on history/details")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of leads to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := request.Params.Arguments.(map[string]interface{})
 		status, _ := args["status"].(string)
+		statusIn, _ := args["status_in"].(string)
 		search, _ := args["search"].(string)
 		role, _ := args["role"].(string)
-		isClient, hasIsClient := args["is_client"].(bool)
+		_, hasIsClient := args["is_client"].(bool)
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
 		}
 		offset, ok := args["offset"].(float64)
 		if !ok {
 			offset = 0
 		}
 		endpoint := fmt.Sprintf("/api/v1/leads?limit=%v&offset=%v", limit, offset)
+		addStr := func(k, v string) {
+			if strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addNum := func(k string) {
+			if v, ok := args[k].(float64); ok {
+				endpoint += fmt.Sprintf("&%s=%v", k, v)
+			}
+		}
+		addBool := func(k string) {
+			if v, ok := args[k].(bool); ok {
+				if v {
+					endpoint += "&" + k + "=true"
+				} else {
+					endpoint += "&" + k + "=false"
+				}
+			}
+		}
 		if strings.TrimSpace(status) != "" {
 			endpoint += "&status=" + url.QueryEscape(strings.TrimSpace(status))
 		}
+		addStr("status_in", statusIn)
 		if strings.TrimSpace(search) != "" {
 			endpoint += "&search=" + url.QueryEscape(strings.TrimSpace(search))
 		}
@@ -304,18 +378,58 @@ func main() {
 			endpoint += "&role=" + url.QueryEscape(strings.TrimSpace(role))
 		}
 		if hasIsClient {
-			if isClient {
-				endpoint += "&is_client=true"
-			} else {
-				endpoint += "&is_client=false"
-			}
+			addBool("is_client")
 		}
+		addStr("display_id", getStringArg(args, "display_id"))
+		addStr("email", getStringArg(args, "email"))
+		addStr("phone", getStringArg(args, "phone"))
+		addStr("account_id", getStringArg(args, "account_id"))
+		addStr("contract_id", getStringArg(args, "contract_id"))
+		addStr("source", getStringArg(args, "source"))
+		addStr("source_in", getStringArg(args, "source_in"))
+		addStr("tag", getStringArg(args, "tag"))
+		addBool("qualified")
+		addStr("assigned_broker_id", getStringArg(args, "assigned_broker_id"))
+		addBool("unassigned")
+		addStr("assigned_from", getStringArg(args, "assigned_from"))
+		addStr("assigned_to", getStringArg(args, "assigned_to"))
+		addStr("expires_before", getStringArg(args, "expires_before"))
+		addStr("expires_after", getStringArg(args, "expires_after"))
+		addNum("escalation_level_min")
+		addNum("roulette_retries_min")
+		addStr("tier_id", getStringArg(args, "tier_id"))
+		addStr("created_from", getStringArg(args, "created_from"))
+		addStr("created_to", getStringArg(args, "created_to"))
+		addStr("updated_from", getStringArg(args, "updated_from"))
+		addStr("updated_to", getStringArg(args, "updated_to"))
+		addStr("last_interaction_from", getStringArg(args, "last_interaction_from"))
+		addStr("last_interaction_to", getStringArg(args, "last_interaction_to"))
+		addNum("stale_days")
+		addStr("property_id", getStringArg(args, "property_id"))
+		addStr("captacao_property_id", getStringArg(args, "captacao_property_id"))
+		addStr("owner_lead_id", getStringArg(args, "owner_lead_id"))
+		addBool("is_captacao")
+		addStr("interest_type", getStringArg(args, "interest_type"))
+		addStr("interest_location", getStringArg(args, "interest_location"))
+		addNum("interest_min_price")
+		addNum("interest_max_price")
+		addNum("interest_bedrooms_min")
+		addNum("interest_bathrooms_min")
+		addNum("interest_parking_min")
+		addNum("interest_area_min")
+		addNum("interest_area_max")
+		addStr("note_search", getStringArg(args, "note_search"))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
 	s.AddTool(toolWithMeta(mcp.NewTool("search_properties",
 		mcp.WithDescription("Search for properties in the inventory. Returns available real estate units based on filters."),
 		mcp.WithString("q", mcp.Description("Free-text query (bairro, endereço, título, etc.)")),
+		mcp.WithString("address", mcp.Description("ILIKE match on address/street")),
+		mcp.WithString("neighborhood", mcp.Description("ILIKE match on neighborhood")),
+		mcp.WithString("city", mcp.Description("ILIKE match on city")),
+		mcp.WithString("state", mcp.Description("ILIKE match on state")),
+		mcp.WithString("zip_code", mcp.Description("Exact match on zip code/postal code")),
 		mcp.WithString("status", mcp.Description("Filter by status (e.g. available, sold, rented)")),
 		mcp.WithString("type", mcp.Description("Filter by property type (e.g. apartment, house, commercial)")),
 		mcp.WithString("listing_type", mcp.Description("Filter by listing type (rent, sale)")),
@@ -330,12 +444,20 @@ func main() {
 	), "inventory", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := request.Params.Arguments.(map[string]interface{})
 		q, _ := args["q"].(string)
+		address, _ := args["address"].(string)
+		neighborhood, _ := args["neighborhood"].(string)
+		city, _ := args["city"].(string)
+		state, _ := args["state"].(string)
+		zipCode, _ := args["zip_code"].(string)
 		status, _ := args["status"].(string)
 		pType, _ := args["type"].(string)
 		listingType, _ := args["listing_type"].(string)
 		limit, ok := args["limit"].(float64)
 		if !ok {
 			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
 		}
 		offset, ok := args["offset"].(float64)
 		if !ok {
@@ -344,6 +466,21 @@ func main() {
 		endpoint := fmt.Sprintf("/api/v1/properties?limit=%v&offset=%v", limit, offset)
 		if strings.TrimSpace(q) != "" {
 			endpoint += "&q=" + url.QueryEscape(strings.TrimSpace(q))
+		}
+		if strings.TrimSpace(address) != "" {
+			endpoint += "&address=" + url.QueryEscape(strings.TrimSpace(address))
+		}
+		if strings.TrimSpace(neighborhood) != "" {
+			endpoint += "&neighborhood=" + url.QueryEscape(strings.TrimSpace(neighborhood))
+		}
+		if strings.TrimSpace(city) != "" {
+			endpoint += "&city=" + url.QueryEscape(strings.TrimSpace(city))
+		}
+		if strings.TrimSpace(state) != "" {
+			endpoint += "&state=" + url.QueryEscape(strings.TrimSpace(state))
+		}
+		if strings.TrimSpace(zipCode) != "" {
+			endpoint += "&zip_code=" + url.QueryEscape(strings.TrimSpace(zipCode))
 		}
 		if strings.TrimSpace(status) != "" {
 			endpoint += "&status=" + url.QueryEscape(strings.TrimSpace(status))
@@ -375,6 +512,107 @@ func main() {
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
+	s.AddTool(toolWithMeta(mcp.NewTool("search_brokers",
+		mcp.WithDescription("Search for brokers in the CRM based on specific criteria. Respects tenant RBAC policies."),
+		mcp.WithString("search", mcp.Description("Free-text search (name, email)")),
+		mcp.WithString("specialty", mcp.Description("CSV list of specialties (array contains)")),
+		mcp.WithString("region", mcp.Description("CSV list of regions (array contains)")),
+		mcp.WithBoolean("active", mcp.Description("Filter by Active")),
+		mcp.WithBoolean("paused", mcp.Description("Filter by Paused")),
+		mcp.WithString("role", mcp.Description("Filter by Role")),
+		mcp.WithBoolean("is_priority", mcp.Description("Filter by IsPriority")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of brokers to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/brokers?limit=%v&offset=%v", limit, offset)
+		if v, ok := args["search"].(string); ok && strings.TrimSpace(v) != "" {
+			endpoint += "&search=" + url.QueryEscape(strings.TrimSpace(v))
+		}
+		if v, ok := args["specialty"].(string); ok && strings.TrimSpace(v) != "" {
+			endpoint += "&specialty=" + url.QueryEscape(strings.TrimSpace(v))
+		}
+		if v, ok := args["region"].(string); ok && strings.TrimSpace(v) != "" {
+			endpoint += "&region=" + url.QueryEscape(strings.TrimSpace(v))
+		}
+		if v, ok := args["role"].(string); ok && strings.TrimSpace(v) != "" {
+			endpoint += "&role=" + url.QueryEscape(strings.TrimSpace(v))
+		}
+		if v, ok := args["active"].(bool); ok {
+			if v {
+				endpoint += "&active=true"
+			} else {
+				endpoint += "&active=false"
+			}
+		}
+		if v, ok := args["paused"].(bool); ok {
+			if v {
+				endpoint += "&paused=true"
+			} else {
+				endpoint += "&paused=false"
+			}
+		}
+		if v, ok := args["is_priority"].(bool); ok {
+			if v {
+				endpoint += "&is_priority=true"
+			} else {
+				endpoint += "&is_priority=false"
+			}
+		}
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_broker_by_id",
+		mcp.WithDescription("Fetch a single broker by its ID."),
+		mcp.WithString("broker_id", mcp.Required(), mcp.Description("Broker ID")),
+	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		brokerID := args["broker_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/brokers/%s", brokerID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_lead_by_email",
+		mcp.WithDescription("Fetch a single lead by its email (exact match)."),
+		mcp.WithString("email", mcp.Required(), mcp.Description("Lead email")),
+	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		email := args["email"].(string)
+		endpoint := fmt.Sprintf("/api/v1/leads/by-email/%s", url.PathEscape(email))
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_lead_by_phone",
+		mcp.WithDescription("Fetch a single lead by its phone (exact match)."),
+		mcp.WithString("phone", mcp.Required(), mcp.Description("Lead phone")),
+	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		phone := args["phone"].(string)
+		endpoint := fmt.Sprintf("/api/v1/leads/by-phone/%s", url.PathEscape(phone))
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_lead_by_display_id",
+		mcp.WithDescription("Fetch a single lead by its display_id (exact match)."),
+		mcp.WithString("display_id", mcp.Required(), mcp.Description("Lead display ID")),
+	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		displayID := args["display_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/leads/by-display-id/%s", url.PathEscape(displayID))
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
 	s.AddTool(toolWithMeta(mcp.NewTool("get_lead_by_id",
 		mcp.WithDescription("Fetch a single lead by its ID (includes full details and history when available)."),
 		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
@@ -392,6 +630,63 @@ func main() {
 		args := request.Params.Arguments.(map[string]interface{})
 		propertyID := args["property_id"].(string)
 		endpoint := fmt.Sprintf("/api/v1/properties/%s", propertyID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("search_deals",
+		mcp.WithDescription("Search for deals/negotiations based on specific criteria. Respects tenant RBAC policies."),
+		mcp.WithString("status", mcp.Description("Filter by deal status")),
+		mcp.WithString("type", mcp.Description("Filter by deal type (sale/rent)")),
+		mcp.WithNumber("min_value", mcp.Description("Minimum deal value")),
+		mcp.WithNumber("max_value", mcp.Description("Maximum deal value")),
+		mcp.WithString("property_id", mcp.Description("Filter by property_id")),
+		mcp.WithString("property_address", mcp.Description("ILIKE match on property address")),
+		mcp.WithString("party_name", mcp.Description("ILIKE match on party name")),
+		mcp.WithString("party_email", mcp.Description("ILIKE match on party/signer email")),
+		mcp.WithString("lead_id", mcp.Description("Filter by party lead_id")),
+		mcp.WithString("broker_id", mcp.Description("Filter by broker_id")),
+		mcp.WithString("created_from", mcp.Description("CreatedAt >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("created_to", mcp.Description("CreatedAt <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("search", mcp.Description("Free-text search (property address + party name)")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of deals to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "deals", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/deals?limit=%v&offset=%v", limit, offset)
+		addStr := func(k string) {
+			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addNum := func(k string) {
+			if v, ok := args[k].(float64); ok {
+				endpoint += fmt.Sprintf("&%s=%v", k, v)
+			}
+		}
+		addStr("status")
+		addStr("type")
+		addNum("min_value")
+		addNum("max_value")
+		addStr("property_id")
+		addStr("property_address")
+		addStr("party_name")
+		addStr("party_email")
+		addStr("lead_id")
+		addStr("broker_id")
+		addStr("created_from")
+		addStr("created_to")
+		addStr("search")
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -444,6 +739,64 @@ func main() {
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
+	s.AddTool(toolWithMeta(mcp.NewTool("search_appointments",
+		mcp.WithDescription("Search calendar appointments using filters and free-text search."),
+		mcp.WithString("agent_id", mcp.Description("Filter by agent_id")),
+		mcp.WithString("lead_id", mcp.Description("Filter by lead_id")),
+		mcp.WithString("property_id", mcp.Description("Filter by property_id")),
+		mcp.WithString("status", mcp.Description("Filter by status")),
+		mcp.WithString("type", mcp.Description("Filter by type")),
+		mcp.WithString("priority", mcp.Description("Filter by priority")),
+		mcp.WithString("client_name", mcp.Description("ILIKE match on client")),
+		mcp.WithString("agent_name", mcp.Description("ILIKE match on agent")),
+		mcp.WithString("start_date", mcp.Description("Start date (YYYY-MM-DD)")),
+		mcp.WithString("end_date", mcp.Description("End date (YYYY-MM-DD)")),
+		mcp.WithString("search", mcp.Description("Free-text search (title, client, agent)")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of appointments to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "calendar", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/appointments?limit=%v&offset=%v", limit, offset)
+		addStr := func(k string) {
+			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addStr("agent_id")
+		addStr("lead_id")
+		addStr("property_id")
+		addStr("status")
+		addStr("type")
+		addStr("priority")
+		addStr("client_name")
+		addStr("agent_name")
+		addStr("start_date")
+		addStr("end_date")
+		addStr("search")
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_appointment_by_id",
+		mcp.WithDescription("Fetch a single appointment by its ID."),
+		mcp.WithString("appointment_id", mcp.Required(), mcp.Description("Appointment ID")),
+	), "calendar", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		appointmentID := args["appointment_id"].(string)
+		endpoint := fmt.Sprintf("/api/v1/appointments/%s", appointmentID)
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
 	s.AddTool(toolWithMeta(mcp.NewTool("get_deals_pipeline",
 		mcp.WithDescription("Fetch the active deals (Esteira Digital) in the negotiation pipeline."),
 		mcp.WithString("status", mcp.Description("Filter by deal stage (e.g. proposal, due_diligence, contract)")),
@@ -457,6 +810,194 @@ func main() {
 	// ==========================================
 	// READ TOOLS (Financeiro)
 	// ==========================================
+
+	s.AddTool(toolWithMeta(mcp.NewTool("search_charges",
+		mcp.WithDescription("Search accounts receivable (charges) such as rent, installments, or fees."),
+		mcp.WithString("customer_id", mcp.Description("Filter by customer/party ID")),
+		mcp.WithString("customer_name", mcp.Description("ILIKE match on customer name")),
+		mcp.WithString("deal_id", mcp.Description("Filter by deal ID")),
+		mcp.WithString("status", mcp.Description("Filter by status (e.g. PENDING, PAID, OVERDUE)")),
+		mcp.WithNumber("min_amount", mcp.Description("Minimum amount")),
+		mcp.WithNumber("max_amount", mcp.Description("Maximum amount")),
+		mcp.WithString("due_from", mcp.Description("Due date >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("due_to", mcp.Description("Due date <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("paid_from", mcp.Description("Paid at >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("paid_to", mcp.Description("Paid at <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("payment_method", mcp.Description("Filter by payment method")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of charges to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/charges?limit=%v&offset=%v", limit, offset)
+		addStr := func(k string) {
+			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addNum := func(k string) {
+			if v, ok := args[k].(float64); ok {
+				endpoint += fmt.Sprintf("&%s=%v", k, v)
+			}
+		}
+		addStr("customer_id")
+		addStr("customer_name")
+		addStr("deal_id")
+		addStr("status")
+		addNum("min_amount")
+		addNum("max_amount")
+		addStr("due_from")
+		addStr("due_to")
+		addStr("paid_from")
+		addStr("paid_to")
+		addStr("payment_method")
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("search_transactions",
+		mcp.WithDescription("Search financial transactions (cash flow, income, expenses) for the active tenant."),
+		mcp.WithString("category", mcp.Description("Filter by category")),
+		mcp.WithString("type", mcp.Description("Filter by type (income/expense)")),
+		mcp.WithNumber("min_amount", mcp.Description("Minimum amount")),
+		mcp.WithNumber("max_amount", mcp.Description("Maximum amount")),
+		mcp.WithString("date_from", mcp.Description("Date >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("date_to", mcp.Description("Date <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("status", mcp.Description("Filter by status")),
+		mcp.WithString("description", mcp.Description("ILIKE match on description")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of transactions to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/transactions?limit=%v&offset=%v", limit, offset)
+		addStr := func(k string) {
+			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addNum := func(k string) {
+			if v, ok := args[k].(float64); ok {
+				endpoint += fmt.Sprintf("&%s=%v", k, v)
+			}
+		}
+		addStr("category")
+		addStr("type")
+		addNum("min_amount")
+		addNum("max_amount")
+		addStr("date_from")
+		addStr("date_to")
+		addStr("status")
+		addStr("description")
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("search_transfers",
+		mcp.WithDescription("Search transfers/repasses to property owners."),
+		mcp.WithString("broker_id", mcp.Description("Filter by broker/owner ID")),
+		mcp.WithString("status", mcp.Description("Filter by status")),
+		mcp.WithNumber("min_amount", mcp.Description("Minimum amount")),
+		mcp.WithNumber("max_amount", mcp.Description("Maximum amount")),
+		mcp.WithString("date_from", mcp.Description("Created date >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("date_to", mcp.Description("Created date <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of transfers to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/transfers?limit=%v&offset=%v", limit, offset)
+		addStr := func(k string) {
+			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addNum := func(k string) {
+			if v, ok := args[k].(float64); ok {
+				endpoint += fmt.Sprintf("&%s=%v", k, v)
+			}
+		}
+		addStr("broker_id")
+		addStr("status")
+		addNum("min_amount")
+		addNum("max_amount")
+		addStr("date_from")
+		addStr("date_to")
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("search_invoices",
+		mcp.WithDescription("Search financial invoices (faturas)."),
+		mcp.WithString("customer_id", mcp.Description("Filter by customer/payer ID")),
+		mcp.WithString("customer_name", mcp.Description("ILIKE match on customer name")),
+		mcp.WithString("status", mcp.Description("Filter by invoice status")),
+		mcp.WithNumber("min_amount", mcp.Description("Minimum amount")),
+		mcp.WithNumber("max_amount", mcp.Description("Maximum amount")),
+		mcp.WithString("issued_from", mcp.Description("Issued date >= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithString("issued_to", mcp.Description("Issued date <= (RFC3339 or YYYY-MM-DD)")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of invoices to return")),
+		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
+	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := request.Params.Arguments.(map[string]interface{})
+		limit, ok := args["limit"].(float64)
+		if !ok {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		offset, ok := args["offset"].(float64)
+		if !ok {
+			offset = 0
+		}
+		endpoint := fmt.Sprintf("/api/v1/invoices?limit=%v&offset=%v", limit, offset)
+		addStr := func(k string) {
+			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
+			}
+		}
+		addNum := func(k string) {
+			if v, ok := args[k].(float64); ok {
+				endpoint += fmt.Sprintf("&%s=%v", k, v)
+			}
+		}
+		addStr("customer_id")
+		addStr("customer_name")
+		addStr("status")
+		addNum("min_amount")
+		addNum("max_amount")
+		addStr("issued_from")
+		addStr("issued_to")
+		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+	})
 
 	s.AddTool(toolWithMeta(mcp.NewTool("get_financial_transactions",
 		mcp.WithDescription("Fetch financial transactions (cash flow, income, expenses) for the active tenant."),

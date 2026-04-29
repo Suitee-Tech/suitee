@@ -65,3 +65,7 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id string) erro
 func (s *TransferService) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {
 	return s.repo.List(ctx, tenantID, contractID, ownerID, status, referenceMonth, limit, offset)
 }
+
+func (s *TransferService) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	return s.repo.Search(ctx, tenantID, filter)
+}

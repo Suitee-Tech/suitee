@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -111,17 +114,84 @@ func (h *BrokerHandler) List(c *gin.Context) {
 		return
 	}
 
-	brokers, err := h.repo.List(c.Request.Context(), tenantID)
+	limit, err := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	if err != nil || limit <= 0 {
+		limit = 10
+	}
+	offset, err := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if err != nil || offset < 0 {
+		offset = 0
+	}
+
+	var active *bool
+	if v := strings.TrimSpace(c.Query("active")); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			active = &b
+		}
+	}
+	var paused *bool
+	if v := strings.TrimSpace(c.Query("paused")); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			paused = &b
+		}
+	}
+	var isPriority *bool
+	if v := strings.TrimSpace(c.Query("is_priority")); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			isPriority = &b
+		}
+	}
+
+	parseCSV := func(v string) []string {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil
+		}
+		parts := strings.Split(v, ",")
+		out := make([]string, 0, len(parts))
+		seen := map[string]struct{}{}
+		for _, p := range parts {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			if _, ok := seen[p]; ok {
+				continue
+			}
+			seen[p] = struct{}{}
+			out = append(out, p)
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+
+	filter := broker.BrokerFilter{
+		Search:      c.Query("search"),
+		Specialties: parseCSV(c.Query("specialty")),
+		Regions:     parseCSV(c.Query("region")),
+		Active:      active,
+		Paused:      paused,
+		Role:        c.Query("role"),
+		IsPriority:  isPriority,
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	brokers, total, err := h.repo.Search(c.Request.Context(), tenantID, filter)
 	if err != nil {
 		if isNotImplemented(err) {
-			response.Success(c, "Brokers retrieved successfully", []dto.BrokerResponse{})
+			page := int((offset / limit) + 1)
+			response.Paginated(c, "Brokers retrieved successfully", []dto.BrokerResponse{}, page, int(limit), 0)
 			return
 		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	response.Success(c, "Brokers retrieved successfully", dto.MapBrokersToDTO(brokers))
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Brokers retrieved successfully", dto.MapBrokersToDTO(brokers), page, int(limit), total)
 }
 
 func (h *BrokerHandler) GetByID(c *gin.Context) {

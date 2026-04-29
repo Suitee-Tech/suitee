@@ -5,15 +5,83 @@ import (
 	"time"
 )
 
+type LeadFilter struct {
+	Limit  int64
+	Offset int64
+
+	Search string
+
+	Status   string
+	StatusIn []string
+
+	DisplayID  string
+	Email      string
+	Phone      string
+	AccountID  string
+	ContractID string
+
+	Source   string
+	SourceIn []string
+
+	Tag       string
+	Qualified *bool
+
+	Role     string
+	IsClient *bool
+
+	AssignedBrokerID string
+	Unassigned       *bool
+	BrokerScopeID    string
+
+	AssignedFrom *time.Time
+	AssignedTo   *time.Time
+
+	ExpiresBefore *time.Time
+	ExpiresAfter  *time.Time
+
+	EscalationLevelMin *int
+	RouletteRetriesMin *int
+	TierID             string
+
+	CreatedFrom *time.Time
+	CreatedTo   *time.Time
+	UpdatedFrom *time.Time
+	UpdatedTo   *time.Time
+
+	LastInteractionFrom *time.Time
+	LastInteractionTo   *time.Time
+	StaleDays           *int
+
+	PropertyID         string
+	CaptacaoPropertyID string
+	OwnerLeadID        string
+	IsCaptacao         *bool
+
+	InterestType         string
+	InterestLocation     string
+	InterestMinPrice     *float64
+	InterestMaxPrice     *float64
+	InterestBedroomsMin  *int
+	InterestBathroomsMin *int
+	InterestParkingMin   *int
+	InterestAreaMin      *float64
+	InterestAreaMax      *float64
+
+	NoteSearch string
+}
+
 type Repository interface {
 	Create(ctx context.Context, l *Lead) error
 	GetByID(ctx context.Context, id string) (*Lead, error)
+	GetByEmail(ctx context.Context, tenantID, email string) (*Lead, error)
+	GetByPhone(ctx context.Context, tenantID, phone string) (*Lead, error)
+	GetByDisplayID(ctx context.Context, tenantID, displayID string) (*Lead, error)
 	ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*Lead, error)
 	Update(ctx context.Context, l *Lead) error
 	Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*Lead, bool, error)
 	AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error)
 	Delete(ctx context.Context, id string) error
-	List(ctx context.Context, tenantID string, limit, offset int64, status string, search string, role string, isClient *bool, brokerID string) ([]*Lead, int64, error)
+	List(ctx context.Context, tenantID string, filter LeadFilter) ([]*Lead, int64, error)
 	ListUnassigned(ctx context.Context, tenantID string, limit int64) ([]*Lead, error)
 	CountUnassigned(ctx context.Context, tenantID string) (int64, error)
 	GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error)

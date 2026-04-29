@@ -114,3 +114,96 @@ func (r *transferPostgresRepository) List(ctx context.Context, tenantID, contrac
 
 	return out, total, nil
 }
+
+func (r *transferPostgresRepository) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if v := strings.TrimSpace(filter.ContractID); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	owner := strings.TrimSpace(filter.OwnerID)
+	if owner == "" {
+		owner = strings.TrimSpace(filter.BrokerID)
+	}
+	if owner != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'owner_id') = $%d", argN))
+		args = append(args, owner)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.Status); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+	if v := strings.TrimSpace(filter.ReferenceMonth); v != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') = $%d", argN))
+		args = append(args, v)
+		argN++
+	}
+
+	if filter.MinAmount != nil {
+		where = append(where, fmt.Sprintf("COALESCE((metadata->>'net_amount')::numeric, 0) >= $%d", argN))
+		args = append(args, *filter.MinAmount)
+		argN++
+	}
+	if filter.MaxAmount != nil {
+		where = append(where, fmt.Sprintf("COALESCE((metadata->>'net_amount')::numeric, 0) <= $%d", argN))
+		args = append(args, *filter.MaxAmount)
+		argN++
+	}
+
+	if filter.DateFrom != nil {
+		where = append(where, fmt.Sprintf("created_at >= $%d", argN))
+		args = append(args, *filter.DateFrom)
+		argN++
+	}
+	if filter.DateTo != nil {
+		where = append(where, fmt.Sprintf("created_at <= $%d", argN))
+		args = append(args, *filter.DateTo)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.transfers %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*transfer.OwnerTransfer, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var t transfer.OwnerTransfer
+		if err := json.Unmarshal(metadata, &t); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}

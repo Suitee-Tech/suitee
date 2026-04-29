@@ -159,13 +159,86 @@ func (h *ChargeHandler) List(c *gin.Context) {
 		return
 	}
 
-	var charges []*charge.Charge
-	var total int64
-	if len(partyIDs) > 0 {
-		charges, total, err = h.service.ListByPartyIDs(ctx, tenantID, partyIDs, status, referenceMonth, limit, offset)
-	} else {
-		charges, total, err = h.service.List(ctx, tenantID, contractID, status, referenceMonth, limit, offset)
+	parseTime := func(v string) (*time.Time, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			return &t, nil
+		}
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			return &t, nil
+		}
+		return nil, err
 	}
+
+	parseFloatPtr := func(v string) (*float64, error) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil, nil
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return nil, err
+		}
+		return &f, nil
+	}
+
+	minAmount, err := parseFloatPtr(c.Query("min_amount"))
+	if err != nil {
+		response.ValidationError(c, "invalid min_amount value")
+		return
+	}
+	maxAmount, err := parseFloatPtr(c.Query("max_amount"))
+	if err != nil {
+		response.ValidationError(c, "invalid max_amount value")
+		return
+	}
+	dueFrom, err := parseTime(c.Query("due_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid due_from value")
+		return
+	}
+	dueTo, err := parseTime(c.Query("due_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid due_to value")
+		return
+	}
+	paidFrom, err := parseTime(c.Query("paid_from"))
+	if err != nil {
+		response.ValidationError(c, "invalid paid_from value")
+		return
+	}
+	paidTo, err := parseTime(c.Query("paid_to"))
+	if err != nil {
+		response.ValidationError(c, "invalid paid_to value")
+		return
+	}
+
+	filter := charge.SearchFilter{
+		ContractID:     contractID,
+		ReferenceMonth: referenceMonth,
+		Status:         status,
+		PartyIDs:       partyIDs,
+		CustomerID:     c.Query("customer_id"),
+		CustomerName:   c.Query("customer_name"),
+		DealID:         c.Query("deal_id"),
+		MinAmount:      minAmount,
+		MaxAmount:      maxAmount,
+		DueFrom:        dueFrom,
+		DueTo:          dueTo,
+		PaidFrom:       paidFrom,
+		PaidTo:         paidTo,
+		PaymentMethod:  c.Query("payment_method"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+
+	charges, total, err := h.service.Search(ctx, tenantID, filter)
 	if err != nil {
 		log.Error("failed to list charges", "error", err)
 		if isNotImplemented(err) {
