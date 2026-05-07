@@ -1,10 +1,9 @@
 package preferences
 
-type ViewPreference struct {
-	ViewMode string                 `json:"view_mode,omitempty" bson:"view_mode,omitempty"`
-	SortBy   string                 `json:"sort_by,omitempty" bson:"sort_by,omitempty"`
-	Filters  map[string]interface{} `json:"filters,omitempty" bson:"filters,omitempty"`
-}
+// ViewPreference holds free-form per-scope view state set by the UI (e.g. selected
+// view mode, filter values, sort key). The shape is intentionally untyped because
+// each scope (leads, esteira, calendar, ...) owns its own keys.
+type ViewPreference map[string]interface{}
 
 type UserPreferences struct {
 	ID               string                    `json:"id" bson:"-"`

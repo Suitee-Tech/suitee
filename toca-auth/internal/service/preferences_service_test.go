@@ -60,7 +60,7 @@ func TestPatchPreferences_PreservesUntouchedFields(t *testing.T) {
 	// patch only view_preferences for "leads"
 	patch := mustRawJSON(t, map[string]any{
 		"view_preferences": map[string]any{
-			"leads": map[string]any{"view_mode": "list"},
+			"leads": map[string]any{"viewMode": "list"},
 		},
 	})
 	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
@@ -77,8 +77,8 @@ func TestPatchPreferences_PreservesUntouchedFields(t *testing.T) {
 	if got.Language != "pt-BR" {
 		t.Errorf("expected language pt-BR preserved, got %q", got.Language)
 	}
-	if got.ViewPreferences["leads"].ViewMode != "list" {
-		t.Errorf("expected leads.view_mode=list, got %+v", got.ViewPreferences)
+	if got.ViewPreferences["leads"]["viewMode"] != "list" {
+		t.Errorf("expected leads.viewMode=list, got %+v", got.ViewPreferences)
 	}
 }
 
@@ -88,11 +88,11 @@ func TestPatchPreferences_MergesViewPreferencesByScope(t *testing.T) {
 	ctx := context.Background()
 	const accountID = "acc-2"
 
-	// seed two scopes
+	// seed two scopes with the same arbitrary shape the UI sends
 	patch1 := mustRawJSON(t, map[string]any{
 		"view_preferences": map[string]any{
-			"leads":   map[string]any{"view_mode": "list"},
-			"esteira": map[string]any{"view_mode": "kanban", "sort_by": "recent"},
+			"leads":   map[string]any{"viewMode": "list", "statusFilter": "Todos"},
+			"esteira": map[string]any{"viewMode": "kanban", "sortBy": "recent"},
 		},
 	})
 	if err := svc.PatchPreferences(ctx, accountID, patch1); err != nil {
@@ -102,7 +102,7 @@ func TestPatchPreferences_MergesViewPreferencesByScope(t *testing.T) {
 	// patch only "leads" — must not wipe "esteira"
 	patch2 := mustRawJSON(t, map[string]any{
 		"view_preferences": map[string]any{
-			"leads": map[string]any{"view_mode": "board"},
+			"leads": map[string]any{"viewMode": "board"},
 		},
 	})
 	if err := svc.PatchPreferences(ctx, accountID, patch2); err != nil {
@@ -113,14 +113,14 @@ func TestPatchPreferences_MergesViewPreferencesByScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get failed: %v", err)
 	}
-	if got.ViewPreferences["leads"].ViewMode != "board" {
-		t.Errorf("expected leads.view_mode=board, got %q", got.ViewPreferences["leads"].ViewMode)
+	if got.ViewPreferences["leads"]["viewMode"] != "board" {
+		t.Errorf("expected leads.viewMode=board, got %v", got.ViewPreferences["leads"]["viewMode"])
 	}
-	if got.ViewPreferences["esteira"].ViewMode != "kanban" {
-		t.Errorf("expected esteira.view_mode preserved, got %+v", got.ViewPreferences["esteira"])
+	if got.ViewPreferences["esteira"]["viewMode"] != "kanban" {
+		t.Errorf("expected esteira.viewMode preserved, got %+v", got.ViewPreferences["esteira"])
 	}
-	if got.ViewPreferences["esteira"].SortBy != "recent" {
-		t.Errorf("expected esteira.sort_by preserved, got %q", got.ViewPreferences["esteira"].SortBy)
+	if got.ViewPreferences["esteira"]["sortBy"] != "recent" {
+		t.Errorf("expected esteira.sortBy preserved, got %v", got.ViewPreferences["esteira"]["sortBy"])
 	}
 }
 
