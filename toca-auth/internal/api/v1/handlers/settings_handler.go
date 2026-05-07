@@ -2,13 +2,13 @@ package handlers
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/response"
@@ -102,12 +102,21 @@ func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
 		return
 	}
 
-	var req preferences.UserPreferences
-	if !validation.BindJSON(c, &req) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		response.ValidationError(c, "invalid request body")
 		return
 	}
 
-	if err := h.prefsService.UpdatePreferences(c.Request.Context(), accountID, &req); err != nil {
+	var patch map[string]json.RawMessage
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &patch); err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
+	}
+
+	if err := h.prefsService.PatchPreferences(c.Request.Context(), accountID, patch); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}

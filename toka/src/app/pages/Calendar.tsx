@@ -52,6 +52,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM } from "../context/CRMContext";
+import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -111,7 +112,12 @@ export function Calendar() {
  // === State ===
  const [currentDate, setCurrentDate] = useState(new Date());
  const [selectedDate, setSelectedDate] = useState(new Date());
- const [viewMode, setViewMode] = useState<ViewMode>("semana");
+ const [calendarView, setCalendarView] = useViewPreferences<{ viewMode: ViewMode }>(
+ "calendar",
+ { viewMode: "semana" }
+ );
+ const { viewMode } = calendarView;
+ const setViewMode = (v: ViewMode) => setCalendarView({ viewMode: v });
  const [search, setSearch] = useState("");
  const [activeTypes, setActiveTypes] = useState<Set<AppointmentType>>(new Set(ALL_TYPES));
  const [activeStatuses, setActiveStatuses] = useState<Set<AppointmentStatus>>(new Set(["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"]));

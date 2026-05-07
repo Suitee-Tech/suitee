@@ -24,6 +24,7 @@ import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedA
 import { PropertyPicker } from "../components/PropertyPicker";
 
 import { useAuth } from "../context/AuthContext";
+import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Can } from "../../lib/permissions/Can";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { toast } from "sonner";
@@ -37,18 +38,30 @@ export function Leads() {
  const { leads, addLead, updateLead, agents, isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, updateLeadStatus } = useCRM();
  const { user } = useAuth();
  const { can, isLoading: permissionsLoading } = usePermissionsContext();
- const [viewMode, setViewMode] = useState<ViewMode>("board");
 
- // Filtering and Search States
+ const [leadsView, setLeadsView] = useViewPreferences<{
+ viewMode: ViewMode;
+ statusFilter: LeadStatus | "Todos";
+ isClientFilter: boolean | "Todos";
+ leadTypeFilter: LeadType | "Todos";
+ }>("leads", {
+ viewMode: "board",
+ statusFilter: "Todos",
+ isClientFilter: "Todos",
+ leadTypeFilter: "Todos",
+ });
+ const { viewMode, statusFilter, isClientFilter, leadTypeFilter } = leadsView;
+ const setViewMode = (v: ViewMode) => setLeadsView({ viewMode: v });
+ const setStatusFilter = (v: LeadStatus | "Todos") => setLeadsView({ statusFilter: v });
+ const setIsClientFilter = (v: boolean | "Todos") => setLeadsView({ isClientFilter: v });
+ const setLeadTypeFilter = (v: LeadType | "Todos") => setLeadsView({ leadTypeFilter: v });
+
+ // Filtering and Search States (search term remains ephemeral)
  const [searchTerm, setSearchTerm] = useState("");
- const [statusFilter, setStatusFilter] = useState<LeadStatus | "Todos">("Todos");
 
  // Modal State
  const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
  const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
-
- const [isClientFilter, setIsClientFilter] = useState<boolean | "Todos">("Todos");
- const [leadTypeFilter, setLeadTypeFilter] = useState<LeadType | "Todos">("Todos");
 
  const deferredSearchTerm = useDeferredValue(searchTerm);
 
