@@ -7,6 +7,7 @@ import { PropertiesProvider } from "./context/PropertiesContext";
 import { DealsProvider } from "./context/DealsContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { FocusModeProvider } from "./context/FocusModeContext";
+import { ViewPreferencesProvider } from "./context/ViewPreferencesContext";
 import { AuthProvider } from "./context/AuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PermissionsProvider } from "../lib/permissions/PermissionsContext";
@@ -20,6 +21,7 @@ export default function App() {
  <ReactQueryProvider>
  <ThemeProvider>
  <FocusModeProvider>
+ <ViewPreferencesProvider>
  <LeadsProvider>
  <PropertiesProvider>
  <DealsProvider>
@@ -29,6 +31,7 @@ export default function App() {
  </DealsProvider>
  </PropertiesProvider>
  </LeadsProvider>
+ </ViewPreferencesProvider>
  </FocusModeProvider>
  </ThemeProvider>
  </ReactQueryProvider>

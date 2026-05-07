@@ -38,6 +38,7 @@ import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { useCRM } from "../context/CRMContext";
 import { DealStage, EsteiraDeal } from "../context/CRMContext";
+import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Can } from "../../lib/permissions/Can";
@@ -56,17 +57,32 @@ const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
  const { deals, moveDeal, deleteDeal } = useCRM();
+ const [esteiraView, setEsteiraView] = useViewPreferences<{
+ viewMode: 'kanban' | 'list';
+ filterType: 'Todos' | 'Venda' | 'Locação';
+ dateFilter: 'all' | 'today' | 'week';
+ sortBy: 'recent' | 'value-desc' | 'value-asc';
+ activeTab: 'Consolidada' | DealStage;
+ }>('esteira', {
+ viewMode: 'kanban',
+ filterType: 'Todos',
+ dateFilter: 'all',
+ sortBy: 'recent',
+ activeTab: 'Consolidada',
+ });
+ const { viewMode, filterType, dateFilter, sortBy, activeTab } = esteiraView;
+ const setViewMode = (v: 'kanban' | 'list') => setEsteiraView({ viewMode: v });
+ const setFilterType = (v: 'Todos' | 'Venda' | 'Locação') => setEsteiraView({ filterType: v });
+ const setDateFilter = (v: 'all' | 'today' | 'week') => setEsteiraView({ dateFilter: v });
+ const setSortBy = (v: 'recent' | 'value-desc' | 'value-asc') => setEsteiraView({ sortBy: v });
+ const setActiveTab = (v: 'Consolidada' | DealStage) => setEsteiraView({ activeTab: v });
+
  const [searchQuery, setSearchQuery] = useState('');
- const [filterType, setFilterType] = useState<'Todos' | 'Venda' | 'Locação'>('Todos');
- const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
  const [selectedDeal, setSelectedDeal] = useState<EsteiraDeal | null>(null);
  const [isModalOpen, setIsModalOpen] = useState(false);
  const [editingDeal, setEditingDeal] = useState<EsteiraDeal | null>(null);
- 
- const [activeTab, setActiveTab] = useState<'Consolidada' | DealStage>('Consolidada');
+
  const [showFilters, setShowFilters] = useState(false);
- const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week'>('all');
- const [sortBy, setSortBy] = useState<'recent' | 'value-desc' | 'value-asc'>('recent');
  const [auditDealId, setAuditDealId] = useState<string | null>(null);
 
  const filteredDeals = useMemo(() => {
