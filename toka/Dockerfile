@@ -3,18 +3,23 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Enable pnpm via corepack and install dependencies
+# Enable pnpm via corepack. Version is pinned through "packageManager" in
+# package.json, so corepack reads it from there — do NOT use pnpm@latest
+# here, since the latest pnpm major requires Node >= 22 and breaks builds
+# on this Node 20 image.
 COPY package.json pnpm-lock.yaml ./
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable
 RUN pnpm install --frozen-lockfile
 
 # Build-time env
 ARG VITE_API_URL=/api/v1
 ARG VITE_WS_URL
+ARG VITE_MEDIA_URL
 ARG VITE_IMGPROXY_URL
 ARG VITE_MULTI_PARTY_UI
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_WS_URL=$VITE_WS_URL
+ENV VITE_MEDIA_URL=$VITE_MEDIA_URL
 ENV VITE_IMGPROXY_URL=$VITE_IMGPROXY_URL
 ENV VITE_MULTI_PARTY_UI=$VITE_MULTI_PARTY_UI
 
@@ -24,8 +29,6 @@ COPY public ./public
 COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.json tsconfig.app.json ./
 
 # Build
-# Run pnpm install again to ensure clean lockfile state if needed
-RUN pnpm install --frozen-lockfile
 RUN pnpm run build
 
 # Run stage

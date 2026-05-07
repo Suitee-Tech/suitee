@@ -5,6 +5,7 @@
   "version": "1.0.0",
   "type": "module",
   "author": "Suitee",
+  "packageManager": "pnpm@10.15.0",
   "scripts": {
     "build": "vite build",
     "dev": "vite",
