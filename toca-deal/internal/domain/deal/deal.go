@@ -99,12 +99,29 @@ type Party struct {
 	Representation   *PartyRepresentation `json:"representation,omitempty" bson:"representation,omitempty"`
 	SharePct     float64       `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
 	IsPrimary    bool          `json:"is_primary" bson:"is_primary"`
+	// SignatureRequired marks whether this party's acceptance is mandatory for
+	// the deal to advance past the proposal stage. nil means "not configured" —
+	// the helper IsSignatureRequired() falls back to IsPrimary so deals created
+	// before this field existed keep the previous behavior.
+	SignatureRequired *bool        `json:"signature_required,omitempty" bson:"signature_required,omitempty"`
 	SignStatus   SignerStatus  `json:"sign_status,omitempty" bson:"sign_status,omitempty"`
 	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
 	SignatureURL string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
 	DueDiligence *DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
 	CreatedAt    time.Time     `json:"created_at" bson:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at" bson:"updated_at"`
+}
+
+// IsSignatureRequired returns whether this party must accept the proposal for
+// the deal to advance. Defaults to IsPrimary when unset (legacy parties).
+func (p *Party) IsSignatureRequired() bool {
+	if p == nil {
+		return false
+	}
+	if p.SignatureRequired != nil {
+		return *p.SignatureRequired
+	}
+	return p.IsPrimary
 }
 
 type Deal struct {
@@ -243,6 +260,22 @@ type Signer struct {
 	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
 	SignatureURL string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
 	AccountID    string        `json:"account_id,omitempty" bson:"account_id,omitempty"`
+	// IsRequired marks whether this signer must sign for the contract to be
+	// considered complete. nil means "not configured" — defaults to true so
+	// existing deals don't suddenly bypass signatures.
+	IsRequired *bool `json:"is_required,omitempty" bson:"is_required,omitempty"`
+}
+
+// IsSignerRequired returns whether this signer must sign before the deal can
+// be marked as concluded. Defaults to true when unset (legacy signers).
+func (s *Signer) IsSignerRequired() bool {
+	if s == nil {
+		return false
+	}
+	if s.IsRequired != nil {
+		return *s.IsRequired
+	}
+	return true
 }
 
 type Document struct {
