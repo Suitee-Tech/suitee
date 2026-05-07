@@ -684,6 +684,25 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  useEffect(() => {
     let isMounted = true;
     if (isAuthenticated && user?.current_company_id && !permissionsLoading) {
+      // Reset all per-company derived state before refetching so that switching
+      // companies never shows stale data from the previous tenant. Lead/property/
+      // deal collections are owned by their own contexts which clear themselves.
+      setDeals([]);
+      setTickets([]);
+      setIsTicketsLoading(false);
+      setTicketsError(null);
+      setAppointments([]);
+      setAgents([]);
+      setContracts([]);
+      setCharges([]);
+      setOverdueCharges([]);
+      setTransfers([]);
+      setCollections([]);
+      setTransactions([]);
+      setKeys([]);
+      setInspections([]);
+      setDealChecklists({});
+
       // Execute in batches to prevent overwhelming the API (HTTP 429 Too Many Requests)
       const loadInitialData = async () => {
         try {
