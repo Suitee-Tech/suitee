@@ -684,9 +684,10 @@ func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 }
 
 type AddSignerRequest struct {
-	Name  string             `json:"name" binding:"required"`
-	Email string             `json:"email" binding:"required,email"`
-	Role  deal.SignatoryRole `json:"role" binding:"required"`
+	Name       string             `json:"name" binding:"required"`
+	Email      string             `json:"email" binding:"required,email"`
+	Role       deal.SignatoryRole `json:"role" binding:"required"`
+	IsRequired *bool              `json:"is_required,omitempty"`
 }
 
 // AddSigner godoc
@@ -721,13 +722,57 @@ func (h *DealHandler) AddSigner(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.AddSigner(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Email, req.Role, userID)
+	d, err := h.service.AddSigner(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Email, req.Role, req.IsRequired, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
 	response.Success(c, "Signer added successfully", d)
+}
+
+type UpdateSignerRequest struct {
+	IsRequired *bool               `json:"is_required,omitempty"`
+	Name       *string             `json:"name,omitempty"`
+	Email      *string             `json:"email,omitempty"`
+	Role       *deal.SignatoryRole `json:"role,omitempty"`
+}
+
+// UpdateSigner updates editable signer fields (configuration). Distinct from
+// UpdateSignerStatus which is reserved for the signature flow.
+// @Router       /deals/{id}/signers/{signerId} [put]
+func (h *DealHandler) UpdateSigner(c *gin.Context) {
+	id := c.Param("id")
+	signerID := c.Param("signerId")
+	var req UpdateSignerRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	d, err := h.service.UpdateSigner(c.Request.Context(), tenantID, id, brokerID, signerID, service.SignerUpdate{
+		IsRequired: req.IsRequired,
+		Name:       req.Name,
+		Email:      req.Email,
+		Role:       req.Role,
+	}, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Signer updated successfully", d)
 }
 
 type UpdateSignerStatusRequest struct {
@@ -861,9 +906,10 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 }
 
 type UpdatePartyRequest struct {
-	Role             *deal.PartyRole           `json:"role,omitempty"`
-	NoSpouseDeclared *bool                     `json:"no_spouse_declared,omitempty"`
-	Representation   *deal.PartyRepresentation `json:"representation,omitempty"`
+	Role              *deal.PartyRole           `json:"role,omitempty"`
+	NoSpouseDeclared  *bool                     `json:"no_spouse_declared,omitempty"`
+	Representation    *deal.PartyRepresentation `json:"representation,omitempty"`
+	SignatureRequired *bool                     `json:"signature_required,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -984,7 +1030,7 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, userID)
+	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

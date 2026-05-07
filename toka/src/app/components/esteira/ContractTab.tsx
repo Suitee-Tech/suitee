@@ -165,15 +165,23 @@ export function ContractTab({
   const primaryOwner = parties.find((p) => p.role === "owner" && p.is_primary);
   const acceptedBy = latestProposal?.accepted_by ?? [];
   const isAcceptedBy = (partyId?: string) => !!partyId && acceptedBy.some((a) => a.party_id === partyId);
-  const requiredPartyIDs = [primaryCustomer?.id, primaryOwner?.id].filter(Boolean) as string[];
+  // Required = configured on the party (signature_required) or fallback to is_primary,
+  // limited to the customer/owner roles that actually accept proposals.
+  const requiredPartyIDs = parties
+    .filter((p) => (p.signature_required ?? p.is_primary))
+    .filter((p) => p.role === customerRole || p.role === "owner")
+    .map((p) => p.id);
   const requiredAccepted = requiredPartyIDs.length > 0 && requiredPartyIDs.every((id) => isAcceptedBy(id));
   const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === "ACCEPTED" || requiredAccepted;
 
   const isMultiParty = !!(flags.multiPartyUI && parties.length > 0);
   const checklist = dealDetails?.id ? (dealChecklists[dealDetails.id] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
+  const requiredSigners = signers.filter((s) => s.is_required ?? true);
   const signedCount = signers.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+  const signedRequiredCount = requiredSigners.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
   const signersCount = signers.length;
+  const requiredSignersCount = requiredSigners.length;
   const missingPrimaries = isMultiParty && (!primaryCustomer || !primaryOwner);
 
   const signerRoleLabel: Record<string, string> = {
