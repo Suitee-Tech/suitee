@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
@@ -78,6 +78,20 @@ export function DealsProvider({ children }: { children: ReactNode }) {
     },
     [queryClient],
   );
+
+  // Reset cached deals state when the active company changes so leads/deals from
+  // the previous tenant are not visible while the next fetch is in flight.
+  const previousCompanyId = useRef<string | undefined>(user?.current_company_id);
+  useEffect(() => {
+    const next = user?.current_company_id;
+    const prev = previousCompanyId.current;
+    if (prev && next && prev !== next) {
+      setDealDTOs([]);
+      queryClient.removeQueries({ queryKey: ["deals"] });
+      queryClient.removeQueries({ queryKey: ["deal"] });
+    }
+    previousCompanyId.current = next;
+  }, [queryClient, user?.current_company_id]);
 
   useEffect(() => {
     if (!isAuthenticated) {
