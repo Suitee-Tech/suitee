@@ -7,6 +7,7 @@ import { format, differenceInDays } from "date-fns";
 import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
+import { PortalError, PortalLoading } from "../components/portal/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 
@@ -19,7 +20,7 @@ export function PortalFinance() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
   const [charges, setCharges] = useState<PortalCharge[]>([]);
-  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId } = usePortalDeals();
 
   useEffect(() => {
     if (!activeDeal?.id) return;
@@ -55,10 +56,16 @@ export function PortalFinance() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-3 p-5 min-h-screen bg-[#fafafa]">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
+      <div className="bg-[#fafafa] min-h-screen">
+        <PortalLoading rows={4} />
+      </div>
+    );
+  }
+
+  if (error && deals.length === 0) {
+    return (
+      <div className="bg-[#fafafa] min-h-screen px-5 pt-8">
+        <PortalError onRetry={retry} />
       </div>
     );
   }

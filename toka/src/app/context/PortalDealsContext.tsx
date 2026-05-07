@@ -9,8 +9,12 @@ interface PortalDealsContextType {
   activeDeal: DealDTO | null;
   activeDealId: string | null;
   isLoading: boolean;
+  /** Last error from refreshDeals. Cleared on the next successful refresh. */
+  error: Error | null;
   setActiveDealId: (id: string) => void;
   refreshDeals: () => Promise<void>;
+  /** Convenience helper for PortalError "Tentar novamente". */
+  retry: () => void;
   getDeal: (id: string) => DealDTO | null;
   fetchDeal: (id: string, options?: { force?: boolean }) => Promise<DealDTO>;
   invalidateDeal: (id: string) => Promise<DealDTO>;
@@ -60,6 +64,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   });
   const activeDealIdRef = useRef<string | null>(activeDealId);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     activeDealIdRef.current = activeDealId;
@@ -82,6 +87,7 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
 
   const refreshDeals = useCallback(async () => {
     setIsLoading(true);
+    setError(null);
     try {
       const data = await portalService.getDeals();
       const list = Array.isArray(data) ? (data as DealDTO[]) : [];
@@ -109,14 +115,30 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
         activeDealIdRef.current = null;
         safeStorageRemove(STORAGE_KEY);
       }
+    } catch (e) {
+      // Surface the error so pages can render PortalError; keep notifying the
+      // user via toast so the failure is visible even on screens that haven't
+      // adopted PortalError yet.
+      const err = e instanceof Error ? e : new Error("Erro ao carregar negócios do portal");
+      setError(err);
+      notifyApiError(e, { context: 'Carregar negócios do portal' });
+      throw err;
     } finally {
       setIsLoading(false);
     }
   }, []);
 
+  const retry = useCallback(() => {
+    refreshDeals().catch(() => {
+      // already surfaced via toast + error state
+    });
+  }, [refreshDeals]);
+
   useEffect(() => {
     if (!isAuthenticated) return;
-    refreshDeals().catch((e) => notifyApiError(e, { context: 'Carregar negócios do portal' }));
+    refreshDeals().catch(() => {
+      // surfaced via error state + toast inside refreshDeals
+    });
   }, [isAuthenticated, refreshDeals]);
 
   useEffect(() => {
@@ -198,8 +220,10 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
         activeDeal,
         activeDealId,
         isLoading,
+        error,
         setActiveDealId,
         refreshDeals,
+        retry,
         getDeal,
         fetchDeal,
         invalidateDeal,

@@ -16,6 +16,8 @@ import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../components/ui/skeleton";
+import { PortalEmpty, PortalLoading } from "../components/portal/PortalState";
+import { Search as SearchIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { Textarea } from "../components/ui/textarea";
 import { Button } from "../components/ui/button";
@@ -267,17 +269,19 @@ export function PortalDealDetail() {
   }, [deal]);
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-3 p-5 min-h-[60vh]">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-      </div>
-    );
+    return <PortalLoading rows={5} />;
   }
 
   if (!deal) {
-    return null;
+    return (
+      <div className="px-5 pt-8">
+        <PortalEmpty
+          icon={SearchIcon}
+          title="Negócio não encontrado"
+          description="Esse negócio pode ter sido encerrado ou você não tem mais acesso a ele."
+        />
+      </div>
+    );
   }
 
   const roleLabel: Record<string, string> = {
