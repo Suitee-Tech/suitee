@@ -144,6 +144,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
 		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)
+		deals.PUT("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSigner)
 		deals.DELETE("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveSigner)
 		deals.POST("/:id/signers/:signerId/invite", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InviteSigner)
 		// Broker participation (captador, visitador, fechamento) — single source of truth

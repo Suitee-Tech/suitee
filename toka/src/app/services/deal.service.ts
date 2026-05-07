@@ -84,6 +84,8 @@ export interface PartyDTO {
  representation?: PartyRepresentationDTO;
  share_pct?: number;
  is_primary: boolean;
+ /** When undefined, falls back to is_primary (backend semantic). */
+ signature_required?: boolean;
  sign_status?: 'PENDING' | 'SIGNED' | 'REJECTED';
  signed_at?: string;
  signature_url?: string;
@@ -100,6 +102,8 @@ export interface Signer {
  status: 'PENDING' | 'SIGNED' | 'REJECTED';
  signed_at?: string;
  signature_url?: string;
+ /** When undefined, defaults to true (backend semantic). */
+ is_required?: boolean;
 }
 
 export type ChecklistItemStatusDTO = 'PENDING' | 'UPLOADED' | 'APPROVED' | 'REJECTED';
@@ -242,17 +246,26 @@ export interface UpdatePartyDTO {
  role?: PartyRole;
  no_spouse_declared?: boolean;
  representation?: PartyRepresentationDTO | null;
+ signature_required?: boolean;
 }
 
 export interface AddSignerDTO {
  name: string;
  email: string;
  role: string;
+ is_required?: boolean;
 }
 
 export interface UpdateSignerStatusDTO {
  status: 'PENDING' | 'SIGNED' | 'REJECTED';
  signature_url?: string;
+}
+
+export interface UpdateSignerDTO {
+ is_required?: boolean;
+ name?: string;
+ email?: string;
+ role?: string;
 }
 
 export interface AddBrokerParticipationDTO {
@@ -336,6 +349,10 @@ class DealService {
 
  async updateSignerStatus(id: string, signerId: string, data: UpdateSignerStatusDTO) {
  return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers/${signerId}`, data);
+ }
+
+ async updateSigner(id: string, signerId: string, data: UpdateSignerDTO) {
+ return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/signers/${signerId}`, data);
  }
 
  async removeSigner(id: string, signerId: string) {

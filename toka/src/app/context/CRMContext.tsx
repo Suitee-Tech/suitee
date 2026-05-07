@@ -14,7 +14,7 @@ import { useAuth } from "./AuthContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import { useDealsContext } from "./DealsContext";
-import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type PartyRole, type UpdateDueDiligenceDTO } from "../services/deal.service";
+import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -167,6 +167,7 @@ interface CRMContextType {
  updatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<void>;
  addSigner: (dealId: string, signer: AddSignerDTO) => Promise<void>;
  updateSignerStatus: (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => Promise<void>;
+ updateSigner: (dealId: string, signerId: string, dto: UpdateSignerDTO) => Promise<void>;
  inviteSigner: (dealId: string, signerId: string) => Promise<void>;
  addPartyToDeal: (dealId: string, party: CreatePartyDTO) => Promise<void>;
  removePartyFromDeal: (dealId: string, partyId: string) => Promise<void>;
@@ -278,6 +279,7 @@ const defaultContextValue: CRMContextType = {
  updatePartyDueDiligence: async () => { },
  addSigner: async () => { },
  updateSignerStatus: async () => { },
+ updateSigner: async () => { },
  inviteSigner: async () => { },
  addPartyToDeal: async () => { },
  removePartyFromDeal: async () => { },
@@ -469,6 +471,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   updatePartyDueDiligence: updatePartyDueDiligenceDTO,
   addSigner: addSignerDTO,
   updateSignerStatus: updateSignerStatusDTO,
+  updateSigner: updateSignerDTO,
   inviteSigner: inviteSignerDTO,
   addParty: addPartyDTO,
   removeParty: removePartyDTO,
@@ -1412,8 +1415,16 @@ export function CRMProvider({ children }: { children: ReactNode }) {
    toast.error("A proposta precisa estar aprovada pelas partes antes de avançar.");
    return;
   }
+  if (typeof raw === "string" && raw === "proposal must be accepted by all required parties") {
+   toast.error("Todas as partes obrigatórias precisam aceitar a proposta antes de avançar.");
+   return;
+  }
   if (typeof raw === "string" && raw === "spouse required before advancing") {
    toast.error("É necessário cadastrar o cônjuge (ou marcar “Sem cônjuge”) para as partes primárias antes de avançar.");
+   return;
+  }
+  if (typeof raw === "string" && raw === "all required signers must sign before completing") {
+   toast.error("Todos os signatários obrigatórios precisam assinar antes de concluir.");
    return;
   }
   toast.error(raw);
@@ -1468,6 +1479,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  } catch (error) {
  console.error("Erro ao atualizar status do assinante:", error);
  toast.error("Erro ao atualizar status do assinante.");
+ }
+ };
+
+ const updateSigner = async (dealId: string, signerId: string, dto: UpdateSignerDTO) => {
+ try {
+ await updateSignerDTO(dealId, signerId, dto);
+ } catch (error) {
+ notifyApiError(error, { context: 'Atualizar assinante' });
+ throw error;
  }
  };
 
@@ -2125,7 +2145,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  activeRouletteAgents, setActiveRouletteAgents,
  addLead, updateLead, updateLeadStatus, inviteClient,
  deals, addDeal, updateDeal, deleteDeal, moveDeal,
- addProposal, updateDueDiligence, updatePartyDueDiligence, addSigner, updateSignerStatus, inviteSigner,
+ addProposal, updateDueDiligence, updatePartyDueDiligence, addSigner, updateSignerStatus, updateSigner, inviteSigner,
  addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole, updateParty,
  tickets, isTicketsLoading, ticketsError, reloadTickets: fetchTickets, addTicket, updateTicket,
  documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
