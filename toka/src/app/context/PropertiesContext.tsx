@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { Property } from "../data";
@@ -40,6 +40,20 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
     const mapped = Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [];
     setProperties(mapped);
   }, [queryClient]);
+
+  // Reset cached properties when the active company changes to avoid showing
+  // listings from the previous tenant during the next fetch.
+  const previousCompanyId = useRef<string | undefined>(user?.current_company_id);
+  useEffect(() => {
+    const next = user?.current_company_id;
+    const prev = previousCompanyId.current;
+    if (prev && next && prev !== next) {
+      setProperties([]);
+      queryClient.removeQueries({ queryKey: ["properties"] });
+      queryClient.removeQueries({ queryKey: ["property"] });
+    }
+    previousCompanyId.current = next;
+  }, [queryClient, user?.current_company_id]);
 
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
