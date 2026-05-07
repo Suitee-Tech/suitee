@@ -18,6 +18,7 @@ import {
   type UpdateDealStatusDTO,
   type UpdateDueDiligenceDTO,
   type UpdatePartyDTO,
+  type UpdateSignerDTO,
   type UpdateSignerStatusDTO,
 } from "../services/deal.service";
 import { dealQueryKey, dealsListQueryKey, fetchDeal, fetchDealsList } from "../queries/deals";
@@ -35,6 +36,7 @@ type DealsContextValue = {
   updatePartyDueDiligence: (dealId: string, partyId: string, dto: UpdateDueDiligenceDTO) => Promise<DealDTO | null>;
   addSigner: (dealId: string, dto: AddSignerDTO) => Promise<DealDTO | null>;
   updateSignerStatus: (dealId: string, signerId: string, dto: UpdateSignerStatusDTO) => Promise<DealDTO | null>;
+  updateSigner: (dealId: string, signerId: string, dto: UpdateSignerDTO) => Promise<DealDTO | null>;
   inviteSigner: (dealId: string, signerId: string) => Promise<void>;
   addParty: (dealId: string, dto: CreatePartyDTO) => Promise<DealDTO | null>;
   removeParty: (dealId: string, partyId: string) => Promise<DealDTO | null>;
@@ -213,6 +215,17 @@ export function DealsProvider({ children }: { children: ReactNode }) {
     [invalidateDeal, upsertDeal],
   );
 
+  const updateSigner = useCallback(
+    async (dealId: string, signerId: string, dto: UpdateSignerDTO) => {
+      const res = await dealService.updateSigner(dealId, signerId, dto);
+      const deal = unwrapApiData<DealDTO>(res);
+      upsertDeal(deal);
+      await invalidateDeal(dealId);
+      return deal;
+    },
+    [invalidateDeal, upsertDeal],
+  );
+
   const inviteSigner = useCallback(async (dealId: string, signerId: string) => {
     await dealService.inviteSigner(dealId, signerId);
   }, []);
@@ -341,6 +354,7 @@ export function DealsProvider({ children }: { children: ReactNode }) {
       updatePartyDueDiligence,
       addSigner,
       updateSignerStatus,
+      updateSigner,
       inviteSigner,
       addParty,
       removeParty,
@@ -376,6 +390,7 @@ export function DealsProvider({ children }: { children: ReactNode }) {
       updatePartyDueDiligence,
       updatePartyRole,
       updateSignerStatus,
+      updateSigner,
       inviteSigner,
     ],
   );

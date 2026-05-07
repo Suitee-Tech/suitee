@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
-import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus } from "lucide-react";
+import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2 } from "lucide-react";
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -15,6 +15,7 @@ import { ProposalTab } from "./esteira/ProposalTab";
 import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
+import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -27,6 +28,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const { dealChecklists } = useCRM();
 
   useEffect(() => {
@@ -70,8 +72,12 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const dealId = dealDetails?.id ?? "";
   const checklist = dealId ? (dealChecklists[dealId] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
-  const signedCount = (dealDetails?.signers ?? []).filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
-  const signersCount = (dealDetails?.signers ?? []).length;
+  const allSigners = dealDetails?.signers ?? [];
+  const requiredSigners = allSigners.filter((s) => s.is_required ?? true);
+  const signedRequiredCount = requiredSigners.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+  const signedCount = allSigners.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+  const signersCount = allSigners.length;
+  const requiredSignersCount = requiredSigners.length;
   const proposalsCount = (dealDetails?.proposals ?? []).length;
   const partiesCount = (dealDetails?.parties ?? []).filter((p) => (p.name || p.email) && (p.name ?? "").toLowerCase() !== "unknown").length;
 
@@ -80,9 +86,10 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const primaryOwner = dealDetails?.parties?.find((p) => p.role === "owner" && p.is_primary);
   const hasPrimaryGap = isMultiParty && (!primaryCustomer || !primaryOwner);
   const hasPendingDocs = pendingDocs > 0;
-  const hasPendingSigners = signersCount > 0 && signedCount < signersCount;
+  const hasPendingSigners = requiredSignersCount > 0 && signedRequiredCount < requiredSignersCount;
 
   return (
+    <>
     <ExpandableSidePanel
       open={true}
       onClose={onClose}
@@ -123,6 +130,17 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             </div>
             <div className="flex items-center gap-2">
               {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+              {dealDetails && (
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(true)}
+                  className="p-2 rounded-lg border border-border bg-card hover:bg-muted transition-colors flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+                  title="Parâmetros da proposta digital"
+                >
+                  <Settings2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Parâmetros</span>
+                </button>
+              )}
               {expandButton}
               {closeButton}
             </div>
@@ -135,7 +153,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
               { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: checklist.length, warn: hasPendingDocs },
               { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: null as any, warn: false },
-              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedCount}/${signersCount}` : null, warn: hasPendingSigners }
+              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? (requiredSignersCount === signersCount ? `${signedCount}/${signersCount}` : `${signedRequiredCount}/${requiredSignersCount} obrig.`) : null, warn: hasPendingSigners }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -196,5 +214,13 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         </AnimatePresence>
       </div>
     </ExpandableSidePanel>
+    {dealDetails && (
+      <ProposalSettingsDrawer
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        deal={dealDetails}
+      />
+    )}
+    </>
   );
 }

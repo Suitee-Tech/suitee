@@ -1384,11 +1384,11 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		acceptingParty = principal
 	}
 
-	if !acceptingParty.IsPrimary {
-		return nil, errors.New("only primary parties can accept proposals")
-	}
 	if acceptingParty.Role != deal.PartyRoleTenant && acceptingParty.Role != deal.PartyRoleBuyer && acceptingParty.Role != deal.PartyRoleOwner {
 		return nil, errors.New("party role cannot accept proposals")
+	}
+	if !acceptingParty.IsSignatureRequired() {
+		return nil, errors.New("only required parties can accept proposals")
 	}
 
 	found := false
@@ -1419,15 +1419,19 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		return nil, errors.New("proposal not found")
 	}
 
-	required := []string{}
 	customerRole := deal.PartyRoleTenant
 	if d.Type == deal.TypeSale {
 		customerRole = deal.PartyRoleBuyer
 	}
-	if p := d.PrimaryByRole(customerRole); p != nil {
-		required = append(required, p.ID)
-	}
-	if p := d.PrimaryByRole(deal.PartyRoleOwner); p != nil {
+	required := []string{}
+	for i := range d.Parties {
+		p := &d.Parties[i]
+		if !p.IsSignatureRequired() {
+			continue
+		}
+		if p.Role != customerRole && p.Role != deal.PartyRoleOwner {
+			continue
+		}
 		required = append(required, p.ID)
 	}
 
@@ -1550,7 +1554,7 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		}
 		latest := d.Proposals[len(d.Proposals)-1]
 		if latest.Status != deal.ProposalStatusAccepted {
-			return nil, errors.New("proposal must be accepted before advancing")
+			return nil, errors.New("proposal must be accepted by all required parties")
 		}
 
 		d.EnsurePartiesFromLegacy()
@@ -1558,10 +1562,6 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		customerRole := deal.PartyRoleTenant
 		if d.Type == deal.TypeSale {
 			customerRole = deal.PartyRoleBuyer
-		}
-		requiredPrincipals := []*deal.Party{
-			d.PrimaryByRole(customerRole),
-			d.PrimaryByRole(deal.PartyRoleOwner),
 		}
 
 		hasSpouse := func(partyID string) bool {
@@ -1573,8 +1573,12 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 			return false
 		}
 
-		for _, principal := range requiredPrincipals {
-			if principal == nil {
+		for i := range d.Parties {
+			principal := &d.Parties[i]
+			if !principal.IsSignatureRequired() {
+				continue
+			}
+			if principal.Role != customerRole && principal.Role != deal.PartyRoleOwner {
 				continue
 			}
 			if principal.NoSpouseDeclared {
@@ -1582,6 +1586,18 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 			}
 			if !hasSpouse(principal.ID) {
 				return nil, errors.New("spouse required before advancing")
+			}
+		}
+	}
+
+	if status == deal.StatusConverted {
+		for i := range d.Signers {
+			s := &d.Signers[i]
+			if !s.IsSignerRequired() {
+				continue
+			}
+			if s.Status != deal.SignerStatusSigned {
+				return nil, errors.New("all required signers must sign before completing")
 			}
 		}
 	}
@@ -1783,7 +1799,7 @@ func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dea
 	return d, nil
 }
 
-func (s *DealService) AddSigner(ctx context.Context, tenantID, dealID, brokerID, name, email string, role deal.SignatoryRole, userID string) (*deal.Deal, error) {
+func (s *DealService) AddSigner(ctx context.Context, tenantID, dealID, brokerID, name, email string, role deal.SignatoryRole, isRequired *bool, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -1791,7 +1807,61 @@ func (s *DealService) AddSigner(ctx context.Context, tenantID, dealID, brokerID,
 	if err := d.AddSigner(name, email, role); err != nil {
 		return nil, err
 	}
+	if isRequired != nil {
+		// AddSigner appends; the new signer is the last entry. Apply the
+		// caller's explicit choice; if nil, IsSignerRequired() defaults to true.
+		val := *isRequired
+		d.Signers[len(d.Signers)-1].IsRequired = &val
+	}
 	d.AddHistory(d.Status, userID, "Signer added: "+name)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// SignerUpdate carries optional fields for partial signer updates. Use pointer
+// fields so unspecified values are not overwritten.
+type SignerUpdate struct {
+	IsRequired *bool
+	Name       *string
+	Email      *string
+	Role       *deal.SignatoryRole
+}
+
+func (s *DealService) UpdateSigner(ctx context.Context, tenantID, dealID, brokerID, signerID string, patch SignerUpdate, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	idx := -1
+	for i := range d.Signers {
+		if d.Signers[i].ID == signerID {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		return nil, errors.New("signer not found")
+	}
+
+	if patch.IsRequired != nil {
+		val := *patch.IsRequired
+		d.Signers[idx].IsRequired = &val
+	}
+	if patch.Name != nil {
+		d.Signers[idx].Name = *patch.Name
+	}
+	if patch.Email != nil {
+		d.Signers[idx].Email = *patch.Email
+	}
+	if patch.Role != nil {
+		d.Signers[idx].Role = *patch.Role
+	}
+	d.UpdatedAt = time.Now()
+
+	d.AddHistory(d.Status, userID, "Signer updated")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
@@ -1932,7 +2002,7 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 	return d, nil
 }
 
-func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, userID string) (*deal.Deal, error) {
+func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, signatureRequired *bool, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -1960,6 +2030,10 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 		}
 		if representation != nil {
 			d.Parties[idx].Representation = representation
+		}
+		if signatureRequired != nil {
+			val := *signatureRequired
+			d.Parties[idx].SignatureRequired = &val
 		}
 		d.Parties[idx].UpdatedAt = time.Now()
 	}
