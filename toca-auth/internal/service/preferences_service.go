@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 )
@@ -16,22 +17,25 @@ func NewPreferencesService(prefsRepo preferences.Repository) *PreferencesService
 	}
 }
 
+func defaultPreferences(accountID string) *preferences.UserPreferences {
+	return &preferences.UserPreferences{
+		AccountID:        accountID,
+		Language:         "pt-BR",
+		Timezone:         "America/Sao_Paulo",
+		DateFormat:       "DD/MM/YYYY",
+		SessionTimeout:   30,
+		TwoFactorEnabled: false,
+		FocusMode:        false,
+	}
+}
+
 func (s *PreferencesService) GetPreferences(ctx context.Context, accountID string) (*preferences.UserPreferences, error) {
 	prefs, err := s.preferencesRepo.GetByAccountID(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 	if prefs == nil {
-		// return default preferences
-		return &preferences.UserPreferences{
-			AccountID:        accountID,
-			Language:         "pt-BR",
-			Timezone:         "America/Sao_Paulo",
-			DateFormat:       "DD/MM/YYYY",
-			SessionTimeout:   30,
-			TwoFactorEnabled: false,
-			FocusMode:        false,
-		}, nil
+		return defaultPreferences(accountID), nil
 	}
 	return prefs, nil
 }
@@ -39,4 +43,68 @@ func (s *PreferencesService) GetPreferences(ctx context.Context, accountID strin
 func (s *PreferencesService) UpdatePreferences(ctx context.Context, accountID string, req *preferences.UserPreferences) error {
 	req.AccountID = accountID
 	return s.preferencesRepo.Upsert(ctx, req)
+}
+
+// PatchPreferences merges only the fields present in the raw JSON payload onto
+// the user's existing preferences, preserving keys the client did not send.
+// For view_preferences the merge is per scope key.
+func (s *PreferencesService) PatchPreferences(ctx context.Context, accountID string, patch map[string]json.RawMessage) error {
+	current, err := s.preferencesRepo.GetByAccountID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		current = defaultPreferences(accountID)
+	}
+	current.AccountID = accountID
+
+	if raw, ok := patch["language"]; ok {
+		if err := json.Unmarshal(raw, &current.Language); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["timezone"]; ok {
+		if err := json.Unmarshal(raw, &current.Timezone); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["date_format"]; ok {
+		if err := json.Unmarshal(raw, &current.DateFormat); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["session_timeout"]; ok {
+		if err := json.Unmarshal(raw, &current.SessionTimeout); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["two_factor_enabled"]; ok {
+		if err := json.Unmarshal(raw, &current.TwoFactorEnabled); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["focus_mode"]; ok {
+		if err := json.Unmarshal(raw, &current.FocusMode); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["last_company_id"]; ok {
+		if err := json.Unmarshal(raw, &current.LastCompanyID); err != nil {
+			return err
+		}
+	}
+	if raw, ok := patch["view_preferences"]; ok {
+		incoming := map[string]preferences.ViewPreference{}
+		if err := json.Unmarshal(raw, &incoming); err != nil {
+			return err
+		}
+		if current.ViewPreferences == nil {
+			current.ViewPreferences = map[string]preferences.ViewPreference{}
+		}
+		for scope, vp := range incoming {
+			current.ViewPreferences[scope] = vp
+		}
+	}
+
+	return s.preferencesRepo.Upsert(ctx, current)
 }
