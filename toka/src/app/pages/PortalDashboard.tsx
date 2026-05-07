@@ -6,6 +6,7 @@ import { portalService, PortalPropertySummary } from "../services/portal.service
 import { DealDTO, DealStatus, ChecklistItemDTO } from "../services/deal.service";
 import {
   Bell,
+  Briefcase,
   Clock,
   FileText,
   ChevronRight,
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { NotificationCenter } from "../components/portal/NotificationCenter";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
+import { PortalEmpty, PortalError, PortalLoading } from "../components/portal/PortalState";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
 
@@ -85,7 +87,7 @@ function buildPropertyTitle(p: PortalPropertySummary) {
 
 export function PortalDashboard() {
   const { user } = usePortalAuth();
-  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId, updateDeal } = usePortalDeals();
+  const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId, updateDeal } = usePortalDeals();
   const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
@@ -155,11 +157,16 @@ export function PortalDashboard() {
   const firstName = user?.name?.split(" ")[0] || "Cliente";
 
   if (isLoading) {
+    return <PortalLoading rows={4} />;
+  }
+
+  if (error && deals.length === 0) {
     return (
-      <div className="flex flex-col gap-3 p-5 min-h-[60vh]">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
+      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
+        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">Olá {firstName}</h1>
+        <div className="mt-6">
+          <PortalError onRetry={retry} />
+        </div>
       </div>
     );
   }
@@ -168,7 +175,13 @@ export function PortalDashboard() {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
         <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">Olá {firstName}</h1>
-        <p className="text-[15px] text-slate-500 mt-2">Nenhum negócio encontrado para esta conta.</p>
+        <div className="mt-6">
+          <PortalEmpty
+            icon={Briefcase}
+            title="Nenhum negócio ativo"
+            description="Quando um corretor abrir um negócio para você, ele aparecerá aqui."
+          />
+        </div>
       </div>
     );
   }
