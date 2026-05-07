@@ -127,6 +127,27 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
     };
   }, [clearPendingRefresh]);
 
+  // Drop stale per-company state and cached queries when the active company changes.
+  // Without this, switching companies would briefly show the previous tenant's leads
+  // until the next fetch resolves, and React Query could even serve cached results
+  // because the query keys do not include the company id.
+  const previousCompanyId = useRef<string | undefined>(user?.current_company_id);
+  useEffect(() => {
+    const next = user?.current_company_id;
+    const prev = previousCompanyId.current;
+    if (prev && next && prev !== next) {
+      setLeads([]);
+      setIsRouletteEnabledState(true);
+      setActiveRouletteAgentsState([]);
+      for (const [leadId] of pendingLeadRefreshes.current.entries()) {
+        clearPendingRefresh(leadId);
+      }
+      queryClient.removeQueries({ queryKey: ["leads"] });
+      queryClient.removeQueries({ queryKey: ["lead"] });
+    }
+    previousCompanyId.current = next;
+  }, [clearPendingRefresh, queryClient, user?.current_company_id]);
+
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
     const prevConnected = { current: wsManager.getIsConnected() };
@@ -142,21 +163,21 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       prevConnected.current = connected;
     });
     return () => wsManager.unsubscribeStatus(id);
-  }, [can, fetchLeads, fetchRouletteConfig, isAuthenticated, permissionsLoading]);
+  }, [can, fetchLeads, fetchRouletteConfig, isAuthenticated, permissionsLoading, user?.current_company_id]);
 
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
     if (can("leads:read")) {
       fetchLeads().catch((e) => notifyApiError(e, { context: 'Carregar leads' }));
     }
-  }, [can, fetchLeads, isAuthenticated, permissionsLoading]);
+  }, [can, fetchLeads, isAuthenticated, permissionsLoading, user?.current_company_id]);
 
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
     if (can("leads:configure_roulette")) {
       fetchRouletteConfig().catch((e) => notifyApiError(e, { context: 'Carregar roleta', silent: true }));
     }
-  }, [can, fetchRouletteConfig, isAuthenticated, permissionsLoading]);
+  }, [can, fetchRouletteConfig, isAuthenticated, permissionsLoading, user?.current_company_id]);
 
   const handleLeadAssigned = useCallback(
     (event: unknown) => {
