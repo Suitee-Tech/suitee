@@ -7,6 +7,8 @@ export interface PortalNotification {
   message: string;
   content?: string;
   link?: string;
+  data?: Record<string, unknown>;
+  priority?: "urgent" | "important" | "normal";
   is_read: boolean;
   created_at: string;
 }
@@ -16,14 +18,72 @@ export type PortalNotificationLink = {
   search?: string;
 };
 
+const PORTAL_PATHS_BY_TYPE: Record<string, (data: Record<string, unknown>) => PortalNotificationLink | null> = {
+  // Chat / messages
+  chat_message: (data) => {
+    const channelId = typeof data.channel_id === "string" ? data.channel_id : null;
+    return channelId
+      ? { pathname: "/portal/mensagens", search: `?channel=${encodeURIComponent(channelId)}` }
+      : { pathname: "/portal/mensagens" };
+  },
+  // Deal status changes / proposal events / signer events all pivot on deal_id.
+  deal_status_changed: dealLink,
+  "proposal.sent": dealLink,
+  "proposal.responded": dealLink,
+  "signer.invited": dealLink,
+  "checklist.solicited": dealLink,
+  // Appointments — calendar page not yet implemented in portal; fallback to deal.
+  "appointment.updated": dealLink,
+  "appointment.cancelled": dealLink,
+  // Finance — point at the dedicated finance page filtered by charge id when available.
+  "invoice.paid": (data) => {
+    const chargeId = typeof data.charge_id === "string" ? data.charge_id : null;
+    return chargeId
+      ? { pathname: "/portal/financas", search: `?charge=${encodeURIComponent(chargeId)}` }
+      : { pathname: "/portal/financas" };
+  },
+  "invoice.due": (data) => {
+    const chargeId = typeof data.charge_id === "string" ? data.charge_id : null;
+    return chargeId
+      ? { pathname: "/portal/financas", search: `?charge=${encodeURIComponent(chargeId)}` }
+      : { pathname: "/portal/financas" };
+  },
+  // Maintenance tickets
+  "ticket.updated": (data) => {
+    const ticketId = typeof data.ticket_id === "string" ? data.ticket_id : null;
+    return ticketId
+      ? { pathname: "/portal/chamados", search: `?ticket=${encodeURIComponent(ticketId)}` }
+      : { pathname: "/portal/chamados" };
+  },
+};
+
+function dealLink(data: Record<string, unknown>): PortalNotificationLink | null {
+  const dealId = typeof data.deal_id === "string" ? data.deal_id : null;
+  return dealId ? { pathname: `/portal/deals/${encodeURIComponent(dealId)}` } : null;
+}
+
+/**
+ * Resolve a deep-link for a portal notification.
+ *
+ * 1. If the backend set `link` and it points to a `/portal/*` route, use it.
+ * 2. Otherwise, synthesize one from `type` + `data` so cross-service events
+ *    (proposal.sent, invoice.paid, ...) become navigable even when the
+ *    publisher didn't bake in a link.
+ */
 export const getPortalNotificationLink = (n: PortalNotification): PortalNotificationLink | null => {
   const link = (n.link || "").trim();
-  if (!link) return null;
-  if (/^https?:\/\//i.test(link)) return null;
-  const normalized = link.startsWith("/") ? link : `/${link}`;
-  if (!normalized.startsWith("/portal/")) return null;
-  const [pathname, search] = normalized.split("?");
-  return { pathname, search: search ? `?${search}` : "" };
+  if (link) {
+    if (/^https?:\/\//i.test(link)) return null;
+    const normalized = link.startsWith("/") ? link : `/${link}`;
+    if (normalized.startsWith("/portal/")) {
+      const [pathname, search] = normalized.split("?");
+      return { pathname, search: search ? `?${search}` : "" };
+    }
+  }
+
+  const resolver = PORTAL_PATHS_BY_TYPE[n.type];
+  if (resolver) return resolver(n.data || {});
+  return null;
 };
 
 export interface PortalNotificationListResponse {
