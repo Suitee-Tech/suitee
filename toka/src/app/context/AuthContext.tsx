@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext } from '../services/auth.service';
 import api, { getAccessToken, setAccessToken } from '../services/api';
+import { settingsService } from '../services/settings.service';
 import { notifyApiError } from '../services/errorToast';
 
 interface AuthContextType {
@@ -84,6 +85,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  if (currentCompanyId && !companyList.find(c => c.id === currentCompanyId)) {
  localStorage.removeItem('current_company_id');
  currentCompanyId = null;
+ }
+
+ // No localStorage value: try server-side last_company_id (sync between devices)
+ if (!currentCompanyId && companyList.length > 0) {
+ try {
+ const prefs = await settingsService.getPreferences();
+ const remembered = prefs.last_company_id;
+ if (remembered && companyList.find(c => c.id === remembered)) {
+ currentCompanyId = remembered;
+ localStorage.setItem('current_company_id', remembered);
+ }
+ } catch {
+ // ignore — fall back to first company
+ }
  }
 
  if (!currentCompanyId && companyList.length > 0) {
@@ -228,6 +243,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  const { access_token } = await switchContext(companyId);
  setAccessToken(access_token);
  localStorage.setItem('current_company_id', companyId);
+ settingsService.updatePreferences({ last_company_id: companyId }).catch(() => {
+ // best-effort; do not block UX
+ });
 
  if (user) {
  setUser({ ...user, current_company_id: companyId });

@@ -2,6 +2,12 @@ import api, { unwrapApiData } from './api';
 
 // --- User & Profile Types ---
 
+export interface ViewPreference {
+ view_mode?: string;
+ sort_by?: string;
+ filters?: Record<string, unknown>;
+}
+
 export interface UserPreferences {
  id?: string;
  account_id: string;
@@ -11,6 +17,8 @@ export interface UserPreferences {
  session_timeout: number;
  two_factor_enabled: boolean;
  focus_mode: boolean;
+ last_company_id?: string;
+ view_preferences?: Record<string, ViewPreference>;
 }
 
 export interface UpdateProfileDTO {
