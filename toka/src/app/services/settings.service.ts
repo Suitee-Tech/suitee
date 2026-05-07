@@ -2,11 +2,9 @@ import api, { unwrapApiData } from './api';
 
 // --- User & Profile Types ---
 
-export interface ViewPreference {
- view_mode?: string;
- sort_by?: string;
- filters?: Record<string, unknown>;
-}
+// Per-scope view state set by the UI (e.g. selected viewMode, filter values,
+// sort key). Free-form because each scope owns its own keys.
+export type ViewPreference = Record<string, unknown>;
 
 export interface UserPreferences {
  id?: string;
