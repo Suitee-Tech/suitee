@@ -124,8 +124,10 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                     {contract.id}
                   </span>
                   <span className={clsx(
-                    "text-[10px] font-bold px-2 py-0.5 rounded",
-                    contract.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-primary-100 text-primary-700"
+                    "text-micro font-bold px-2 py-0.5 rounded",
+                    contract.type === 'Venda'
+                      ? "bg-status-ok-soft text-status-ok"
+                      : "bg-status-info-soft text-status-info"
                   )}>
                     {contract.type}
                   </span>
@@ -186,7 +188,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                     {tab.badge}
                   </span>
                 ) : null}
-                {tab.warn ? <span className="w-2 h-2 rounded-full bg-amber-400" /> : null}
+                {tab.warn ? <span className="w-2 h-2 rounded-full bg-status-warning" /> : null}
               </button>
             ))}
           </div>

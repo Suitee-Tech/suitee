@@ -17,6 +17,19 @@ const badgeVariants = cva(
  "border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
  outline:
  "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+ // Semantic status variants — soft tint backgrounds. Tenant-fixed tokens.
+ success:
+ "border-status-ok/20 bg-status-ok-soft text-status-ok",
+ warning:
+ "border-status-warning/20 bg-status-warning-soft text-status-warning",
+ pending:
+ "border-status-pending/20 bg-status-pending-soft text-status-pending",
+ critical:
+ "border-status-critical/20 bg-status-critical-soft text-status-critical",
+ info:
+ "border-status-info/20 bg-status-info-soft text-status-info",
+ neutral:
+ "border-border bg-muted text-muted-foreground",
  },
  },
  defaultVariants: {

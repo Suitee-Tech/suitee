@@ -7,7 +7,8 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
  <div
  data-slot="card"
  className={cn(
- "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border",
+ // bg/text/border live in tokens; shadow uses the centralized shadow-token-sm
+ "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border shadow-token-sm",
  className,
  )}
  {...props}

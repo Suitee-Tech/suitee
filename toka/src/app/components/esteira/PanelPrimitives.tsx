@@ -3,40 +3,45 @@ import { AlertCircle, RotateCw } from "lucide-react";
 import { clsx } from "clsx";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
+import type { StatusTone } from "../../tokens/types";
 
 /**
  * Shared primitives for the esteira side panels. Goals:
  *  - One source of truth for loading skeletons (mirrors the final layout).
  *  - Consistent error/empty/section semantics across deal-details, parties,
  *    audit, and proposal panels.
- *  - Single status-dot vocabulary so users learn it once: green = ok, amber =
- *    pending action, rose = blocked/critical, slate = neutral/unknown.
+ *  - Single status-dot vocabulary so users learn it once: ok / pending /
+ *    warning / critical / info / neutral. All colors live in design tokens
+ *    (toka/src/app/tokens) — this file just composes Tailwind classes.
  */
 
-export type StatusTone = "ok" | "pending" | "warning" | "critical" | "neutral";
+export type { StatusTone };
 
 const TONE_DOT: Record<StatusTone, string> = {
-  ok: "bg-emerald-500",
-  pending: "bg-amber-500",
-  warning: "bg-amber-400",
-  critical: "bg-rose-500",
-  neutral: "bg-slate-300",
+  ok: "bg-status-ok",
+  pending: "bg-status-pending",
+  warning: "bg-status-warning",
+  critical: "bg-status-critical",
+  info: "bg-status-info",
+  neutral: "bg-status-neutral",
 };
 
 const TONE_TEXT: Record<StatusTone, string> = {
-  ok: "text-emerald-700",
-  pending: "text-amber-700",
-  warning: "text-amber-700",
-  critical: "text-rose-700",
+  ok: "text-status-ok",
+  pending: "text-status-pending",
+  warning: "text-status-warning",
+  critical: "text-status-critical",
+  info: "text-status-info",
   neutral: "text-muted-foreground",
 };
 
 const TONE_PILL: Record<StatusTone, string> = {
-  ok: "bg-emerald-50 text-emerald-700 border-emerald-100",
-  pending: "bg-amber-50 text-amber-700 border-amber-100",
-  warning: "bg-amber-50 text-amber-800 border-amber-100",
-  critical: "bg-rose-50 text-rose-700 border-rose-100",
-  neutral: "bg-slate-50 text-slate-600 border-slate-200",
+  ok: "bg-status-ok-soft text-status-ok border-status-ok/20",
+  pending: "bg-status-pending-soft text-status-pending border-status-pending/20",
+  warning: "bg-status-warning-soft text-status-warning border-status-warning/20",
+  critical: "bg-status-critical-soft text-status-critical border-status-critical/20",
+  info: "bg-status-info-soft text-status-info border-status-info/20",
+  neutral: "bg-muted text-muted-foreground border-border",
 };
 
 export function StatusDot({ tone, className }: { tone: StatusTone; className?: string }) {
@@ -121,9 +126,9 @@ export function PanelError({
   return (
     <div
       role="alert"
-      className="rounded-2xl border border-rose-100 bg-rose-50/50 p-6 flex flex-col items-center text-center gap-3"
+      className="rounded-2xl border border-status-critical/20 bg-status-critical-soft p-6 flex flex-col items-center text-center gap-3"
     >
-      <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+      <div className="w-10 h-10 rounded-full bg-status-critical/10 text-status-critical flex items-center justify-center">
         <AlertCircle className="w-5 h-5" aria-hidden="true" />
       </div>
       <div>
