@@ -5,8 +5,24 @@ import { AddPartyDialog } from "./AddPartyDialog";
 import { PartyRepresentationPanel } from "./PartyRepresentationPanel";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { Avatar, AvatarFallback } from "./ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+import { MoreHorizontal, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
+
+function partyInitials(name: string, email?: string): string {
+  const source = (name && name.trim()) || (email && email.trim()) || "?";
+  const parts = source.split(/[\s@.]+/).filter(Boolean);
+  const first = parts[0]?.[0] || "?";
+  const second = parts[1]?.[0] || "";
+  return (first + second).toUpperCase().slice(0, 2);
+}
 
 const roleLabel: Record<string, string> = {
   tenant: "Inquilinos",
@@ -227,316 +243,374 @@ export function PartiesPanel({
         }}
       />
 
-      <div className="space-y-4">
-        {parties.length === 0 && (
-          <div className="p-4 border border-border rounded-2xl bg-card text-sm text-muted-foreground">
-            Nenhuma parte cadastrada.
-          </div>
-        )}
-
-        {rolesToRender.map((role) => {
+      {(() => {
+        // Split roles into "filled" (≥1 party) and "empty" so we can give the
+        // panel a calm grid: filled roles get full cards, empty ones collapse
+        // into a single "Adicionar" chip strip at the bottom. This avoids the
+        // 7-empty-cards visual noise that polluted the previous layout.
+        const filledRoles: string[] = [];
+        const emptyRoles: string[] = [];
+        for (const role of rolesToRender) {
           const items = partiesByRole[role] ?? [];
-          const incompleteCount = items.filter(isIncompleteParty).length;
-          const visibleItems = (showIncomplete[role] ? items : items.filter((p) => !isIncompleteParty(p)));
-          const canAddPrimaryRole =
-            (deal.type === "SALE" && (role === "buyer" || role === "owner")) ||
-            (deal.type !== "SALE" && (role === "tenant" || role === "owner"));
-          const emptyState =
-            visibleItems.length === 0
-              ? role === "owner" || role === "buyer" || role === "tenant"
-                ? `Nenhum ${roleOptionLabel[role] ?? role} definido.`
-                : `Nenhuma parte cadastrada para ${roleLabel[role] ?? role}.`
-              : null;
-
-          // Aggregate the role-section status so users can scan the panel
-          // without expanding every card. We surface signature progress + the
-          // count of incomplete (data-missing) registers since these are the
-          // two most actionable signals for an operator.
           const completeItems = items.filter((p) => !isIncompleteParty(p));
-          const signersInRole = (deal.signers ?? []).filter((s) =>
-            completeItems.some((p) => p.id === s.id || p.email === s.email)
-          );
-          const signedInRole = signersInRole.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
-          const ddPending = completeItems.filter((p) => (p.due_diligence?.status ?? "").toUpperCase() === "PENDING").length;
-          const sectionTone: StatusTone =
-            completeItems.length === 0
-              ? "neutral"
-              : signersInRole.length > 0 && signedInRole === signersInRole.length
-                ? "ok"
-                : ddPending > 0 || (signersInRole.length > 0 && signedInRole < signersInRole.length)
-                  ? "pending"
-                  : "neutral";
-          const sectionSummary =
-            signersInRole.length > 0
-              ? `${signedInRole}/${signersInRole.length} assinaturas`
-              : completeItems.length > 0
-                ? `${completeItems.length} cadastrad${completeItems.length === 1 ? "a" : "as"}`
-                : "Sem cadastros";
+          if (completeItems.length > 0 || items.some(isIncompleteParty)) {
+            filledRoles.push(role);
+          } else {
+            emptyRoles.push(role);
+          }
+        }
 
-          return (
-            <div key={role} className="border border-border rounded-2xl bg-card overflow-hidden">
-              <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <StatusDot tone={sectionTone} />
-                  <span className="text-sm font-bold text-foreground truncate">{roleLabel[role] ?? role}</span>
-                </div>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground shrink-0">
-                  <span>{sectionSummary}</span>
-                </div>
+        return (
+          <div className="space-y-3">
+            {parties.length === 0 && (
+              <div className="p-6 border border-dashed border-border rounded-2xl bg-card text-sm text-muted-foreground text-center">
+                Nenhuma parte cadastrada ainda.
               </div>
+            )}
 
-              {emptyState && (
-                <div className="p-4 flex items-center justify-between gap-3">
-                  <div className="text-sm text-muted-foreground">{emptyState}</div>
-                  <Button
-                    size="sm"
-                    className="gap-2"
-                    onClick={() =>
-                      setAddingRole({
-                        role,
-                        title: `Adicionar ${roleOptionLabel[role] ?? "parte"}`,
-                        description: "Cadastre a pessoa e defina o papel dela na transação.",
-                        isPrimary: canAddPrimaryRole,
-                      })
-                    }
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    Adicionar
-                  </Button>
-                </div>
-              )}
+            {filledRoles.map((role) => {
+              const items = partiesByRole[role] ?? [];
+              const incompleteCount = items.filter(isIncompleteParty).length;
+              const visibleItems = showIncomplete[role] ? items : items.filter((p) => !isIncompleteParty(p));
+              const canAddPrimaryRole =
+                (deal.type === "SALE" && (role === "buyer" || role === "owner")) ||
+                (deal.type !== "SALE" && (role === "tenant" || role === "owner"));
 
-              {incompleteCount > 0 && !showIncomplete[role] && (
-                <div className="px-4 py-3 border-t border-border bg-muted/30 flex items-center justify-between">
-                  <div className="text-xs text-muted-foreground">
-                    {incompleteCount} registro{incompleteCount > 1 ? "s" : ""} com dados incompletos oculto{incompleteCount > 1 ? "s" : ""}.
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowIncomplete((prev) => ({ ...prev, [role]: true }))}
-                  >
-                    Ver
-                  </Button>
-                </div>
-              )}
+              // Aggregate role-level status so users can scan without expanding.
+              const completeItems = items.filter((p) => !isIncompleteParty(p));
+              const signersInRole = (deal.signers ?? []).filter((s) =>
+                completeItems.some((p) => p.id === s.id || p.email === s.email)
+              );
+              const signedInRole = signersInRole.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+              const ddPending = completeItems.filter((p) => (p.due_diligence?.status ?? "").toUpperCase() === "PENDING").length;
+              const sectionTone: StatusTone =
+                completeItems.length === 0
+                  ? "neutral"
+                  : signersInRole.length > 0 && signedInRole === signersInRole.length
+                    ? "ok"
+                    : ddPending > 0 || (signersInRole.length > 0 && signedInRole < signersInRole.length)
+                      ? "pending"
+                      : "neutral";
+              const sectionSummary =
+                signersInRole.length > 0
+                  ? `${signedInRole}/${signersInRole.length} assinatura${signersInRole.length > 1 ? "s" : ""}`
+                  : `${completeItems.length} cadastr${completeItems.length === 1 ? "ado" : "ados"}`;
 
-              <div className="divide-y divide-border">
-                {visibleItems.map((p) => {
-                const signer = (deal.signers ?? []).find((s) => s.id === p.id);
-                const label = partyNameById[p.id];
-                const ddStatusRaw = (p.due_diligence?.status ?? "").toUpperCase();
-                const ddStatus = ddStatusLabel[ddStatusRaw] ?? (p.due_diligence?.status ?? "—");
-                const signStatusRaw = ((p.sign_status ?? signer?.status ?? "") as string).toUpperCase();
-                const signStatus = signatureStatusLabel[signStatusRaw] ?? (p.sign_status ?? signer?.status ?? "—");
-                const spouseList = spouseByPrincipalId[p.id] ?? [];
-                const spouse = spouseList[0];
-                const isCustomerPrimary =
-                  (deal.type === "SALE" && p.role === "buyer" && p.is_primary) ||
-                  (deal.type !== "SALE" && p.role === "tenant" && p.is_primary);
-                const isOwnerPrimary = p.role === "owner" && p.is_primary;
-                const needsSpouse = isCustomerPrimary || isOwnerPrimary;
-                const isRepresented = !!p.representation?.representative_party_id;
-                const representedBy = isRepresented ? partyNameById[p.representation!.representative_party_id] : null;
-                const represents = principalsByRepresentativeId[p.id] ?? [];
-                const canInvite = !!p.email && signStatusRaw !== "SIGNED" && !!signer;
-                const inviteDisabledByRep =
-                  (p.role === "buyer" || p.role === "tenant" || p.role === "owner") &&
-                  p.representation &&
-                  p.representation.representative_party_id &&
-                  p.representation.requires_principal_signature === false;
-
-                return (
-                  <div key={p.id} className="px-4 py-3 flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <div className="text-sm font-semibold text-foreground truncate">{label}</div>
-                          {p.is_primary && (
-                            <StatusPill tone="ok" icon={<Star className="w-3 h-3" />}>
-                              Primário
-                            </StatusPill>
-                          )}
-                        </div>
-                        <div className="text-xs text-muted-foreground truncate">{p.email}</div>
-                        {needsSpouse && (
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            {spouse ? (
-                              <StatusPill tone="neutral">
-                                Cônjuge: {partyNameById[spouse.id]}
-                              </StatusPill>
-                            ) : p.no_spouse_declared ? (
-                              <StatusPill tone="warning">Sem cônjuge</StatusPill>
-                            ) : (
-                              <StatusPill tone="critical">Cônjuge pendente</StatusPill>
-                            )}
-                          </div>
-                        )}
-                        {isRepresented && representedBy && (
-                          <div className="mt-2">
-                            <StatusPill tone="neutral" icon={<Scale className="w-3 h-3" />}>
-                              Representado por: {representedBy}
-                            </StatusPill>
-                          </div>
-                        )}
-                        {represents.length > 0 && (
-                          <div className="mt-2">
-                            <StatusPill tone="neutral" icon={<Scale className="w-3 h-3" />}>
-                              Representa: {represents.map((x) => partyNameById[x.id]).join(", ")}
-                            </StatusPill>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col items-end gap-2 shrink-0">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {needsSpouse && (
-                            <>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="gap-2"
-                                onClick={() => setSpouseFor({ partyId: p.id, label })}
-                                disabled={!!spouse}
-                              >
-                                <Users className="w-4 h-4" />
-                                Adicionar cônjuge
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="gap-2 border-status-warning/30 bg-status-warning-soft text-status-warning hover:bg-status-warning-soft/80"
-                                onClick={async () => {
-                                  await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
-                                  await onRefresh();
-                                }}
-                              >
-                                {p.no_spouse_declared ? <Undo2 className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
-                                {p.no_spouse_declared ? "Desfazer" : "Sem cônjuge"}
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-2 border-border bg-card text-foreground hover:bg-muted"
-                            onClick={() => {
-                              setRepFor(p);
-                              setOpenRep(true);
-                            }}
-                            disabled={p.role === "spouse"}
-                          >
-                            <Scale className="w-4 h-4" />
-                            Representação
-                          </Button>
-                        </div>
-
-                        <div className="flex flex-wrap justify-end gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-2 border-status-ok/30 bg-status-ok-soft text-status-ok hover:bg-status-ok-soft/80"
-                            onClick={async () => {
-                              await setPartyPrimary(deal.id, p.id);
-                              await onRefresh();
-                            }}
-                          >
-                            <Star className="w-4 h-4" />
-                            Definir primário
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-2 border-status-info/30 bg-status-info-soft text-status-info hover:bg-status-info-soft/80"
-                            onClick={async () => {
-                              if (signer) {
-                                await inviteSigner(deal.id, signer.id);
-                                await onRefresh();
-                              }
-                            }}
-                            disabled={!canInvite || inviteDisabledByRep}
-                          >
-                            <Send className="w-4 h-4" />
-                            Convidar portal
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={async () => {
-                              setRemoving({ id: p.id, label });
-                            }}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </div>
+              return (
+                <section key={role} className="border border-border rounded-2xl bg-card overflow-hidden">
+                  {/* Role section header — status + counter + add button */}
+                  <header className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <StatusDot tone={sectionTone} />
+                      <h3 className="text-label font-bold text-foreground uppercase tracking-wide truncate">
+                        {roleLabel[role] ?? role}
+                      </h3>
+                      <span className="text-caption text-muted-foreground/80 tabular-nums">{sectionSummary}</span>
                     </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="gap-1.5 -mr-2 text-muted-foreground hover:text-foreground"
+                      onClick={() =>
+                        setAddingRole({
+                          role,
+                          title: `Adicionar ${roleOptionLabel[role] ?? "parte"}`,
+                          description: "Cadastre a pessoa e defina o papel dela na transação.",
+                          isPrimary: canAddPrimaryRole,
+                        })
+                      }
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Adicionar
+                    </Button>
+                  </header>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
-                        <span className="text-muted-foreground">Due Diligence</span>
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                          <StatusDot
-                            tone={
-                              ddStatusRaw === "APPROVED"
-                                ? "ok"
-                                : ddStatusRaw === "REJECTED"
-                                  ? "critical"
-                                  : ddStatusRaw === "PENDING"
-                                    ? "pending"
-                                    : "neutral"
-                            }
-                          />
-                          {ddStatus}
-                        </span>
+                  {incompleteCount > 0 && !showIncomplete[role] && (
+                    <div className="px-4 py-2.5 border-b border-border bg-muted/40 flex items-center justify-between gap-3">
+                      <div className="text-caption text-muted-foreground">
+                        {incompleteCount} registro{incompleteCount > 1 ? "s" : ""} com dados incompletos oculto{incompleteCount > 1 ? "s" : ""}.
                       </div>
-                      <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
-                        <span className="text-muted-foreground">Assinatura</span>
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                          <StatusDot
-                            tone={
-                              signStatusRaw === "SIGNED"
-                                ? "ok"
-                                : signStatusRaw === "REJECTED"
-                                  ? "critical"
-                                  : signStatusRaw === "PENDING"
-                                    ? "pending"
-                                    : "neutral"
-                            }
-                          />
-                          {signStatus}
-                        </span>
-                      </div>
-                      <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
-                        <span className="text-muted-foreground">Papel</span>
-                        <select
-                          value={p.role}
-                          onChange={async (e) => {
-                            await updatePartyRole(deal.id, p.id, e.target.value as any);
-                            await onRefresh();
-                          }}
-                          className="bg-transparent text-foreground font-semibold outline-none"
-                        >
-                          {(deal.type === "SALE"
-                            ? (["buyer", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
-                            : (["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
-                          ).map((r) => (
-                            <option key={r} value={r}>
-                              {roleOptionLabel[r] ?? r}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-caption -my-1"
+                        onClick={() => setShowIncomplete((prev) => ({ ...prev, [role]: true }))}
+                      >
+                        Ver
+                      </Button>
                     </div>
+                  )}
+
+                  {/* Party cards */}
+                  <div className="divide-y divide-border">
+                    {visibleItems.map((p) => {
+                      const signer = (deal.signers ?? []).find((s) => s.id === p.id);
+                      const label = partyNameById[p.id];
+                      const ddStatusRaw = (p.due_diligence?.status ?? "").toUpperCase();
+                      const ddStatus = ddStatusLabel[ddStatusRaw] ?? (p.due_diligence?.status ?? "—");
+                      const signStatusRaw = ((p.sign_status ?? signer?.status ?? "") as string).toUpperCase();
+                      const signStatus = signatureStatusLabel[signStatusRaw] ?? (p.sign_status ?? signer?.status ?? "—");
+                      const spouseList = spouseByPrincipalId[p.id] ?? [];
+                      const spouse = spouseList[0];
+                      const isCustomerPrimary =
+                        (deal.type === "SALE" && p.role === "buyer" && p.is_primary) ||
+                        (deal.type !== "SALE" && p.role === "tenant" && p.is_primary);
+                      const isOwnerPrimary = p.role === "owner" && p.is_primary;
+                      const needsSpouse = isCustomerPrimary || isOwnerPrimary;
+                      const isRepresented = !!p.representation?.representative_party_id;
+                      const representedBy = isRepresented ? partyNameById[p.representation!.representative_party_id] : null;
+                      const represents = principalsByRepresentativeId[p.id] ?? [];
+                      const canInvite = !!p.email && signStatusRaw !== "SIGNED" && !!signer;
+                      const inviteDisabledByRep =
+                        (p.role === "buyer" || p.role === "tenant" || p.role === "owner") &&
+                        p.representation &&
+                        p.representation.representative_party_id &&
+                        p.representation.requires_principal_signature === false;
+
+                      const ddTone: StatusTone =
+                        ddStatusRaw === "APPROVED" ? "ok"
+                        : ddStatusRaw === "REJECTED" ? "critical"
+                        : ddStatusRaw === "PENDING" ? "pending"
+                        : "neutral";
+                      const signTone: StatusTone =
+                        signStatusRaw === "SIGNED" ? "ok"
+                        : signStatusRaw === "REJECTED" ? "critical"
+                        : signStatusRaw === "PENDING" ? "pending"
+                        : "neutral";
+
+                      return (
+                        <article key={p.id} className="px-4 py-4 flex flex-col gap-3.5">
+                          {/* Identity row: avatar + name + email + status pills + actions menu */}
+                          <div className="flex items-start gap-3">
+                            <Avatar className="w-10 h-10 shrink-0">
+                              <AvatarFallback className="bg-muted text-foreground/80 text-caption font-bold">
+                                {partyInitials(p.name || "", p.email)}
+                              </AvatarFallback>
+                            </Avatar>
+
+                            <div className="flex-1 min-w-0 space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="text-title font-bold text-foreground truncate">{label}</h4>
+                                {p.is_primary && (
+                                  <StatusPill tone="ok" icon={<Star className="w-3 h-3" />}>
+                                    Primário
+                                  </StatusPill>
+                                )}
+                              </div>
+                              {p.email && (
+                                <p className="text-caption text-muted-foreground truncate">{p.email}</p>
+                              )}
+
+                              {/* Relational pills (spouse / representation) — only when relevant */}
+                              {(needsSpouse || isRepresented || represents.length > 0) && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {needsSpouse && (spouse ? (
+                                    <StatusPill tone="neutral" icon={<Users className="w-3 h-3" />}>
+                                      Cônjuge: {partyNameById[spouse.id]}
+                                    </StatusPill>
+                                  ) : p.no_spouse_declared ? (
+                                    <StatusPill tone="warning" icon={<UserX className="w-3 h-3" />}>
+                                      Sem cônjuge declarado
+                                    </StatusPill>
+                                  ) : (
+                                    <StatusPill tone="critical" icon={<Users className="w-3 h-3" />}>
+                                      Cônjuge pendente
+                                    </StatusPill>
+                                  ))}
+                                  {isRepresented && representedBy && (
+                                    <StatusPill tone="neutral" icon={<Scale className="w-3 h-3" />}>
+                                      Representado por {representedBy}
+                                    </StatusPill>
+                                  )}
+                                  {represents.length > 0 && (
+                                    <StatusPill tone="neutral" icon={<Scale className="w-3 h-3" />}>
+                                      Representa {represents.map((x) => partyNameById[x.id]).join(", ")}
+                                    </StatusPill>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* All actions consolidated into the overflow menu.
+                                The status pills above already convey current state (Cônjuge: X,
+                                Sem cônjuge declarado, Representado por X, Primário) — the menu
+                                is where the user goes to *change* that state.
+                                Native <button> on the trigger to avoid Radix Slot nesting issues
+                                that previously kept the menu from opening. `onSelect` fires the
+                                handler AND closes the menu (Radix idiomatic). */}
+                            <div className="shrink-0">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger
+                                  type="button"
+                                  className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                  aria-label="Mais ações"
+                                >
+                                  <MoreHorizontal className="w-4 h-4" />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  {canInvite && !inviteDisabledByRep && (
+                                    <DropdownMenuItem
+                                      onSelect={async () => {
+                                        if (signer) {
+                                          await inviteSigner(deal.id, signer.id);
+                                          await onRefresh();
+                                        }
+                                      }}
+                                    >
+                                      <Send className="w-4 h-4 mr-2" />
+                                      Convidar portal
+                                    </DropdownMenuItem>
+                                  )}
+                                  {!p.is_primary && (
+                                    <DropdownMenuItem
+                                      onSelect={async () => {
+                                        await setPartyPrimary(deal.id, p.id);
+                                        await onRefresh();
+                                      }}
+                                    >
+                                      <Star className="w-4 h-4 mr-2" />
+                                      Definir como primário
+                                    </DropdownMenuItem>
+                                  )}
+                                  {needsSpouse && !spouse && (
+                                    <DropdownMenuItem
+                                      onSelect={() => setSpouseFor({ partyId: p.id, label })}
+                                    >
+                                      <Users className="w-4 h-4 mr-2" />
+                                      Adicionar cônjuge
+                                    </DropdownMenuItem>
+                                  )}
+                                  {needsSpouse && (
+                                    <DropdownMenuItem
+                                      onSelect={async () => {
+                                        await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
+                                        await onRefresh();
+                                      }}
+                                    >
+                                      {p.no_spouse_declared ? (
+                                        <>
+                                          <Undo2 className="w-4 h-4 mr-2" />
+                                          Desfazer "sem cônjuge"
+                                        </>
+                                      ) : (
+                                        <>
+                                          <UserX className="w-4 h-4 mr-2" />
+                                          Marcar sem cônjuge
+                                        </>
+                                      )}
+                                    </DropdownMenuItem>
+                                  )}
+                                  {p.role !== "spouse" && (
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        setRepFor(p);
+                                        setOpenRep(true);
+                                      }}
+                                    >
+                                      <Scale className="w-4 h-4 mr-2" />
+                                      Representação
+                                    </DropdownMenuItem>
+                                  )}
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onSelect={() => setRemoving({ id: p.id, label })}
+                                    className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                                  >
+                                    <Trash2 className="w-4 h-4 mr-2" />
+                                    Remover do negócio
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </div>
+
+                          {/* Compact meta grid: 3 status fields in a single row, denser & more scannable */}
+                          <dl className="grid grid-cols-3 gap-px rounded-xl border border-border bg-border overflow-hidden text-caption">
+                            <div className="px-3 py-2 bg-card flex flex-col gap-0.5">
+                              <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Due Diligence</dt>
+                              <dd className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                                <StatusDot tone={ddTone} />
+                                <span className="truncate">{ddStatus}</span>
+                              </dd>
+                            </div>
+                            <div className="px-3 py-2 bg-card flex flex-col gap-0.5">
+                              <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Assinatura</dt>
+                              <dd className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                                <StatusDot tone={signTone} />
+                                <span className="truncate">{signStatus}</span>
+                              </dd>
+                            </div>
+                            <div className="px-3 py-2 bg-card flex flex-col gap-0.5">
+                              <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Papel</dt>
+                              <dd className="font-semibold text-foreground">
+                                <select
+                                  value={p.role}
+                                  onChange={async (e) => {
+                                    await updatePartyRole(deal.id, p.id, e.target.value as any);
+                                    await onRefresh();
+                                  }}
+                                  className="w-full bg-transparent text-foreground font-semibold outline-none cursor-pointer hover:text-primary transition-colors"
+                                >
+                                  {(deal.type === "SALE"
+                                    ? (["buyer", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
+                                    : (["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
+                                  ).map((r) => (
+                                    <option key={r} value={r}>
+                                      {roleOptionLabel[r] ?? r}
+                                    </option>
+                                  ))}
+                                </select>
+                              </dd>
+                            </div>
+                          </dl>
+                        </article>
+                      );
+                    })}
                   </div>
-                );
-              })}
-            </div>
+                </section>
+              );
+            })}
+
+            {/* Empty roles condensed into a single chip strip — major UX win:
+                7 redundant "Adicionar" cards become a single calm row. */}
+            {emptyRoles.length > 0 && (
+              <section className="border border-dashed border-border rounded-2xl bg-card p-4">
+                <header className="flex items-center gap-2 mb-3">
+                  <UserPlus className="w-3.5 h-3.5 text-muted-foreground" />
+                  <h3 className="text-label font-bold text-foreground uppercase tracking-wide">
+                    Adicionar mais partes
+                  </h3>
+                </header>
+                <div className="flex flex-wrap gap-2">
+                  {emptyRoles.map((role) => {
+                    const canAddPrimaryRole =
+                      (deal.type === "SALE" && (role === "buyer" || role === "owner")) ||
+                      (deal.type !== "SALE" && (role === "tenant" || role === "owner"));
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() =>
+                          setAddingRole({
+                            role,
+                            title: `Adicionar ${roleOptionLabel[role] ?? "parte"}`,
+                            description: "Cadastre a pessoa e defina o papel dela na transação.",
+                            isPrimary: canAddPrimaryRole,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-card text-caption font-semibold text-foreground/80 hover:border-primary/40 hover:text-primary hover:bg-primary/5 transition-colors"
+                      >
+                        <UserPlus className="w-3 h-3" />
+                        {roleLabel[role] ?? role}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
-          );
-        })}
-      </div>
+        );
+      })()}
     </div>
   );
 }
