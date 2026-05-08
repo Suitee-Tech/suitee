@@ -689,7 +689,7 @@ export function PropertyDetails() {
  ${lead.status === 'Novo' ? 'bg-primary-50 text-primary-700' :
  lead.status === 'Em Atendimento' ? 'bg-primary-50 text-primary-700' :
  lead.status === 'Qualificado' ? 'bg-cyan-50 text-status-info' :
- lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700' :
+ lead.status === 'Visita Agendada' ? 'bg-stage-contract/10 text-stage-contract' :
  lead.status === 'Em Negociação' ? 'bg-status-warning-soft text-status-warning' :
  lead.status === 'Proposta Enviada' ? 'bg-orange-50 text-orange-700' :
  lead.status === 'Convertido' ? 'bg-status-ok-soft text-status-ok' :

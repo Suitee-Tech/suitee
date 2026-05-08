@@ -196,7 +196,7 @@ export const ClientContextDrawer: React.FC<{
                 <span className="text-xs text-muted-foreground/60">•</span>
                 <span className={clsx(
                   "text-[10px] font-bold px-2 py-0.5 rounded-full border",
-                  customerIsClient ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-muted text-muted-foreground border-border"
+                  customerIsClient ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-muted text-muted-foreground border-border"
                 )}>
                   {customerIsClient ? 'Cliente' : 'Lead'}
                 </span>
@@ -261,7 +261,7 @@ export const ClientContextDrawer: React.FC<{
                     <div className={clsx(
                       "font-bold",
                       typeof card.value === 'number' ? "text-2xl" : "text-sm mt-2",
-                      card.tone === 'danger' ? "text-red-600" : "text-foreground"
+                      card.tone === 'danger' ? "text-status-critical" : "text-foreground"
                     )}>
                       {card.value}
                     </div>
@@ -385,10 +385,10 @@ export const ClientContextDrawer: React.FC<{
                                   <div className="text-sm font-bold text-foreground truncate">{d.display_id || d.id}</div>
                                   <span className={clsx(
                                     "text-[10px] font-bold px-2 py-0.5 rounded-full border",
-                                    tone === 'emerald' && "bg-emerald-50 text-emerald-700 border-emerald-200",
-                                    tone === 'red' && "bg-red-50 text-red-700 border-red-200",
-                                    tone === 'blue' && "bg-blue-50 text-blue-700 border-blue-200",
-                                    tone === 'amber' && "bg-amber-50 text-amber-700 border-status-warning/30",
+                                    tone === 'emerald' && "bg-status-ok-soft text-status-ok border-status-ok/30",
+                                    tone === 'red' && "bg-status-critical-soft text-status-critical border-status-critical/30",
+                                    tone === 'blue' && "bg-status-info-soft text-status-info border-status-info/30",
+                                    tone === 'amber' && "bg-status-warning-soft text-status-warning border-status-warning/30",
                                     tone === 'slate' && "bg-muted text-muted-foreground border-border",
                                   )}>
                                     {status || '—'}

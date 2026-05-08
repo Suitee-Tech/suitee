@@ -128,7 +128,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  )}
 
  {parties.length > 0 && requiredPartiesCount === 0 && (
- <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-amber-50 px-3 py-2 text-xs text-status-warning">
+ <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
  <span>Sem partes obrigatórias, o deal avança sem aceite formal da proposta.</span>
  </div>
@@ -191,7 +191,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  )}
 
  {signers.length > 0 && requiredSignersCount === 0 && (
- <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-amber-50 px-3 py-2 text-xs text-status-warning">
+ <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
  <span>Sem assinantes obrigatórios, o contrato pode ser concluído sem nenhuma assinatura.</span>
  </div>
@@ -216,9 +216,9 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  className={clsx(
  "text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded border",
  signer.status === "SIGNED"
- ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+ ? "text-status-ok bg-status-ok-soft border-status-ok/30"
  : signer.status === "REJECTED"
- ? "text-rose-700 bg-rose-50 border-rose-200"
+ ? "text-status-critical bg-status-critical-soft border-status-critical/30"
  : "text-muted-foreground bg-muted border-border",
  )}
  >

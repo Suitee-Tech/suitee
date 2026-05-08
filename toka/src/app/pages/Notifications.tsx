@@ -199,12 +199,12 @@ export function Notifications() {
                       </Badge>
                     )}
                     {notif.type === "chat_message" && (
-                      <Badge variant="outline" className="text-[10px] px-2 py-0 h-5 bg-blue-50 text-blue-700 border-blue-200">
+                      <Badge variant="outline" className="text-[10px] px-2 py-0 h-5 bg-status-info-soft text-status-info border-status-info/30">
                         Chat
                       </Badge>
                     )}
                     {notif.type === "lead_assigned" && (
-                      <Badge variant="outline" className="text-[10px] px-2 py-0 h-5 bg-amber-50 text-amber-700 border-status-warning/30">
+                      <Badge variant="outline" className="text-[10px] px-2 py-0 h-5 bg-status-warning-soft text-status-warning border-status-warning/30">
                         CRM
                       </Badge>
                     )}

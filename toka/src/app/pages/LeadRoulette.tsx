@@ -627,8 +627,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
  switch(status) {
  case 'online': return 'bg-status-ok';
  case 'paused': return 'bg-status-warning';
- case 'offline': return 'bg-slate-300';
- default: return 'bg-slate-300';
+ case 'offline': return 'bg-muted-foreground/30';
+ default: return 'bg-muted-foreground/30';
  }
  };
 

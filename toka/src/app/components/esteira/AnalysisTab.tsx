@@ -90,12 +90,12 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
           </div>
 
           {dd?.score_serasa ? (
-            <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl mb-3">
+            <div className="p-4 bg-status-ok-soft border border-status-ok/20 rounded-xl mb-3">
               <div className="flex items-center gap-2 mb-1">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                <CheckCircle2 className="w-5 h-5 text-status-ok" />
                 <span className="font-bold text-status-ok">Nada Consta (Serasa / SPC)</span>
               </div>
-              <p className="text-xs text-emerald-700">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
+              <p className="text-xs text-status-ok">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
             </div>
           ) : (
             <div className="p-4 bg-muted border border-border rounded-xl mb-3 text-center">
@@ -187,7 +187,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
             <span
               className={clsx(
                 "text-xs px-2 py-1 rounded font-bold",
-                dd?.cnd_status === "OK" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700",
+                dd?.cnd_status === "OK" ? "bg-status-ok-soft text-status-ok" : "bg-status-warning-soft text-status-warning",
               )}
             >
               {dd?.cnd_status === "OK" ? "Concluído" : "Pendente"}
@@ -196,7 +196,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
           <div className="space-y-2">
             <div className="flex justify-between items-center text-sm border-b border-border pb-1">
               <span className="text-muted-foreground">CND Federal</span>
-              <span className={clsx("font-bold text-xs flex items-center gap-1", dd?.cnd_status === "OK" ? "text-emerald-600" : "text-muted-foreground")}>
+              <span className={clsx("font-bold text-xs flex items-center gap-1", dd?.cnd_status === "OK" ? "text-status-ok" : "text-muted-foreground")}>
                 {dd?.cnd_status === "OK" ? (
                   <>
                     <CheckCircle className="w-3 h-3" /> Emitida

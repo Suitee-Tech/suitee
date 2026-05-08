@@ -50,8 +50,8 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  >
  <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted/50">
  <div className="flex items-center gap-3">
- <div className="p-2 bg-emerald-100 rounded-xl">
- <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+ <div className="p-2 bg-status-ok-soft rounded-xl">
+ <CheckCircle2 className="w-5 h-5 text-status-ok" />
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground">Registrar Pagamento</h2>
@@ -104,7 +104,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  />
  </div>
  
- <div className="p-3 bg-amber-50 border border-status-warning/30 rounded-xl text-xs text-status-warning flex gap-2">
+ <div className="p-3 bg-status-warning-soft border border-status-warning/30 rounded-xl text-xs text-status-warning flex gap-2">
  <span className="font-bold">Atenção:</span>
  <p>Ao registrar o pagamento, a cobrança constará como paga e conciliações poderão ser geradas.</p>
  </div>

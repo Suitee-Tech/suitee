@@ -39,7 +39,7 @@ export function ReportKPICard({
  className={clsx(
  "rounded-2xl border shadow-sm p-5 flex flex-col gap-3 transition-colors",
  isDark
- ? "bg-slate-800 border-foreground/30 hover:border-foreground/25"
+ ? "bg-foreground/90 border-foreground/30 hover:border-foreground/25"
  : "bg-card border-border hover:border-border"
  )}
  >
@@ -51,8 +51,8 @@ export function ReportKPICard({
  <div
  className={clsx(
  "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold",
- trend === "up" && "bg-emerald-50 text-emerald-700",
- trend === "down" && "bg-rose-50 text-rose-700",
+ trend === "up" && "bg-status-ok-soft text-status-ok",
+ trend === "down" && "bg-status-critical-soft text-status-critical",
  trend === "neutral" && "bg-muted text-muted-foreground"
  )}
  >

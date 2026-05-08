@@ -9,7 +9,7 @@ import { BadgeCheck, Loader2, Pencil, Save, Shield, XCircle } from "lucide-react
 const statusStyle = (status?: string) => {
   const s = (status ?? "").toUpperCase();
   if (s === "APPROVED") return { icon: BadgeCheck, className: "bg-green-100 text-green-700 border-green-200" };
-  if (s === "REJECTED") return { icon: XCircle, className: "bg-red-100 text-red-700 border-red-200" };
+  if (s === "REJECTED") return { icon: XCircle, className: "bg-status-critical-soft text-status-critical border-status-critical/30" };
   return { icon: Shield, className: "bg-yellow-100 text-yellow-700 border-yellow-200" };
 };
 

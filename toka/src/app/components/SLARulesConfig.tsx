@@ -895,7 +895,7 @@ export function SLARulesConfig() {
  <div
  className={clsx(
  "w-10 h-6 rounded-full flex items-center px-0.5 transition-colors",
- ch.enabled ? "bg-status-ok" : "bg-slate-300"
+ ch.enabled ? "bg-status-ok" : "bg-muted-foreground/30"
  )}
  >
  <motion.div

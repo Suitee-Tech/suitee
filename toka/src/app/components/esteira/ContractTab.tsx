@@ -776,7 +776,7 @@ export function ContractTab({
       case "owner":
         return "bg-status-info-soft text-status-info";
       case "buyer":
-        return "bg-purple-100 text-purple-700";
+        return "bg-stage-contract/15 text-stage-contract";
       case "tenant":
         return "bg-status-warning-soft text-status-warning";
       case "guarantor":
@@ -1436,7 +1436,7 @@ export function ContractTab({
                 disabled={!name || !email}
                 className={clsx(
                   "px-3 py-1.5 text-xs font-bold text-white rounded-lg",
-                  name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-slate-300 cursor-not-allowed",
+                  name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-muted-foreground/30 cursor-not-allowed",
                 )}
               >
                 Adicionar

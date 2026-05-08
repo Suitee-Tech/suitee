@@ -160,7 +160,7 @@ export function Partners() {
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
  <div className="flex items-center justify-between">
- <div className="p-3 bg-emerald-100 text-emerald-600 rounded-xl">
+ <div className="p-3 bg-status-ok-soft text-status-ok rounded-xl">
  <Share2 className="w-6 h-6" />
  </div>
  </div>
@@ -171,7 +171,7 @@ export function Partners() {
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
  <div className="flex items-center justify-between">
- <div className="p-3 bg-amber-100 text-amber-600 rounded-xl">
+ <div className="p-3 bg-status-warning-soft text-status-warning rounded-xl">
  <Users className="w-6 h-6" />
  </div>
  </div>
@@ -223,14 +223,14 @@ export function Partners() {
  <div className="flex flex-wrap gap-2 mb-6">
  <span className={clsx(
  "px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider",
- partner.type === 'franchise' ? "bg-purple-50 text-purple-700" : "bg-primary-50 text-primary-700"
+ partner.type === 'franchise' ? "bg-stage-contract/10 text-stage-contract" : "bg-primary-50 text-primary-700"
  )}>
  {partner.type === 'franchise' ? 'Franquia' : 'Imobiliária Parceira'}
  </span>
  <span className={clsx(
  "px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider",
- partner.status === 'active' ? "bg-emerald-50 text-emerald-700" : 
- partner.status === 'pending' ? "bg-amber-50 text-amber-700" : 
+ partner.status === 'active' ? "bg-status-ok-soft text-status-ok" : 
+ partner.status === 'pending' ? "bg-status-warning-soft text-status-warning" : 
  "bg-muted text-muted-foreground"
  )}>
  {partner.status === 'active' ? 'Ativo' : partner.status === 'pending' ? 'Em Análise' : 'Inativo'}

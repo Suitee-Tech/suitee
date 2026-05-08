@@ -54,7 +54,7 @@ const CATEGORY_LABELS: Record<DocumentCategory, string> = {
 
 const CATEGORY_COLORS: Record<DocumentCategory, string> = {
  contrato: "bg-primary-50 text-primary-700 border-primary-200",
- aditivo: "bg-purple-50 text-purple-700 border-purple-200",
+ aditivo: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
  laudo: "bg-teal-50 text-teal-700 border-teal-200",
  vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
  procuracao: "bg-sky-50 text-sky-700 border-sky-200",

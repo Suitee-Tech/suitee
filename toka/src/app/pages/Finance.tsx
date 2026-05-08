@@ -757,7 +757,7 @@ export function Finance() {
  </div>
  <div className={clsx(
  "w-10 h-6 rounded-full transition-colors relative cursor-pointer shrink-0",
- distributeCommission ? "bg-primary-600" : "bg-slate-300"
+ distributeCommission ? "bg-primary-600" : "bg-muted-foreground/30"
  )}>
  <div className={clsx(
  "absolute top-0.5 w-5 h-5 bg-card rounded-full shadow-sm transition-transform",

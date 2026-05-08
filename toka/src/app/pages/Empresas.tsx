@@ -453,7 +453,7 @@ export function Empresas() {
  {/* Modal Body */}
  <div className="px-8 py-6 max-h-[60vh] overflow-y-auto">
  {error && (
- <div className="mb-5 p-3 bg-status-critical-soft border border-red-200 text-status-critical text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-5 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>

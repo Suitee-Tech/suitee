@@ -66,7 +66,7 @@ const CATEGORY_LABELS: Record<DocumentCategory, string> = {
 
 const CATEGORY_COLORS: Record<DocumentCategory, string> = {
  contrato: "bg-primary-50 text-primary-700 border-primary-200",
- aditivo: "bg-purple-50 text-purple-700 border-purple-200",
+ aditivo: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
  laudo: "bg-teal-50 text-status-info border-teal-200",
  vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
  procuracao: "bg-sky-50 text-status-info border-sky-200",
@@ -384,7 +384,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const leadRoleToBadgeColor = (role: string) => {
  const r = role?.toLowerCase();
  if (r === 'buyer') return 'bg-status-info-soft text-status-info';
- if (r === 'seller') return 'bg-purple-100 text-purple-700';
+ if (r === 'seller') return 'bg-stage-contract/15 text-stage-contract';
  if (r === 'tenant') return 'bg-status-ok-soft text-status-ok';
  if (r === 'landlord' || r === 'owner') return 'bg-status-warning-soft text-status-warning';
  if (r === 'guarantor') return 'bg-status-critical-soft text-status-critical';
