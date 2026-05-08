@@ -155,7 +155,8 @@ export function PortalDashboard() {
     refreshChecklist(dealId, activeDeal.checklist).catch(() => {});
   }, [activeDeal?.id]);
 
-  const firstName = user?.name?.split(" ")[0] || "Cliente";
+  const firstName = user?.firstname || user?.name?.split(" ")[0] || "";
+  const greeting = firstName ? `Olá ${firstName}` : "Olá";
 
   if (isLoading) {
     return <PortalLoading rows={4} />;
@@ -164,7 +165,7 @@ export function PortalDashboard() {
   if (error && deals.length === 0) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">Olá {firstName}</h1>
+        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalError onRetry={retry} />
         </div>
@@ -175,7 +176,7 @@ export function PortalDashboard() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">Olá {firstName}</h1>
+        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalEmpty
             icon={Briefcase}
@@ -199,7 +200,8 @@ export function PortalDashboard() {
       <header className="px-5 pt-8 pb-6 flex items-start justify-between relative">
           <div>
             <h1 className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
-              Olá {firstName},
+              {greeting}
+              {firstName ? "," : ""}
             </h1>
             <p className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
               seu novo lar está quase pronto.
