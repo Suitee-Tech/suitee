@@ -393,7 +393,7 @@ export function Rentals() {
  <div className="w-10 h-6 bg-primary-600 rounded-full relative cursor-pointer shadow-inner"><div className="absolute right-1 top-1 w-4 h-4 bg-card rounded-full shadow"></div></div>
  <div className="flex items-center gap-2 mt-4">
  <button className="p-1.5 text-muted-foreground hover:text-muted-foreground"><Bell className="w-4 h-4" /></button>
- <button className="p-1.5 text-red-400 hover:text-status-critical"><Trash2 className="w-4 h-4" /></button>
+ <button className="p-1.5 text-status-critical hover:text-status-critical"><Trash2 className="w-4 h-4" /></button>
  </div>
  </div>
  </div>

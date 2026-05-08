@@ -179,7 +179,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
         {item.status === "rejected" && <XCircle className="w-5 h-5 text-status-critical flex-shrink-0" />}
         {item.status === "uploaded" && <UploadCloud className="w-5 h-5 text-status-info flex-shrink-0" />}
         <div>
-          <p className={clsx("text-sm font-bold", item.status === "rejected" ? "text-rose-900" : "text-foreground")}>{item.name}</p>
+          <p className={clsx("text-sm font-bold", item.status === "rejected" ? "text-status-critical" : "text-foreground")}>{item.name}</p>
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
             <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
             {item.required && <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">Obrigatório</span>}
@@ -627,7 +627,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
             {/* Reject reason modal inline */}
             {rejectingId && (
               <div className="mt-3 p-4 bg-status-critical-soft rounded-xl border border-status-critical/30 animate-in fade-in">
-                <h4 className="text-sm font-bold text-rose-900 mb-2">Motivo da Rejeição</h4>
+                <h4 className="text-sm font-bold text-status-critical mb-2">Motivo da Rejeição</h4>
                 <input
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
@@ -639,7 +639,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                   <button onClick={() => setRejectingId(null)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">
                     Cancelar
                   </button>
-                  <button onClick={() => handleReject(rejectingId)} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg">
+                  <button onClick={() => handleReject(rejectingId)} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-status-critical/90 hover:bg-status-critical/85 rounded-lg">
                     Rejeitar
                   </button>
                 </div>

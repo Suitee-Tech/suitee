@@ -237,7 +237,7 @@ export function Subscription() {
  initial={{ width: 0 }}
  animate={{ width: `${metric.percent}%` }}
  transition={{ duration: 1, delay: idx * 0.2 }}
- className={`h-full rounded-full ${metric.color} ${metric.percent > 90 ? "bg-red-500" : ""}`}
+ className={`h-full rounded-full ${metric.color} ${metric.percent > 90 ? "bg-status-critical" : ""}`}
  />
  </div>
  {metric.percent > 90 && (

@@ -233,7 +233,7 @@ export function Dashboard() {
  </div>
  </div>
 
- <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-status-ok/40 dark:hover:border-emerald-600 transition-all">
+ <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-status-ok/40 dark:hover:border-status-ok transition-all">
  <div>
  <p className="text-muted-foreground text-sm font-medium mb-1">Comissões (Est.)</p>
  <h2 className="text-2xl font-bold text-foreground ">{formatCurrency(commissionValue)}</h2>

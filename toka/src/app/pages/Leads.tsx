@@ -1057,7 +1057,7 @@ function NewLeadPanel({
  <button
  type="button"
  onClick={() => applyExistingLeadToForm(duplicateCandidates[0])}
- className="px-3 py-1.5 text-xs font-semibold bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
+ className="px-3 py-1.5 text-xs font-semibold bg-status-warning/90 text-white rounded-lg hover:bg-amber-700 transition-colors"
  >
  Aproveitar e atualizar
  </button>

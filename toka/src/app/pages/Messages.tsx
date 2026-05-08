@@ -1432,7 +1432,7 @@ export function Messages() {
                       </div>
                     )}
                     {channel.is_pinned && (
-                      <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center">
+                      <span className="absolute -top-1 -right-1 w-4 h-4 bg-status-warning/80 rounded-full flex items-center justify-center">
                         <Pin className="w-2.5 h-2.5 text-white" />
                       </span>
                     )}
@@ -1596,7 +1596,7 @@ export function Messages() {
                           Isso é uma <span className="bg-rose-200 dark:bg-rose-800 px-1 rounded">fraude</span>, não vou assinar!
                         </p>
                         <div className="flex gap-2 mt-3">
-                          <button className="px-3 py-1.5 bg-rose-600 text-white text-xs font-medium rounded-lg hover:bg-rose-700">Apagar e Bloquear</button>
+                          <button className="px-3 py-1.5 bg-status-critical/90 text-white text-xs font-medium rounded-lg hover:bg-status-critical/85">Apagar e Bloquear</button>
                           <button className="px-3 py-1.5 bg-card border border-border text-foreground text-xs font-medium rounded-lg hover:bg-muted">Ignorar</button>
                         </div>
                       </div>

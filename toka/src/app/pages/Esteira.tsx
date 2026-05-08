@@ -448,7 +448,7 @@ function EsteiraBoard() {
  <Can permission="deals:delete">
  <button 
  onClick={() => deleteDeal(deal.id)}
- className="p-2 text-rose-400 hover:text-white hover:bg-status-critical rounded-lg transition-colors" 
+ className="p-2 text-status-critical hover:text-white hover:bg-status-critical rounded-lg transition-colors" 
  title="Excluir Definitivamente"
  >
  <XCircle className="w-4 h-4" />

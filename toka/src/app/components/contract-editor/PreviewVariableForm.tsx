@@ -136,7 +136,7 @@ export function PreviewVariableForm({
        placeholder={isPlaceholder ? "Preencher valor..." : undefined}
        className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
         isPlaceholder
-         ? "border-status-warning/30 bg-status-warning-soft placeholder:text-amber-400 text-status-warning"
+         ? "border-status-warning/30 bg-status-warning-soft placeholder:text-status-warning text-status-warning"
          : "border-border bg-card text-foreground"
        }`}
       />

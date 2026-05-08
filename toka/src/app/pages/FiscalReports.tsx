@@ -26,7 +26,7 @@ const currentYear = new Date().getFullYear();
 
 const DEADLINE_STYLE: Record<FiscalDeadlineDTO["status"], { bg: string; badge: string; badgeText: string; icon: string }> = {
  UPCOMING: { bg: "bg-primary-50/50 border-primary-100", badge: "bg-primary-100 text-primary-700", badgeText: "Futuro", icon: "text-primary-500" },
- DUE_SOON: { bg: "bg-status-critical-soft border-status-critical/20", badge: "bg-rose-600 text-white", badgeText: "Próximo", icon: "text-status-critical" },
+ DUE_SOON: { bg: "bg-status-critical-soft border-status-critical/20", badge: "bg-status-critical/90 text-white", badgeText: "Próximo", icon: "text-status-critical" },
  OVERDUE: { bg: "bg-status-critical-soft border-status-critical/30", badge: "bg-status-critical/90 text-white", badgeText: "Atrasado", icon: "text-status-critical" },
  COMPLETED: { bg: "bg-status-ok-soft/50 border-status-ok/20", badge: "bg-status-ok-soft text-status-ok", badgeText: "Concluído", icon: "text-status-ok" },
 };
@@ -225,7 +225,7 @@ export function FiscalReports() {
  </div>
 
  {/* NFS-e Card */}
- <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-status-ok/40 dark:hover:border-emerald-600 transition-colors">
+ <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-status-ok/40 dark:hover:border-status-ok transition-colors">
  <div className="p-6 flex-1 flex flex-col">
  <div className="flex justify-between items-start mb-4">
  <div className="flex items-center gap-3">
@@ -259,7 +259,7 @@ export function FiscalReports() {
  </div>
 
  {/* Informe de Rendimentos Card */}
- <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-status-warning/40 dark:hover:border-amber-600 transition-colors">
+ <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-status-warning/40 dark:hover:border-status-warning transition-colors">
  <div className="p-6 flex-1 flex flex-col">
  <div className="flex justify-between items-start mb-4">
  <div className="flex items-center gap-3">
