@@ -128,7 +128,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  )}
 
  {parties.length > 0 && requiredPartiesCount === 0 && (
- <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+ <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-amber-50 px-3 py-2 text-xs text-status-warning">
  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
  <span>Sem partes obrigatórias, o deal avança sem aceite formal da proposta.</span>
  </div>
@@ -191,7 +191,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  )}
 
  {signers.length > 0 && requiredSignersCount === 0 && (
- <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+ <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-amber-50 px-3 py-2 text-xs text-status-warning">
  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
  <span>Sem assinantes obrigatórios, o contrato pode ser concluído sem nenhuma assinatura.</span>
  </div>

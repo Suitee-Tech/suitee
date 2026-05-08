@@ -78,11 +78,11 @@ import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 // ── Constants ──
 
 const CHANNEL_TYPE_META: Record<ChannelType, { icon: typeof Hash; label: string; color: string }> = {
-  direct: { icon: MessageSquare, label: "Direto", color: "text-status-info bg-status-info-soft dark:bg-blue-900/30 dark:text-blue-400" },
+  direct: { icon: MessageSquare, label: "Direto", color: "text-status-info bg-status-info-soft" },
   group: { icon: Users, label: "Grupo", color: "text-violet-600 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-400" },
-  support: { icon: Shield, label: "Suporte", color: "text-status-critical bg-status-critical-soft dark:bg-rose-900/30 dark:text-rose-400" },
-  lead: { icon: UserCircle, label: "Lead", color: "text-status-warning bg-status-warning-soft dark:bg-amber-900/30 dark:text-amber-400" },
-  deal: { icon: Briefcase, label: "Negócio", color: "text-status-ok bg-status-ok-soft dark:bg-emerald-900/30 dark:text-emerald-400" },
+  support: { icon: Shield, label: "Suporte", color: "text-status-critical bg-status-critical-soft" },
+  lead: { icon: UserCircle, label: "Lead", color: "text-status-warning bg-status-warning-soft" },
+  deal: { icon: Briefcase, label: "Negócio", color: "text-status-ok bg-status-ok-soft" },
   property: { icon: Building2, label: "Imóvel", color: "text-sky-600 bg-sky-50 dark:bg-sky-900/30 dark:text-sky-400" },
   contract: { icon: FileText, label: "Contrato", color: "text-primary-600 bg-primary-50 dark:bg-primary-900/30 dark:text-primary-400" },
   team: { icon: Hash, label: "Equipe", color: "text-teal-600 bg-teal-50 dark:bg-teal-900/30 dark:text-teal-400" },
@@ -1219,7 +1219,7 @@ export function Messages() {
                   "p-2 rounded-xl transition-colors",
                   showMetrics
                     ? "bg-primary-600 text-white"
-                    : "bg-muted text-muted-foreground hover:bg-primary-50 dark:hover:bg-slate-600 hover:text-primary-600"
+                    : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
                 )}
                 title="Métricas (Admin)"
               >
@@ -1231,7 +1231,7 @@ export function Messages() {
                   "p-2 rounded-xl transition-colors",
                   isCreating
                     ? "bg-primary-600 text-white"
-                    : "bg-muted text-muted-foreground hover:bg-primary-50 dark:hover:bg-slate-600 hover:text-primary-600"
+                    : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
                 )}
                 title="Novo Canal"
               >
@@ -1304,7 +1304,7 @@ export function Messages() {
                   "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border",
                   channelFilter === key
                     ? "bg-primary-600 text-white border-primary-600"
-                    : "bg-card text-muted-foreground border-border hover:bg-muted dark:hover:bg-slate-700"
+                    : "bg-card text-muted-foreground border-border hover:bg-muted"
                 )}
               >
                 {label}
@@ -1364,7 +1364,7 @@ export function Messages() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => setIsCreating(false)}
-                    className="flex-1 px-3 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted dark:hover:bg-slate-600"
+                    className="flex-1 px-3 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted"
                   >
                     Cancelar
                   </button>
@@ -1389,11 +1389,11 @@ export function Messages() {
             </div>
           ) : filteredChannels.length === 0 ? (
             <div className="p-8 text-center">
-              <MessageSquare className="w-10 h-10 text-muted-foreground/60 dark:text-muted-foreground mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground dark:text-muted-foreground font-medium">
+              <MessageSquare className="w-10 h-10 text-muted-foreground/60 mx-auto mb-3" />
+              <p className="text-sm text-muted-foreground font-medium">
                 {channelSearch ? "Nenhuma conversa encontrada" : "Nenhum canal ainda"}
               </p>
-              <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 Clique em + para criar um novo canal
               </p>
             </div>
@@ -1412,7 +1412,7 @@ export function Messages() {
                     "w-full text-left px-4 py-3.5 flex items-start gap-3 transition-all border-b border-border /50",
                     isActive
                       ? "bg-primary-50 dark:bg-primary-900/20 border-l-[3px] border-l-primary-600"
-                      : "hover:bg-muted dark:hover:bg-slate-700/50 border-l-[3px] border-l-transparent"
+                      : "hover:bg-muted border-l-[3px] border-l-transparent"
                   )}
                 >
                   {/* Avatar */}
@@ -1452,7 +1452,7 @@ export function Messages() {
                       <span
                         className={clsx(
                           "text-[11px] whitespace-nowrap ml-2 flex-shrink-0",
-                          hasUnread ? "text-primary-600 dark:text-primary-400 font-semibold" : "text-muted-foreground dark:text-muted-foreground"
+                          hasUnread ? "text-primary-600 dark:text-primary-400 font-semibold" : "text-muted-foreground"
                         )}
                       >
                         {channel.last_message ? formatChannelTime(channel.last_message.sent_at) : ""}
@@ -1462,7 +1462,7 @@ export function Messages() {
                       <p
                         className={clsx(
                           "text-[13px] truncate",
-                          hasUnread ? "text-foreground font-medium" : "text-muted-foreground dark:text-muted-foreground"
+                          hasUnread ? "text-foreground font-medium" : "text-muted-foreground"
                         )}
                       >
                         {channel.last_message ? (
@@ -1513,7 +1513,7 @@ export function Messages() {
             </div>
             <button
               onClick={() => setShowMetrics(false)}
-              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground/60 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+              className="p-2 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1523,7 +1523,7 @@ export function Messages() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Total de Mensagens</h3>
+                  <h3 className="text-sm font-semibold text-muted-foreground">Total de Mensagens</h3>
                   <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg">
                     <MessageSquare className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                   </div>
@@ -1535,9 +1535,9 @@ export function Messages() {
 
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Canais Ativos</h3>
-                  <div className="p-2 bg-status-ok-soft dark:bg-emerald-900/30 rounded-lg">
-                    <Hash className="w-4 h-4 text-status-ok dark:text-emerald-400" />
+                  <h3 className="text-sm font-semibold text-muted-foreground">Canais Ativos</h3>
+                  <div className="p-2 bg-status-ok-soft rounded-lg">
+                    <Hash className="w-4 h-4 text-status-ok" />
                   </div>
                 </div>
                 <div className="text-2xl font-bold text-foreground dark:text-white">
@@ -1547,9 +1547,9 @@ export function Messages() {
 
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Tempo Médio Resp.</h3>
-                  <div className="p-2 bg-status-warning-soft dark:bg-amber-900/30 rounded-lg">
-                    <Clock className="w-4 h-4 text-status-warning dark:text-amber-400" />
+                  <h3 className="text-sm font-semibold text-muted-foreground">Tempo Médio Resp.</h3>
+                  <div className="p-2 bg-status-warning-soft rounded-lg">
+                    <Clock className="w-4 h-4 text-status-warning" />
                   </div>
                 </div>
                 <div className="text-2xl font-bold text-foreground dark:text-white">
@@ -1559,12 +1559,12 @@ export function Messages() {
 
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Msgs Sinalizadas</h3>
-                  <div className="p-2 bg-status-critical-soft dark:bg-rose-900/30 rounded-lg">
-                    <AlertTriangle className="w-4 h-4 text-status-critical dark:text-rose-400" />
+                  <h3 className="text-sm font-semibold text-muted-foreground">Msgs Sinalizadas</h3>
+                  <div className="p-2 bg-status-critical-soft rounded-lg">
+                    <AlertTriangle className="w-4 h-4 text-status-critical" />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-status-critical dark:text-rose-400">
+                <div className="text-2xl font-bold text-status-critical">
                   {metrics?.flagged_messages || "0"}
                 </div>
               </div>
@@ -1577,7 +1577,7 @@ export function Messages() {
                   <Shield className="w-4 h-4 text-status-critical" />
                   Fila de Moderação
                 </h3>
-                <span className="px-2 py-1 bg-status-critical-soft text-status-critical dark:bg-rose-900/30 dark:text-rose-400 text-[10px] font-bold rounded-md">
+                <span className="px-2 py-1 bg-status-critical-soft text-status-critical text-[10px] font-bold rounded-md">
                   {metrics?.flagged_messages || 0} pendentes
                 </span>
               </div>
@@ -1585,7 +1585,7 @@ export function Messages() {
                 {metrics?.flagged_messages > 0 ? (
                   <div className="space-y-3">
                     {/* Mock flagged message */}
-                    <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50 dark:border-rose-900/30 dark:bg-rose-900/10">
+                    <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50 dark:border-rose-900/30">
                       <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-bold">BR</div>
                       <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
@@ -1605,7 +1605,7 @@ export function Messages() {
                 ) : (
                   <div className="text-center py-8">
                     <CheckCheck className="w-8 h-8 text-status-ok mx-auto mb-2" />
-                    <p className="text-sm font-medium text-muted-foreground dark:text-muted-foreground">Nenhuma mensagem aguardando moderação</p>
+                    <p className="text-sm font-medium text-muted-foreground">Nenhuma mensagem aguardando moderação</p>
                   </div>
                 )}
               </div>
@@ -1636,7 +1636,7 @@ export function Messages() {
                 setMessageSearch("");
                 setSearchResults([]);
               }}
-              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground/60 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+              className="p-2 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1702,7 +1702,7 @@ export function Messages() {
                 <h2 className="text-sm font-bold text-foreground dark:text-white truncate">
                   {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
                 </h2>
-                <p className="text-xs text-muted-foreground dark:text-muted-foreground flex items-center gap-1.5 truncate">
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
                   <span
                     className={clsx(
                       "px-1.5 py-0.5 rounded text-[10px] font-semibold flex-shrink-0",
@@ -1711,7 +1711,7 @@ export function Messages() {
                   >
                     {CHANNEL_TYPE_META[activeChannel.type]?.label || activeChannel.type}
                   </span>
-                  <span className="text-muted-foreground/60 dark:text-muted-foreground flex-shrink-0">|</span>
+                  <span className="text-muted-foreground/60 flex-shrink-0">|</span>
                   <Users className="w-3 h-3 flex-shrink-0" />
                   <span className="truncate">
                     <span className="hidden sm:inline">{activeChannel.participants?.length || 1} participante(s)</span>
@@ -1746,7 +1746,7 @@ export function Messages() {
                               <li key={r.id}>
                                 <button
                                   onClick={() => handleAddParticipant(r.id)}
-                                  className="w-full text-left px-4 py-2.5 hover:bg-muted dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
+                                  className="w-full text-left px-4 py-2.5 hover:bg-muted flex items-center gap-3 transition-colors"
                                 >
                                   <Avatar className="w-8 h-8">
                                     {resolveParticipantAvatar(r.id, r.avatar_url) && (
@@ -1780,16 +1780,16 @@ export function Messages() {
               ) : (
                 <button
                   onClick={() => setIsAddingParticipant(true)}
-                  className="p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors"
+                  className="p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors"
                   title="Adicionar Participante"
                 >
                   <UserPlus className="w-[18px] h-[18px]" />
                 </button>
               )}
-              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de voz">
+              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de voz">
                 <Phone className="w-[18px] h-[18px]" />
               </button>
-              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
+              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
                 <Video className="w-[18px] h-[18px]" />
               </button>
               <div className="w-px h-5 bg-muted mx-0.5" />
@@ -1799,7 +1799,7 @@ export function Messages() {
                   "p-1.5 sm:p-2 rounded-lg transition-colors",
                   showDetails
                     ? "text-primary-600 bg-primary-50 dark:bg-primary-900/20"
-                    : "text-muted-foreground dark:text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground hover:bg-muted dark:hover:bg-slate-700"
+                    : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
                 )}
                 title="Detalhes do Canal"
               >
@@ -1821,7 +1821,7 @@ export function Messages() {
                   <MessageSquare className="w-8 h-8 text-primary-400" />
                 </div>
                 <h3 className="text-sm font-bold text-foreground mb-1">Nenhuma mensagem ainda</h3>
-                <p className="text-xs text-muted-foreground dark:text-muted-foreground max-w-[220px]">
+                <p className="text-xs text-muted-foreground max-w-[220px]">
                   Envie a primeira mensagem para iniciar a conversa neste canal
                 </p>
               </div>
@@ -1830,7 +1830,7 @@ export function Messages() {
                 if (item.type === "date") {
                   return (
                     <div key={`date-${idx}`} className="flex items-center justify-center py-3">
-                      <span className="px-3 py-1 bg-card text-[11px] font-semibold text-muted-foreground dark:text-muted-foreground rounded-full shadow-sm border border-border ">
+                      <span className="px-3 py-1 bg-card text-[11px] font-semibold text-muted-foreground rounded-full shadow-sm border border-border ">
                         {formatDateSeparator(item.date)}
                       </span>
                     </div>
@@ -1845,7 +1845,7 @@ export function Messages() {
                 if (isSystem) {
                   return (
                     <div key={msg.id} className="flex justify-center py-2">
-                      <span className="px-3 py-1.5 bg-muted text-[11px] text-muted-foreground dark:text-muted-foreground rounded-full italic">
+                      <span className="px-3 py-1.5 bg-muted text-[11px] text-muted-foreground rounded-full italic">
                         {msg.content}
                       </span>
                     </div>
@@ -1863,7 +1863,7 @@ export function Messages() {
                   >
                     {/* Pinned indicator */}
                     {isPinned && (
-                      <div className={clsx("flex items-center gap-1 text-[10px] text-status-warning dark:text-amber-400 font-medium mb-0.5 px-1", isMe ? "flex-row-reverse" : "")}>
+                      <div className={clsx("flex items-center gap-1 text-[10px] text-status-warning font-medium mb-0.5 px-1", isMe ? "flex-row-reverse" : "")}>
                         <Pin className="w-3 h-3" /> Fixada
                       </div>
                     )}
@@ -1889,7 +1889,7 @@ export function Messages() {
                               "mx-1 mb-[-4px] pt-2 pb-3 px-3 rounded-t-xl text-[11px] border-l-2",
                               isMe
                                 ? "bg-primary-700/50 text-primary-200 border-l-primary-300"
-                                : "bg-muted text-muted-foreground dark:text-muted-foreground border-l-primary-400"
+                                : "bg-muted text-muted-foreground border-l-primary-400"
                             )}
                           >
                             <span className="font-semibold">{msg.reply_to.sender_name}</span>
@@ -1966,7 +1966,7 @@ export function Messages() {
                           <span
                             className={clsx(
                               "inline-flex items-center gap-1 ml-2 text-[10px] float-right mt-1.5 relative top-1",
-                              isMe ? "text-primary-200" : "text-muted-foreground dark:text-muted-foreground"
+                              isMe ? "text-primary-200" : "text-muted-foreground"
                             )}
                           >
                             {msg.is_edited && <span className="italic">editada</span>}
@@ -1992,7 +1992,7 @@ export function Messages() {
                                   "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border transition-colors",
                                   r.user_ids.includes(userId)
                                     ? "bg-primary-50 dark:bg-primary-900/30 border-primary-200 dark:border-primary-700 text-primary-600 dark:text-primary-400"
-                                    : "bg-card border-border text-muted-foreground dark:text-muted-foreground hover:bg-muted dark:hover:bg-slate-700"
+                                    : "bg-card border-border text-muted-foreground hover:bg-muted"
                                 )}
                               >
                                 {r.emoji} <span className="font-medium">{r.user_ids.length}</span>
@@ -2012,14 +2012,14 @@ export function Messages() {
                             <button
                               key={emoji}
                               onClick={(e) => { e.stopPropagation(); handleReaction(msg, emoji); }}
-                              className="p-1.5 hover:bg-muted dark:hover:bg-slate-700 text-sm transition-colors"
+                              className="p-1.5 hover:bg-muted text-sm transition-colors"
                             >
                               {emoji}
                             </button>
                           ))}
                           <button
                             onClick={(e) => { e.stopPropagation(); startReply(msg); }}
-                            className="p-1.5 hover:bg-muted dark:hover:bg-slate-700 text-muted-foreground transition-colors"
+                            className="p-1.5 hover:bg-muted text-muted-foreground transition-colors"
                             title="Responder"
                           >
                             <Reply className="w-3.5 h-3.5" />
@@ -2030,7 +2030,7 @@ export function Messages() {
                               const rect = (e.target as HTMLElement).getBoundingClientRect();
                               setContextMenu({ msg, x: rect.left, y: rect.bottom });
                             }}
-                            className="p-1.5 hover:bg-muted dark:hover:bg-slate-700 text-muted-foreground transition-colors"
+                            className="p-1.5 hover:bg-muted text-muted-foreground transition-colors"
                           >
                             <MoreHorizontal className="w-3.5 h-3.5" />
                           </button>
@@ -2076,7 +2076,7 @@ export function Messages() {
           {/* Input Area */}
           <div className="flex-none px-2 sm:px-4 md:px-6 py-2 sm:py-3 bg-card border-t border-border">
             {activeChannel.status === "closed" || activeChannel.status === "archived" ? (
-              <div className="flex items-center justify-center p-3 bg-muted border border-border rounded-xl text-muted-foreground dark:text-muted-foreground text-sm">
+              <div className="flex items-center justify-center p-3 bg-muted border border-border rounded-xl text-muted-foreground text-sm">
                 <Lock className="w-4 h-4 mr-2" />
                 {activeChannel.status === "closed" ? "Canal encerrado" : "Canal arquivado"}
               </div>
@@ -2101,7 +2101,7 @@ export function Messages() {
                           <div className="text-[11px] font-bold text-primary-600 dark:text-primary-400">
                             {editingMessage ? "Editando mensagem" : replyTo?.sender_name}
                           </div>
-                          <div className="text-xs text-muted-foreground dark:text-muted-foreground truncate">
+                          <div className="text-xs text-muted-foreground truncate">
                             {editingMessage?.content || replyTo?.content}
                           </div>
                         </div>
@@ -2141,7 +2141,7 @@ export function Messages() {
                             </div>
                             <button
                               onClick={() => removeAttachment(idx)}
-                              className="p-1 rounded-full bg-muted dark:bg-slate-600 text-muted-foreground hover:text-status-critical opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 shadow-sm"
+                              className="p-1 rounded-full bg-muted text-muted-foreground hover:text-status-critical opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 shadow-sm"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -2158,7 +2158,7 @@ export function Messages() {
                   <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-1.5 sm:p-2 text-muted-foreground dark:text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
+                    className="p-1.5 sm:p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
                     title="Anexar arquivo"
                   >
                     <Paperclip className="w-5 h-5" />
@@ -2184,7 +2184,7 @@ export function Messages() {
                             <li key={result.id}>
                               <button
                                 onClick={() => handleAutocompleteSelect(result.id, result.name)}
-                                className="w-full text-left px-3 py-2 text-sm text-foreground hover:bg-primary-50 dark:hover:bg-slate-700 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg flex items-center justify-between transition-colors"
+                                className="w-full text-left px-3 py-2 text-sm text-foreground hover:bg-primary-50 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg flex items-center justify-between transition-colors"
                               >
                                 <span className="font-medium">
                                   {autocomplete.type === 'mention' ? '@' : autocomplete.type === 'hashtag' ? '#' : ''}
@@ -2231,7 +2231,7 @@ export function Messages() {
                       onClick={() => setShowTemplates(!showTemplates)}
                       className={clsx(
                         "p-2 flex-shrink-0 transition-colors rounded-lg",
-                        showTemplates ? "bg-primary-50 text-primary-600" : "text-muted-foreground dark:text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground"
+                        showTemplates ? "bg-primary-50 text-primary-600" : "text-muted-foreground hover:text-muted-foreground"
                       )}
                       title="Templates de Mensagem"
                     >
@@ -2254,7 +2254,7 @@ export function Messages() {
                               <button
                                 key={t.id}
                                 onClick={() => handleTemplateSelect(t)}
-                                className="w-full text-left p-2 rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                                className="w-full text-left p-2 rounded-lg hover:bg-muted transition-colors"
                               >
                                 <div className="text-sm font-medium text-foreground mb-0.5">{t.name}</div>
                                 <div className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">{t.content}</div>
@@ -2272,7 +2272,7 @@ export function Messages() {
                       onClick={(e) => { e.stopPropagation(); setShowEmojiPicker(!showEmojiPicker); }}
                       className={clsx(
                         "p-2 flex-shrink-0 transition-colors",
-                        showEmojiPicker ? "text-primary-600" : "text-muted-foreground dark:text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground"
+                        showEmojiPicker ? "text-primary-600" : "text-muted-foreground hover:text-muted-foreground"
                       )}
                     >
                       <Smile className="w-5 h-5" />
@@ -2297,7 +2297,7 @@ export function Messages() {
                                   "px-2.5 py-1.5 text-[11px] font-semibold rounded-t-lg transition-colors",
                                   emojiCategory === i
                                     ? "bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400"
-                                    : "text-muted-foreground hover:text-foreground dark:hover:text-muted-foreground/60"
+                                    : "text-muted-foreground hover:text-foreground"
                                 )}
                               >
                                 {cat.label}
@@ -2312,7 +2312,7 @@ export function Messages() {
                                   setMessageText((prev) => prev + emoji);
                                   textareaRef.current?.focus();
                                 }}
-                                className="w-8 h-8 flex items-center justify-center text-lg hover:bg-muted dark:hover:bg-slate-700 rounded-lg transition-colors"
+                                className="w-8 h-8 flex items-center justify-center text-lg hover:bg-muted rounded-lg transition-colors"
                               >
                                 {emoji}
                               </button>
@@ -2331,7 +2331,7 @@ export function Messages() {
                       "p-2 sm:p-2.5 rounded-xl flex-shrink-0 shadow-sm transition-all",
                       messageText.trim()
                         ? "bg-primary-600 text-white hover:bg-primary-700"
-                        : "bg-muted dark:bg-slate-600 text-muted-foreground dark:text-muted-foreground"
+                        : "bg-muted text-muted-foreground"
                     )}
                   >
                     {isSending ? (
@@ -2355,7 +2355,7 @@ export function Messages() {
               <MessageSquare className="w-10 h-10 text-primary-400" />
             </div>
             <h2 className="text-lg font-bold text-foreground dark:text-white mb-2">Central de Mensagens</h2>
-            <p className="text-sm text-muted-foreground dark:text-muted-foreground mb-6 leading-relaxed">
+            <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
               Canal de comunicação para transações imobiliárias. Conecte-se com leads, clientes, proprietários, corretores e parceiros.
             </p>
             <button
@@ -2385,7 +2385,7 @@ export function Messages() {
               <h3 className="font-bold text-foreground dark:text-white text-sm">Detalhes</h3>
               <button
                 onClick={() => setShowDetails(false)}
-                className="p-1.5 text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground/60 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+                className="p-1.5 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2412,7 +2412,7 @@ export function Messages() {
                   {activeChannel.type === 'direct' ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
                 </h4>
                 {activeChannel.description && (
-                  <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-1">{activeChannel.description}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{activeChannel.description}</p>
                 )}
                 <div className="flex items-center gap-2 mt-3">
                   <span className={clsx("px-2 py-1 rounded-md text-[10px] font-semibold", CHANNEL_TYPE_META[activeChannel.type]?.color)}>
@@ -2431,34 +2431,34 @@ export function Messages() {
               <div className="px-5 py-4 border-b border-border grid grid-cols-3 gap-2">
                 <button
                   onClick={handleToggleMuteChannel}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted transition-colors"
                 >
                   {activeChannel.is_muted ? <Bell className="w-4 h-4 text-muted-foreground" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
-                  <span className="text-[10px] font-medium text-muted-foreground dark:text-muted-foreground">
+                  <span className="text-[10px] font-medium text-muted-foreground">
                     {activeChannel.is_muted ? "Ativar" : "Silenciar"}
                   </span>
                 </button>
                 <button
                   onClick={handleTogglePinChannel}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted transition-colors"
                 >
                   {activeChannel.is_pinned ? <PinOff className="w-4 h-4 text-status-warning" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
-                  <span className="text-[10px] font-medium text-muted-foreground dark:text-muted-foreground">
+                  <span className="text-[10px] font-medium text-muted-foreground">
                     {activeChannel.is_pinned ? "Desafixar" : "Fixar"}
                   </span>
                 </button>
                 <button
                   onClick={handleArchiveChannel}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted transition-colors"
                 >
                   <Archive className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-[10px] font-medium text-muted-foreground dark:text-muted-foreground">Arquivar</span>
+                  <span className="text-[10px] font-medium text-muted-foreground">Arquivar</span>
                 </button>
               </div>
 
               {/* Participants */}
               <div className="px-5 py-4">
-                <h5 className="text-[11px] font-bold text-muted-foreground dark:text-muted-foreground uppercase tracking-wider mb-3">
+                <h5 className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-3">
                   Participantes ({activeChannel.participants?.length || 0})
                 </h5>
                 <div className="space-y-2">
@@ -2488,7 +2488,7 @@ export function Messages() {
                                 <span className="text-[9px] font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded">Admin</span>
                               )}
                               {pEntityType && (
-                                <span className="text-[10px] text-muted-foreground dark:text-muted-foreground capitalize">{pEntityType}</span>
+                                <span className="text-[10px] text-muted-foreground capitalize">{pEntityType}</span>
                               )}
                             </div>
                           </div>
@@ -2513,7 +2513,7 @@ export function Messages() {
                 <div className="px-5 py-4 border-t border-border ">
                   <button
                     onClick={handleCloseChannel}
-                    className="w-full py-2.5 px-4 bg-status-critical-soft dark:bg-red-900/20 hover:bg-status-critical-soft dark:hover:bg-red-900/30 text-status-critical dark:text-red-400 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 bg-status-critical-soft hover:bg-status-critical-soft dark:hover:bg-red-900/30 text-status-critical text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
                   >
                     <Lock className="w-4 h-4" /> Encerrar Canal
                   </button>
@@ -2540,7 +2540,7 @@ export function Messages() {
             <div className="py-1">
               <button
                 onClick={() => startReply(contextMenu.msg)}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
               >
                 <Reply className="w-4 h-4 text-muted-foreground" /> Responder
               </button>
@@ -2550,7 +2550,7 @@ export function Messages() {
                   <button
                     key={emoji}
                     onClick={() => { handleReaction(contextMenu.msg, emoji); setContextMenu(null); }}
-                    className="p-1.5 hover:bg-muted dark:hover:bg-slate-600 rounded-lg text-base transition-colors"
+                    className="p-1.5 hover:bg-muted rounded-lg text-base transition-colors"
                   >
                     {emoji}
                   </button>
@@ -2559,14 +2559,14 @@ export function Messages() {
 
               <button
                 onClick={() => copyMessage(contextMenu.msg)}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
               >
                 <Copy className="w-4 h-4 text-muted-foreground" /> Copiar
               </button>
 
               <button
                 onClick={() => { handleTogglePin(contextMenu.msg); setContextMenu(null); }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
               >
                 {contextMenu.msg.is_pinned ? <PinOff className="w-4 h-4 text-muted-foreground" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
                 {contextMenu.msg.is_pinned ? "Desafixar" : "Fixar"}
@@ -2576,13 +2576,13 @@ export function Messages() {
                 <>
                   <button
                     onClick={() => startEdit(contextMenu.msg)}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
                   >
                     <Edit3 className="w-4 h-4 text-muted-foreground" /> Editar
                   </button>
                   <button
                     onClick={() => { handleDeleteMessage(contextMenu.msg); setContextMenu(null); }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical dark:text-red-400 hover:bg-status-critical-soft dark:hover:bg-red-900/20 transition-colors"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical hover:bg-status-critical-soft dark:hover:bg-red-900/20 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" /> Apagar
                   </button>

@@ -311,7 +311,7 @@ export function Leads() {
  <div className="px-6 py-4 border-b border-border bg-muted /50 flex items-center justify-between flex-shrink-0">
  <div>
  <h2 className="text-lg font-bold text-foreground tracking-tight">Novo Lead</h2>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
  Selecione o tipo de lead ou preencha os dados
  </p>
  </div>
@@ -1169,7 +1169,7 @@ function NewLeadPanel({
  type="text"
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.name ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietária)" : "Ex: João Silva"}
  />
@@ -1182,7 +1182,7 @@ function NewLeadPanel({
  type="email"
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.email ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.email ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder="Ex: joao@email.com"
  />
@@ -1197,7 +1197,7 @@ function NewLeadPanel({
  onChange={handlePhoneChange}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.phone ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.phone ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder="Ex: (11) 99999-9999"
  />
@@ -1317,7 +1317,7 @@ function NewLeadPanel({
  }}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.budget ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder={selectedLeadType === "locacao" ? "Ex: 3000" : "Ex: 500000"}
  />
@@ -1341,7 +1341,7 @@ function NewLeadPanel({
  <button
  type="button"
  onClick={onClose}
- className="px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+ className="px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
  >
  Cancelar
  </button>

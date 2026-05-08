@@ -39,7 +39,7 @@ export function ReportKPICard({
  className={clsx(
  "rounded-2xl border shadow-sm p-5 flex flex-col gap-3 transition-colors",
  isDark
- ? "bg-slate-800 border-slate-700 hover:border-slate-600"
+ ? "bg-slate-800 border-foreground/30 hover:border-foreground/25"
  : "bg-card border-border hover:border-border"
  )}
  >
@@ -87,7 +87,7 @@ export function ReportKPICard({
  ? "bg-rose-400"
  : "bg-primary-400"
  : isDark
- ? "bg-slate-600"
+ ? "bg-foreground/75"
  : "bg-muted"
  )}
  style={{ height: `${Math.max(h, 5)}%` }}

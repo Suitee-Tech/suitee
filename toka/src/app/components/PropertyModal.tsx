@@ -664,7 +664,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <button 
  type="button"
  onClick={onClose}
- className="px-5 py-2.5 text-sm font-bold text-muted-foreground hover:bg-muted dark:hover:bg-slate-700 bg-muted rounded-xl transition-colors"
+ className="px-5 py-2.5 text-sm font-bold text-muted-foreground hover:bg-muted bg-muted rounded-xl transition-colors"
  >
  Cancelar
  </button>

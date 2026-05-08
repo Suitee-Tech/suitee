@@ -100,7 +100,7 @@ export function ReportFilters({
  onClick={() => setExpanded((e) => !e)}
  className={clsx(
  "w-full flex items-center justify-between px-4 py-3 transition-colors rounded-xl",
- isDark ? "hover:bg-slate-700/50" : "hover:bg-muted/50"
+ isDark ? "hover:bg-foreground/85/50" : "hover:bg-muted/50"
  )}
  >
  <div
@@ -155,7 +155,7 @@ export function ReportFilters({
  filters.agentIds.length > 0
  ? "border-primary-300 bg-primary-50/50 text-primary-700"
  : isDark
- ? "border-slate-600 bg-slate-700 text-slate-200 hover:border-slate-500"
+ ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-slate-500"
  : "border-border bg-card text-foreground hover:border-border"
  )}
  >
@@ -175,7 +175,7 @@ export function ReportFilters({
  exit={{ opacity: 0, y: -4 }}
  className={clsx(
  "absolute left-0 top-full mt-1 border rounded-xl shadow-lg py-1 min-w-[200px] z-50 max-h-[220px] overflow-y-auto",
- isDark ? "bg-slate-700 border-slate-600" : "bg-card border-border"
+ isDark ? "bg-foreground/85 border-foreground/25" : "bg-card border-border"
  )}
  >
  {agents.map((agent) => (
@@ -225,7 +225,7 @@ export function ReportFilters({
  filters.propertyTypes.length > 0
  ? "border-primary-300 bg-primary-50/50 text-primary-700"
  : isDark
- ? "border-slate-600 bg-slate-700 text-slate-200 hover:border-slate-500"
+ ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-slate-500"
  : "border-border bg-card text-foreground hover:border-border"
  )}
  >
@@ -245,7 +245,7 @@ export function ReportFilters({
  exit={{ opacity: 0, y: -4 }}
  className={clsx(
  "absolute left-0 top-full mt-1 border rounded-xl shadow-lg py-1 min-w-[200px] z-50 max-h-[220px] overflow-y-auto",
- isDark ? "bg-slate-700 border-slate-600" : "bg-card border-border"
+ isDark ? "bg-foreground/85 border-foreground/25" : "bg-card border-border"
  )}
  >
  {propertyTypes.map((t) => (

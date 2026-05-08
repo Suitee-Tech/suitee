@@ -743,7 +743,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  onClick={() => setActiveTab('aovivo')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap",
- activeTab === 'aovivo' ? "border-rose-500 text-status-critical" : "border-transparent text-muted-foreground hover:text-foreground"
+ activeTab === 'aovivo' ? "border-status-critical text-status-critical" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
  <Activity className={clsx("w-4 h-4", isRouletteEnabled && "animate-pulse")} /> Monitor Ao Vivo

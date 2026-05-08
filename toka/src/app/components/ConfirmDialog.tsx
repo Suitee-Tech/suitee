@@ -122,7 +122,7 @@ export function ConfirmDialog({
  className={clsx(
  "p-1.5 rounded-lg transition-colors flex-shrink-0",
  isDark
- ? "text-muted-foreground hover:text-slate-200 hover:bg-slate-700"
+ ? "text-muted-foreground hover:text-foreground/90 hover:bg-foreground/85"
  : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
  )}
  >
@@ -162,7 +162,7 @@ export function ConfirmDialog({
  className={clsx(
  "px-5 py-2.5 border text-sm font-bold rounded-xl transition-colors",
  isDark
- ? "bg-slate-700 border-slate-600 text-slate-200 hover:bg-slate-600"
+ ? "bg-foreground/85 border-foreground/25 text-foreground/90 hover:bg-foreground/75"
  : "bg-card border-border text-foreground hover:bg-muted"
  )}
  >

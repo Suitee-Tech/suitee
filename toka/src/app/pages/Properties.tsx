@@ -177,7 +177,7 @@ export function Properties() {
  <Building2 className="w-8 h-8 text-primary-400 dark:text-primary-500" />
  </div>
  <h4 className="text-lg font-semibold text-foreground mb-2">Seu portfólio está vazio</h4>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground mb-6 max-w-[320px] leading-relaxed">
+ <p className="text-sm text-muted-foreground mb-6 max-w-[320px] leading-relaxed">
  Comece a construir sua carteira de imóveis adicionando seu primeiro cadastro para gerenciar e anunciar.
  </p>
  <Button
@@ -421,7 +421,7 @@ export function Properties() {
  <h2 className="text-lg font-bold text-foreground ">
  Novo Imóvel
  </h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground font-medium">
+ <p className="text-xs text-muted-foreground font-medium">
  Adicione um novo imóvel ao portfólio
  </p>
  </div>

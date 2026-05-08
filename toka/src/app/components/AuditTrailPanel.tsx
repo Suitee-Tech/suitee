@@ -479,7 +479,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  <div className="flex-1 overflow-y-auto px-6 py-4">
  {filteredEntries.length === 0 ? (
  <div className="flex flex-col items-center justify-center h-48 text-center">
- <History className="w-10 h-10 text-slate-300 mb-3" />
+ <History className="w-10 h-10 text-muted-foreground/60 mb-3" />
  <p className="text-sm font-medium text-muted-foreground">
  Nenhum registro de alteracao encontrado
  </p>
@@ -594,7 +594,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  <User className="w-3.5 h-3.5 text-muted-foreground" />
  <span className="font-medium">{entry.user}</span>
  </div>
- <span className="text-slate-300">|</span>
+ <span className="text-muted-foreground/60">|</span>
  <div className="flex items-center gap-1.5">
  <Clock className="w-3.5 h-3.5 text-muted-foreground" />
  <span>

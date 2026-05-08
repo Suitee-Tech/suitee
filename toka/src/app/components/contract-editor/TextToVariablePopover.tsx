@@ -194,7 +194,7 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
  type="text"
  value={customKey}
  onChange={(e) => setCustomKey(e.target.value.replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase())}
- className="flex-1 bg-transparent text-sm font-mono text-foreground focus:outline-none placeholder:text-slate-300"
+ className="flex-1 bg-transparent text-sm font-mono text-foreground focus:outline-none placeholder:text-muted-foreground/60"
  placeholder="nome_variavel"
  autoFocus
  />

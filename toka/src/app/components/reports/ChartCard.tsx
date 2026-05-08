@@ -36,7 +36,7 @@ export function ChartCard({
  className={clsx(
  "rounded-2xl border shadow-sm flex flex-col overflow-hidden min-w-0",
  resolvedMode === "dark"
- ? "bg-slate-800 border-slate-700"
+ ? "bg-slate-800 border-foreground/30"
  : "bg-card border-border",
  expanded && "col-span-full",
  fullHeight && "h-full",
@@ -60,7 +60,7 @@ export function ChartCard({
  className={clsx(
  "p-1.5 rounded-lg transition-colors",
  resolvedMode === "dark"
- ? "text-muted-foreground hover:text-primary-400 hover:bg-slate-700"
+ ? "text-muted-foreground hover:text-primary-400 hover:bg-foreground/85"
  : "text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  )}
  title="Exportar dados"
@@ -73,7 +73,7 @@ export function ChartCard({
  className={clsx(
  "p-1.5 rounded-lg transition-colors",
  resolvedMode === "dark"
- ? "text-muted-foreground hover:text-slate-200 hover:bg-slate-700"
+ ? "text-muted-foreground hover:text-foreground/90 hover:bg-foreground/85"
  : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
  )}
  title={expanded ? "Reduzir" : "Expandir"}

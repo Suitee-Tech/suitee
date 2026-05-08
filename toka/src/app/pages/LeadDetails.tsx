@@ -895,7 +895,7 @@ export function LeadDetails() {
                                   setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: parsed ?? 0, max: editInterest.price_range?.max || 0 } });
                                 }}
                                 placeholder="R$ 0"
-                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-status-ok" />
                             ) : (
                               <p className="text-sm font-bold text-foreground">{fmt(editInterest.price_range?.min || 0)}</p>
                             )}
@@ -909,7 +909,7 @@ export function LeadDetails() {
                                   setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
                                 }}
                                 placeholder="R$ 0"
-                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-status-ok" />
                             ) : (
                               <p className="text-lg font-black text-status-ok flex items-center gap-1">
                                 <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}
@@ -1148,7 +1148,7 @@ export function LeadDetails() {
                               const parsed = parseMoneyBR0(e.target.value);
                               setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
                             }}
-                            className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                            className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-status-ok" />
                         ) : (
                           <p className="text-lg font-black text-foreground flex items-center gap-1">
                             <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}

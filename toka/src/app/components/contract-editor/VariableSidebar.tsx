@@ -78,7 +78,7 @@ export function VariableSidebar({
  </span>
  )}
  {detection.unidentifiedKeys.length > 0 && (
- <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 bg-amber-50/80 border border-amber-200/60 px-2.5 py-1 rounded-md shadow-sm">
+ <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 bg-amber-50/80 border border-status-warning/30/60 px-2.5 py-1 rounded-md shadow-sm">
  <AlertTriangle className="w-3.5 h-3.5" />
  {detection.unidentifiedKeys.length} pendentes
  </span>
@@ -227,7 +227,7 @@ export function VariableSidebar({
  {detection.allFoundKeys.length === 0 && (
  <div className="flex flex-col items-center justify-center py-10 text-center">
  <div className="w-12 h-12 rounded-full bg-muted border border-border flex items-center justify-center mb-4">
- <FileCode2 className="w-6 h-6 text-slate-300" />
+ <FileCode2 className="w-6 h-6 text-muted-foreground/60" />
  </div>
  <p className="text-sm font-medium text-muted-foreground">Nenhuma variável detectada</p>
  <p className="text-xs text-muted-foreground mt-1.5 max-w-[200px] leading-relaxed">
