@@ -72,13 +72,13 @@ export function VariableSidebar({
  {/* Stats */}
  <div className="flex items-center gap-2 flex-wrap mb-5">
  {detection.identifiedVars.length > 0 && (
- <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-status-ok bg-status-ok-soft/80 border border-status-ok/30/60 px-2.5 py-1 rounded-md shadow-sm">
+ <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-status-ok bg-status-ok-soft/80 border border-status-ok/60 px-2.5 py-1 rounded-md shadow-sm">
  <CheckCircle className="w-3.5 h-3.5" />
  {detection.identifiedVars.length} identificadas
  </span>
  )}
  {detection.unidentifiedKeys.length > 0 && (
- <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-status-warning bg-status-warning-soft/80 border border-status-warning/30/60 px-2.5 py-1 rounded-md shadow-sm">
+ <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-status-warning bg-status-warning-soft/80 border border-status-warning/60 px-2.5 py-1 rounded-md shadow-sm">
  <AlertTriangle className="w-3.5 h-3.5" />
  {detection.unidentifiedKeys.length} pendentes
  </span>
