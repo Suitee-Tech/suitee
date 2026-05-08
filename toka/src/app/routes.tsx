@@ -142,7 +142,7 @@ export const router = createBrowserRouter([
  { path: "configuracoes", Component: SettingsPage, errorElement: routeError },
  { path: "notificacoes", Component: NotificationsPage, errorElement: routeError },
  { path: "access-denied", Component: AccessDeniedPage, errorElement: routeError },
- { path: "*", Component: () => <div className="p-8 text-center text-muted-foreground dark:text-muted-foreground">Pagina em construcao...</div> },
+ { path: "*", Component: () => <div className="p-8 text-center text-muted-foreground">Pagina em construcao...</div> },
  ],
  },
  ],

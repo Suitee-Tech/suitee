@@ -41,9 +41,9 @@ const ROLE_LABEL: Record<string, string> = {
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "Rascunho", color: "bg-muted text-muted-foreground border-border" },
-  PENDING_SIGNATURE: { label: "Aguardando Assinatura", color: "bg-amber-50 text-amber-600 border-amber-200" },
-  SIGNED: { label: "Assinado", color: "bg-emerald-50 text-emerald-600 border-emerald-200" },
-  ACTIVE: { label: "Ativo", color: "bg-blue-50 text-blue-600 border-blue-200" },
+  PENDING_SIGNATURE: { label: "Aguardando Assinatura", color: "bg-status-warning-soft text-status-warning border-status-warning/30" },
+  SIGNED: { label: "Assinado", color: "bg-status-ok-soft text-status-ok border-status-ok/30" },
+  ACTIVE: { label: "Ativo", color: "bg-status-info-soft text-status-info border-status-info/30" },
 };
 
 export function ContractTab({
@@ -774,13 +774,13 @@ export function ContractTab({
   const leadRoleToBadgeColor = (role?: string): string => {
     switch (role) {
       case "owner":
-        return "bg-blue-100 text-blue-700";
+        return "bg-status-info-soft text-status-info";
       case "buyer":
-        return "bg-purple-100 text-purple-700";
+        return "bg-stage-contract/15 text-stage-contract";
       case "tenant":
-        return "bg-amber-100 text-amber-700";
+        return "bg-status-warning-soft text-status-warning";
       case "guarantor":
-        return "bg-rose-100 text-rose-700";
+        return "bg-status-critical-soft text-status-critical";
       default:
         return "bg-muted text-muted-foreground";
     }
@@ -874,22 +874,22 @@ export function ContractTab({
     <div className="space-y-6">
       {isMultiParty && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className={clsx("p-4 rounded-2xl border shadow-sm", missingPrimaries ? "bg-amber-50 border-amber-200" : "bg-card border-border")}>
+          <div className={clsx("p-4 rounded-2xl border shadow-sm", missingPrimaries ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border")}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Partes</div>
-                <div className={clsx("mt-1 text-sm font-bold", missingPrimaries ? "text-amber-900" : "text-foreground")}>
+                <div className={clsx("mt-1 text-sm font-bold", missingPrimaries ? "text-status-warning" : "text-foreground")}>
                   {missingPrimaries ? "Primários pendentes" : "Primários OK"}
                 </div>
                 {missingPrimaries && (
-                  <div className="text-xs text-amber-800 mt-1">Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário.</div>
+                  <div className="text-xs text-status-warning mt-1">Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário.</div>
                 )}
               </div>
               {missingPrimaries && (
                 <button
                   type="button"
                   onClick={() => onGoToTab("partes")}
-                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
                 >
                   Ir
                 </button>
@@ -897,20 +897,20 @@ export function ContractTab({
             </div>
           </div>
 
-          <div className={clsx("p-4 rounded-2xl border shadow-sm", pendingDocs > 0 ? "bg-amber-50 border-amber-200" : "bg-card border-border")}>
+          <div className={clsx("p-4 rounded-2xl border shadow-sm", pendingDocs > 0 ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border")}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Documentos</div>
-                <div className={clsx("mt-1 text-sm font-bold", pendingDocs > 0 ? "text-amber-900" : "text-foreground")}>
+                <div className={clsx("mt-1 text-sm font-bold", pendingDocs > 0 ? "text-status-warning" : "text-foreground")}>
                   {pendingDocs > 0 ? `${pendingDocs} pendente(s)` : "Sem pendências"}
                 </div>
-                {pendingDocs > 0 && <div className="text-xs text-amber-800 mt-1">Solicite os itens pendentes por parte.</div>}
+                {pendingDocs > 0 && <div className="text-xs text-status-warning mt-1">Solicite os itens pendentes por parte.</div>}
               </div>
               {pendingDocs > 0 && (
                 <button
                   type="button"
                   onClick={() => onGoToTab("documentacao")}
-                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
                 >
                   Ver
                 </button>
@@ -918,20 +918,20 @@ export function ContractTab({
             </div>
           </div>
 
-          <div className={clsx("p-4 rounded-2xl border shadow-sm", !canProceedContract ? "bg-amber-50 border-amber-200" : "bg-card border-border")}>
+          <div className={clsx("p-4 rounded-2xl border shadow-sm", !canProceedContract ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border")}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Proposta</div>
-                <div className={clsx("mt-1 text-sm font-bold", !canProceedContract ? "text-amber-900" : "text-foreground")}>
+                <div className={clsx("mt-1 text-sm font-bold", !canProceedContract ? "text-status-warning" : "text-foreground")}>
                   {!canProceedContract ? "Aceite pendente" : "Aceite OK"}
                 </div>
-                {!canProceedContract && <div className="text-xs text-amber-800 mt-1">É necessário o aceite das partes primárias.</div>}
+                {!canProceedContract && <div className="text-xs text-status-warning mt-1">É necessário o aceite das partes primárias.</div>}
               </div>
               {!canProceedContract && (
                 <button
                   type="button"
                   onClick={() => onGoToTab("proposta")}
-                  className="px-3 py-2 text-xs font-bold text-amber-900 bg-card border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
                 >
                   Ver
                 </button>
@@ -997,7 +997,7 @@ export function ContractTab({
               </div>
             </div>
             {signers.length === 0 && (
-              <p className="text-xs text-amber-600 mt-3 flex items-center gap-1">
+              <p className="text-xs text-status-warning mt-3 flex items-center gap-1">
                 <AlertCircle className="w-3.5 h-3.5" />
                 Adicione pelo menos um signatário antes de gerar o contrato.
               </p>
@@ -1065,7 +1065,7 @@ export function ContractTab({
                     onChange={(e) => setRentalEndDate(e.target.value)}
                     className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   />
-                  {!rentalEndDate && computedEndDate && <p className="text-[10px] text-muted-foreground mt-1">Padrão: 30 meses a partir do início ({computedEndDate})</p>}
+                  {!rentalEndDate && computedEndDate && <p className="text-micro text-muted-foreground mt-1">Padrão: 30 meses a partir do início ({computedEndDate})</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1.5">Tipo do 1º vencimento</label>
@@ -1103,7 +1103,7 @@ export function ContractTab({
           )}
 
           {flags.multiPartyUI && latestProposal && !canProceedContract && (
-            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">É necessário o aceite das partes primárias para gerar o contrato.</div>
+            <div className="p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes primárias para gerar o contrato.</div>
           )}
           <div className="flex gap-3">
             {!showPreview ? (
@@ -1139,8 +1139,8 @@ export function ContractTab({
       ) : (
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
           <div className="flex flex-col sm:flex-row gap-5 items-start">
-            <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileCheck className="w-7 h-7 text-emerald-600" />
+            <div className="w-14 h-14 bg-status-ok-soft rounded-2xl flex items-center justify-center flex-shrink-0">
+              <FileCheck className="w-7 h-7 text-status-ok" />
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-3 mb-1">
@@ -1194,7 +1194,7 @@ export function ContractTab({
                         toast.error("Erro ao enviar para assinatura.");
                       }
                     }}
-                    className="text-xs font-bold text-white bg-emerald-600 px-3 py-1.5 rounded-lg hover:bg-emerald-700 flex items-center gap-1.5"
+                    className="text-xs font-bold text-white bg-status-ok/90 px-3 py-1.5 rounded-lg hover:bg-status-ok/85 flex items-center gap-1.5"
                   >
                     <Send className="w-3.5 h-3.5" /> Enviar para Assinatura
                   </button>
@@ -1276,11 +1276,11 @@ export function ContractTab({
                             <User className="w-4 h-4 text-muted-foreground shrink-0" />
                             <span className="font-medium text-foreground truncate">{selectedLead.name}</span>
                             <span className="text-xs text-muted-foreground truncate">{selectedLead.email}</span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${leadRoleToBadgeColor(selectedLead.role)}`}>
+                            <span className={`text-micro px-1.5 py-0.5 rounded font-bold shrink-0 ${leadRoleToBadgeColor(selectedLead.role)}`}>
                               {translateLeadRole(selectedLead.role)}
                             </span>
                             {selectedLead.is_client && (
-                              <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold shrink-0">Cliente</span>
+                              <span className="text-micro bg-status-ok-soft text-status-ok px-1.5 py-0.5 rounded font-bold shrink-0">Cliente</span>
                             )}
                           </div>
                         ) : (
@@ -1315,8 +1315,8 @@ export function ContractTab({
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>{translateLeadRole(lead.role)}</span>
-                                    {lead.is_client && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">Cliente</span>}
+                                    <span className={`text-micro px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>{translateLeadRole(lead.role)}</span>
+                                    {lead.is_client && <span className="text-micro bg-status-ok-soft text-status-ok px-1.5 py-0.5 rounded font-bold">Cliente</span>}
                                   </div>
                                 </CommandItem>
                               ))}
@@ -1345,12 +1345,12 @@ export function ContractTab({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                  <div className="flex items-center gap-2 px-3 py-2 bg-status-warning-soft border border-status-warning/30 rounded-lg text-xs text-status-warning">
                     <UserPlus className="w-4 h-4 shrink-0" />
                     <span>Preenchimento manual — destinatário não cadastrado no sistema.</span>
                     <button
                       onClick={() => setManualEntryMode(false)}
-                      className="ml-auto text-amber-600 hover:text-amber-800 font-bold underline whitespace-nowrap"
+                      className="ml-auto text-status-warning hover:text-status-warning font-bold underline whitespace-nowrap"
                     >
                       Buscar existente
                     </button>
@@ -1436,7 +1436,7 @@ export function ContractTab({
                 disabled={!name || !email}
                 className={clsx(
                   "px-3 py-1.5 text-xs font-bold text-white rounded-lg",
-                  name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-slate-300 cursor-not-allowed",
+                  name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-muted-foreground/30 cursor-not-allowed",
                 )}
               >
                 Adicionar
@@ -1477,7 +1477,7 @@ export function ContractTab({
                                 <div
                                   className={clsx(
                                     "w-9 h-9 rounded-full flex items-center justify-center border",
-                                    isSigned ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-amber-50 border-amber-200 text-amber-700",
+                                    isSigned ? "bg-status-ok-soft border-status-ok/30 text-status-ok" : "bg-status-warning-soft border-status-warning/30 text-status-warning",
                                   )}
                                 >
                                   {isSigned ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
@@ -1492,8 +1492,8 @@ export function ContractTab({
                             <div className="flex flex-col items-end gap-2 shrink-0">
                               <span
                                 className={clsx(
-                                  "text-[10px] font-bold px-2 py-1 rounded-lg border",
-                                  isSigned ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200",
+                                  "text-micro font-bold px-2 py-1 rounded-lg border",
+                                  isSigned ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-status-warning-soft text-status-warning border-status-warning/30",
                                 )}
                               >
                                 {isSigned ? "Assinado" : "Pendente"}
@@ -1515,7 +1515,7 @@ export function ContractTab({
                                   className={clsx(
                                     "text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors",
                                     canInvite
-                                      ? "text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100"
+                                      ? "text-status-info bg-status-info-soft border-status-info/30 hover:bg-status-info-soft"
                                       : "text-muted-foreground bg-muted border-border opacity-50 cursor-not-allowed",
                                   )}
                                 >
@@ -1536,7 +1536,7 @@ export function ContractTab({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center gap-4">
+        <div className="bg-foreground rounded-2xl p-5 text-white flex items-center gap-4">
           <div className="w-12 h-12 bg-card/10 rounded-full flex items-center justify-center">
             <Lock className="w-6 h-6 text-primary-300" />
           </div>
@@ -1546,8 +1546,8 @@ export function ContractTab({
           </div>
         </div>
         <div className="bg-card rounded-2xl p-5 border border-border flex items-center gap-4 shadow-sm">
-          <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+          <div className="w-12 h-12 bg-status-ok-soft rounded-full flex items-center justify-center">
+            <CheckCircle2 className="w-6 h-6 text-status-ok" />
           </div>
           <div>
             <h4 className="font-bold text-foreground">Gatilhos Pós-Assinatura</h4>

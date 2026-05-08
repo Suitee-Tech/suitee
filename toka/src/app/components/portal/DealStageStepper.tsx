@@ -3,23 +3,24 @@ import { clsx } from "clsx";
 import type { DealStatus } from "../../services/deal.service";
 import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../lib/dealStages";
 
-// Static class lookup so Tailwind JIT can extract the styles.
+// Map each accent name to centralized stage tokens. The stage tokens are
+// fixed across tenants — pipeline semantics shouldn't shift with branding.
 const ACCENT_BG: Record<StageMeta["accent"], string> = {
-  slate: "bg-slate-500",
-  blue: "bg-blue-500",
-  amber: "bg-amber-500",
-  purple: "bg-purple-500",
-  emerald: "bg-emerald-500",
-  rose: "bg-rose-500",
+  slate: "bg-stage-negotiation",
+  blue: "bg-stage-proposal",
+  amber: "bg-stage-analysis",
+  purple: "bg-stage-contract",
+  emerald: "bg-stage-converted",
+  rose: "bg-stage-cancelled",
 };
 
 const ACCENT_RING: Record<StageMeta["accent"], string> = {
-  slate: "ring-slate-100",
-  blue: "ring-blue-100",
-  amber: "ring-amber-100",
-  purple: "ring-purple-100",
-  emerald: "ring-emerald-100",
-  rose: "ring-rose-100",
+  slate: "ring-stage-negotiation/15",
+  blue: "ring-stage-proposal/15",
+  amber: "ring-stage-analysis/15",
+  purple: "ring-stage-contract/15",
+  emerald: "ring-stage-converted/15",
+  rose: "ring-stage-cancelled/15",
 };
 
 interface DealStageStepperProps {
@@ -41,7 +42,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
     <nav
       aria-label="Estágios do negócio"
       className={clsx(
-        "bg-white border border-slate-100 rounded-2xl shadow-sm px-3 py-3",
+        "bg-white border border-border rounded-2xl shadow-sm px-3 py-3",
         className
       )}
     >
@@ -52,7 +53,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
           const current = !cancelled && idx === currentIdx;
           const isLast = idx === MAIN_STAGES.length - 1;
           const Wrapper = onStageClick ? "button" : "div";
-          const accent = current ? ACCENT_BG[meta.accent] : completed ? "bg-slate-800" : "bg-slate-200";
+          const accent = current ? ACCENT_BG[meta.accent] : completed ? "bg-foreground/90" : "bg-border";
           const ringClass = current ? ACCENT_RING[meta.accent] : "";
 
           return (
@@ -79,7 +80,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 <span
                   className={clsx(
                     "text-[10px] font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
-                    current ? "text-slate-800" : completed ? "text-slate-700" : "text-slate-400"
+                    current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70"
                   )}
                 >
                   {meta.label}
@@ -90,7 +91,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                   aria-hidden="true"
                   className={clsx(
                     "h-[2px] w-6 mx-0.5 self-center -mt-3 flex-shrink-0",
-                    completed ? "bg-slate-800" : "bg-slate-200"
+                    completed ? "bg-foreground/90" : "bg-border"
                   )}
                 />
               )}
@@ -99,7 +100,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
         })}
       </ol>
       {cancelled && (
-        <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-100 text-rose-700">
+        <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-status-critical-soft border border-status-critical/20 text-status-critical">
           <X className="w-4 h-4" aria-hidden="true" />
           <span className="text-[12px] font-bold">Negócio cancelado</span>
         </div>

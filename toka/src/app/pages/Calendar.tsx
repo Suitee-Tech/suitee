@@ -69,13 +69,13 @@ import { formatPhoneBR } from "../utils/masks";
 type ViewMode = "mes" | "semana" | "dia" | "lista";
 
 const TYPE_CONFIG: Record<AppointmentType, { color: string; bg: string; border: string; icon: any; label: string }> = {
- Visita: { color: "text-purple-700", bg: "bg-purple-100", border: "border-purple-200", icon: Home, label: "Visita" },
+ Visita: { color: "text-stage-contract", bg: "bg-stage-contract/15", border: "border-stage-contract/30", icon: Home, label: "Visita" },
  Reuniao: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reuniao" },
  Reunião: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reunião" },
- Ligacao: { color: "text-amber-700", bg: "bg-amber-100", border: "border-amber-200", icon: Phone, label: "Ligacao" },
- Assinatura: { color: "text-emerald-700", bg: "bg-emerald-100", border: "border-emerald-200", icon: FileText, label: "Assinatura" },
- Vistoria: { color: "text-cyan-700", bg: "bg-cyan-100", border: "border-cyan-200", icon: ClipboardCheck, label: "Vistoria" },
- Lembrete: { color: "text-rose-700", bg: "bg-rose-100", border: "border-rose-200", icon: Bell, label: "Lembrete" },
+ Ligacao: { color: "text-status-warning", bg: "bg-status-warning-soft", border: "border-status-warning/30", icon: Phone, label: "Ligacao" },
+ Assinatura: { color: "text-status-ok", bg: "bg-status-ok-soft", border: "border-status-ok/30", icon: FileText, label: "Assinatura" },
+ Vistoria: { color: "text-status-info", bg: "bg-cyan-100", border: "border-cyan-200", icon: ClipboardCheck, label: "Vistoria" },
+ Lembrete: { color: "text-status-critical", bg: "bg-status-critical-soft", border: "border-status-critical/30", icon: Bell, label: "Lembrete" },
  Outro: { color: "text-foreground", bg: "bg-muted", border: "border-border", icon: CalendarIcon, label: "Outro" },
 };
 
@@ -83,17 +83,17 @@ const DEFAULT_TYPE_CONFIG = { color: "text-foreground", bg: "bg-muted", border: 
 
 const STATUS_CONFIG: Record<AppointmentStatus, { color: string; bg: string; label: string }> = {
  Pendente: { color: "text-muted-foreground", bg: "bg-muted", label: "Pendente" },
- Confirmado: { color: "text-emerald-700", bg: "bg-emerald-50", label: "Confirmado" },
- Concluido: { color: "text-blue-700", bg: "bg-blue-50", label: "Concluido" },
- Cancelado: { color: "text-red-700", bg: "bg-red-50", label: "Cancelado" },
+ Confirmado: { color: "text-status-ok", bg: "bg-status-ok-soft", label: "Confirmado" },
+ Concluido: { color: "text-status-info", bg: "bg-status-info-soft", label: "Concluido" },
+ Cancelado: { color: "text-status-critical", bg: "bg-status-critical-soft", label: "Cancelado" },
  Reagendado: { color: "text-orange-700", bg: "bg-orange-50", label: "Reagendado" },
  Agendado: { color: "text-muted-foreground", bg: "bg-muted", label: "Agendado" },
 };
 
 const PRIORITY_CONFIG: Record<AppointmentPriority, { color: string; bg: string; dot: string }> = {
- Alta: { color: "text-red-700", bg: "bg-red-50", dot: "bg-red-500" },
- Media: { color: "text-amber-700", bg: "bg-amber-50", dot: "bg-amber-500" },
- Baixa: { color: "text-muted-foreground", bg: "bg-muted", dot: "bg-slate-400" },
+ Alta: { color: "text-status-critical", bg: "bg-status-critical-soft", dot: "bg-status-critical" },
+ Media: { color: "text-status-warning", bg: "bg-status-warning-soft", dot: "bg-status-warning" },
+ Baixa: { color: "text-muted-foreground", bg: "bg-muted", dot: "bg-muted-foreground/30" },
 };
 
 const ALL_TYPES: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
@@ -263,8 +263,8 @@ export function Calendar() {
  <h1 className="text-2xl font-bold text-foreground tracking-tight">Agenda</h1>
  <p className="text-sm text-muted-foreground mt-1">
  {todayApts.length} evento{todayApts.length !== 1 ? "s" : ""} hoje
- {pendingCount > 0 && <span className="text-amber-600 ml-1">({pendingCount} pendente{pendingCount !== 1 ? "s" : ""})</span>}
- {confirmedCount > 0 && <span className="text-emerald-600 ml-1">({confirmedCount} confirmado{confirmedCount !== 1 ? "s" : ""})</span>}
+ {pendingCount > 0 && <span className="text-status-warning ml-1">({pendingCount} pendente{pendingCount !== 1 ? "s" : ""})</span>}
+ {confirmedCount > 0 && <span className="text-status-ok ml-1">({confirmedCount} confirmado{confirmedCount !== 1 ? "s" : ""})</span>}
  </p>
  </div>
 
@@ -582,7 +582,7 @@ function MonthView({ days, currentDate, selectedDate, onSelectDate, getAppointme
  {format(day, "d")}
  </span>
  {apts.length > 0 && (
- <span className="text-[10px] font-bold text-muted-foreground">{apts.length}</span>
+ <span className="text-micro font-bold text-muted-foreground">{apts.length}</span>
  )}
  </div>
  <div className="space-y-0.5">
@@ -592,14 +592,14 @@ function MonthView({ days, currentDate, selectedDate, onSelectDate, getAppointme
  <button
  key={a.id}
  onClick={(e) => { e.stopPropagation(); onClickEvent(a); }}
- className={clsx("w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate border transition-all hover:shadow-sm", cfg.bg, cfg.color, cfg.border)}
+ className={clsx("w-full text-left px-1.5 py-0.5 rounded text-micro font-medium truncate border transition-all hover:shadow-sm", cfg.bg, cfg.color, cfg.border)}
  >
  <span className="opacity-70">{a.time}</span> {a.title}
  </button>
  );
  })}
  {apts.length > 3 && (
- <div className="text-[10px] text-muted-foreground font-medium pl-1.5">+{apts.length - 3} mais</div>
+ <div className="text-micro text-muted-foreground font-medium pl-1.5">+{apts.length - 3} mais</div>
  )}
  </div>
  </div>
@@ -662,7 +662,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
  isSel && "bg-primary-50"
  )}
  >
- <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+ <div className="text-micro font-bold text-muted-foreground uppercase tracking-wider">
  {format(day, "EEE", { locale: ptBR })}
  </div>
  <div className={clsx(
@@ -672,7 +672,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
  {format(day, "d")}
  </div>
  {apts.length > 0 && (
- <div className="mt-1 text-[10px] font-medium text-muted-foreground">{apts.length} evento{apts.length > 1 ? "s" : ""}</div>
+ <div className="mt-1 text-micro font-medium text-muted-foreground">{apts.length} evento{apts.length > 1 ? "s" : ""}</div>
  )}
  </button>
  );
@@ -686,7 +686,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
  <div className="border-r border-border">
  {HOURS.map(h => (
  <div key={h} className="h-16 flex items-start justify-end pr-2 pt-0 border-b border-border">
- <span className="text-[10px] font-medium text-muted-foreground -mt-1.5">{String(h).padStart(2, "0")}:00</span>
+ <span className="text-micro font-medium text-muted-foreground -mt-1.5">{String(h).padStart(2, "0")}:00</span>
  </div>
  ))}
  </div>
@@ -714,8 +714,8 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
  style={{ top: `${((currentHour - 7) * 64) + (currentMin / 60) * 64}px` }}
  >
  <div className="flex items-center">
- <div className="w-2.5 h-2.5 rounded-full bg-red-500 -ml-1.5 shadow-sm" />
- <div className="flex-1 h-0.5 bg-red-500/60" />
+ <div className="w-2.5 h-2.5 rounded-full bg-status-critical -ml-1.5 shadow-sm" />
+ <div className="flex-1 h-0.5 bg-status-critical/60" />
  </div>
  </div>
  )}
@@ -741,7 +741,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
  )}
  style={{ top: `${top}px`, height: `${height}px` }}
  >
- <div className="text-[10px] font-bold truncate">{a.title}</div>
+ <div className="text-micro font-bold truncate">{a.title}</div>
  {height > 36 && <div className="text-[9px] opacity-70 truncate">{a.time} - {a.endTime || `${String(Number(a.time?.split(":")?.[0] || "9") + 1).padStart(2, "0")}:${String(a.time?.split(":")?.[1] || "00").padStart(2, "0")}`}</div>}
  {height > 52 && <div className="text-[9px] opacity-60 truncate">{a.client}</div>}
  </button>
@@ -755,7 +755,7 @@ function WeekView({ days, getAppointments, onClickEvent, onClickEmpty, selectedD
  <button
  key={a.id}
  onClick={(e) => { e.stopPropagation(); onClickEvent(a); }}
- className={clsx("absolute top-0 left-0.5 right-0.5 rounded-lg border px-2 py-0.5 text-[10px] font-bold truncate z-5", cfg.bg, cfg.border, cfg.color)}
+ className={clsx("absolute top-0 left-0.5 right-0.5 rounded-lg border px-2 py-0.5 text-micro font-bold truncate z-5", cfg.bg, cfg.border, cfg.color)}
  >
  {a.title}
  </button>
@@ -810,7 +810,7 @@ function DayView({ date, appointments, onClickEvent, onClickEmpty }: {
  {/* All-day section */}
  {allDayApts.length > 0 && (
  <div className="flex-none px-6 py-2 bg-card border-b border-border">
- <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Dia inteiro</span>
+ <span className="text-micro font-bold text-muted-foreground uppercase tracking-wider">Dia inteiro</span>
  <div className="flex flex-wrap gap-2 mt-1">
  {allDayApts.map(a => {
  const cfg = TYPE_CONFIG[a.type] || DEFAULT_TYPE_CONFIG;
@@ -846,8 +846,8 @@ function DayView({ date, appointments, onClickEvent, onClickEmpty }: {
  {_isToday && currentHour >= 7 && currentHour <= 20 && (
  <div className="absolute left-0 right-0 z-10 pointer-events-none" style={{ top: `${((currentHour - 7) * 80) + (currentMin / 60) * 80}px` }}>
  <div className="flex items-center">
- <div className="w-3 h-3 rounded-full bg-red-500 -ml-1.5 shadow-sm" />
- <div className="flex-1 h-0.5 bg-red-500/60" />
+ <div className="w-3 h-3 rounded-full bg-status-critical -ml-1.5 shadow-sm" />
+ <div className="flex-1 h-0.5 bg-status-critical/60" />
  </div>
  </div>
  )}
@@ -974,10 +974,10 @@ function ListView({ appointments, onClickEvent }: { appointments: Appointment[];
  </div>
  </div>
  <div className="flex items-center gap-2 flex-shrink-0">
- <span className={clsx("px-2 py-1 rounded-md text-[10px] font-bold", STATUS_CONFIG[a.status].bg, STATUS_CONFIG[a.status].color)}>
+ <span className={clsx("px-2 py-1 rounded-md text-micro font-bold", STATUS_CONFIG[a.status].bg, STATUS_CONFIG[a.status].color)}>
  {STATUS_CONFIG[a.status].label}
  </span>
- <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-muted-foreground transition-colors" />
+ <ChevronRight className="w-4 h-4 text-muted-foreground/60 group-hover:text-muted-foreground transition-colors" />
  </div>
  </button>
  );
@@ -1009,13 +1009,13 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  <div>
  <h3 className="text-xl font-bold text-foreground mb-3">{apt.title}</h3>
  <div className="flex flex-wrap gap-2">
- <span className={clsx("px-2.5 py-1 rounded-lg text-[11px] font-bold border", cfg.bg, cfg.color, cfg.border)}>
+ <span className={clsx("px-2.5 py-1 rounded-lg text-caption font-bold border", cfg.bg, cfg.color, cfg.border)}>
  <Icon className="w-3 h-3 inline mr-1" />{cfg.label}
  </span>
- <span className={clsx("px-2.5 py-1 rounded-lg text-[11px] font-bold border border-current/20", STATUS_CONFIG[apt.status].bg, STATUS_CONFIG[apt.status].color)}>
+ <span className={clsx("px-2.5 py-1 rounded-lg text-caption font-bold border border-current/20", STATUS_CONFIG[apt.status].bg, STATUS_CONFIG[apt.status].color)}>
  {STATUS_CONFIG[apt.status].label}
  </span>
- <span className={clsx("px-2.5 py-1 rounded-lg text-[11px] font-bold border border-current/20", PRIORITY_CONFIG[apt.priority].bg, PRIORITY_CONFIG[apt.priority].color)}>
+ <span className={clsx("px-2.5 py-1 rounded-lg text-caption font-bold border border-current/20", PRIORITY_CONFIG[apt.priority].bg, PRIORITY_CONFIG[apt.priority].color)}>
  <span className={clsx("w-2 h-2 rounded-full inline-block mr-1", PRIORITY_CONFIG[apt.priority].dot)} />
  {apt.priority}
  </span>
@@ -1026,35 +1026,35 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
  <div className="grid grid-cols-2 gap-4">
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Data</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Data</p>
  <p className="text-sm font-bold text-foreground capitalize">{format(parseISO(apt.date), "EEEE, d 'de' MMMM", { locale: ptBR })}</p>
  </div>
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Horario</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Horario</p>
  <p className="text-sm font-bold text-foreground">
  {apt.isAllDay ? "Dia inteiro" : `${apt.time} - ${apt.endTime || (parseInt(apt.time.split(':')[0]) + 1).toString().padStart(2, '0') + ':' + apt.time.split(':')[1]}`}
  </p>
  </div>
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Cliente / Participante</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Cliente / Participante</p>
  <p className="text-sm font-bold text-foreground">{apt.client}</p>
  </div>
  {agent && (
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Responsavel</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Responsavel</p>
  <p className="text-sm font-bold text-foreground">{agent.name}</p>
  </div>
  )}
  </div>
  {apt.location && (
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Local</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Local</p>
  <p className="text-sm text-foreground flex items-center gap-1.5"><MapPin className="w-4 h-4 text-muted-foreground" />{apt.location}</p>
  </div>
  )}
  {apt.reminder !== undefined && apt.reminder > 0 && (
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Lembrete</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Lembrete</p>
  <p className="text-sm text-foreground flex items-center gap-1.5"><Bell className="w-4 h-4 text-muted-foreground" />{apt.reminder >= 60 ? `${apt.reminder / 60}h antes` : `${apt.reminder}min antes`}</p>
  </div>
  )}
@@ -1063,7 +1063,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  {/* Description */}
  {apt.description && (
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Descricao</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Descricao</p>
  <p className="text-sm text-foreground bg-card p-4 rounded-xl border border-border whitespace-pre-wrap">{apt.description}</p>
  </div>
  )}
@@ -1071,15 +1071,15 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  {/* Notes */}
  {apt.notes && (
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Notas Internas</p>
- <p className="text-sm text-muted-foreground bg-amber-50 p-4 rounded-xl border border-amber-100 whitespace-pre-wrap">{apt.notes}</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Notas Internas</p>
+ <p className="text-sm text-muted-foreground bg-status-warning-soft p-4 rounded-xl border border-status-warning/20 whitespace-pre-wrap">{apt.notes}</p>
  </div>
  )}
 
  {/* Links */}
  {(apt.contractId || apt.propertyId || apt.leadId) && (
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Vinculos</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Vinculos</p>
  <div className="flex flex-wrap gap-2">
  {apt.contractId && (
  <span className="px-3 py-1.5 bg-card border border-border rounded-lg text-xs font-medium text-foreground">
@@ -1102,20 +1102,20 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
 
  {/* Quick Status Actions */}
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Acoes Rapidas</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Acoes Rapidas</p>
  <div className="flex flex-wrap gap-2">
  {apt.status !== "Confirmado" && apt.status !== "Concluido" && apt.status !== "Cancelado" && (
- <button onClick={() => onStatusChange("Confirmado")} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors">
+ <button onClick={() => onStatusChange("Confirmado")} className="flex items-center gap-1.5 px-3 py-2 bg-status-ok-soft text-status-ok text-xs font-bold rounded-lg border border-status-ok/30 hover:bg-status-ok-soft transition-colors">
  <CheckCircle2 className="w-3.5 h-3.5" /> Confirmar
  </button>
  )}
  {apt.status !== "Concluido" && apt.status !== "Cancelado" && (
- <button onClick={() => onStatusChange("Concluido")} className="flex items-center gap-1.5 px-3 py-2 bg-blue-50 text-blue-700 text-xs font-bold rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors">
+ <button onClick={() => onStatusChange("Concluido")} className="flex items-center gap-1.5 px-3 py-2 bg-status-info-soft text-status-info text-xs font-bold rounded-lg border border-status-info/30 hover:bg-status-info-soft transition-colors">
  <CheckCircle2 className="w-3.5 h-3.5" /> Concluir
  </button>
  )}
  {apt.status !== "Cancelado" && apt.status !== "Concluido" && (
- <button onClick={() => onStatusChange("Cancelado")} className="flex items-center gap-1.5 px-3 py-2 bg-red-50 text-red-700 text-xs font-bold rounded-lg border border-red-200 hover:bg-red-100 transition-colors">
+ <button onClick={() => onStatusChange("Cancelado")} className="flex items-center gap-1.5 px-3 py-2 bg-status-critical-soft text-status-critical text-xs font-bold rounded-lg border border-status-critical/30 hover:bg-status-critical-soft transition-colors">
  <XCircle className="w-3.5 h-3.5" /> Cancelar
  </button>
  )}
@@ -1128,14 +1128,14 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  </div>
 
  {/* Meta */}
- <div className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+ <div className="text-micro text-muted-foreground pt-2 border-t border-border">
  Criado em {apt.createdAt ? format(new Date(apt.createdAt), "dd/MM/yyyy 'as' HH:mm", { locale: ptBR }) : "-"}
  </div>
  </div>
 
  {/* Footer */}
  <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
- <button onClick={onDelete} className="flex items-center gap-1.5 px-4 py-2.5 bg-card border border-red-200 text-red-600 text-sm font-bold rounded-xl hover:bg-red-50 transition-colors">
+ <button onClick={onDelete} className="flex items-center gap-1.5 px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors">
  <Trash2 className="w-4 h-4" />
  </button>
  <button onClick={onEdit} className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm">
@@ -1293,10 +1293,10 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
 
  const leadRoleToBadgeColor = (role?: string): string => {
  switch (role) {
- case 'owner': return 'bg-blue-100 text-blue-700';
- case 'buyer': return 'bg-purple-100 text-purple-700';
- case 'tenant': return 'bg-amber-100 text-amber-700';
- case 'guarantor': return 'bg-rose-100 text-rose-700';
+ case 'owner': return 'bg-status-info-soft text-status-info';
+ case 'buyer': return 'bg-stage-contract/15 text-stage-contract';
+ case 'tenant': return 'bg-status-warning-soft text-status-warning';
+ case 'guarantor': return 'bg-status-critical-soft text-status-critical';
  default: return 'bg-muted text-muted-foreground';
  }
  };
@@ -1407,11 +1407,11 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  </div>
  </div>
  <div className="flex items-center gap-1.5 shrink-0 ml-2">
- <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>
+ <span className={`text-micro px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>
  {translateLeadRole(lead.role)}
  </span>
  {lead.is_client && (
- <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">
+ <span className="text-micro bg-status-ok-soft text-status-ok px-1.5 py-0.5 rounded font-bold">
  Cliente
  </span>
  )}
@@ -1438,12 +1438,12 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  ) : (
  <div className="space-y-3">
  {!selectedLead && manualEntryMode && (
- <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+ <div className="flex items-center gap-2 px-3 py-2 bg-status-warning-soft border border-status-warning/30 rounded-lg text-xs text-status-warning">
  <UserPlus className="w-4 h-4 shrink-0" />
  <span>Preenchimento manual — participante não cadastrado no sistema.</span>
  <button
  onClick={() => setManualEntryMode(false)}
- className="ml-auto text-amber-600 hover:text-amber-800 font-bold underline whitespace-nowrap"
+ className="ml-auto text-status-warning hover:text-status-warning font-bold underline whitespace-nowrap"
  >
  Buscar existente
  </button>
@@ -1461,7 +1461,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <p className="text-xs text-muted-foreground truncate">{selectedLead.email}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</p>
  </div>
  <div className="flex items-center gap-1.5 shrink-0 ml-2">
- <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(selectedLead.role)}`}>
+ <span className={`text-micro px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(selectedLead.role)}`}>
  {translateLeadRole(selectedLead.role)}
  </span>
  </div>
@@ -1661,7 +1661,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <label className="block text-sm font-bold text-foreground mb-2">Vinculos <span className="text-muted-foreground font-normal">(opcional)</span></label>
  <div className="grid grid-cols-2 gap-3">
  <div>
- <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Negócio / Esteira</label>
+ <label className="block text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Negócio / Esteira</label>
  {!selectedDeal ? (
  <Popover open={dealComboOpen} onOpenChange={(open) => {
  setDealComboOpen(open);
@@ -1701,7 +1701,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  >
  <div className="flex-1 truncate">
  <p className="font-medium text-foreground truncate text-xs">{deal.display_id || 'DL-XXXX'} - {deal.type}</p>
- <p className="text-[10px] text-muted-foreground truncate">{deal.customer_id}</p>
+ <p className="text-micro text-muted-foreground truncate">{deal.customer_id}</p>
  </div>
  </CommandItem>
  ))}
@@ -1722,7 +1722,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  )}
  </div>
  <div>
- <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Imovel</label>
+ <label className="block text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Imovel</label>
  {!selectedProperty ? (
  <PropertyPicker
   properties={propertyOptions}

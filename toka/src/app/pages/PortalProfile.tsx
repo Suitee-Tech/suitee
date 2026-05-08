@@ -75,24 +75,24 @@ export function PortalProfile() {
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-      <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Dados pessoais</h1>
+      <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Dados pessoais</h1>
       
       {isEditing ? (
-        <form onSubmit={form.handleSubmit(onSubmit)} className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm mb-6 flex flex-col gap-4">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="bg-card border border-border rounded-3xl p-6 shadow-sm mb-6 flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-bold text-slate-700">Nome</label>
+              <label className="text-sm font-bold text-foreground/80">Nome</label>
               <input className="w-full border p-2 rounded" {...form.register("firstname")} />
-              {form.formState.errors.firstname && <p className="text-xs text-red-500 mt-1">{form.formState.errors.firstname.message}</p>}
+              {form.formState.errors.firstname && <p className="text-xs text-status-critical mt-1">{form.formState.errors.firstname.message}</p>}
             </div>
             <div>
-              <label className="text-sm font-bold text-slate-700">Sobrenome</label>
+              <label className="text-sm font-bold text-foreground/80">Sobrenome</label>
               <input className="w-full border p-2 rounded" {...form.register("lastname")} />
-              {form.formState.errors.lastname && <p className="text-xs text-red-500 mt-1">{form.formState.errors.lastname.message}</p>}
+              {form.formState.errors.lastname && <p className="text-xs text-status-critical mt-1">{form.formState.errors.lastname.message}</p>}
             </div>
           </div>
           <div>
-            <label className="text-sm font-bold text-slate-700">Telefone</label>
+            <label className="text-sm font-bold text-foreground/80">Telefone</label>
             <input
               className="w-full border p-2 rounded"
               {...phoneField}
@@ -103,39 +103,39 @@ export function PortalProfile() {
           </div>
 
           <div className="border-t pt-4 mt-2">
-            <h3 className="text-sm font-bold text-slate-800 mb-3">Endereço</h3>
+            <h3 className="text-sm font-bold text-foreground mb-3">Endereço</h3>
             <div className="grid grid-cols-3 gap-3 mb-3">
               <div className="col-span-2">
-                <label className="text-xs font-bold text-slate-700">Rua</label>
+                <label className="text-xs font-bold text-foreground/80">Rua</label>
                 <input className="w-full border p-2 rounded" {...form.register("address.street")} />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-700">Número</label>
+                <label className="text-xs font-bold text-foreground/80">Número</label>
                 <input className="w-full border p-2 rounded" {...form.register("address.number")} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
-                <label className="text-xs font-bold text-slate-700">Complemento</label>
+                <label className="text-xs font-bold text-foreground/80">Complemento</label>
                 <input className="w-full border p-2 rounded" {...form.register("address.complement")} />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-700">Bairro</label>
+                <label className="text-xs font-bold text-foreground/80">Bairro</label>
                 <input className="w-full border p-2 rounded" {...form.register("address.district")} />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <label className="text-xs font-bold text-slate-700">Cidade</label>
+                <label className="text-xs font-bold text-foreground/80">Cidade</label>
                 <input className="w-full border p-2 rounded" {...form.register("address.city")} />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-700">UF</label>
+                <label className="text-xs font-bold text-foreground/80">UF</label>
                 <input className="w-full border p-2 rounded" {...form.register("address.state")} />
               </div>
             </div>
             <div className="mt-3">
-              <label className="text-xs font-bold text-slate-700">CEP</label>
+              <label className="text-xs font-bold text-foreground/80">CEP</label>
               <input
                 className="w-full border p-2 rounded"
                 {...zipField}
@@ -147,17 +147,17 @@ export function PortalProfile() {
           </div>
 
           <div className="border-t pt-4 mt-2">
-            <h3 className="text-sm font-bold text-slate-800 mb-3">Notificações</h3>
+            <h3 className="text-sm font-bold text-foreground mb-3">Notificações</h3>
             <div className="flex flex-col gap-2">
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground/80">
                 <input type="checkbox" {...form.register("notifications.email")} />
                 Receber por E-mail
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground/80">
                 <input type="checkbox" {...form.register("notifications.sms")} />
                 Receber por SMS
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground/80">
                 <input type="checkbox" {...form.register("notifications.push")} />
                 Receber Notificações Push
               </label>
@@ -171,79 +171,79 @@ export function PortalProfile() {
         </form>
       ) : (
         <>
-          <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm mb-6">
+          <div className="bg-card border border-border rounded-3xl p-6 shadow-sm mb-6">
             <div className="flex flex-col gap-6">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
+                <div className="w-12 h-12 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok">
                   <User className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm text-slate-500 font-medium">Nome completo</p>
-                  <p className="text-base font-bold text-slate-800">{user?.name || "Não informado"}</p>
+                  <p className="text-sm text-muted-foreground font-medium">Nome completo</p>
+                  <p className="text-base font-bold text-foreground">{user?.name || "Não informado"}</p>
                 </div>
               </div>
               
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
                   <Mail className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm text-slate-500 font-medium">E-mail</p>
-                  <p className="text-base font-bold text-slate-800">{user?.email || "Não informado"}</p>
+                  <p className="text-sm text-muted-foreground font-medium">E-mail</p>
+                  <p className="text-base font-bold text-foreground">{user?.email || "Não informado"}</p>
                 </div>
               </div>
               
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
                   <Phone className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm text-slate-500 font-medium">Telefone</p>
-                  <p className="text-base font-bold text-slate-800">{user?.phone ? formatPhoneBR(user.phone) : "Não informado"}</p>
+                  <p className="text-sm text-muted-foreground font-medium">Telefone</p>
+                  <p className="text-base font-bold text-foreground">{user?.phone ? formatPhoneBR(user.phone) : "Não informado"}</p>
                 </div>
               </div>
               
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
                   <Shield className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm text-slate-500 font-medium">Perfil</p>
-                  <p className="text-base font-bold text-slate-800 capitalize">{user?.role || "Cliente"}</p>
+                  <p className="text-sm text-muted-foreground font-medium">Perfil</p>
+                  <p className="text-base font-bold text-foreground capitalize">{user?.role || "Cliente"}</p>
                 </div>
               </div>
 
               {user?.address?.street && (
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
                     <MapPin className="w-6 h-6" />
                   </div>
                   <div>
-                    <p className="text-sm text-slate-500 font-medium">Endereço</p>
-                    <p className="text-base font-bold text-slate-800">
+                    <p className="text-sm text-muted-foreground font-medium">Endereço</p>
+                    <p className="text-base font-bold text-foreground">
                       {user.address.street}, {user.address.number}
                     </p>
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-muted-foreground">
                       {user.address.district}, {user.address.city} - {user.address.state}
                     </p>
                     {user.address.zip_code && (
-                      <p className="text-sm text-slate-500">CEP {formatCep(user.address.zip_code)}</p>
+                      <p className="text-sm text-muted-foreground">CEP {formatCep(user.address.zip_code)}</p>
                     )}
                   </div>
                 </div>
               )}
 
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
                   <Bell className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm text-slate-500 font-medium">Notificações ativas</p>
-                  <p className="text-sm font-medium text-slate-800 mt-1 flex gap-2">
-                    {user?.notifications?.email && <span className="bg-slate-100 px-2 py-1 rounded text-xs">E-mail</span>}
-                    {user?.notifications?.sms && <span className="bg-slate-100 px-2 py-1 rounded text-xs">SMS</span>}
-                    {user?.notifications?.push && <span className="bg-slate-100 px-2 py-1 rounded text-xs">Push</span>}
-                    {!user?.notifications?.email && !user?.notifications?.sms && !user?.notifications?.push && <span className="text-slate-400">Nenhuma</span>}
+                  <p className="text-sm text-muted-foreground font-medium">Notificações ativas</p>
+                  <p className="text-sm font-medium text-foreground mt-1 flex gap-2">
+                    {user?.notifications?.email && <span className="bg-muted px-2 py-1 rounded text-xs">E-mail</span>}
+                    {user?.notifications?.sms && <span className="bg-muted px-2 py-1 rounded text-xs">SMS</span>}
+                    {user?.notifications?.push && <span className="bg-muted px-2 py-1 rounded text-xs">Push</span>}
+                    {!user?.notifications?.email && !user?.notifications?.sms && !user?.notifications?.push && <span className="text-muted-foreground/70">Nenhuma</span>}
                   </p>
                 </div>
               </div>

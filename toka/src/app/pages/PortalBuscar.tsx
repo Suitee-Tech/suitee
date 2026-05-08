@@ -142,7 +142,7 @@ export function PortalBuscar() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Buscar</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight">Buscar</h1>
         <div className="mt-8">
           <EmptyState
             icon={SearchIcon}
@@ -164,12 +164,12 @@ export function PortalBuscar() {
           </div>
         )}
         <div className="relative">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/70" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar por bairro, cidade..."
-            className="w-full h-12 pl-11 pr-4 rounded-2xl border border-slate-100 bg-white text-sm outline-none"
+            className="w-full h-12 pl-11 pr-4 rounded-2xl border border-border bg-card text-sm outline-none"
           />
         </div>
 
@@ -178,7 +178,7 @@ export function PortalBuscar() {
             onClick={() => setListingType("rent")}
             className={clsx(
               "px-4 py-2 rounded-full text-sm font-semibold transition-colors",
-              listingType === "rent" ? "bg-slate-900 text-white" : "bg-white border border-slate-100 text-slate-600"
+              listingType === "rent" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground"
             )}
           >
             Aluguel
@@ -187,7 +187,7 @@ export function PortalBuscar() {
             onClick={() => setListingType("sale")}
             className={clsx(
               "px-4 py-2 rounded-full text-sm font-semibold transition-colors",
-              listingType === "sale" ? "bg-slate-900 text-white" : "bg-white border border-slate-100 text-slate-600"
+              listingType === "sale" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground"
             )}
           >
             Compra
@@ -199,8 +199,8 @@ export function PortalBuscar() {
         {normalizedResults.map((prop) => {
           const cityLine = `${prop.neighborhood || ""}${prop.neighborhood ? " · " : ""}${prop.city || ""}`;
           return (
-            <div key={prop.id} className="bg-white border border-slate-100 rounded-3xl shadow-sm overflow-hidden">
-              <div className="relative h-40 bg-slate-200">
+            <div key={prop.id} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden">
+              <div className="relative h-40 bg-border">
                 {(prop as any)?.media?.images?.length || prop.image_url ? (
                   <PropertyMediaCarousel
                     images={(prop as any)?.media?.images}
@@ -215,17 +215,17 @@ export function PortalBuscar() {
                 <button
                   onClick={() => toggleFavorite(prop.id)}
                   disabled={isTogglingFavorite === prop.id}
-                  className="absolute top-3 right-3 w-9 h-9 bg-white/90 rounded-full flex items-center justify-center disabled:opacity-60"
+                  className="absolute top-3 right-3 w-9 h-9 bg-card/90 rounded-full flex items-center justify-center disabled:opacity-60"
                 >
-                  <Heart className={clsx("w-4 h-4", favoriteIds.has(prop.id) ? "text-emerald-600 fill-emerald-600" : "text-slate-400")} />
+                  <Heart className={clsx("w-4 h-4", favoriteIds.has(prop.id) ? "text-status-ok fill-emerald-600" : "text-muted-foreground/70")} />
                 </button>
               </div>
               <div className="p-5">
-                <p className="text-[12px] text-slate-500 mb-1">{cityLine}</p>
-                <h3 className="text-[16px] font-bold text-slate-800 tracking-tight">{buildPropertyTitle(prop)}</h3>
-                <p className="text-[18px] font-bold text-slate-800 mt-2">
+                <p className="text-xs text-muted-foreground mb-1">{cityLine}</p>
+                <h3 className="text-[16px] font-bold text-foreground tracking-tight">{buildPropertyTitle(prop)}</h3>
+                <p className="text-[18px] font-bold text-foreground mt-2">
                   {formatCurrencyBRL(prop.price)}{" "}
-                  {prop.listing_type === "rent" && <span className="text-[11px] font-normal text-slate-500">/mês</span>}
+                  {prop.listing_type === "rent" && <span className="text-caption font-normal text-muted-foreground">/mês</span>}
                 </p>
 
                 <div className="flex gap-3 mt-5">
@@ -239,7 +239,7 @@ export function PortalBuscar() {
                     </Button>
                     <Button
                       asChild
-                      className="flex-1 h-11 rounded-xl bg-slate-900 text-white font-semibold text-sm"
+                      className="flex-1 h-11 rounded-xl bg-foreground text-white font-semibold text-sm"
                     >
                       <Link to={`/portal/deals/${activeDeal.id}`}>
                         Ver detalhes

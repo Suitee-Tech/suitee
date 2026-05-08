@@ -75,10 +75,10 @@ export function PortalFinance() {
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       {/* Header */}
       <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4 flex items-center gap-4">
-        <button onClick={() => navigate("/portal")} className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 transition-colors hover:bg-slate-200">
+        <button onClick={() => navigate("/portal")} className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-border">
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Financeiro</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight">Financeiro</h1>
       </header>
 
       {deals.length > 1 && (
@@ -91,9 +91,9 @@ export function PortalFinance() {
       {nextDue ? (
         <section className="px-5 mt-4">
           <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
-            <p className="text-[13px] text-slate-400 font-medium mb-1">Próximo vencimento</p>
+            <p className="text-label text-muted-foreground/70 font-medium mb-1">Próximo vencimento</p>
             <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}</h2>
-            <p className="text-[14px] text-slate-400 mb-6">
+            <p className="text-sm text-muted-foreground/70 mb-6">
               Vence em {differenceInDays(new Date(nextDue.due_date), new Date())} dias — {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
             </p>
             
@@ -101,7 +101,7 @@ export function PortalFinance() {
               <button
                 onClick={() => openPayment(nextDue)}
                 disabled={!nextDue.payment_url}
-                className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-white/10"
+                className="flex-1 flex items-center justify-center gap-2 py-3 bg-card/10 hover:bg-card/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-card/10"
               >
                 <QrCode className="w-4 h-4" />
                 Pagar via PIX
@@ -109,7 +109,7 @@ export function PortalFinance() {
               <button
                 onClick={() => openPayment(nextDue)}
                 disabled={!nextDue.payment_url}
-                className="flex-1 flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-white/10"
+                className="flex-1 flex items-center justify-center gap-2 py-3 bg-card/10 hover:bg-card/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-card/10"
               >
                 <FileText className="w-4 h-4" />
                 Ver boleto
@@ -119,7 +119,7 @@ export function PortalFinance() {
         </section>
       ) : (
         <section className="px-5 mt-4">
-          <div className="bg-slate-100 rounded-3xl p-6 text-center text-slate-500">
+          <div className="bg-muted rounded-3xl p-6 text-center text-muted-foreground">
             <p>Você não tem cobranças pendentes.</p>
           </div>
         </section>
@@ -133,7 +133,7 @@ export function PortalFinance() {
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             filter === "OPEN"
               ? "bg-[#1f232b] text-white"
-              : "bg-white border border-slate-100 text-slate-500"
+              : "bg-card border border-border text-muted-foreground"
           )}
         >
           Em aberto
@@ -144,7 +144,7 @@ export function PortalFinance() {
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             filter === "PAID"
               ? "bg-[#1f232b] text-white"
-              : "bg-white border border-slate-100 text-slate-500"
+              : "bg-card border border-border text-muted-foreground"
           )}
         >
           Pagos
@@ -155,7 +155,7 @@ export function PortalFinance() {
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             filter === "ALL"
               ? "bg-[#1f232b] text-white"
-              : "bg-white border border-slate-100 text-slate-500"
+              : "bg-card border border-border text-muted-foreground"
           )}
         >
           Todos
@@ -165,41 +165,41 @@ export function PortalFinance() {
       {/* List */}
       <section className="px-5 mt-6 space-y-4">
         {filteredBills.map((bill) => (
-          <div key={bill.id} className="bg-white border border-slate-100 rounded-3xl p-5 shadow-sm">
+          <div key={bill.id} className="bg-card border border-border rounded-3xl p-5 shadow-sm">
             <div className="flex items-start justify-between mb-3">
               <div>
-                <h3 className="text-[15px] font-bold text-slate-800">{bill.description || "Cobrança"}</h3>
-                <p className="text-[13px] text-slate-500 mt-0.5">Vencimento: {format(new Date(bill.due_date), "dd/MM/yyyy")}</p>
+                <h3 className="text-title font-bold text-foreground">{bill.description || "Cobrança"}</h3>
+                <p className="text-label text-muted-foreground mt-0.5">Vencimento: {format(new Date(bill.due_date), "dd/MM/yyyy")}</p>
               </div>
               <span className={clsx(
-                "px-2.5 py-1 rounded-md text-[11px] font-semibold tracking-wide",
-                (bill.status === "PENDING" || bill.status === "OVERDUE") ? "bg-slate-100 text-slate-600" : "bg-emerald-50 text-emerald-600"
+                "px-2.5 py-1 rounded-md text-caption font-semibold tracking-wide",
+                (bill.status === "PENDING" || bill.status === "OVERDUE") ? "bg-muted text-muted-foreground" : "bg-status-ok-soft text-status-ok"
               )}>
                 {(bill.status === "PENDING" || bill.status === "OVERDUE") ? "Em aberto" : "Pago"}
               </span>
             </div>
             
-            <p className="text-[18px] font-bold text-slate-800 mb-4">{formatCurrencyBRL(bill.total_amount || bill.amount)}</p>
+            <p className="text-[18px] font-bold text-foreground mb-4">{formatCurrencyBRL(bill.total_amount || bill.amount)}</p>
             
             <div className="flex items-center gap-4">
               <button
                 onClick={() => openPayment(bill)}
                 disabled={!bill.payment_url}
-                className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600 disabled:text-slate-300 disabled:hover:text-slate-300"
+                className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
               >
                 2ª via
               </button>
               <button
                 onClick={() => openPayment(bill)}
                 disabled={!bill.payment_url}
-                className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600 disabled:text-slate-300 disabled:hover:text-slate-300"
+                className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
               >
                 Pagar
               </button>
               <button
                 onClick={() => openPayment(bill)}
                 disabled={!bill.payment_url}
-                className="text-[13px] font-bold text-emerald-500 hover:text-emerald-600 disabled:text-slate-300 disabled:hover:text-slate-300"
+                className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
               >
                 PIX
               </button>

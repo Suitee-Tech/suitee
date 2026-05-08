@@ -84,8 +84,20 @@
   }
 }
 
-/* Design system CSS variables for shadcn/radix components */
+/* Design system CSS variables for shadcn/radix components.
+ *
+ * Two layers live here:
+ *  1. SHADCN BASE (--background, --primary, ... --radius). These are the
+ *     historical tokens; renaming them would break the entire UI library.
+ *     They stay as HSL triples so existing `hsl(var(--primary))` consumers
+ *     keep working unchanged.
+ *  2. CENTRALIZED DESIGN TOKENS (--status-*, --shadow-*, --radius-*,
+ *     --z-*, --stage-*). Added in addition to the shadcn base — never
+ *     replacing it. These are the new vocabulary that components should
+ *     reference going forward, mirrored by tokens/index.ts in TS.
+ */
 :root {
+  /* shadcn base — DO NOT RENAME, white-label depends on these */
   --background: 53 33% 95%;
   --foreground: 222 47% 11%;
   --card: 0 0% 100%;
@@ -106,9 +118,64 @@
   --input: 220 13% 91%;
   --ring: 152 68% 34%;
   --radius: 1rem;
+
+  /* Status tokens (light). HSL triples so we can compose with /opacity if needed.
+   * Fixed across tenants — "erro" is always rose, "ok" is always emerald, etc. */
+  --status-ok: 152 68% 34%;
+  --status-ok-foreground: 0 0% 100%;
+  --status-ok-soft: 152 68% 95%;
+  --status-warning: 38 92% 50%;
+  --status-warning-foreground: 26 90% 14%;
+  --status-warning-soft: 38 92% 95%;
+  --status-pending: 38 92% 50%;
+  --status-pending-foreground: 26 90% 14%;
+  --status-pending-soft: 38 92% 95%;
+  --status-critical: 0 84% 60%;
+  --status-critical-foreground: 0 0% 100%;
+  --status-critical-soft: 0 84% 96%;
+  --status-info: 217 91% 60%;
+  --status-info-foreground: 0 0% 100%;
+  --status-info-soft: 217 91% 95%;
+  --status-neutral: 220 9% 46%;
+  --status-neutral-foreground: 0 0% 100%;
+  --status-neutral-soft: 220 14% 96%;
+
+  /* Stage tokens — esteira pipeline. Each stage carries semantic meaning, so
+   * we name them by stage rather than reusing status colors. */
+  --stage-negotiation: 220 9% 46%;
+  --stage-proposal: 217 91% 60%;
+  --stage-analysis: 38 92% 50%;
+  --stage-contract: 270 91% 65%;
+  --stage-converted: 152 68% 34%;
+  --stage-cancelled: 0 84% 60%;
+
+  /* Radius scale — derived from --radius so a tenant theme override
+   * (currently not exposed) still propagates uniformly. */
+  --radius-xs: calc(var(--radius) - 8px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  /* Elevation tokens — soft shadows tuned for the design language. */
+  --shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --shadow-sm: 0 1px 3px 0 rgb(15 23 42 / 0.06), 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --shadow-md: 0 4px 6px -1px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.06);
+  --shadow-lg: 0 10px 15px -3px rgb(15 23 42 / 0.10), 0 4px 6px -4px rgb(15 23 42 / 0.08);
+  --shadow-xl: 0 20px 25px -5px rgb(15 23 42 / 0.12), 0 8px 10px -6px rgb(15 23 42 / 0.08);
+
+  /* z-index scale — keep stacking order intentional. */
+  --z-base: 0;
+  --z-dropdown: 20;
+  --z-sticky: 30;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-toast: 60;
 }
 
 .dark {
+  /* shadcn base — DO NOT RENAME */
   --background: 215 28% 7%;
   --foreground: 0 0% 95%;
   --card: 222 47% 8%;
@@ -128,6 +195,41 @@
   --border: 220 15% 18%;
   --input: 220 15% 18%;
   --ring: 160 84% 45%;
+
+  /* Status tokens (dark) — slightly desaturated/lifted for low-light. */
+  --status-ok: 160 84% 45%;
+  --status-ok-foreground: 0 0% 100%;
+  --status-ok-soft: 160 50% 16%;
+  --status-warning: 38 92% 58%;
+  --status-warning-foreground: 26 90% 96%;
+  --status-warning-soft: 38 60% 16%;
+  --status-pending: 38 92% 58%;
+  --status-pending-foreground: 26 90% 96%;
+  --status-pending-soft: 38 60% 16%;
+  --status-critical: 0 84% 65%;
+  --status-critical-foreground: 0 0% 100%;
+  --status-critical-soft: 0 60% 18%;
+  --status-info: 217 91% 70%;
+  --status-info-foreground: 0 0% 100%;
+  --status-info-soft: 217 60% 18%;
+  --status-neutral: 220 15% 65%;
+  --status-neutral-foreground: 0 0% 100%;
+  --status-neutral-soft: 220 15% 18%;
+
+  /* Stage tokens (dark) — keep semantic distinction. */
+  --stage-negotiation: 220 15% 65%;
+  --stage-proposal: 217 91% 70%;
+  --stage-analysis: 38 92% 58%;
+  --stage-contract: 270 91% 72%;
+  --stage-converted: 160 84% 45%;
+  --stage-cancelled: 0 84% 65%;
+
+  /* Shadows: stronger and slightly tinted for dark surfaces. */
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.30);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.35), 0 1px 2px 0 rgb(0 0 0 / 0.30);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.40), 0 2px 4px -2px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.45), 0 4px 6px -4px rgb(0 0 0 / 0.40);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.50), 0 8px 10px -6px rgb(0 0 0 / 0.45);
 }
 
 /* Superdoc Toolbar Fix */

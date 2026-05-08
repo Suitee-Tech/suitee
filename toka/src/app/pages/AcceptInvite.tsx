@@ -292,7 +292,7 @@ export const AcceptInvite = () => {
                   transition={{ duration: 0.4, delay: 0.4 + i * 0.1 }}
                   className="flex items-center space-x-3 bg-card/80 p-3 rounded-xl border border-border/50"
                 >
-                  <CheckCircle className="h-5 w-5 text-emerald-500 flex-shrink-0" />
+                  <CheckCircle className="h-5 w-5 text-status-ok flex-shrink-0" />
                   <span className="text-sm font-semibold text-foreground">{feature}</span>
                 </motion.div>
               ))}

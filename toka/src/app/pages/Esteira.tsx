@@ -46,12 +46,12 @@ import { Can } from "../../lib/permissions/Can";
 const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[] = [
  { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-muted-foreground', bgClass: 'bg-muted' },
  { id: 'Proposta', label: 'Proposta', icon: FileCheck, colorClass: 'text-primary-500', bgClass: 'bg-primary-50' },
- { id: 'Análise', label: 'Análise (Doc)', icon: UploadCloud, colorClass: 'text-amber-500', bgClass: 'bg-amber-50' },
- { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-purple-500', bgClass: 'bg-purple-50' },
- { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-emerald-500', bgClass: 'bg-emerald-50' }
+ { id: 'Análise', label: 'Análise (Doc)', icon: UploadCloud, colorClass: 'text-status-warning', bgClass: 'bg-status-warning-soft' },
+ { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-stage-contract', bgClass: 'bg-stage-contract/10' },
+ { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-status-ok', bgClass: 'bg-status-ok-soft' }
 ];
 
-const ALL_STAGES = [...STAGES, { id: 'Perdido', label: 'Perdido', icon: XCircle, colorClass: 'text-rose-500', bgClass: 'bg-rose-50' }] as { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[];
+const ALL_STAGES = [...STAGES, { id: 'Perdido', label: 'Perdido', icon: XCircle, colorClass: 'text-status-critical', bgClass: 'bg-status-critical-soft' }] as { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[];
 
 const ITEM_TYPE = 'CONTRACT_CARD';
 
@@ -294,7 +294,7 @@ function EsteiraBoard() {
  {stage.icon && <stage.icon className="w-4 h-4" />}
  {stage.label}
  <span className={clsx(
- "px-2 py-0.5 rounded-full text-[10px]",
+ "px-2 py-0.5 rounded-full text-micro",
  activeTab === stage.id ? "bg-primary-100 text-primary-700" : "bg-muted text-muted-foreground"
  )}>
  {filteredDeals.filter(c => c.stage === stage.id).length}
@@ -375,12 +375,12 @@ function EsteiraBoard() {
  <div>
  <div className="font-bold text-foreground">{deal.property}</div>
  <div className="flex items-center gap-2 mt-0.5">
- <span className="text-[10px] font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+ <span className="text-micro font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
  {deal.displayId || deal.id.substring(0, 8)}
  </span>
  <span className={clsx(
- "text-[10px] font-bold px-1.5 py-0.5 rounded",
- deal.type === 'Venda' ? "bg-emerald-100 text-emerald-700" : "bg-primary-100 text-primary-700"
+ "text-micro font-bold px-1.5 py-0.5 rounded",
+ deal.type === 'Venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-100 text-primary-700"
  )}>
  {deal.type}
  </span>
@@ -406,7 +406,7 @@ function EsteiraBoard() {
  <StageIcon className="w-3.5 h-3.5" />
  {deal.stage}
  </div>
- <div className="flex items-center gap-1 text-[10px] text-muted-foreground font-medium">
+ <div className="flex items-center gap-1 text-micro text-muted-foreground font-medium">
  <Clock className="w-3 h-3" /> Atualizado {deal.date.toLowerCase()}
  </div>
  </div>
@@ -438,7 +438,7 @@ function EsteiraBoard() {
  <Can permission="deals:write">
  <button 
  onClick={() => moveDeal(deal.id, 'Perdido')}
- className="p-2 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" 
+ className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors" 
  title="Marcar como Perdido"
  >
  <XCircle className="w-4 h-4" />
@@ -448,7 +448,7 @@ function EsteiraBoard() {
  <Can permission="deals:delete">
  <button 
  onClick={() => deleteDeal(deal.id)}
- className="p-2 text-rose-400 hover:text-white hover:bg-rose-500 rounded-lg transition-colors" 
+ className="p-2 text-status-critical hover:text-white hover:bg-status-critical rounded-lg transition-colors" 
  title="Excluir Definitivamente"
  >
  <XCircle className="w-4 h-4" />
@@ -607,27 +607,27 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
       case 'Em Negociação':
         return [
           { label: 'Editar Negócio', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Avançar para Proposta', icon: FileCheck, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Proposta'), permission: 'deals:write' },
-          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
+          { label: 'Avançar para Proposta', icon: FileCheck, color: 'text-status-ok', action: () => moveDeal(deal.id, 'Proposta'), permission: 'deals:write' },
+          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-status-critical', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
         ];
       case 'Proposta':
         return [
           { label: 'Editar Proposta', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Avançar para Análise', icon: UploadCloud, color: 'text-amber-600', action: () => moveDeal(deal.id, 'Análise'), permission: 'deals:write' },
+          { label: 'Avançar para Análise', icon: UploadCloud, color: 'text-status-warning', action: () => moveDeal(deal.id, 'Análise'), permission: 'deals:write' },
           { label: 'Voltar para Negociação', icon: ArrowRightLeft, color: 'text-muted-foreground', action: () => moveDeal(deal.id, 'Em Negociação'), permission: 'deals:write' },
-          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
+          { label: 'Marcar como Perdido', icon: XCircle, color: 'text-status-critical', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
         ];
       case 'Análise':
         return [
           { label: 'Editar Análise', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Aprovar Análise', icon: PenTool, color: 'text-purple-600', action: () => moveDeal(deal.id, 'Contrato'), permission: 'deals:approve' },
-          { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:approve' },
+          { label: 'Aprovar Análise', icon: PenTool, color: 'text-stage-contract', action: () => moveDeal(deal.id, 'Contrato'), permission: 'deals:approve' },
+          { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-status-critical', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:approve' },
         ];
       case 'Contrato':
         return [
           { label: 'Editar Contrato', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Concluir Negócio', icon: CheckCircle2, color: 'text-emerald-600', action: () => moveDeal(deal.id, 'Concluído'), permission: 'deals:write' },
-          { label: 'Cancelar (Perdido)', icon: XCircle, color: 'text-rose-600', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
+          { label: 'Concluir Negócio', icon: CheckCircle2, color: 'text-status-ok', action: () => moveDeal(deal.id, 'Concluído'), permission: 'deals:write' },
+          { label: 'Cancelar (Perdido)', icon: XCircle, color: 'text-status-critical', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:write' },
         ];
       case 'Concluído':
         return [
@@ -637,12 +637,12 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
       case 'Perdido':
         return [
           { label: 'Reativar Negócio', icon: ArrowRightLeft, color: 'text-primary-600', action: () => moveDeal(deal.id, 'Em Negociação'), permission: 'deals:write' },
-          { label: 'Excluir Definitivamente', icon: XCircle, color: 'text-rose-600', action: onDelete, permission: 'deals:delete' },
+          { label: 'Excluir Definitivamente', icon: XCircle, color: 'text-status-critical', action: onDelete, permission: 'deals:delete' },
         ];
       default:
         return [
           { label: 'Editar', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Excluir', icon: XCircle, color: 'text-rose-600', action: onDelete, permission: 'deals:delete' },
+          { label: 'Excluir', icon: XCircle, color: 'text-status-critical', action: onDelete, permission: 'deals:delete' },
         ];
     }
   };
@@ -664,7 +664,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  )}
  >
  <div className="flex justify-between items-start mb-3">
- <span className="text-[10px] font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+ <span className="text-micro font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
  {deal.displayId || deal.id.substring(0, 8)}
  </span>
  <div className="relative" ref={menuRef}>
@@ -681,7 +681,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  {menuOpen && (
  <div className="absolute right-0 top-full mt-1 w-48 bg-card rounded-xl shadow-lg border border-border py-1.5 z-[100] overflow-hidden">
  <div className="px-3 py-1.5 border-b border-border mb-1">
- <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Ações do Estágio</span>
+ <span className="text-micro font-bold text-muted-foreground uppercase tracking-wider">Ações do Estágio</span>
  </div>
  {actions.map((action, idx) => (
  <Can key={idx} permission={action.permission as any}>
@@ -737,7 +737,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  {deal.alerts && deal.alerts.length > 0 && (
  <div className="mb-3 space-y-1.5">
  {deal.alerts.map(alert => (
- <div key={alert} className="flex items-start gap-1.5 text-amber-700 bg-amber-50 p-2 rounded-lg text-[11px] font-medium leading-tight">
+ <div key={alert} className="flex items-start gap-1.5 text-status-warning bg-status-warning-soft p-2 rounded-lg text-caption font-medium leading-tight">
  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" /> 
  <span>{alert}</span>
  </div>
@@ -748,8 +748,8 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  <div className="flex items-center justify-between mt-4 pt-3 border-t border-border">
  <div>
  <span className={clsx(
- "text-[10px] font-bold px-2 py-0.5 rounded-full",
- deal.type === 'Venda' ? "bg-primary-50 text-primary-700" : "bg-emerald-50 text-emerald-700"
+ "text-micro font-bold px-2 py-0.5 rounded-full",
+ deal.type === 'Venda' ? "bg-primary-50 text-primary-700" : "bg-status-ok-soft text-status-ok"
  )}>
  {deal.type}
  </span>

@@ -165,7 +165,7 @@ export function PortalDashboard() {
   if (error && deals.length === 0) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">{greeting}</h1>
+        <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalError onRetry={retry} />
         </div>
@@ -176,7 +176,7 @@ export function PortalDashboard() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[24px] font-bold text-slate-800 tracking-tight">{greeting}</h1>
+        <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalEmpty
             icon={Briefcase}
@@ -199,11 +199,11 @@ export function PortalDashboard() {
 
       <header className="px-5 pt-8 pb-6 flex items-start justify-between relative">
           <div>
-            <h1 className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
+            <h1 className="text-[28px] font-bold text-status-ok leading-tight tracking-tight">
               {greeting}
               {firstName ? "," : ""}
             </h1>
-            <p className="text-[28px] font-bold text-emerald-600 leading-tight tracking-tight">
+            <p className="text-[28px] font-bold text-status-ok leading-tight tracking-tight">
               seu novo lar está quase pronto.
             </p>
           </div>
@@ -223,8 +223,8 @@ export function PortalDashboard() {
       </div>
 
       <section className="px-5">
-        <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">
-          <div className="relative h-48 bg-slate-200">
+        <div className="bg-card rounded-3xl border border-border overflow-hidden shadow-sm">
+          <div className="relative h-48 bg-border">
             {((activeProperty as any)?.media?.images?.length || activeProperty?.image_url) ? (
               <PropertyMediaCarousel
                 images={(activeProperty as any)?.media?.images}
@@ -237,8 +237,8 @@ export function PortalDashboard() {
               <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
             )}
             <div className="absolute top-4 left-4">
-              <span className="inline-flex items-center gap-1.5 bg-white/95 backdrop-blur-sm rounded-full px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span className="inline-flex items-center gap-1.5 bg-card/95 backdrop-blur-sm rounded-full px-3 py-1.5 text-caption font-semibold text-foreground/80 shadow-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-status-ok" />
                 Em andamento
               </span>
             </div>
@@ -246,20 +246,20 @@ export function PortalDashboard() {
 
           <div className="p-5">
             <div className="mb-4">
-              <h3 className="text-lg font-bold text-slate-800">
+              <h3 className="text-lg font-bold text-foreground">
                 {activeProperty?.address || activeProperty?.title || "Imóvel"}
               </h3>
-              {cityLine && <p className="text-sm text-slate-500 mt-0.5">{cityLine}</p>}
+              {cityLine && <p className="text-sm text-muted-foreground mt-0.5">{cityLine}</p>}
             </div>
 
-            <div className="bg-slate-50 rounded-2xl p-4 mb-5">
-              <p className="text-[11px] text-slate-500 font-medium mb-1">Etapa atual</p>
+            <div className="bg-muted/50 rounded-2xl p-4 mb-5">
+              <p className="text-caption text-muted-foreground font-medium mb-1">Etapa atual</p>
               <div className="flex items-center gap-2">
-                <p className="text-sm font-bold text-slate-800">
+                <p className="text-sm font-bold text-foreground">
                   {STAGE_LABELS[activeDeal.status] || activeDeal.status}
                 </p>
                 {(activeDeal as any).my_role && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200">
+                  <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
                     {ROLE_LABELS[(activeDeal as any).my_role] ?? (activeDeal as any).my_role}
                   </span>
                 )}
@@ -267,20 +267,20 @@ export function PortalDashboard() {
             </div>
 
             <div className="mb-6">
-              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-2">
+              <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden mb-2">
                 <div
-                  className="h-full bg-emerald-500 rounded-full"
+                  className="h-full bg-status-ok rounded-full"
                   style={{ width: `${progress.pct}%` }}
                 />
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">
+              <p className="text-caption text-muted-foreground font-medium">
                 Etapa {progress.current} de {progress.total} — {progress.pct}% concluído
               </p>
             </div>
 
             <Link
               to={`/portal/deals/${activeDeal.id}`}
-              className="w-full flex items-center justify-center gap-2 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-xl text-sm transition-colors"
+              className="w-full flex items-center justify-center gap-2 py-3.5 bg-status-ok hover:bg-status-ok/90 text-white font-semibold rounded-xl text-sm transition-colors"
             >
               <FileText className="w-4 h-4" />
               {getPrimaryActionLabel(activeDeal.status)}
@@ -292,7 +292,7 @@ export function PortalDashboard() {
       {(pendingDocs > 0 || activeDeal.status === "CONTRACT") && (
         <section className="px-5 mt-8">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-[17px] font-bold text-slate-800">Lembretes</h2>
+            <h2 className="text-title-lg font-bold text-foreground">Lembretes</h2>
             <Button
               variant="ghost"
               size="sm"
@@ -301,7 +301,7 @@ export function PortalDashboard() {
                 refreshChecklist(activeDeal.id, activeDeal.checklist, { force: true }).catch(() => {});
               }}
               disabled={isChecklistLoading}
-              className="text-xs font-semibold text-slate-600"
+              className="text-xs font-semibold text-muted-foreground"
             >
               <RefreshCw className="w-3.5 h-3.5 mr-1" />
               {isChecklistLoading ? "Atualizando..." : "Atualizar"}
@@ -311,30 +311,30 @@ export function PortalDashboard() {
             {pendingDocs > 0 && (
               <Link
                 to={`/portal/deals/${activeDeal.id}`}
-                className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm"
+                className="flex items-center justify-between bg-card rounded-2xl border border-border p-4 shadow-sm"
               >
                 <div className="flex items-center gap-3">
-                  <FileText className="w-5 h-5 text-slate-400" />
-                  <span className="text-sm font-medium text-slate-700">
+                  <FileText className="w-5 h-5 text-muted-foreground/70" />
+                  <span className="text-sm font-medium text-foreground/80">
                     {pendingDocs} documento{pendingDocs > 1 ? "s" : ""} pendente{pendingDocs > 1 ? "s" : ""}
                   </span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-300" />
+                <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
               </Link>
             )}
 
             {activeDeal.status === "CONTRACT" && (
                 <Link
                   to={`/portal/deals/${activeDeal.id}`}
-                  className="flex items-center justify-between bg-white rounded-2xl border border-slate-100 p-4 shadow-sm"
+                  className="flex items-center justify-between bg-card rounded-2xl border border-border p-4 shadow-sm"
                 >
                   <div className="flex items-center gap-3">
-                    <Clock className="w-5 h-5 text-slate-400" />
-                    <span className="text-sm font-medium text-slate-700">
+                    <Clock className="w-5 h-5 text-muted-foreground/70" />
+                    <span className="text-sm font-medium text-foreground/80">
                       Contrato disponível para assinatura
                     </span>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-300" />
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
                 </Link>
               )}
             </div>
@@ -342,23 +342,23 @@ export function PortalDashboard() {
         )}
 
       <section className="px-5 mt-8">
-        <h2 className="text-[17px] font-bold text-slate-800 mb-4">Acesso rápido</h2>
+        <h2 className="text-title-lg font-bold text-foreground mb-4">Acesso rápido</h2>
         <div className="grid grid-cols-2 gap-3">
-          <Link to="/portal/buscar" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
-            <CalendarDays className="w-5 h-5 text-slate-500 mb-3" />
-            <span className="text-sm font-medium text-slate-800">Agendar visita</span>
+          <Link to="/portal/buscar" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+            <CalendarDays className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Agendar visita</span>
           </Link>
-          <Link to="/portal/finance" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
-            <Receipt className="w-5 h-5 text-slate-500 mb-3" />
-            <span className="text-sm font-medium text-slate-800">Meus boletos</span>
+          <Link to="/portal/finance" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+            <Receipt className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Meus boletos</span>
           </Link>
-          <Link to="/portal/chamados" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
-            <Wrench className="w-5 h-5 text-slate-500 mb-3" />
-            <span className="text-sm font-medium text-slate-800">Chamado</span>
+          <Link to="/portal/chamados" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+            <Wrench className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Chamado</span>
           </Link>
-          <Link to="/portal/mensagens" className="bg-white border border-slate-100 rounded-2xl p-4 text-left shadow-sm">
-            <MessageSquareText className="w-5 h-5 text-slate-500 mb-3" />
-            <span className="text-sm font-medium text-slate-800">Falar com IA</span>
+          <Link to="/portal/mensagens" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+            <MessageSquareText className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Falar com IA</span>
           </Link>
         </div>
       </section>
@@ -366,17 +366,17 @@ export function PortalDashboard() {
       {recommendations.length > 0 && (
         <section className="px-5 mt-10">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-[17px] font-bold text-slate-800">Selecionados para você</h2>
-            <button className="text-sm font-medium text-emerald-500">Ver todos</button>
+            <h2 className="text-title-lg font-bold text-foreground">Selecionados para você</h2>
+            <button className="text-sm font-medium text-status-ok">Ver todos</button>
           </div>
 
           <div className="flex gap-4 overflow-x-auto pb-4 -mx-5 px-5 snap-x">
             {recommendations.map((prop) => (
               <div
                 key={prop.id}
-                className="min-w-[240px] w-[240px] bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden snap-start"
+                className="min-w-[240px] w-[240px] bg-card rounded-2xl border border-border shadow-sm overflow-hidden snap-start"
               >
-                <div className="relative h-32 bg-slate-200">
+                <div className="relative h-32 bg-border">
                   {(prop as any)?.media?.images?.length || prop.image_url ? (
                     <PropertyMediaCarousel
                       images={(prop as any)?.media?.images}
@@ -388,25 +388,25 @@ export function PortalDashboard() {
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
                   )}
-                  <span className="absolute top-2 left-2 bg-white/90 backdrop-blur-sm px-2 py-1 rounded text-[10px] font-bold text-slate-700">
+                  <span className="absolute top-2 left-2 bg-card/90 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
                     Match
                   </span>
-                  <button className="absolute top-2 right-2 w-7 h-7 bg-white/90 backdrop-blur-sm rounded-full flex items-center justify-center">
-                    <Heart className="w-3.5 h-3.5 text-slate-400" />
+                  <button className="absolute top-2 right-2 w-7 h-7 bg-card/90 backdrop-blur-sm rounded-full flex items-center justify-center">
+                    <Heart className="w-3.5 h-3.5 text-muted-foreground/70" />
                   </button>
                 </div>
                 <div className="p-3">
-                  <p className="text-[10px] text-slate-500 mb-1">
+                  <p className="text-micro text-muted-foreground mb-1">
                     {prop.neighborhood} · {prop.city}
                   </p>
-                  <h4 className="text-sm font-bold text-slate-800 mb-1 truncate">{buildPropertyTitle(prop)}</h4>
-                  <p className="text-sm font-bold text-slate-800 mb-3">
+                  <h4 className="text-sm font-bold text-foreground mb-1 truncate">{buildPropertyTitle(prop)}</h4>
+                  <p className="text-sm font-bold text-foreground mb-3">
                     {formatCurrencyBRL(prop.price)}{" "}
                     {prop.listing_type === "rent" && (
-                      <span className="text-[10px] font-normal text-slate-500">/mês</span>
+                      <span className="text-micro font-normal text-muted-foreground">/mês</span>
                     )}
                   </p>
-                  <div className="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
+                  <div className="flex items-center gap-3 text-caption text-muted-foreground font-medium">
                     <span className="flex items-center gap-1">🛏 {prop.bedrooms ?? 0}</span>
                     <span className="flex items-center gap-1">🚿 {prop.bathrooms ?? 0}</span>
                     <span className="flex items-center gap-1">🚗 {prop.parking_spaces ?? 0}</span>

@@ -631,7 +631,7 @@ export function Reports() {
  sublabel: formatPropertyAddress(p.address),
  value: currency(p.price),
  status: p.status,
- statusColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
+ statusColor: "bg-status-ok-soft text-status-ok border-status-ok/30",
  })),
  });
  },
@@ -658,10 +658,10 @@ export function Reports() {
  status: t.status,
  statusColor:
  t.status === "Pago"
- ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+ ? "bg-status-ok-soft text-status-ok border-status-ok/30"
  : t.status === "Em Atraso"
- ? "bg-rose-50 text-rose-700 border-rose-200"
- : "bg-amber-50 text-amber-700 border-amber-200",
+ ? "bg-status-critical-soft text-status-critical border-status-critical/30"
+ : "bg-status-warning-soft text-status-warning border-status-warning/30",
  })),
  });
  },
@@ -980,8 +980,8 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
  changeLabel="vs. periodo anterior"
  icon={DollarSign}
- iconBg="bg-emerald-50"
- iconColor="text-emerald-600"
+ iconBg="bg-status-ok-soft"
+ iconColor="text-status-ok"
  delay={0.05}
  sparkData={[30, 42, 35, 55, 48, 62, 58, 72]}
  />
@@ -991,8 +991,8 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
  changeLabel="vs. periodo anterior"
  icon={Target}
- iconBg="bg-amber-50"
- iconColor="text-amber-600"
+ iconBg="bg-status-warning-soft"
+ iconColor="text-status-warning"
  delay={0.1}
  sparkData={[18, 22, 20, 15, 14, 16, 12, 14]}
  />
@@ -1134,9 +1134,9 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
  {[
  { label: "Imoveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
- { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50" },
- { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-sky-600", bg: "bg-sky-50" },
- { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-amber-600", bg: "bg-amber-50" },
+ { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-status-ok", bg: "bg-status-ok-soft" },
+ { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-status-info", bg: "bg-sky-50" },
+ { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-status-warning", bg: "bg-status-warning-soft" },
  { label: "Compromissos", value: analytics.totalAppointments, icon: Clock, color: "text-violet-600", bg: "bg-violet-50" },
  ].map((item, i) => (
  <motion.div
@@ -1151,7 +1151,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  </div>
  <div>
  <p className="text-lg font-bold text-foreground">{item.value}</p>
- <p className="text-[11px] text-muted-foreground">{item.label}</p>
+ <p className="text-caption text-muted-foreground">{item.label}</p>
  </div>
  </motion.div>
  ))}
@@ -1182,9 +1182,9 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  >
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
  <ReportKPICard label="Total Vendas" value={currency(analytics.totalSalesValue)} change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)} icon={Home} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[20, 35, 28, 42, 55, 60, 72, 80]} />
- <ReportKPICard label="Total Locacoes (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
- <ReportKPICard label="Contratos de Venda" value={String(analytics.salesContracts)} change={10} icon={FileText} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
- <ReportKPICard label="Contratos de Locacao" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-sky-600" delay={0.15} />
+ <ReportKPICard label="Total Locacoes (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
+ <ReportKPICard label="Contratos de Venda" value={String(analytics.salesContracts)} change={10} icon={FileText} iconBg="bg-status-warning-soft" iconColor="text-status-warning" delay={0.1} />
+ <ReportKPICard label="Contratos de Locacao" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-status-info" delay={0.15} />
  </div>
  </motion.div>
  )}
@@ -1265,7 +1265,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  </div>
  <div>
  <h3 className="text-sm font-bold text-foreground">Comissoes Geradas</h3>
- <p className="text-[11px] text-muted-foreground">Total de comissoes sobre contratos ativos</p>
+ <p className="text-caption text-muted-foreground">Total de comissoes sobre contratos ativos</p>
  </div>
  </div>
  <p className="text-3xl font-bold text-foreground">{currency(analytics.totalCommissions)}</p>
@@ -1297,9 +1297,9 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  >
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
  <ReportKPICard label="Total de Leads" value={String(analytics.totalLeads)} change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)} icon={Users} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[5, 8, 6, 10, 9, 12, 11, 14]} />
- <ReportKPICard label="Taxa de Conversao" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
- <ReportKPICard label="Leads Convertidos" value={String(analytics.convertedLeads)} change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)} icon={CheckCircle2} iconBg="bg-teal-50" iconColor="text-teal-600" delay={0.1} />
- <ReportKPICard label="Leads Perdidos" value={String(analytics.lostLeads)} change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)} icon={XCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
+ <ReportKPICard label="Taxa de Conversao" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
+ <ReportKPICard label="Leads Convertidos" value={String(analytics.convertedLeads)} change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)} icon={CheckCircle2} iconBg="bg-teal-50" iconColor="text-status-info" delay={0.1} />
+ <ReportKPICard label="Leads Perdidos" value={String(analytics.lostLeads)} change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)} icon={XCircle} iconBg="bg-status-critical-soft" iconColor="text-status-critical" delay={0.15} />
  </div>
  </motion.div>
  )}
@@ -1400,7 +1400,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  {Object.entries(analytics.leadsByStatus).map(([status, count]: [string, any]) => {
  const pctVal = analytics.totalLeads > 0 ? (count / analytics.totalLeads) * 100 : 0;
  return (
- <tr key={status} className="border-b border-slate-50 hover:bg-muted/50 transition-colors">
+ <tr key={status} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
  <td className="px-5 py-3 font-bold text-foreground">{status}</td>
  <td className="px-5 py-3 text-right text-foreground">{count}</td>
  <td className="px-5 py-3 text-right text-foreground">{pctVal.toFixed(1)}%</td>
@@ -1438,10 +1438,10 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
- <ReportKPICard label="Receita Total" value={currency(analytics.totalRevenue)} change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)} icon={ArrowUpRight} iconBg="bg-emerald-50" iconColor="text-emerald-600" delay={0} sparkData={[30, 42, 35, 55, 48, 62, 58, 72]} />
- <ReportKPICard label="Despesas Totais" value={currency(analytics.totalExpenses)} change={compChange(analytics.totalExpenses, prevAnalytics.totalExpenses)} icon={ArrowDownRight} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.05} sparkData={[10, 12, 15, 11, 18, 14, 16, 15]} />
- <ReportKPICard label="Repasses" value={currency(analytics.totalRepasses)} change={compChange(analytics.totalRepasses, prevAnalytics.totalRepasses)} icon={Wallet} iconBg="bg-amber-50" iconColor="text-amber-600" delay={0.1} />
- <ReportKPICard label="Inadimplencia" value={currency(analytics.overdueRevenue)} change={compChange(analytics.overdueRevenue, prevAnalytics.overdueRevenue)} icon={AlertCircle} iconBg="bg-rose-50" iconColor="text-rose-600" delay={0.15} />
+ <ReportKPICard label="Receita Total" value={currency(analytics.totalRevenue)} change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)} icon={ArrowUpRight} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0} sparkData={[30, 42, 35, 55, 48, 62, 58, 72]} />
+ <ReportKPICard label="Despesas Totais" value={currency(analytics.totalExpenses)} change={compChange(analytics.totalExpenses, prevAnalytics.totalExpenses)} icon={ArrowDownRight} iconBg="bg-status-critical-soft" iconColor="text-status-critical" delay={0.05} sparkData={[10, 12, 15, 11, 18, 14, 16, 15]} />
+ <ReportKPICard label="Repasses" value={currency(analytics.totalRepasses)} change={compChange(analytics.totalRepasses, prevAnalytics.totalRepasses)} icon={Wallet} iconBg="bg-status-warning-soft" iconColor="text-status-warning" delay={0.1} />
+ <ReportKPICard label="Inadimplencia" value={currency(analytics.overdueRevenue)} change={compChange(analytics.overdueRevenue, prevAnalytics.overdueRevenue)} icon={AlertCircle} iconBg="bg-status-critical-soft" iconColor="text-status-critical" delay={0.15} />
  </div>
  </motion.div>
  )}
@@ -1534,9 +1534,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
  </div>
  <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-6">
  {[
- { label: "Receita Recebida", value: analytics.paidRevenue, color: "text-emerald-600", bg: "bg-emerald-50", icon: CheckCircle2 },
- { label: "A Receber (Pendente)", value: analytics.pendingRevenue, color: "text-amber-600", bg: "bg-amber-50", icon: Clock },
- { label: "Em Atraso", value: analytics.overdueRevenue, color: "text-rose-600", bg: "bg-rose-50", icon: AlertCircle },
+ { label: "Receita Recebida", value: analytics.paidRevenue, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
+ { label: "A Receber (Pendente)", value: analytics.pendingRevenue, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
+ { label: "Em Atraso", value: analytics.overdueRevenue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
  ].map((item) => (
  <div key={item.label} className="flex items-center gap-4">
  <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center", item.bg)}>
@@ -1580,10 +1580,10 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  )}
  <div>
  <h3 className="text-sm font-bold text-foreground">{agent.name}</h3>
- <p className="text-[11px] text-muted-foreground">{agent.role}</p>
+ <p className="text-caption text-muted-foreground">{agent.role}</p>
  </div>
  {i === 0 && (
- <span className="ml-auto px-2 py-1 bg-amber-50 text-amber-700 text-[10px] font-bold rounded-full border border-amber-200 flex items-center gap-1">
+ <span className="ml-auto px-2 py-1 bg-status-warning-soft text-status-warning text-micro font-bold rounded-full border border-status-warning/30 flex items-center gap-1">
  <Star className="w-3 h-3" /> Top
  </span>
  )}
@@ -1600,7 +1600,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <metric.icon className="w-3.5 h-3.5 text-muted-foreground" />
  <div>
  <p className="text-xs font-bold text-foreground">{metric.value}</p>
- <p className="text-[10px] text-muted-foreground">{metric.label}</p>
+ <p className="text-micro text-muted-foreground">{metric.label}</p>
  </div>
  </div>
  ))}
@@ -1613,7 +1613,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <div className="mt-1 flex items-center justify-between text-xs">
  <span className="text-muted-foreground">Satisfacao</span>
  <span className="font-bold text-muted-foreground flex items-center gap-1">
- {agent.satisfaction != null ? (<><Star className="w-3 h-3 fill-amber-400 text-amber-400" /> <span className="text-amber-600">{agent.satisfaction}/5.0</span></>) : "N/D"}
+ {agent.satisfaction != null ? (<><Star className="w-3 h-3 fill-amber-400 text-status-warning" /> <span className="text-status-warning">{agent.satisfaction}/5.0</span></>) : "N/D"}
  </span>
  </div>
 
@@ -1683,11 +1683,11 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  {analytics.agentPerformance
  .sort((a: any, b: any) => b.dealsValue - a.dealsValue)
  .map((agent: any, i: number) => (
- <tr key={agent.id} className="border-b border-slate-50 hover:bg-muted/50 transition-colors">
+ <tr key={agent.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
  <td className="px-5 py-3">
  <span className={clsx(
- "w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold",
- i === 0 ? "bg-amber-100 text-amber-700" : i === 1 ? "bg-muted text-muted-foreground" : "bg-orange-100 text-orange-700"
+ "w-6 h-6 rounded-full flex items-center justify-center text-micro font-bold",
+ i === 0 ? "bg-status-warning-soft text-status-warning" : i === 1 ? "bg-muted text-muted-foreground" : "bg-orange-100 text-orange-700"
  )}>
  {i + 1}
  </span>
@@ -1703,7 +1703,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  )}
  <div>
  <p className="font-bold text-foreground">{agent.name}</p>
- <p className="text-[11px] text-muted-foreground">{agent.role}</p>
+ <p className="text-caption text-muted-foreground">{agent.role}</p>
  </div>
  </div>
  </td>
@@ -1711,14 +1711,14 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <td className="px-5 py-3 text-right font-bold text-foreground">{currency(agent.dealsValue)}</td>
  <td className="px-5 py-3 text-right text-foreground">{agent.leads}</td>
  <td className="px-5 py-3 text-right">
- <span className={clsx("font-bold", agent.conversionRate > 15 ? "text-emerald-600" : agent.conversionRate > 10 ? "text-amber-600" : "text-rose-600")}>
+ <span className={clsx("font-bold", agent.conversionRate > 15 ? "text-status-ok" : agent.conversionRate > 10 ? "text-status-warning" : "text-status-critical")}>
  {pct(agent.conversionRate)}
  </span>
  </td>
  <td className="px-5 py-3 text-right">
  {agent.satisfaction != null ? (
- <span className="flex items-center justify-end gap-1 font-bold text-amber-600">
- <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+ <span className="flex items-center justify-end gap-1 font-bold text-status-warning">
+ <Star className="w-3 h-3 fill-amber-400 text-status-warning" />
  {agent.satisfaction}
  </span>
  ) : (

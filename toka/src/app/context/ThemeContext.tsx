@@ -3,6 +3,38 @@ import { useAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 
 // ============================================================
+// TOKEN CONTRACT
+// ============================================================
+//
+// The theme is split into two layers:
+//
+//   1. BRANDABLE (white-label). Tenant-specific values that flow through
+//      ThemeSettings. The provider applies them to the DOM at runtime via
+//      `applyThemeToDOM` — they ultimately mutate the shadcn base CSS vars
+//      (--primary, --color-primary-50…950, --foreground, etc.).
+//
+//        primaryColor, accentColor, fontFamily, logoUrl, sidebarStyle,
+//        loginTagline, emailFooter, customDomain, theme (light/dark/auto)
+//
+//   2. FIXED. Centralized design tokens defined in toka/src/app/tokens and
+//      backed by CSS vars in styles/tailwind.css. NEVER tenant-customizable:
+//
+//        - Status colors (--status-ok / warning / pending / critical / info /
+//          neutral). "Erro" is always rose, "ok" is always emerald — the
+//          reading vocabulary is shared across the platform for safety.
+//        - Stage colors (--stage-negotiation … --stage-cancelled). Each
+//          stage carries a distinct semantic meaning that the user learns
+//          once.
+//        - Elevation (--shadow-token-*), radius scale (--radius-*),
+//          typography utilities (text-micro, text-caption, …), z-index.
+//
+// Consequence for component authors: when expressing semantic intent
+// ("approved", "rejected", "rejected document") use status tokens — never
+// reach for `bg-status-ok` directly. White-label primary should be reached
+// via `bg-primary` (or the runtime palette `--color-primary-{50..950}`).
+// ============================================================
+
+// ============================================================
 // TYPES
 // ============================================================
 

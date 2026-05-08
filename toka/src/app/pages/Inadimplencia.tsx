@@ -212,8 +212,8 @@ export function Inadimplencia() {
  const getStatusStyle = (status: string) => {
  switch (status) {
  case 'Em Cobrança': return 'bg-primary-100 text-primary-800';
- case 'Garantia Acionada': return 'bg-amber-100 text-amber-800 border border-amber-200';
- case 'Judicial': return 'bg-rose-600 text-white';
+ case 'Garantia Acionada': return 'bg-status-warning-soft text-status-warning border border-status-warning/30';
+ case 'Judicial': return 'bg-status-critical/90 text-white';
  case 'Negociado': return 'bg-muted text-muted-foreground border border-border';
  default: return 'bg-muted text-muted-foreground';
  }
@@ -389,7 +389,7 @@ export function Inadimplencia() {
  <div className="min-w-0">
  <div className="flex items-center gap-2 min-w-0">
  <span className="text-sm font-bold text-foreground">{item.id}</span>
- <span className={clsx("px-2.5 py-1 text-[10px] font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
+ <span className={clsx("px-2.5 py-1 text-micro font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
  {item.status}
  </span>
  </div>
@@ -398,8 +398,8 @@ export function Inadimplencia() {
  <div className="text-xs text-muted-foreground truncate" title={item.imovel}>{item.imovel}</div>
  </div>
  <div className="mt-2 flex items-center justify-between gap-3">
- <div className="text-sm font-bold text-rose-600">{formatCurrency(item.valor)}</div>
- <span className="px-2 py-0.5 bg-rose-600 text-white text-[10px] font-bold rounded-full whitespace-nowrap">
+ <div className="text-sm font-bold text-status-critical">{formatCurrency(item.valor)}</div>
+ <span className="px-2 py-0.5 bg-status-critical/90 text-white text-micro font-bold rounded-full whitespace-nowrap">
  {item.dias} dias
  </span>
  </div>
@@ -444,14 +444,14 @@ export function Inadimplencia() {
  <td className="px-6 py-4 text-sm font-bold text-foreground">{item.id}</td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.inquilino}</td>
  <td className="px-6 py-4 text-sm text-muted-foreground truncate max-w-[200px]" title={item.imovel}>{item.imovel}</td>
- <td className="px-6 py-4 text-sm font-bold text-rose-600">{formatCurrency(item.valor)}</td>
+ <td className="px-6 py-4 text-sm font-bold text-status-critical">{formatCurrency(item.valor)}</td>
  <td className="px-6 py-4">
- <span className="px-2 py-0.5 bg-rose-600 text-white text-[10px] font-bold rounded-full">
+ <span className="px-2 py-0.5 bg-status-critical/90 text-white text-micro font-bold rounded-full">
  {item.dias} dias
  </span>
  </td>
  <td className="px-6 py-4">
- <span className={clsx("px-3 py-1 text-[11px] font-bold rounded-full", getStatusStyle(item.status))}>
+ <span className={clsx("px-3 py-1 text-caption font-bold rounded-full", getStatusStyle(item.status))}>
  {item.status}
  </span>
  </td>
@@ -492,7 +492,7 @@ export function Inadimplencia() {
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={closeModal}
- className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40"
+ className="fixed inset-0 bg-foreground/40 backdrop-blur-sm z-40"
  />
  <motion.div
  initial={{ x: '100%' }}
@@ -594,7 +594,7 @@ export function Inadimplencia() {
  </div>
  <div className="flex justify-between items-center text-sm">
  <span className="text-muted-foreground">Desconto:</span>
- <span className="font-bold text-emerald-600">- R$ 0,00</span>
+ <span className="font-bold text-status-ok">- R$ 0,00</span>
  </div>
  <div className="h-px bg-muted w-full my-2"></div>
  <div className="flex justify-between items-center">
@@ -806,7 +806,7 @@ export function Inadimplencia() {
  {/* MODAL: RESCISÃO DE CONTRATO (More Complex) */}
  {activeModal === 'rescisao' && (
  <>
- {renderModalHeader('Rescisão de Contrato', <FileText className="w-5 h-5 text-rose-600" />)}
+ {renderModalHeader('Rescisão de Contrato', <FileText className="w-5 h-5 text-status-critical" />)}
  <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
  {/* Resumo do Encerramento */}
@@ -840,22 +840,22 @@ export function Inadimplencia() {
  {/* Cobranças a Liquidar */}
  <div className="space-y-3">
  <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
- <CheckCircle2 className="w-4 h-4 text-emerald-500" /> Cobranças a Liquidar
+ <CheckCircle2 className="w-4 h-4 text-status-ok" /> Cobranças a Liquidar
  </h3>
  <div className="bg-card border border-border rounded-xl divide-y divide-slate-100">
  <div className="p-4 flex items-center justify-between">
  <div>
  <p className="text-sm font-bold text-foreground">Aluguel 2024-11-01 <span className="font-normal text-muted-foreground">(10/31 dias)</span></p>
- <span className="inline-block mt-1 px-2 py-0.5 bg-amber-50 text-amber-700 text-[10px] font-bold rounded-md border border-amber-200">Pendente</span>
+ <span className="inline-block mt-1 px-2 py-0.5 bg-status-warning-soft text-status-warning text-micro font-bold rounded-md border border-status-warning/30">Pendente</span>
  </div>
- <span className="text-sm font-bold text-emerald-600">R$ 806,45</span>
+ <span className="text-sm font-bold text-status-ok">R$ 806,45</span>
  </div>
  <div className="p-4 flex items-center justify-between">
  <div>
  <p className="text-sm font-bold text-foreground">Aluguel 2024-10-01 <span className="font-normal text-muted-foreground">(10/30 dias)</span></p>
- <span className="inline-block mt-1 px-2 py-0.5 bg-rose-50 text-rose-700 text-[10px] font-bold rounded-md border border-rose-200">Vencida</span>
+ <span className="inline-block mt-1 px-2 py-0.5 bg-status-critical-soft text-status-critical text-micro font-bold rounded-md border border-status-critical/30">Vencida</span>
  </div>
- <span className="text-sm font-bold text-emerald-600">R$ 833,33</span>
+ <span className="text-sm font-bold text-status-ok">R$ 833,33</span>
  </div>
  </div>
  </div>
@@ -863,20 +863,20 @@ export function Inadimplencia() {
  {/* Itens Futuros a Cancelar */}
  <div className="space-y-3">
  <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
- <X className="w-4 h-4 text-rose-500" /> Itens Futuros a Cancelar
+ <X className="w-4 h-4 text-status-critical" /> Itens Futuros a Cancelar
  </h3>
  <div className="space-y-2">
- <div className="flex items-center justify-between bg-rose-50/50 border border-rose-100 p-3 rounded-lg text-sm text-foreground">
+ <div className="flex items-center justify-between bg-status-critical-soft/50 border border-status-critical/20 p-3 rounded-lg text-sm text-foreground">
  <span>Cobranças futuras</span>
- <span className="w-6 h-6 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-xs">3</span>
+ <span className="w-6 h-6 rounded-md bg-status-critical-soft text-status-critical flex items-center justify-center font-bold text-xs">3</span>
  </div>
- <div className="flex items-center justify-between bg-rose-50/50 border border-rose-100 p-3 rounded-lg text-sm text-foreground">
+ <div className="flex items-center justify-between bg-status-critical-soft/50 border border-status-critical/20 p-3 rounded-lg text-sm text-foreground">
  <span>Pagamentos de contas programados</span>
- <span className="w-6 h-6 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-xs">2</span>
+ <span className="w-6 h-6 rounded-md bg-status-critical-soft text-status-critical flex items-center justify-center font-bold text-xs">2</span>
  </div>
- <div className="flex items-center justify-between bg-rose-50/50 border border-rose-100 p-3 rounded-lg text-sm text-foreground">
+ <div className="flex items-center justify-between bg-status-critical-soft/50 border border-status-critical/20 p-3 rounded-lg text-sm text-foreground">
  <span>Repasses programados</span>
- <span className="w-6 h-6 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-xs">1</span>
+ <span className="w-6 h-6 rounded-md bg-status-critical-soft text-status-critical flex items-center justify-center font-bold text-xs">1</span>
  </div>
  </div>
  </div>
@@ -946,14 +946,14 @@ export function Inadimplencia() {
  </div>
  </label>
  </div>
- <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex justify-between items-center">
+ <div className="bg-status-ok-soft border border-status-ok/30 rounded-xl p-4 flex justify-between items-center">
  <div>
- <p className="text-sm font-bold text-emerald-800">Cobrança Automática</p>
- <p className="text-xs text-emerald-600 mt-0.5">Rescisão - {selectedItem.id}</p>
+ <p className="text-sm font-bold text-status-ok">Cobrança Automática</p>
+ <p className="text-xs text-status-ok mt-0.5">Rescisão - {selectedItem.id}</p>
  </div>
  <div className="text-right">
- <p className="text-base font-bold text-emerald-700">R$ 1.639,78</p>
- <p className="text-xs text-emerald-600 mt-0.5">Saldo devedor</p>
+ <p className="text-base font-bold text-status-ok">R$ 1.639,78</p>
+ <p className="text-xs text-status-ok mt-0.5">Saldo devedor</p>
  </div>
  </div>
  </div>
@@ -972,7 +972,7 @@ export function Inadimplencia() {
  onClick={handleRescisao}
  disabled={loading}
  className={clsx(
- "flex-2 px-4 py-2.5 bg-rose-600 text-white text-sm font-bold rounded-xl hover:bg-rose-700 transition-colors shadow-md",
+ "flex-2 px-4 py-2.5 bg-status-critical/90 text-white text-sm font-bold rounded-xl hover:bg-status-critical/85 transition-colors shadow-md",
  loading && "opacity-70 cursor-not-allowed"
  )}
  >

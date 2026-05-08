@@ -82,7 +82,7 @@ export function VariableMappingDialog({
  <SheetDescription asChild>
  <div className="flex items-center gap-2 mt-2">
  <span className="text-xs text-muted-foreground">Variável no documento:</span>
- <code className="px-2 py-1 bg-amber-50 border border-amber-200 rounded-md text-amber-700 font-mono text-xs font-semibold">
+ <code className="px-2 py-1 bg-status-warning-soft border border-status-warning/30 rounded-md text-status-warning font-mono text-xs font-semibold">
  {`{{${variableKey}}}`}
  </code>
  </div>
@@ -171,7 +171,7 @@ export function VariableMappingDialog({
  <span className="text-xs text-muted-foreground truncate group-hover:text-muted-foreground">{v.label}</span>
  </div>
  {v.key === variableKey ? (
- <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0 ml-2" />
+ <CheckCircle className="w-4 h-4 text-status-ok shrink-0 ml-2" />
  ) : (
  <div className="opacity-0 group-hover:opacity-100 px-2 py-1 bg-card border border-border rounded text-[10px] font-semibold text-muted-foreground shadow-sm transition-opacity ml-2 shrink-0">
  Selecionar
@@ -217,7 +217,7 @@ export function VariableMappingDialog({
  type="text"
  value={customKey}
  onChange={(e) => setCustomKey(e.target.value.replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase())}
- className="flex-1 bg-transparent text-sm font-mono text-foreground focus:outline-none placeholder:text-slate-300"
+ className="flex-1 bg-transparent text-sm font-mono text-foreground focus:outline-none placeholder:text-muted-foreground/60"
  placeholder="nome_variavel"
  autoFocus
  />

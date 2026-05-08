@@ -168,7 +168,7 @@ export function PropertyMediaSection({
                       <button
                         type="button"
                         onClick={() => onRemoveImage(idx)}
-                        className="p-2 bg-card border border-border text-rose-600 rounded-lg hover:bg-rose-50"
+                        className="p-2 bg-card border border-border text-status-critical rounded-lg hover:bg-status-critical-soft"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -240,7 +240,7 @@ export function PropertyMediaSection({
                     <button
                       type="button"
                       onClick={() => removeVideo(idx)}
-                      className="p-2 bg-card border border-border text-rose-600 rounded-lg hover:bg-rose-50"
+                      className="p-2 bg-card border border-border text-status-critical rounded-lg hover:bg-status-critical-soft"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

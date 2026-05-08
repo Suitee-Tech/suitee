@@ -55,15 +55,15 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  className={clsx(
  "fixed right-0 top-0 bottom-0 w-full shadow-2xl border-l z-[61] flex flex-col transition-[max-width] duration-300 ease-in-out",
  isExpanded ? "max-w-full" : "max-w-md",
- isDark ? "bg-slate-800 border-slate-700" : "bg-card border-border"
+ "bg-card border-border"
  )}
  >
  {/* Header */}
- <div className={clsx("flex items-start justify-between px-6 py-5 border-b", isDark ? "border-slate-700" : "border-border")}>
+ <div className={clsx("flex items-start justify-between px-6 py-5 border-b", "border-border")}>
  <div>
- <h2 className={clsx("text-lg font-bold", isDark ? "text-slate-100" : "text-foreground")}>{data.title}</h2>
+ <h2 className={clsx("text-lg font-bold", "text-foreground")}>{data.title}</h2>
  {data.subtitle && (
- <p className={clsx("text-sm mt-0.5", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{data.subtitle}</p>
+ <p className={clsx("text-sm mt-0.5", "text-muted-foreground")}>{data.subtitle}</p>
  )}
  </div>
  <div className="flex items-center gap-2">
@@ -76,7 +76,7 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  ? "text-primary-400 bg-primary-900/30 border-primary-700 hover:bg-primary-900/50"
  : "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
  : isDark
- ? "text-muted-foreground bg-slate-700 border-slate-600 hover:bg-slate-600 hover:text-slate-200 shadow-sm"
+ ? "text-muted-foreground bg-foreground/85 border-foreground/25 hover:bg-foreground/75 hover:text-foreground/90 shadow-sm"
  : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm"
  )}
  title={isExpanded ? "Recolher painel" : "Expandir painel"}
@@ -94,7 +94,7 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  onClick={onClose}
  className={clsx(
  "p-2 rounded-lg transition-colors",
- isDark ? "text-muted-foreground hover:bg-slate-700 hover:text-slate-200" : "text-muted-foreground hover:bg-muted hover:text-muted-foreground"
+ isDark ? "text-muted-foreground hover:bg-foreground/85 hover:text-foreground/90" : "text-muted-foreground hover:bg-muted hover:text-muted-foreground"
  )}
  >
  <X className="w-5 h-5" />
@@ -104,18 +104,18 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
 
  {/* Summary cards */}
  {data.summary && data.summary.length > 0 && (
- <div className={clsx("px-6 py-4 border-b grid grid-cols-2 gap-3", isDark ? "border-slate-700" : "border-border")}>
+ <div className={clsx("px-6 py-4 border-b grid grid-cols-2 gap-3", "border-border")}>
  {data.summary.map((s) => (
  <div
  key={s.label}
- className={clsx("rounded-xl p-3", isDark ? "bg-slate-900" : "bg-muted")}
+ className={clsx("rounded-xl p-3", isDark ? "bg-foreground" : "bg-muted")}
  >
- <p className={clsx("text-[11px] uppercase tracking-wider font-bold", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{s.label}</p>
- <p className={clsx("text-lg font-bold mt-1", isDark ? "text-slate-100" : "text-foreground")}>{s.value}</p>
+ <p className={clsx("text-caption uppercase tracking-wider font-bold", "text-muted-foreground")}>{s.label}</p>
+ <p className={clsx("text-lg font-bold mt-1", "text-foreground")}>{s.value}</p>
  {s.trend !== undefined && (
  <div className={clsx(
- "flex items-center gap-1 text-[11px] font-bold mt-1",
- s.trend >= 0 ? "text-emerald-600" : "text-rose-600"
+ "flex items-center gap-1 text-caption font-bold mt-1",
+ s.trend >= 0 ? "text-status-ok" : "text-status-critical"
  )}>
  {s.trend >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
  {s.trend > 0 ? "+" : ""}{s.trend.toFixed(1)}%
@@ -128,7 +128,7 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
 
  {/* Records */}
  <div className="flex-1 overflow-y-auto px-6 py-4">
- <p className={clsx("text-[11px] font-bold uppercase tracking-wider mb-3", isDark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-caption font-bold uppercase tracking-wider mb-3", "text-muted-foreground")}>
  {data.records.length} registro{data.records.length !== 1 ? "s" : ""}
  </p>
  <div className="space-y-2">
@@ -138,28 +138,28 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  className={clsx(
  "border rounded-xl p-3.5 transition-all group",
  isDark
- ? "bg-slate-800 border-slate-700 hover:border-slate-600 hover:shadow-sm"
+ ? "bg-foreground border-foreground/30 hover:border-foreground/25 hover:shadow-sm"
  : "bg-card border-border hover:border-border hover:shadow-sm"
  )}
  >
  <div className="flex items-start justify-between gap-2">
  <div className="min-w-0">
- <p className={clsx("text-sm font-bold truncate", isDark ? "text-slate-100" : "text-foreground")}>{rec.label}</p>
+ <p className={clsx("text-sm font-bold truncate", "text-foreground")}>{rec.label}</p>
  {rec.sublabel && (
- <p className={clsx("text-xs mt-0.5 truncate", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{rec.sublabel}</p>
+ <p className={clsx("text-xs mt-0.5 truncate", "text-muted-foreground")}>{rec.sublabel}</p>
  )}
  </div>
  <div className="flex items-center gap-2 flex-shrink-0">
  {rec.value && (
- <span className={clsx("text-sm font-bold", isDark ? "text-slate-300" : "text-foreground")}>{rec.value}</span>
+ <span className={clsx("text-sm font-bold", isDark ? "text-muted-foreground/60" : "text-foreground")}>{rec.value}</span>
  )}
- <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-primary-500 transition-colors" />
+ <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground/60 group-hover:text-primary-500 transition-colors" />
  </div>
  </div>
  {rec.status && (
  <span
  className={clsx(
- "inline-block mt-2 px-2 py-0.5 text-[10px] font-bold rounded-full border",
+ "inline-block mt-2 px-2 py-0.5 text-micro font-bold rounded-full border",
  rec.statusColor || "bg-muted text-muted-foreground border-border"
  )}
  >
@@ -169,7 +169,7 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  </div>
  ))}
  {data.records.length === 0 && (
- <div className={clsx("text-center py-12 text-sm", isDark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <div className={clsx("text-center py-12 text-sm", "text-muted-foreground")}>
  Nenhum registro encontrado
  </div>
  )}

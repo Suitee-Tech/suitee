@@ -95,19 +95,19 @@ export function Maintenance() {
 
  const getStatusStyle = (status: string) => {
  switch (status) {
- case 'Em Análise': return 'bg-amber-100 text-amber-800 border border-amber-200';
+ case 'Em Análise': return 'bg-status-warning-soft text-status-warning border border-status-warning/30';
  case 'Em Andamento': return 'bg-primary-100 text-primary-800 border border-primary-200';
- case 'Concluído': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
- case 'Cancelado': return 'bg-rose-100 text-rose-800 border border-rose-200';
+ case 'Concluído': return 'bg-status-ok-soft text-status-ok border border-status-ok/30';
+ case 'Cancelado': return 'bg-status-critical-soft text-status-critical border border-status-critical/30';
  default: return 'bg-muted text-muted-foreground border border-border';
  }
  };
 
  const getPriorityIcon = (prioridade: string) => {
  switch (prioridade) {
- case 'Alta': return <AlertCircle className="w-4 h-4 text-rose-500" />;
- case 'Média': return <Clock className="w-4 h-4 text-amber-500" />;
- case 'Baixa': return <CheckCircle2 className="w-4 h-4 text-emerald-500" />;
+ case 'Alta': return <AlertCircle className="w-4 h-4 text-status-critical" />;
+ case 'Média': return <Clock className="w-4 h-4 text-status-warning" />;
+ case 'Baixa': return <CheckCircle2 className="w-4 h-4 text-status-ok" />;
  default: return null;
  }
  };
@@ -224,8 +224,8 @@ export function Maintenance() {
 
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
  <div className="flex items-center gap-3">
- <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center">
- <Clock className="w-4 h-4 text-amber-600" />
+ <div className="w-8 h-8 rounded-full bg-status-warning-soft flex items-center justify-center">
+ <Clock className="w-4 h-4 text-status-warning" />
  </div>
  <span className="text-sm font-medium text-muted-foreground">Em Análise</span>
  </div>
@@ -244,8 +244,8 @@ export function Maintenance() {
 
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
  <div className="flex items-center gap-3">
- <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
- <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+ <div className="w-8 h-8 rounded-full bg-status-ok-soft flex items-center justify-center">
+ <CheckCircle2 className="w-4 h-4 text-status-ok" />
  </div>
  <span className="text-sm font-medium text-muted-foreground">Concluídas</span>
  </div>
@@ -336,7 +336,7 @@ export function Maintenance() {
  <div className="flex items-center gap-2 min-w-0">
  {getPriorityIcon(item.priority)}
  <span className="text-sm font-bold text-foreground">{item.id}</span>
- <span className={clsx("px-2.5 py-1 text-[10px] font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
+ <span className={clsx("px-2.5 py-1 text-micro font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
  {item.status}
  </span>
  </div>
@@ -356,7 +356,7 @@ export function Maintenance() {
  <button onClick={() => openModal('agendamento', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Gestão da Locação / Agendar">
  <Calendar className="w-4 h-4" />
  </button>
- <button onClick={() => openModal('cobranca', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-rose-600 hover:bg-rose-50 transition-colors" title="Financeiro / Gerar Cobrança">
+ <button onClick={() => openModal('cobranca', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft transition-colors" title="Financeiro / Gerar Cobrança">
  <DollarSign className="w-4 h-4" />
  </button>
  <button
@@ -413,10 +413,10 @@ export function Maintenance() {
  </td>
  <td className="px-6 py-4">
  <div className="text-sm font-bold text-foreground">{item.requester}</div>
- <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mt-0.5">{item.profile}</div>
+ <div className="text-micro font-bold uppercase tracking-wider text-muted-foreground mt-0.5">{item.profile}</div>
  </td>
  <td className="px-6 py-4">
- <span className={clsx("px-3 py-1 text-[11px] font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
+ <span className={clsx("px-3 py-1 text-caption font-bold rounded-full whitespace-nowrap", getStatusStyle(item.status))}>
  {item.status}
  </span>
  </td>
@@ -428,7 +428,7 @@ export function Maintenance() {
  <button onClick={() => openModal('agendamento', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Gestão da Locação / Agendar">
  <Calendar className="w-4 h-4" />
  </button>
- <button onClick={() => openModal('cobranca', item)} className="p-2 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all" title="Financeiro / Gerar Cobrança">
+ <button onClick={() => openModal('cobranca', item)} className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-all" title="Financeiro / Gerar Cobrança">
  <DollarSign className="w-4 h-4" />
  </button>
  <button
@@ -468,7 +468,7 @@ export function Maintenance() {
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={closeModal}
- className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40"
+ className="fixed inset-0 bg-foreground/40 backdrop-blur-sm z-40"
  />
  <motion.div
  initial={{ x: '100%' }}
@@ -606,7 +606,7 @@ export function Maintenance() {
  >
  <div className="min-w-0">
  <p className="font-medium text-foreground truncate">{ctr.display_id || ctr.id} - {ctr.type}</p>
- <p className="text-[10px] text-muted-foreground truncate">{ctr.customer_id}</p>
+ <p className="text-micro text-muted-foreground truncate">{ctr.customer_id}</p>
  </div>
  <Check className={clsx("w-4 h-4 shrink-0", selectedContractId === ctr.id ? "opacity-100 text-primary-600" : "opacity-0")} />
  </CommandItem>
@@ -664,7 +664,7 @@ export function Maintenance() {
  >
  <div className="min-w-0">
  <p className="font-medium text-foreground truncate">{lead.name}</p>
- <p className="text-[10px] text-muted-foreground truncate">{lead.email}</p>
+ <p className="text-micro text-muted-foreground truncate">{lead.email}</p>
  </div>
  <Check className={clsx("w-4 h-4 shrink-0", selectedRequesterId === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
  </CommandItem>
@@ -700,7 +700,7 @@ export function Maintenance() {
  {renderModalHeader('Atendimento Integrado', <MessageSquare className="w-5 h-5" />)}
  <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-muted/50">
  <div className="flex items-center justify-center">
- <span className="px-3 py-1 bg-muted text-muted-foreground text-[10px] font-bold rounded-full uppercase tracking-wider">Histórico de Mensagens</span>
+ <span className="px-3 py-1 bg-muted text-muted-foreground text-micro font-bold rounded-full uppercase tracking-wider">Histórico de Mensagens</span>
  </div>
 
  {/* Chat Bubbles */}
@@ -711,23 +711,23 @@ export function Maintenance() {
  </div>
  <div className="bg-card border border-border p-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%]">
  <p className="text-sm text-foreground">Olá, percebi uma infiltração no teto do banheiro social. Está pingando bastante.</p>
- <span className="text-[10px] text-muted-foreground mt-2 block">10/03/2026 09:15 • {selectedItem.requester}</span>
+ <span className="text-micro text-muted-foreground mt-2 block">10/03/2026 09:15 • {selectedItem.requester}</span>
  </div>
  </div>
 
  <div className="flex items-start gap-3 flex-row-reverse">
- <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center shrink-0">
+ <div className="w-8 h-8 rounded-full bg-foreground flex items-center justify-center shrink-0">
  <span className="text-xs font-bold text-white">TK</span>
  </div>
  <div className="bg-primary-600 text-white p-3 rounded-2xl rounded-tr-none shadow-sm max-w-[85%]">
  <p className="text-sm">Bom dia! Recebemos sua solicitação. Vamos abrir um ticket de manutenção ({selectedItem.id}) e enviar um técnico para avaliação. Qual o melhor horário?</p>
- <span className="text-[10px] text-primary-200 mt-2 block">10/03/2026 09:22 • Você</span>
+ <span className="text-micro text-primary-200 mt-2 block">10/03/2026 09:22 • Você</span>
  </div>
  </div>
 
  {/* System Log */}
  <div className="flex items-center justify-center my-2">
- <span className="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold rounded-full flex items-center gap-1.5">
+ <span className="px-3 py-1 bg-status-warning-soft border border-status-warning/30 text-status-warning text-micro font-bold rounded-full flex items-center gap-1.5">
  <Wrench className="w-3 h-3" /> Status alterado para: Em Análise
  </span>
  </div>
@@ -885,9 +885,9 @@ export function Maintenance() {
  <textarea rows={4} placeholder="Descreva os detalhes do serviço a ser realizado ou itens específicos para a vistoria..." className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
  </div>
 
- <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
- <input type="checkbox" className="w-4 h-4 text-emerald-600 rounded border-emerald-300 focus:ring-emerald-600" defaultChecked />
- <span className="text-sm font-medium text-emerald-800">Notificar o {selectedItem.profile.toLowerCase()} automaticamente por WhatsApp sobre o agendamento.</span>
+ <div className="flex items-center gap-3 p-4 bg-status-ok-soft border border-status-ok/30 rounded-xl">
+ <input type="checkbox" className="w-4 h-4 text-status-ok rounded border-status-ok/40 focus:ring-emerald-600" defaultChecked />
+ <span className="text-sm font-medium text-status-ok">Notificar o {selectedItem.profile.toLowerCase()} automaticamente por WhatsApp sobre o agendamento.</span>
  </div>
 
  </div>

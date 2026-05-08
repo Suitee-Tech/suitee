@@ -28,7 +28,7 @@ export function CompanySelection() {
  </div>
  <button
  onClick={logout}
- className="flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-rose-600 transition-colors"
+ className="flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-status-critical transition-colors"
  >
  <LogOut className="w-4 h-4" />
  Sair da conta

@@ -68,7 +68,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  };
 
  return (
- <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+ <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 backdrop-blur-sm p-4">
  <motion.div
  initial={{ opacity: 0, scale: 0.95 }}
  animate={{ opacity: 1, scale: 1 }}
@@ -103,7 +103,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
   }}
   onBlur={() => setTouched((prev) => ({ ...prev, contract_id: true }))}
   className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-   showContractError ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+   showContractError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
   }`}
  >
  <option value="">Selecione um contrato...</option>
@@ -125,7 +125,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  }}
  onBlur={() => setTouched((prev) => ({ ...prev, month: true }))}
   className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-   showMonthError ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+   showMonthError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
   }`}
  />
  </div>

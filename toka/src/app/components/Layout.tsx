@@ -117,7 +117,7 @@ export function Layout() {
  const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
  const [isScanning, setIsScanning] = useState(false);
  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
- const { theme, resolvedMode } = useTheme();
+ const { theme } = useTheme();
  const { user, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
  const { can } = usePermissionsContext();
@@ -187,22 +187,18 @@ export function Layout() {
  }).filter(group => group.items.length > 0);
 
  return (
- <div className={clsx(
- "flex h-screen w-full overflow-hidden",
- resolvedMode === "dark" ? "bg-slate-900 text-slate-100" : "bg-muted text-foreground"
- )}>
+ <div className="flex h-screen w-full overflow-hidden bg-muted text-foreground">
  {/* Sidebar Mobile Overlay */}
  {sidebarOpen && (
  <div
- className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
+ className="fixed inset-0 z-40 bg-foreground/50 lg:hidden"
  onClick={() => setSidebarOpen(false)}
  />
  )}
 
  {/* Sidebar */}
  <aside className={clsx(
- "fixed inset-y-0 left-0 z-50 border-r transform transition-all duration-300 ease-in-out flex flex-col",
- resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border",
+ "fixed inset-y-0 left-0 z-50 border-r transform transition-all duration-300 ease-in-out flex flex-col bg-card border-border",
  // Mobile classes
  sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64",
  // Desktop classes
@@ -210,8 +206,7 @@ export function Layout() {
  isExpanded ? "lg:w-64" : isMinimal ? "lg:w-16" : "lg:w-20"
  )}>
  <div className={clsx(
- "flex items-center h-16 border-b transition-all duration-300",
- resolvedMode === "dark" ? "border-slate-700" : "border-border",
+ "flex items-center h-16 border-b border-border transition-all duration-300",
  isExpanded ? "px-6 justify-between" : "px-6 justify-between lg:px-0 lg:justify-center"
  )}>
  <div className={clsx(
@@ -227,12 +222,7 @@ export function Layout() {
 
  <button
  onClick={() => setIsExpanded(!isExpanded)}
- className={clsx(
- "hidden lg:flex p-2 rounded-lg transition-colors shrink-0",
- resolvedMode === "dark"
- ? "text-muted-foreground hover:text-primary-400 hover:bg-slate-700"
- : "text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- )}
+ className="hidden lg:flex p-2 rounded-lg transition-colors shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
  title={isExpanded ? "Recolher menu" : "Expandir menu"}
  >
  {isExpanded ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeft className="w-5 h-5" />}
@@ -247,8 +237,7 @@ export function Layout() {
  <div key={index} className="flex flex-col space-y-1">
  {group.title && (
  <div className={clsx(
- "px-3 text-xs font-semibold mb-1 transition-all duration-300",
- resolvedMode === "dark" ? "text-muted-foreground" : "text-muted-foreground",
+ "px-3 text-xs font-semibold mb-1 transition-all duration-300 text-muted-foreground",
  isExpanded ? "opacity-100" : "lg:opacity-0 lg:h-0 lg:overflow-hidden"
  )}>
  {group.title}
@@ -264,12 +253,8 @@ export function Layout() {
       "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
       isExpanded ? "px-3 py-2.5 gap-3" : isMinimal ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3" : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
       isActive
-        ? resolvedMode === "dark"
-          ? "bg-primary-900/50 text-primary-300"
-          : "bg-primary-50 text-primary-700"
-        : resolvedMode === "dark"
-          ? "text-muted-foreground hover:bg-slate-700 hover:text-slate-200"
-          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+        ? "bg-primary/10 text-primary"
+        : "text-muted-foreground hover:bg-muted hover:text-foreground"
     )}
     title={!isExpanded ? item.label : undefined}
   >
@@ -287,10 +272,7 @@ export function Layout() {
  </nav>
 
  {/* User Profile */}
- <div className={clsx(
- "p-4 border-t overflow-hidden",
- resolvedMode === "dark" ? "border-slate-700" : "border-border"
- )}>
+ <div className="p-4 border-t border-border overflow-hidden">
  <div className={clsx(
  "flex items-center transition-all duration-300",
  isExpanded ? "gap-3" : "lg:flex-col lg:gap-3 lg:justify-center gap-3"
@@ -308,10 +290,10 @@ export function Layout() {
  "flex-1 min-w-0 transition-all duration-300",
  isExpanded ? "opacity-100 w-auto block" : "lg:hidden opacity-100 w-auto block"
  )}>
- <p className={clsx("text-sm font-medium truncate", resolvedMode === "dark" ? "text-slate-200" : "text-foreground")}>
+ <p className="text-sm font-medium truncate text-foreground">
  {user?.fullname || user?.firstname || "Usuário"}
  </p>
- <p className={clsx("text-xs truncate", resolvedMode === "dark" ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className="text-xs truncate text-muted-foreground">
  {user?.email || "usuario@suitee.com"}
  </p>
  </div>
@@ -332,15 +314,12 @@ export function Layout() {
  {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         {/* Header */}
-        <header className={clsx(
-          "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-40 shrink-0",
-          resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border"
-        )}>
+        <header className="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b border-border bg-card z-40 shrink-0">
  <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
  <button
  className={clsx(
  "lg:hidden p-2 -ml-2 rounded-lg",
- resolvedMode === "dark" ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
+ "text-muted-foreground hover:bg-muted"
  )}
  onClick={() => setSidebarOpen(true)}
  >
@@ -350,7 +329,7 @@ export function Layout() {
  <button
  className={clsx(
  "sm:hidden p-2 rounded-lg",
- resolvedMode === "dark" ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
+ "text-muted-foreground hover:bg-muted"
  )}
  onClick={() => setMobileSearchOpen(true)}
  >
@@ -362,12 +341,7 @@ export function Layout() {
  <input
  type="text"
  placeholder="Buscar leads, imoveis, contatos..."
- className={clsx(
- "w-full pl-10 pr-4 py-2 border-transparent rounded-lg text-sm outline-none transition-all",
- resolvedMode === "dark"
- ? "bg-slate-700 text-slate-200 placeholder:text-muted-foreground focus:bg-slate-600 focus:ring-2 focus:ring-primary-500/30"
- : "bg-muted focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200"
- )}
+ className="w-full pl-10 pr-4 py-2 border-transparent rounded-lg text-sm outline-none transition-all bg-muted text-foreground placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/30"
  />
  </div>
  </div>
@@ -424,7 +398,7 @@ export function Layout() {
  "relative p-2 rounded-full transition-colors",
  focusMode
  ? "bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400"
- : resolvedMode === "dark" ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
+ : "text-muted-foreground hover:bg-muted"
  )}
  >
  {focusMode
@@ -457,12 +431,7 @@ export function Layout() {
               type="text"
               autoFocus
               placeholder="Buscar leads, imóveis, contatos..."
-              className={clsx(
-                "w-full pl-10 pr-4 py-2 rounded-lg text-sm outline-none transition-all",
-                resolvedMode === "dark"
-                  ? "bg-slate-700 text-slate-200 placeholder:text-muted-foreground focus:bg-slate-600 focus:ring-2 focus:ring-primary-500/30"
-                  : "bg-muted focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200"
-              )}
+              className="w-full pl-10 pr-4 py-2 rounded-lg text-sm outline-none transition-all bg-muted text-foreground placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/30"
             />
           </div>
         </DialogContent>
