@@ -1,15 +1,14 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, QrCode, FileText, Receipt } from "lucide-react";
 import { clsx } from "clsx";
-import { portalService, PortalCharge } from "../services/portal.service";
+import { PortalCharge } from "../services/portal.service";
 import { format, differenceInDays } from "date-fns";
-import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Skeleton } from "../components/ui/skeleton";
 import { PortalError, PortalLoading } from "../components/portal/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
+import { usePortalDealCharges } from "../hooks/portal/useDealResources";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -19,21 +18,11 @@ function formatCurrencyBRL(value: number) {
 export function PortalFinance() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
-  const [charges, setCharges] = useState<PortalCharge[]>([]);
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId } = usePortalDeals();
-
-  useEffect(() => {
-    if (!activeDeal?.id) return;
-    (async () => {
-      try {
-        const dealCharges = await portalService.getDealCharges(activeDeal.id);
-        setCharges(Array.isArray(dealCharges) ? dealCharges : []);
-      } catch {
-        toast.error("Erro ao carregar dados financeiros.");
-        setCharges([]);
-      }
-    })();
-  }, [activeDeal?.id]);
+  const chargesQuery = usePortalDealCharges(activeDeal?.id);
+  const charges: PortalCharge[] = useMemo(() => chargesQuery.data ?? [], [chargesQuery.data]);
+  const isChargesLoading = chargesQuery.isPending && Boolean(activeDeal?.id);
+  const chargesError = chargesQuery.error;
 
   const filteredBills = charges.filter(bill => {
     if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
@@ -54,7 +43,7 @@ export function PortalFinance() {
     window.open(charge.payment_url, "_blank", "noopener,noreferrer");
   };
 
-  if (isLoading) {
+  if (isLoading || isChargesLoading) {
     return (
       <div className="bg-[#fafafa] min-h-screen">
         <PortalLoading rows={4} />
@@ -66,6 +55,18 @@ export function PortalFinance() {
     return (
       <div className="bg-[#fafafa] min-h-screen px-5 pt-8">
         <PortalError onRetry={retry} />
+      </div>
+    );
+  }
+
+  if (chargesError) {
+    return (
+      <div className="bg-[#fafafa] min-h-screen px-5 pt-8">
+        <PortalError
+          title="Não foi possível carregar"
+          description="Erro ao carregar dados financeiros. Tente novamente."
+          onRetry={() => chargesQuery.refetch()}
+        />
       </div>
     );
   }

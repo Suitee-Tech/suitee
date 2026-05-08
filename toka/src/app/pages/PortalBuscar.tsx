@@ -12,6 +12,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
+import { useCreateDealAppointment, useToggleDealFavorite } from "../hooks/portal/useDealMutations";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -29,7 +30,9 @@ function buildPropertyTitle(p: PortalPropertySummary) {
 }
 
 export function PortalBuscar() {
-  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId, invalidateDeal } = usePortalDeals();
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  const createAppointment = useCreateDealAppointment(activeDeal?.id);
+  const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
   const [listingType, setListingType] = useState<"rent" | "sale">("rent");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PortalPropertySummary[]>([]);
@@ -50,7 +53,7 @@ export function PortalBuscar() {
       setIsScheduling(true);
       const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
       
-      await portalService.createDealAppointment(activeDeal.id, {
+      await createAppointment.mutateAsync({
         date: dateStr,
         time: data.startTime,
         end_time: data.endTime,
@@ -59,7 +62,6 @@ export function PortalBuscar() {
         description: data.note || "Agendado via portal (Busca)",
       });
       toast.success("Visita agendada com sucesso! O corretor entrará em contato.");
-      await invalidateDeal(activeDeal.id);
     } catch {
       toast.error("Erro ao agendar visita. Tente novamente.");
     } finally {
@@ -111,9 +113,7 @@ export function PortalBuscar() {
       return next;
     });
     try {
-      if (isFav) await portalService.removeDealFavorite(activeDeal.id, propertyId);
-      else await portalService.addDealFavorite(activeDeal.id, propertyId);
-      await invalidateDeal(activeDeal.id);
+      await toggleFavoriteMutation.mutateAsync({ propertyId, favorite: !isFav });
     } catch {
       setFavoriteIds((prev) => {
         const next = new Set(prev);
