@@ -46,14 +46,14 @@ export function ComparisonIndicator({
  }
 
  return (
- <div className={clsx("rounded-xl border shadow-sm p-4", isDark ? "bg-foreground border-slate-700" : "bg-card border-border")}>
+ <div className={clsx("rounded-xl border shadow-sm p-4", "bg-card border-border")}>
  <div className="flex items-center justify-between gap-4">
  {/* Previous */}
  <div className="text-center flex-1">
- <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", isDark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", "text-muted-foreground")}>
  {previousLabel}
  </p>
- <p className={clsx("text-lg font-bold", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{format(previousValue)}</p>
+ <p className={clsx("text-lg font-bold", "text-muted-foreground")}>{format(previousValue)}</p>
  </div>
 
  {/* Arrow + variation */}
@@ -77,14 +77,14 @@ export function ComparisonIndicator({
 
  {/* Current */}
  <div className="text-center flex-1">
- <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", isDark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", "text-muted-foreground")}>
  {label}
  </p>
- <p className={clsx("text-lg font-bold", isDark ? "text-slate-100" : "text-foreground")}>{format(currentValue)}</p>
+ <p className={clsx("text-lg font-bold", "text-foreground")}>{format(currentValue)}</p>
  </div>
  </div>
  {label && (
- <div className={clsx("mt-3 h-1.5 rounded-full overflow-hidden relative", isDark ? "bg-slate-700" : "bg-muted")}>
+ <div className={clsx("mt-3 h-1.5 rounded-full overflow-hidden relative", "bg-muted")}>
  <div
  className={clsx(
  "absolute inset-y-0 left-0 rounded-full transition-all",

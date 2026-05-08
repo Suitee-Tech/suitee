@@ -46,11 +46,11 @@ export function ChartCard({
  {/* Header */}
  <div className={clsx(
  "px-5 py-4 border-b flex items-center justify-between gap-3",
- resolvedMode === "dark" ? "border-slate-700" : "border-border"
+ "border-border"
  )}>
  <div className="min-w-0">
- <h3 className={clsx("text-sm font-bold truncate", resolvedMode === "dark" ? "text-slate-100" : "text-foreground")}>{title}</h3>
- {subtitle && <p className={clsx("text-[11px] mt-0.5 truncate", resolvedMode === "dark" ? "text-muted-foreground" : "text-muted-foreground")}>{subtitle}</p>}
+ <h3 className={clsx("text-sm font-bold truncate", "text-foreground")}>{title}</h3>
+ {subtitle && <p className={clsx("text-[11px] mt-0.5 truncate", "text-muted-foreground")}>{subtitle}</p>}
  </div>
  <div className="flex items-center gap-1 flex-shrink-0">
  {actions}

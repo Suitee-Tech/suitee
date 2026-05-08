@@ -48,15 +48,15 @@ export function DealSwitcher({
     <>
       <button
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-white border border-slate-100 text-slate-700 text-sm font-semibold shadow-sm"
+        className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-card border border-border text-foreground/80 text-sm font-semibold shadow-sm"
       >
         <span className="truncate max-w-[220px]">{label}</span>
         {(activeDeal as any)?.my_role && (
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+          <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border">
             {roleLabel[(activeDeal as any).my_role] ?? (activeDeal as any).my_role}
           </span>
         )}
-        <ChevronDown className="w-4 h-4 text-slate-400" />
+        <ChevronDown className="w-4 h-4 text-muted-foreground/70" />
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -77,20 +77,20 @@ export function DealSwitcher({
                     setOpen(false);
                   }}
                   className={`w-full text-left rounded-2xl border px-4 py-3 transition-colors ${
-                    selected ? "border-emerald-200 bg-emerald-50/40" : "border-slate-100 bg-white hover:bg-slate-50"
+                    selected ? "border-status-ok/30 bg-status-ok-soft/40" : "border-border bg-card hover:bg-muted/50"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="text-[14px] font-bold text-slate-800 truncate">Transação {id}</div>
+                        <div className="text-sm font-bold text-foreground truncate">Transação {id}</div>
                         {(d as any).my_role && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+                          <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border whitespace-nowrap">
                             {roleLabel[(d as any).my_role] ?? (d as any).my_role}
                           </span>
                         )}
                       </div>
-                      <div className="text-[12px] text-slate-500 mt-0.5">{stage}</div>
+                      <div className="text-[12px] text-muted-foreground mt-0.5">{stage}</div>
                     </div>
                     {selected && <Check className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />}
                   </div>
