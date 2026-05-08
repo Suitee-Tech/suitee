@@ -67,11 +67,11 @@ const CATEGORY_LABELS: Record<DocumentCategory, string> = {
 const CATEGORY_COLORS: Record<DocumentCategory, string> = {
  contrato: "bg-primary-50 text-primary-700 border-primary-200",
  aditivo: "bg-purple-50 text-purple-700 border-purple-200",
- laudo: "bg-teal-50 text-teal-700 border-teal-200",
- vistoria: "bg-amber-50 text-amber-700 border-amber-200",
- procuracao: "bg-sky-50 text-sky-700 border-sky-200",
- recibo: "bg-emerald-50 text-emerald-700 border-emerald-200",
- notificacao: "bg-red-50 text-red-700 border-red-200",
+ laudo: "bg-teal-50 text-status-info border-teal-200",
+ vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
+ procuracao: "bg-sky-50 text-status-info border-sky-200",
+ recibo: "bg-status-ok-soft text-status-ok border-status-ok/30",
+ notificacao: "bg-status-critical-soft text-status-critical border-status-critical/30",
  outros: "bg-muted text-foreground border-border",
 };
 
@@ -86,22 +86,22 @@ const STATUS_CONFIG: Record<
  },
  pendente_assinatura: {
  label: "Aguardando Assinatura",
- color: "bg-amber-50 text-amber-700 border-amber-200",
+ color: "bg-status-warning-soft text-status-warning border-status-warning/30",
  icon: <Clock className="w-3 h-3" />,
  },
  parcialmente_assinado: {
  label: "Parcialmente Assinado",
- color: "bg-blue-50 text-blue-700 border-blue-200",
+ color: "bg-status-info-soft text-status-info border-status-info/30",
  icon: <PenTool className="w-3 h-3" />,
  },
  assinado: {
  label: "Assinado",
- color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+ color: "bg-status-ok-soft text-status-ok border-status-ok/30",
  icon: <CheckCircle2 className="w-3 h-3" />,
  },
  expirado: {
  label: "Expirado",
- color: "bg-red-50 text-red-700 border-red-200",
+ color: "bg-status-critical-soft text-status-critical border-status-critical/30",
  icon: <AlertCircle className="w-3 h-3" />,
  },
  cancelado: {
@@ -259,7 +259,7 @@ function SignaturePad({
  onTouchEnd={endDraw}
  />
  </div>
- <p className="text-[10px] text-muted-foreground text-center">
+ <p className="text-micro text-muted-foreground text-center">
  Desenhe sua assinatura no campo acima utilizando o mouse ou toque
  </p>
  <div className="flex items-center gap-3">
@@ -383,11 +383,11 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  const leadRoleToBadgeColor = (role: string) => {
  const r = role?.toLowerCase();
- if (r === 'buyer') return 'bg-blue-100 text-blue-700';
+ if (r === 'buyer') return 'bg-status-info-soft text-status-info';
  if (r === 'seller') return 'bg-purple-100 text-purple-700';
- if (r === 'tenant') return 'bg-emerald-100 text-emerald-700';
- if (r === 'landlord' || r === 'owner') return 'bg-amber-100 text-amber-700';
- if (r === 'guarantor') return 'bg-rose-100 text-rose-700';
+ if (r === 'tenant') return 'bg-status-ok-soft text-status-ok';
+ if (r === 'landlord' || r === 'owner') return 'bg-status-warning-soft text-status-warning';
+ if (r === 'guarantor') return 'bg-status-critical-soft text-status-critical';
  return 'bg-muted text-foreground';
  };
 
@@ -676,8 +676,8 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  isDragging
  ? "border-primary-400 bg-primary-50"
  : uploadedFileName
- ? "border-emerald-300 bg-emerald-50"
- : "border-border bg-card hover:border-slate-400 hover:bg-muted"
+ ? "border-status-ok/40 bg-status-ok-soft"
+ : "border-border bg-card hover:border-border hover:bg-muted"
  )}
  >
  <input
@@ -689,8 +689,8 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  />
  {uploadedFileName ? (
  <div className="flex flex-col items-center gap-2">
- <div className="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center">
- <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+ <div className="w-12 h-12 rounded-xl bg-status-ok-soft flex items-center justify-center">
+ <CheckCircle2 className="w-6 h-6 text-status-ok" />
  </div>
  <p className="text-sm font-bold text-foreground">
  {uploadedFileName}
@@ -704,7 +704,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  setUploadedFileName("");
  setUploadedFileSize(0);
  }}
- className="text-xs text-red-600 hover:text-red-800 font-medium mt-1"
+ className="text-xs text-status-critical hover:text-status-critical font-medium mt-1"
  >
  Remover arquivo
  </button>
@@ -831,14 +831,14 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <p className="text-xs font-bold text-foreground">
  {s.name}
  </p>
- <p className="text-[10px] text-muted-foreground">
+ <p className="text-micro text-muted-foreground">
  {s.email} - {s.role}
  </p>
  </div>
  </div>
  <button
  onClick={() => removeSigner(i)}
- className="p-1 text-red-400 hover:text-red-600"
+ className="p-1 text-red-400 hover:text-status-critical"
  >
  <X className="w-3.5 h-3.5" />
  </button>
@@ -909,7 +909,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </div>
  </div>
  <div className="flex items-center gap-1.5 shrink-0 ml-2">
- <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role || '')?.toLowerCase() || 'inquilino'}`}>
+ <span className={`text-micro px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role || '')?.toLowerCase() || 'inquilino'}`}>
  {translateLeadRole(lead.role || '')?.toLowerCase() || 'inquilino'}
  </span>
  </div>
@@ -1081,7 +1081,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="absolute inset-0 bg-slate-900/30 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/30 backdrop-blur-sm"
  onClick={() => setShowSignModal(null)}
  />
  <motion.div
@@ -1130,7 +1130,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "w-7 h-7 rounded-full flex items-center justify-center",
  signer.status === "assinado"
- ? "bg-emerald-100 text-emerald-700"
+ ? "bg-status-ok-soft text-status-ok"
  : "bg-muted text-muted-foreground"
  )}
  >
@@ -1144,17 +1144,17 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <p className="text-sm font-medium text-foreground">
  {signer.name}
  </p>
- <p className="text-[10px] text-muted-foreground">
+ <p className="text-micro text-muted-foreground">
  {signer.role}
  </p>
  </div>
  </div>
  {signer.status === "assinado" ? (
- <span className="text-[10px] font-medium text-emerald-600">
+ <span className="text-micro font-medium text-status-ok">
  {signer.signedAt}
  </span>
  ) : (
- <span className="text-[10px] font-medium text-amber-600">
+ <span className="text-micro font-medium text-status-warning">
  Pendente
  </span>
  )}
@@ -1199,7 +1199,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </>
  ) : (
  <div className="text-center py-6">
- <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto mb-3" />
+ <CheckCircle2 className="w-12 h-12 text-status-ok mx-auto mb-3" />
  <p className="text-sm font-bold text-foreground">
  Todas as assinaturas foram coletadas
  </p>
@@ -1262,7 +1262,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="flex items-center gap-2 mt-2">
  <span
  className={clsx(
- "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-[11px] font-bold border",
+ "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
  CATEGORY_COLORS[showDocDetail.category]
  )}
  >
@@ -1270,7 +1270,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </span>
  <span
  className={clsx(
- "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-[11px] font-bold border",
+ "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
  STATUS_CONFIG[showDocDetail.status].color
  )}
  >
@@ -1282,7 +1282,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  <div className="grid grid-cols-2 gap-4 bg-muted p-4 rounded-xl">
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Formato
  </p>
  <p className="text-sm font-bold text-foreground">
@@ -1290,7 +1290,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Tamanho
  </p>
  <p className="text-sm font-bold text-foreground">
@@ -1298,7 +1298,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Upload em
  </p>
  <p className="text-sm font-bold text-foreground">
@@ -1306,7 +1306,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Enviado por
  </p>
  <p className="text-sm font-bold text-foreground">
@@ -1315,10 +1315,10 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </div>
  {showDocDetail.expiresAt && (
  <div className="col-span-2">
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Expira em
  </p>
- <p className="text-sm font-bold text-red-600">
+ <p className="text-sm font-bold text-status-critical">
  {showDocDetail.expiresAt}
  </p>
  </div>
@@ -1344,10 +1344,10 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "w-9 h-9 rounded-full flex items-center justify-center",
  signer.status === "assinado"
- ? "bg-emerald-100 text-emerald-700"
+ ? "bg-status-ok-soft text-status-ok"
  : signer.status === "recusado"
- ? "bg-red-100 text-red-700"
- : "bg-amber-100 text-amber-700"
+ ? "bg-status-critical-soft text-status-critical"
+ : "bg-status-warning-soft text-status-warning"
  )}
  >
  {signer.status === "assinado" ? (
@@ -1363,13 +1363,13 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {signer.name}
  </p>
  <div className="flex items-center gap-2">
- <p className="text-[10px] text-muted-foreground">
+ <p className="text-micro text-muted-foreground">
  {signer.role}
  </p>
- <span className="text-[10px] text-slate-300">
+ <span className="text-micro text-muted-foreground/60">
  |
  </span>
- <p className="text-[10px] text-muted-foreground">
+ <p className="text-micro text-muted-foreground">
  {signer.email}
  </p>
  </div>
@@ -1377,11 +1377,11 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </div>
  <div className="text-right">
  {signer.status === "assinado" ? (
- <p className="text-[10px] font-medium text-emerald-600">
+ <p className="text-micro font-medium text-status-ok">
  {signer.signedAt}
  </p>
  ) : (
- <span className="text-[10px] font-bold text-amber-600 uppercase">
+ <span className="text-micro font-bold text-status-warning uppercase">
  Pendente
  </span>
  )}
@@ -1435,7 +1435,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  setPdfZoom(100);
  setPdfPage(1);
  }}
- className="px-4 py-2.5 bg-card border border-red-200 text-red-600 text-sm font-bold rounded-xl hover:bg-red-50 transition-colors flex items-center gap-2"
+ className="px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors flex items-center gap-2"
  >
  <Eye className="w-4 h-4" /> Preview PDF
  </button>
@@ -1454,7 +1454,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  deleteDocument(showDocDetail.id);
  setShowDocDetail(null);
  }}
- className="px-4 py-2.5 bg-card border border-red-200 text-red-600 text-sm font-bold rounded-xl hover:bg-red-50 transition-colors flex items-center gap-2"
+ className="px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors flex items-center gap-2"
  >
  <Trash2 className="w-4 h-4" />
  </button>
@@ -1473,7 +1473,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/60 backdrop-blur-sm"
  onClick={() => { setShowPdfPreview(null); setPdfZoom(100); setPdfPage(1); }}
  />
  <motion.div
@@ -1486,12 +1486,12 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* Header */}
  <div className="px-6 py-3 border-b border-border flex items-center justify-between bg-muted">
  <div className="flex items-center gap-3 min-w-0">
- <div className="p-2 bg-red-50 rounded-lg">
- <FileText className="w-5 h-5 text-red-600" />
+ <div className="p-2 bg-status-critical-soft rounded-lg">
+ <FileText className="w-5 h-5 text-status-critical" />
  </div>
  <div className="min-w-0">
  <h3 className="text-sm font-bold text-foreground truncate">{showPdfPreview.name}</h3>
- <p className="text-[10px] text-muted-foreground">{showPdfPreview.fileType} - {formatFileSize(showPdfPreview.fileSize)}</p>
+ <p className="text-micro text-muted-foreground">{showPdfPreview.fileType} - {formatFileSize(showPdfPreview.fileSize)}</p>
  </div>
  </div>
  <div className="flex items-center gap-2">
@@ -1583,11 +1583,11 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <p key={s.id} className="flex items-center gap-2">
  <span className="font-bold text-foreground">{s.role}:</span> {s.name} ({s.email})
  {s.status === "assinado" ? (
- <span className="text-emerald-600 flex items-center gap-0.5" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
+ <span className="text-status-ok flex items-center gap-0.5" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
  <CheckCircle2 style={{ width: `${Math.round(10 * (pdfZoom / 100))}px`, height: `${Math.round(10 * (pdfZoom / 100))}px` }} /> Assinado
  </span>
  ) : (
- <span className="text-amber-600 flex items-center gap-0.5" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
+ <span className="text-status-warning flex items-center gap-0.5" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
  <Clock style={{ width: `${Math.round(10 * (pdfZoom / 100))}px`, height: `${Math.round(10 * (pdfZoom / 100))}px` }} /> Pendente
  </span>
  )}
@@ -1611,7 +1611,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {showPdfPreview.notes && (
  <div>
  <p className="font-bold text-foreground mb-1">3. OBSERVACOES</p>
- <div className="bg-amber-50 border border-amber-100 rounded-lg p-3">
+ <div className="bg-status-warning-soft border border-status-warning/20 rounded-lg p-3">
  <p className="text-foreground">{showPdfPreview.notes}</p>
  </div>
  </div>
@@ -1627,9 +1627,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </div>
 
  {showPdfPreview.expiresAt && (
- <div className="bg-red-50 border border-red-100 rounded-lg p-3 flex items-center gap-2">
- <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
- <p className="text-red-700 font-medium" style={{ fontSize: `${Math.round(11 * (pdfZoom / 100))}px` }}>
+ <div className="bg-status-critical-soft border border-status-critical/20 rounded-lg p-3 flex items-center gap-2">
+ <AlertCircle className="w-4 h-4 text-status-critical shrink-0" />
+ <p className="text-status-critical font-medium" style={{ fontSize: `${Math.round(11 * (pdfZoom / 100))}px` }}>
  Prazo de validade: {showPdfPreview.expiresAt}
  </p>
  </div>
@@ -1647,7 +1647,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div key={s.id} className="text-center">
  <div className={clsx(
  "h-16 border-b-2 mb-2 flex items-end justify-center pb-1",
- s.status === "assinado" ? "border-slate-400" : "border-dashed border-border"
+ s.status === "assinado" ? "border-border" : "border-dashed border-border"
  )}>
  {s.status === "assinado" ? (
  <span className="font-bold text-muted-foreground italic" style={{ fontFamily: "cursive", fontSize: `${Math.round(16 * (pdfZoom / 100))}px` }}>
@@ -1662,7 +1662,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <p className="font-bold text-foreground" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>{s.name}</p>
  <p className="text-muted-foreground" style={{ fontSize: `${Math.round(9 * (pdfZoom / 100))}px` }}>{s.role}</p>
  {s.signedAt && (
- <p className="text-emerald-600" style={{ fontSize: `${Math.round(9 * (pdfZoom / 100))}px` }}>{s.signedAt}</p>
+ <p className="text-status-ok" style={{ fontSize: `${Math.round(9 * (pdfZoom / 100))}px` }}>{s.signedAt}</p>
  )}
  </div>
  ))}
@@ -1678,7 +1678,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <button
  onClick={() => setPdfPage(p => Math.max(1, p - 1))}
  disabled={pdfPage <= 1}
- className={clsx("px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors", pdfPage <= 1 ? "text-slate-300 border-border cursor-not-allowed" : "text-muted-foreground border-border hover:bg-card")}
+ className={clsx("px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors", pdfPage <= 1 ? "text-muted-foreground/60 border-border cursor-not-allowed" : "text-muted-foreground border-border hover:bg-card")}
  >
  Anterior
  </button>
@@ -1688,7 +1688,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <button
  onClick={() => setPdfPage(p => Math.min(Math.max(1, Math.ceil(showPdfPreview!.fileSize / 500000)), p + 1))}
  disabled={pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
- className={clsx("px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors", pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000)) ? "text-slate-300 border-border cursor-not-allowed" : "text-muted-foreground border-border hover:bg-card")}
+ className={clsx("px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors", pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000)) ? "text-muted-foreground/60 border-border cursor-not-allowed" : "text-muted-foreground border-border hover:bg-card")}
  >
  Proxima
  </button>
@@ -1736,38 +1736,38 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="rounded-xl p-3 border bg-muted border-border">
  <div className="flex items-center gap-2 mb-1">
  <FolderOpen className="w-4 h-4 text-muted-foreground" />
- <p className="text-[10px] font-medium text-muted-foreground">
+ <p className="text-micro font-medium text-muted-foreground">
  Total de Documentos
  </p>
  </div>
  <p className="text-lg font-bold text-foreground">{stats.total}</p>
  </div>
- <div className="rounded-xl p-3 border bg-emerald-50 border-emerald-100">
+ <div className="rounded-xl p-3 border bg-status-ok-soft border-status-ok/20">
  <div className="flex items-center gap-2 mb-1">
- <CheckCircle2 className="w-4 h-4 text-emerald-600" />
- <p className="text-[10px] font-medium text-emerald-600">
+ <CheckCircle2 className="w-4 h-4 text-status-ok" />
+ <p className="text-micro font-medium text-status-ok">
  Assinados
  </p>
  </div>
- <p className="text-lg font-bold text-emerald-900">{stats.signed}</p>
+ <p className="text-lg font-bold text-status-ok">{stats.signed}</p>
  </div>
- <div className="rounded-xl p-3 border bg-amber-50 border-amber-100">
+ <div className="rounded-xl p-3 border bg-status-warning-soft border-status-warning/20">
  <div className="flex items-center gap-2 mb-1">
- <Clock className="w-4 h-4 text-amber-600" />
- <p className="text-[10px] font-medium text-amber-600">
+ <Clock className="w-4 h-4 text-status-warning" />
+ <p className="text-micro font-medium text-status-warning">
  Aguardando Assinatura
  </p>
  </div>
- <p className="text-lg font-bold text-amber-900">{stats.pending}</p>
+ <p className="text-lg font-bold text-status-warning">{stats.pending}</p>
  </div>
- <div className="rounded-xl p-3 border bg-blue-50 border-blue-100">
+ <div className="rounded-xl p-3 border bg-status-info-soft border-status-info/20">
  <div className="flex items-center gap-2 mb-1">
- <File className="w-4 h-4 text-blue-600" />
- <p className="text-[10px] font-medium text-blue-600">
+ <File className="w-4 h-4 text-status-info" />
+ <p className="text-micro font-medium text-status-info">
  Rascunhos
  </p>
  </div>
- <p className="text-lg font-bold text-blue-900">{stats.draft}</p>
+ <p className="text-lg font-bold text-status-info">{stats.draft}</p>
  </div>
  </div>
 
@@ -1834,9 +1834,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "w-12 h-14 rounded-lg flex flex-col items-center justify-center border-2 flex-shrink-0",
  doc.status === "assinado"
- ? "border-emerald-200 bg-emerald-50"
+ ? "border-status-ok/30 bg-status-ok-soft"
  : hasPending
- ? "border-amber-200 bg-amber-50"
+ ? "border-status-warning/30 bg-status-warning-soft"
  : "border-border bg-muted"
  )}
  >
@@ -1844,9 +1844,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "w-5 h-5",
  doc.status === "assinado"
- ? "text-emerald-600"
+ ? "text-status-ok"
  : hasPending
- ? "text-amber-600"
+ ? "text-status-warning"
  : "text-muted-foreground"
  )}
  />
@@ -1854,9 +1854,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "text-[8px] font-bold mt-0.5",
  doc.status === "assinado"
- ? "text-emerald-600"
+ ? "text-status-ok"
  : hasPending
- ? "text-amber-600"
+ ? "text-status-warning"
  : "text-muted-foreground"
  )}
  >
@@ -1874,7 +1874,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="flex items-center gap-2 mt-1 flex-wrap">
  <span
  className={clsx(
- "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[10px] font-bold border",
+ "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-micro font-bold border",
  CATEGORY_COLORS[doc.category]
  )}
  >
@@ -1882,7 +1882,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </span>
  <span
  className={clsx(
- "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[10px] font-bold border",
+ "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-micro font-bold border",
  statusConf.color
  )}
  >
@@ -1897,7 +1897,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {doc.fileType === "PDF" && (
  <button
  onClick={() => { setShowPdfPreview(doc); setPdfZoom(100); setPdfPage(1); }}
- className="text-xs font-bold text-muted-foreground hover:text-red-600 px-2 py-1.5 rounded-lg hover:bg-red-50 transition-colors flex items-center gap-1"
+ className="text-xs font-bold text-muted-foreground hover:text-status-critical px-2 py-1.5 rounded-lg hover:bg-status-critical-soft transition-colors flex items-center gap-1"
  title="Preview do documento"
  >
  <Eye className="w-3 h-3" /> Preview
@@ -1928,7 +1928,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </div>
 
  {/* Meta row */}
- <div className="flex items-center gap-4 mt-2.5 text-[11px] text-muted-foreground">
+ <div className="flex items-center gap-4 mt-2.5 text-caption text-muted-foreground">
  <span className="flex items-center gap-1">
  <Calendar className="w-3 h-3" /> {doc.uploadDate}
  </span>
@@ -1953,8 +1953,8 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold border-2",
  s.status === "assinado"
- ? "bg-emerald-100 text-emerald-700 border-emerald-200"
- : "bg-amber-100 text-amber-700 border-amber-200"
+ ? "bg-status-ok-soft text-status-ok border-status-ok/30"
+ : "bg-status-warning-soft text-status-warning border-status-warning/30"
  )}
  >
  {s.name
@@ -1972,9 +1972,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  {/* Expiration Warning */}
  {doc.expiresAt && doc.status !== "assinado" && (
- <div className="px-4 py-2 bg-amber-50 border-t border-amber-100 flex items-center gap-2">
- <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
- <p className="text-[11px] font-medium text-amber-700">
+ <div className="px-4 py-2 bg-status-warning-soft border-t border-status-warning/20 flex items-center gap-2">
+ <AlertCircle className="w-3.5 h-3.5 text-status-warning" />
+ <p className="text-caption font-medium text-status-warning">
  Este documento expira em {doc.expiresAt}. Solicite a
  assinatura antes do prazo.
  </p>
@@ -1986,7 +1986,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  {filteredDocs.length === 0 && (
  <div className="bg-card rounded-2xl border border-border p-12 text-center">
- <FolderOpen className="w-12 h-12 mx-auto mb-3 text-slate-300" />
+ <FolderOpen className="w-12 h-12 mx-auto mb-3 text-muted-foreground/60" />
  <p className="text-sm font-bold text-foreground mb-1">
  Nenhum documento encontrado
  </p>

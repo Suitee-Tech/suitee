@@ -133,10 +133,10 @@ export function ContractDetails() {
  };
 
  const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
- pendente: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
+ pendente: { bg: 'bg-status-warning-soft', text: 'text-status-warning', border: 'border-status-warning/30' },
  assinado: { bg: 'bg-green-50', text: 'text-green-700', border: 'border-green-200' },
  expirado: { bg: 'bg-muted', text: 'text-muted-foreground', border: 'border-border' },
- cancelado: { bg: 'bg-red-50', text: 'text-red-600', border: 'border-red-200' },
+ cancelado: { bg: 'bg-status-critical-soft', text: 'text-status-critical', border: 'border-status-critical/30' },
  };
 
  const handleSign = async () => {
@@ -179,7 +179,7 @@ export function ContractDetails() {
  if (!contract) {
  return (
  <div className="flex-1 flex flex-col items-center justify-center p-8 bg-muted text-muted-foreground">
- <FileText className="w-16 h-16 mb-4 text-slate-300" />
+ <FileText className="w-16 h-16 mb-4 text-muted-foreground/60" />
  <h2 className="text-xl font-bold text-foreground mb-2">Contrato não encontrado</h2>
  <p className="mb-6">O contrato que você está procurando não existe ou foi removido.</p>
  <button
@@ -216,7 +216,7 @@ export function ContractDetails() {
  dotClass = "bg-green-500";
  } else if (isEncerrado) {
  colorClass = "bg-muted text-foreground border-border";
- dotClass = "bg-slate-400";
+ dotClass = "bg-muted-foreground/30";
  }
 
  return (
@@ -312,7 +312,7 @@ export function ContractDetails() {
  </div>
  <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
- <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
+ <div className="p-2 bg-status-ok-soft text-status-ok rounded-lg">
  <Percent className="w-5 h-5" />
  </div>
  <h3 className="text-sm font-medium text-muted-foreground">Comissão ({commissionPct}%)</h3>
@@ -321,7 +321,7 @@ export function ContractDetails() {
  </div>
  <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
- <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
+ <div className="p-2 bg-status-info-soft text-status-info rounded-lg">
  <User className="w-5 h-5" />
  </div>
  <h3 className="text-sm font-medium text-muted-foreground">Cliente Principal</h3>
@@ -403,7 +403,7 @@ export function ContractDetails() {
  Assinado em {new Date(sig.signed_at).toLocaleString('pt-BR')}
  </p>
  ) : (
- <p className="text-xs text-amber-600 flex items-center gap-1 font-medium">
+ <p className="text-xs text-status-warning flex items-center gap-1 font-medium">
  <Clock className="w-3 h-3" />
  Aguardando assinatura
  </p>
@@ -496,8 +496,8 @@ export function ContractDetails() {
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
  inv.status === 'PAID' ? "bg-green-50 text-green-700 border-green-200" :
- inv.status === 'OVERDUE' ? "bg-rose-50 text-rose-700 border-rose-200" :
- "bg-amber-50 text-amber-700 border-amber-200"
+ inv.status === 'OVERDUE' ? "bg-status-critical-soft text-status-critical border-status-critical/30" :
+ "bg-status-warning-soft text-status-warning border-status-warning/30"
  )}>
  {inv.status === 'PAID' && <CheckCircle2 className="w-3 h-3" />}
  {inv.status === 'PENDING' as any && <Clock className="w-3 h-3" />}
@@ -565,10 +565,10 @@ export function ContractDetails() {
  <span className="text-xs text-muted-foreground">
  {doc.file_size ? formatFileSize(doc.file_size) : doc.file_type} • {new Date(doc.upload_date || doc.created_at).toLocaleDateString('pt-BR')}
  </span>
- <span className={clsx("text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border", sc.bg, sc.text, sc.border)}>
+ <span className={clsx("text-micro font-bold uppercase px-1.5 py-0.5 rounded border", sc.bg, sc.text, sc.border)}>
  {doc.status}
  </span>
- <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+ <span className="text-micro text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
  {CATEGORY_LABELS[doc.category] || doc.category}
  </span>
  </div>
@@ -579,7 +579,7 @@ export function ContractDetails() {
  </button>
  <button
  onClick={() => handleDeleteDocument(doc.id)}
- className="p-2 text-muted-foreground hover:text-rose-600 bg-card rounded-full shadow-sm border border-border"
+ className="p-2 text-muted-foreground hover:text-status-critical bg-card rounded-full shadow-sm border border-border"
  >
  <X className="w-4 h-4" />
  </button>
@@ -595,7 +595,7 @@ export function ContractDetails() {
  <AnimatePresence>
  {showAddDoc && (
  <>
- <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm" onClick={() => setShowAddDoc(false)} />
+ <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-foreground/50 backdrop-blur-sm" onClick={() => setShowAddDoc(false)} />
  <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="fixed inset-0 z-50 flex items-center justify-center p-4">
  <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
  <div className="flex items-center justify-between px-6 py-4 border-b border-border">

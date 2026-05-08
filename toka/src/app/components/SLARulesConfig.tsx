@@ -123,9 +123,9 @@ const DIST_METHODS: { value: DistMethod; label: string; desc: string }[] = [
 
 const COLOR_MAP: Record<string, { bg: string; text: string; border: string; badge: string }> = {
  primary: { bg: "bg-primary-50", text: "text-primary-700", border: "border-primary-200", badge: "bg-primary-100" },
- amber: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", badge: "bg-amber-100" },
- rose: { bg: "bg-rose-50", text: "text-rose-700", border: "border-rose-200", badge: "bg-rose-100" },
- emerald: { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200", badge: "bg-emerald-100" },
+ amber: { bg: "bg-status-warning-soft", text: "text-status-warning", border: "border-status-warning/30", badge: "bg-status-warning-soft" },
+ rose: { bg: "bg-status-critical-soft", text: "text-status-critical", border: "border-status-critical/30", badge: "bg-status-critical-soft" },
+ emerald: { bg: "bg-status-ok-soft", text: "text-status-ok", border: "border-status-ok/30", badge: "bg-status-ok-soft" },
  sky: { bg: "bg-sky-50", text: "text-sky-700", border: "border-sky-200", badge: "bg-sky-100" },
 };
 
@@ -524,30 +524,30 @@ export function SLARulesConfig() {
  <div className="flex-1 min-w-0">
  <div className="flex items-center gap-2">
  <span className="text-sm font-bold text-foreground">{tier.name}</span>
- <span className={clsx("px-2 py-0.5 text-[10px] font-bold rounded-full", colors.badge, colors.text)}>
+ <span className={clsx("px-2 py-0.5 text-micro font-bold rounded-full", colors.badge, colors.text)}>
  {tier.timeLimitMin}min
  </span>
  {tier.actions.markAsUrgent && (
- <span className="px-1.5 py-0.5 text-[9px] font-bold text-rose-600 bg-rose-50 rounded border border-rose-200">
+ <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30">
  URGENTE
  </span>
  )}
  </div>
  <div className="flex flex-wrap gap-1 mt-1">
  {tier.appliesTo.map((tag) => (
- <span key={tag} className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
+ <span key={tag} className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
  {tag}
  </span>
  ))}
  {tier.appliesTo.length === 0 && (
- <span className="text-[10px] text-muted-foreground italic">Nenhum criterio definido</span>
+ <span className="text-micro text-muted-foreground italic">Nenhum criterio definido</span>
  )}
  </div>
  </div>
  <div className="flex items-center gap-2 flex-shrink-0">
  <button
  onClick={(e) => { e.stopPropagation(); removeTier(tier.id); }}
- className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+ className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
  >
  <Trash2 className="w-4 h-4" />
  </button>
@@ -582,7 +582,7 @@ export function SLARulesConfig() {
  onChange={(e) => updateTier(tier.id, { timeLimitMin: Math.max(1, parseInt(e.target.value) || 1) })}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
- <p className="text-[10px] text-muted-foreground mt-1">
+ <p className="text-micro text-muted-foreground mt-1">
  Corretor tem {tier.timeLimitMin} min para aceitar o lead
  </p>
  </div>
@@ -596,7 +596,7 @@ export function SLARulesConfig() {
  onChange={(e) => updateTier(tier.id, { maxRetries: Math.max(1, parseInt(e.target.value) || 1) })}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
- <p className="text-[10px] text-muted-foreground mt-1">
+ <p className="text-micro text-muted-foreground mt-1">
  Quantos corretores tentar antes de escalar
  </p>
  </div>
@@ -614,7 +614,7 @@ export function SLARulesConfig() {
  {/* Actions on SLA Expire */}
  <div>
  <label className="text-xs font-bold text-foreground mb-2 flex items-center gap-1.5">
- <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Acoes Pos-SLA Expirado
+ <AlertTriangle className="w-3.5 h-3.5 text-status-warning" /> Acoes Pos-SLA Expirado
  </label>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
  {[
@@ -631,7 +631,7 @@ export function SLARulesConfig() {
  className={clsx(
  "flex items-center gap-2.5 p-3 border rounded-xl cursor-pointer transition-colors",
  tier.actions[act.key]
- ? "bg-amber-50/50 border-amber-200"
+ ? "bg-status-warning-soft/50 border-status-warning/30"
  : "bg-card border-border hover:border-border"
  )}
  >
@@ -639,9 +639,9 @@ export function SLARulesConfig() {
  type="checkbox"
  checked={tier.actions[act.key]}
  onChange={(e) => updateTierAction(tier.id, act.key, e.target.checked)}
- className="rounded border-border text-amber-600 focus:ring-amber-600"
+ className="rounded border-border text-status-warning focus:ring-amber-600"
  />
- <ActIcon className={clsx("w-3.5 h-3.5 flex-shrink-0", tier.actions[act.key] ? "text-amber-600" : "text-muted-foreground")} />
+ <ActIcon className={clsx("w-3.5 h-3.5 flex-shrink-0", tier.actions[act.key] ? "text-status-warning" : "text-muted-foreground")} />
  <span className="text-xs font-bold text-foreground">{act.label}</span>
  </label>
  );
@@ -654,7 +654,7 @@ export function SLARulesConfig() {
  <label className="block text-xs font-bold text-foreground mb-2">
  Criterios de Aplicacao (tags)
  </label>
- <p className="text-[10px] text-muted-foreground mb-2">
+ <p className="text-micro text-muted-foreground mb-2">
  Adicione tags que definem quando este nivel SLA se aplica (Ex: "Alto Padrao", "VIP", "Locacao").
  </p>
  <div className="flex flex-wrap gap-2 mb-2">
@@ -808,7 +808,7 @@ export function SLARulesConfig() {
  {/* Step Config */}
  <div className="flex-1 flex items-center gap-3 p-3 bg-muted border border-border rounded-xl">
  <div className="flex items-center gap-2 flex-shrink-0">
- <label className="text-[10px] font-bold text-muted-foreground uppercase">Apos</label>
+ <label className="text-micro font-bold text-muted-foreground uppercase">Apos</label>
  <input
  type="number"
  min={1}
@@ -816,7 +816,7 @@ export function SLARulesConfig() {
  onChange={(e) => updateEscalation(step.id, { afterMinutes: parseInt(e.target.value) || 1 })}
  className="w-16 px-2 py-1 bg-card border border-border rounded-lg text-xs text-center focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
- <label className="text-[10px] font-bold text-muted-foreground">min</label>
+ <label className="text-micro font-bold text-muted-foreground">min</label>
  </div>
  <div className="flex-1">
  <input
@@ -829,7 +829,7 @@ export function SLARulesConfig() {
  <select
  value={step.action}
  onChange={(e) => updateEscalation(step.id, { action: e.target.value as any })}
- className="px-2 py-1 bg-card border border-border rounded-lg text-[10px] font-bold focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+ className="px-2 py-1 bg-card border border-border rounded-lg text-micro font-bold focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  >
  <option value="notify_manager">Notificar Gerente</option>
  <option value="redirect_team">Redirecionar Equipe</option>
@@ -838,7 +838,7 @@ export function SLARulesConfig() {
  </select>
  <button
  onClick={() => removeEscalationStep(step.id)}
- className="p-1 text-muted-foreground hover:text-rose-600 transition-colors"
+ className="p-1 text-muted-foreground hover:text-status-critical transition-colors"
  >
  <Trash2 className="w-3.5 h-3.5" />
  </button>
@@ -876,17 +876,17 @@ export function SLARulesConfig() {
  className={clsx(
  "flex items-center gap-4 p-4 border rounded-xl cursor-pointer transition-all",
  ch.enabled
- ? "border-emerald-200 bg-emerald-50/40 ring-1 ring-emerald-600/10"
+ ? "border-status-ok/30 bg-status-ok-soft/40 ring-1 ring-emerald-600/10"
  : "border-border bg-muted opacity-70 hover:opacity-90"
  )}
  >
  <div
  className={clsx(
  "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
- ch.enabled ? "bg-emerald-100" : "bg-muted"
+ ch.enabled ? "bg-status-ok-soft" : "bg-muted"
  )}
  >
- <NIcon className={clsx("w-5 h-5", ch.enabled ? "text-emerald-600" : "text-muted-foreground")} />
+ <NIcon className={clsx("w-5 h-5", ch.enabled ? "text-status-ok" : "text-muted-foreground")} />
  </div>
  <div className="flex-1 min-w-0">
  <span className="block text-sm font-bold text-foreground">{ch.name}</span>
@@ -895,7 +895,7 @@ export function SLARulesConfig() {
  <div
  className={clsx(
  "w-10 h-6 rounded-full flex items-center px-0.5 transition-colors",
- ch.enabled ? "bg-emerald-500" : "bg-slate-300"
+ ch.enabled ? "bg-status-ok" : "bg-slate-300"
  )}
  >
  <motion.div
@@ -920,7 +920,7 @@ export function SLARulesConfig() {
  <RotateCcw className="w-4 h-4" /> Restaurar Padrao
  </button>
  {dirty && (
- <span className="flex items-center gap-1.5 text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
+ <span className="flex items-center gap-1.5 text-xs font-bold text-status-warning bg-status-warning-soft px-2.5 py-1 rounded-full border border-status-warning/30">
  <AlertCircle className="w-3 h-3" /> Alteracoes nao salvas
  </span>
  )}

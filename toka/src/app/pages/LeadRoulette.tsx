@@ -625,8 +625,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
   const getStatusColor = (status: string) => {
  switch(status) {
- case 'online': return 'bg-emerald-500';
- case 'paused': return 'bg-amber-500';
+ case 'online': return 'bg-status-ok';
+ case 'paused': return 'bg-status-warning';
  case 'offline': return 'bg-slate-300';
  default: return 'bg-slate-300';
  }
@@ -634,9 +634,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
  const getHistoryStatusStyle = (status: string) => {
   switch(status) {
-  case 'aceito': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  case 'aguardando': return 'bg-amber-50 text-amber-700 border-amber-200';
-  case 'redirecionado': return 'bg-rose-50 text-rose-700 border-rose-200';
+  case 'aceito': return 'bg-status-ok-soft text-status-ok border-status-ok/30';
+  case 'aguardando': return 'bg-status-warning-soft text-status-warning border-status-warning/30';
+  case 'redirecionado': return 'bg-status-critical-soft text-status-critical border-status-critical/30';
   default: return 'bg-muted text-foreground border-border';
   }
   };
@@ -671,9 +671,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <h1 className="text-3xl font-bold text-foreground tracking-tight">Roleta de Leads</h1>
  <span className={clsx(
  "px-2.5 py-1 text-xs font-bold rounded-full border flex items-center gap-1.5",
- isRouletteEnabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-muted text-muted-foreground border-border"
+ isRouletteEnabled ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-muted text-muted-foreground border-border"
  )}>
- <span className={clsx("w-2 h-2 rounded-full", isRouletteEnabled ? "bg-emerald-500" : "bg-slate-400")}></span>
+ <span className={clsx("w-2 h-2 rounded-full", isRouletteEnabled ? "bg-status-ok" : "bg-muted-foreground/30")}></span>
  {isRouletteEnabled ? "Roleta Ativa" : "Roleta Pausada"}
  </span>
  </div>
@@ -743,7 +743,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  onClick={() => setActiveTab('aovivo')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap",
- activeTab === 'aovivo' ? "border-rose-500 text-rose-600" : "border-transparent text-muted-foreground hover:text-foreground"
+ activeTab === 'aovivo' ? "border-rose-500 text-status-critical" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
  <Activity className={clsx("w-4 h-4", isRouletteEnabled && "animate-pulse")} /> Monitor Ao Vivo
@@ -903,11 +903,11 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <div className="min-w-0">
  <div className={clsx("font-bold text-foreground flex items-center gap-2 truncate", liveViewMode === 'list' && "text-sm")}>
  {broker.name}
- {index === 0 && <span className={clsx("bg-primary-100 text-primary-700 rounded-full uppercase tracking-wider font-bold", liveViewMode === 'cards' ? "px-2 py-0.5 text-[10px]" : "px-1.5 py-0.5 text-[9px]")}>Próximo</span>}
+ {index === 0 && <span className={clsx("bg-primary-100 text-primary-700 rounded-full uppercase tracking-wider font-bold", liveViewMode === 'cards' ? "px-2 py-0.5 text-micro" : "px-1.5 py-0.5 text-[9px]")}>Próximo</span>}
  </div>
  <div className="text-xs text-muted-foreground mt-0.5 flex flex-wrap gap-1">
- {broker.specialty.slice(0, liveViewMode === 'list' ? 1 : undefined).map((s: string) => <span key={s} className="bg-muted px-1.5 py-0.5 rounded text-[10px] truncate">{s}</span>)}
- {liveViewMode === 'list' && broker.specialty.length > 1 && <span className="text-[10px] text-muted-foreground">+{broker.specialty.length - 1}</span>}
+ {broker.specialty.slice(0, liveViewMode === 'list' ? 1 : undefined).map((s: string) => <span key={s} className="bg-muted px-1.5 py-0.5 rounded text-micro truncate">{s}</span>)}
+ {liveViewMode === 'list' && broker.specialty.length > 1 && <span className="text-micro text-muted-foreground">+{broker.specialty.length - 1}</span>}
  </div>
  </div>
  </div>
@@ -918,13 +918,13 @@ const [simSeed, setSimSeed] = useState<number>(0);
  "bg-muted border border-border flex-shrink-0",
  liveViewMode === 'cards' ? "w-full sm:w-48 p-3 rounded-xl" : "w-32 p-2 rounded-lg ml-auto"
  )}>
- <div className={clsx("flex items-center justify-between mb-1.5", liveViewMode === 'cards' ? "text-xs" : "text-[10px]")}>
+ <div className={clsx("flex items-center justify-between mb-1.5", liveViewMode === 'cards' ? "text-xs" : "text-micro")}>
  <span className="font-bold text-foreground">{liveViewMode === 'cards' ? 'Carga Atual' : 'Carga'}</span>
  <span className="text-muted-foreground font-medium">{broker.load}/{broker.maxLoad}</span>
  </div>
  <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
  <motion.div 
- className={clsx("h-full rounded-full", (broker.load / broker.maxLoad) > 0.8 ? "bg-amber-500" : "bg-primary-500")}
+ className={clsx("h-full rounded-full", (broker.load / broker.maxLoad) > 0.8 ? "bg-status-warning" : "bg-primary-500")}
  initial={{ width: 0 }}
  animate={{ width: `${(broker.load/broker.maxLoad)*100}%` }}
  transition={{ duration: 0.5 }}
@@ -939,12 +939,12 @@ const [simSeed, setSimSeed] = useState<number>(0);
  {/* Coluna 2: Feed de Leads */}
  <div className="flex flex-col h-full bg-card rounded-2xl border border-border shadow-sm p-5 relative overflow-hidden min-h-0">
  <h3 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2 uppercase tracking-wider flex-none">
- <Activity className="w-4 h-4 text-emerald-500" /> Últimos Leads
+ <Activity className="w-4 h-4 text-status-ok" /> Últimos Leads
  <span
  className={clsx(
  "text-xs px-2 py-0.5 rounded-full ml-2 border",
  isWsConnected
- ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+ ? "bg-status-ok-soft text-status-ok border-status-ok/30"
  : "bg-muted text-muted-foreground border-border"
  )}
  >
@@ -975,21 +975,21 @@ const [simSeed, setSimSeed] = useState<number>(0);
  transition={{ type: "spring", stiffness: 400, damping: 25 }}
  className={clsx(
  "bg-card border shadow-sm relative overflow-hidden rounded-xl flex-shrink-0",
- i === 0 ? "border-emerald-300 ring-1 ring-emerald-100" : "border-border"
+ i === 0 ? "border-status-ok/40 ring-1 ring-emerald-100" : "border-border"
  )}
  >
- {i === 0 && <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500 rounded-l-xl" />}
+ {i === 0 && <div className="absolute top-0 left-0 w-1 h-full bg-status-ok rounded-l-xl" />}
  
  <div className="p-4 pl-5">
  <div className="flex justify-between items-center mb-2">
- <span className="text-[11px] font-bold text-muted-foreground font-mono">{lead.id}</span>
- <span className="text-[11px] font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-md">{lead.time}</span>
+ <span className="text-caption font-bold text-muted-foreground font-mono">{lead.id}</span>
+ <span className="text-caption font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-md">{lead.time}</span>
  </div>
  <p className="text-sm font-bold text-foreground truncate">{lead.name}</p>
  <p className="text-xs text-muted-foreground mt-0.5">{lead.intent}</p>
  <div className="mt-3 pt-2.5 border-t border-border flex items-center gap-2">
- <ArrowRight className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
- <span className="text-[11px] font-bold text-emerald-700 truncate">Enviado p/ {lead.broker}</span>
+ <ArrowRight className="w-3.5 h-3.5 text-status-ok flex-shrink-0" />
+ <span className="text-caption font-bold text-status-ok truncate">Enviado p/ {lead.broker}</span>
  </div>
  </div>
  </motion.div>
@@ -1011,8 +1011,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
     <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
       <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
-            <UserCheck className="w-4 h-4 text-emerald-600" />
+          <div className="w-8 h-8 rounded-full bg-status-ok-soft flex items-center justify-center">
+            <UserCheck className="w-4 h-4 text-status-ok" />
           </div>
           <span className="text-sm font-medium text-muted-foreground">Corretores Online</span>
         </div>
@@ -1035,8 +1035,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
       <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center">
-            <Clock className="w-4 h-4 text-amber-600" />
+          <div className="w-8 h-8 rounded-full bg-status-warning-soft flex items-center justify-center">
+            <Clock className="w-4 h-4 text-status-warning" />
           </div>
           <span className="text-sm font-medium text-muted-foreground">Tempo Médio (SLA)</span>
         </div>
@@ -1047,8 +1047,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
       <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-rose-50 flex items-center justify-center">
-            <RefreshCw className="w-4 h-4 text-rose-600" />
+          <div className="w-8 h-8 rounded-full bg-status-critical-soft flex items-center justify-center">
+            <RefreshCw className="w-4 h-4 text-status-critical" />
           </div>
           <span className="text-sm font-medium text-muted-foreground">Redirecionados (Hoje)</span>
         </div>
@@ -1171,12 +1171,12 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <td className="px-6 py-4">
  <div className="flex flex-wrap gap-1 mb-1">
  {broker.specialty.map((spec, i) => (
- <span key={i} className="px-2 py-0.5 bg-muted text-muted-foreground text-[10px] font-bold rounded">
+ <span key={i} className="px-2 py-0.5 bg-muted text-muted-foreground text-micro font-bold rounded">
  {spec}
  </span>
  ))}
  </div>
- <div className="text-[10px] text-muted-foreground font-medium flex items-center gap-1">
+ <div className="text-micro text-muted-foreground font-medium flex items-center gap-1">
  <Building2 className="w-3 h-3" /> {broker.region}
  </div>
  </td>
@@ -1196,7 +1196,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
                 </div>
                 <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
                   <div
-                    className={clsx("h-full rounded-full transition-all", max > 0 && (broker.load / max) > 0.8 ? "bg-amber-500" : "bg-primary-500")}
+                    className={clsx("h-full rounded-full transition-all", max > 0 && (broker.load / max) > 0.8 ? "bg-status-warning" : "bg-primary-500")}
                     style={{ width: `${pct}%` }}
                   ></div>
                 </div>
@@ -1310,7 +1310,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
          setStagePools((prev) => [...prev, { stage, brokerIds: [] }].sort((a, b) => a.stage.localeCompare(b.stage)));
          setOpenStage(stage);
         }}
-        className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
+        className="px-4 py-2 rounded-xl bg-foreground text-white text-sm font-bold hover:bg-black transition-colors"
        >
         Adicionar etapa
        </button>
@@ -1372,7 +1372,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
       </div>
      </div>
 
-     {stagePoolsError && <div className="text-xs font-bold text-rose-600">{stagePoolsError}</div>}
+     {stagePoolsError && <div className="text-xs font-bold text-status-critical">{stagePoolsError}</div>}
 
      <div className="rounded-2xl border border-border overflow-hidden">
       <div className="px-4 py-3 bg-card border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -1397,7 +1397,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
            <div className="w-full lg:w-44">
             <div className="text-xs font-bold text-muted-foreground">Etapa</div>
             <div className="mt-1 inline-flex items-center gap-2">
-             <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">{row.stage}</span>
+             <span className="px-2.5 py-1 rounded-lg bg-foreground text-white text-xs font-bold">{row.stage}</span>
              <button
               onClick={() => removeStageRow(row.stage)}
               className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted"
@@ -1543,7 +1543,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
        setSimResult(null);
       }
      }}
-     className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-black transition-colors"
+     className="px-4 py-2 rounded-xl bg-foreground text-white text-sm font-bold hover:bg-black transition-colors"
     >
      Rodar simulação
     </button>
@@ -1572,7 +1572,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
              </span>
             </div>
             <div className="text-right">
-             <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-200">
+             <span className="text-micro uppercase tracking-wider font-bold text-status-ok bg-status-ok-soft px-2 py-1 rounded-full border border-status-ok/30">
               {simResult.stage || 'GERAL'}
              </span>
             </div>
@@ -1641,14 +1641,14 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <td className="px-6 py-4">
  <span className="block text-sm font-medium text-foreground">{item.time}</span>
  <span className={clsx(
- "block text-[10px] font-bold mt-0.5",
- item.sla.includes('Expirado') ? "text-rose-500" : "text-muted-foreground"
+ "block text-micro font-bold mt-0.5",
+ item.sla.includes('Expirado') ? "text-status-critical" : "text-muted-foreground"
  )}>
  SLA: {item.sla}
  </span>
  </td>
  <td className="px-6 py-4">
- <span className={clsx("px-2.5 py-1 text-[11px] font-bold rounded-full uppercase tracking-wider", getHistoryStatusStyle(item.status))}>
+ <span className={clsx("px-2.5 py-1 text-caption font-bold rounded-full uppercase tracking-wider", getHistoryStatusStyle(item.status))}>
  {item.status}
  </span>
  </td>
@@ -1725,7 +1725,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
          <div className="text-sm font-medium text-foreground">{new Date(e.created_at).toLocaleString()}</div>
         </td>
         <td className="px-6 py-4">
-         <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-primary-50 text-primary-700 border border-primary-200">
+         <span className="px-2.5 py-1 text-caption font-bold rounded-full bg-primary-50 text-primary-700 border border-primary-200">
           {e.action}
          </span>
         </td>

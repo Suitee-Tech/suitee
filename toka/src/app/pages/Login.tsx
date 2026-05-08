@@ -91,7 +91,7 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
 
       {status === "success" ? (
         <div className="text-center space-y-6">
-          <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <div className="w-16 h-16 bg-status-ok-soft text-status-ok rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <h3 className="text-lg font-bold text-foreground">E-mail enviado!</h3>
@@ -108,7 +108,7 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5">
           {status === "error" && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+            <div className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               Ocorreu um erro ao enviar o e-mail.
             </div>
@@ -353,7 +353,7 @@ export function Login() {
  <div className="min-h-screen flex bg-card font-sans text-foreground">
 
  {/* Left side - Banner (Desktop only) */}
- <div className="hidden lg:flex lg:w-1/2 relative bg-slate-900 overflow-hidden">
+ <div className="hidden lg:flex lg:w-1/2 relative bg-foreground overflow-hidden">
  <img
  src="https://images.unsplash.com/photo-1764019097365-639b5bd93cb8?auto=format&fit=crop&q=80&w=1080"
  alt="Modern Building"
@@ -367,7 +367,7 @@ export function Login() {
  <h2 className="text-4xl font-bold text-white leading-tight mb-4">
  {themeSettings.loginTagline || "A plataforma completa para a nova era do mercado imobiliario."}
  </h2>
- <p className="text-slate-300 text-lg max-w-md">
+ <p className="text-muted-foreground/60 text-lg max-w-md">
  Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados.
  </p>
  </div>
@@ -428,7 +428,7 @@ export function Login() {
  </div>
 
  {error && (
- <div className="mb-6 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -451,7 +451,7 @@ export function Login() {
  )}
  />
  </div>
- {fieldErrors.email && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.email}</p>}
+ {fieldErrors.email && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.email}</p>}
  </div>
 
  <div>
@@ -486,7 +486,7 @@ export function Login() {
  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
  </button>
  </div>
- {fieldErrors.password && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.password}</p>}
+ {fieldErrors.password && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.password}</p>}
  </div>
 
  <button
@@ -547,7 +547,7 @@ export function Login() {
  </div>
 
  {error && (
- <div className="mb-6 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -571,7 +571,7 @@ export function Login() {
  )}
  />
  </div>
- {fieldErrors.email && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.email}</p>}
+ {fieldErrors.email && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.email}</p>}
  </div>
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone / Celular</label>
@@ -588,7 +588,7 @@ export function Login() {
  )}
  />
  </div>
- {fieldErrors.phone && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.phone}</p>}
+ {fieldErrors.phone && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.phone}</p>}
  </div>
  </motion.div>
  )}
@@ -610,7 +610,7 @@ export function Login() {
  )}
  />
  </div>
- {fieldErrors.firstName && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.firstName}</p>}
+ {fieldErrors.firstName && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.firstName}</p>}
  </div>
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
@@ -623,7 +623,7 @@ export function Login() {
  fieldErrors.lastName ? "border-red-300 focus:ring-red-200" : "border-border"
  )}
  />
- {fieldErrors.lastName && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.lastName}</p>}
+ {fieldErrors.lastName && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.lastName}</p>}
  </div>
  </div>
  <div>
@@ -645,7 +645,7 @@ export function Login() {
  </select>
  <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground rotate-90" />
  </div>
- {fieldErrors.role && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.role}</p>}
+ {fieldErrors.role && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.role}</p>}
  </div>
  </motion.div>
  )}
@@ -673,7 +673,7 @@ export function Login() {
  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
  </button>
  </div>
- {fieldErrors.password && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.password}</p>}
+ {fieldErrors.password && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.password}</p>}
  </div>
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirme a Senha</label>
@@ -689,7 +689,7 @@ export function Login() {
  )}
  />
  </div>
- {fieldErrors.confirmPassword && <p className="mt-1 text-xs text-red-500 font-medium">{fieldErrors.confirmPassword}</p>}
+ {fieldErrors.confirmPassword && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.confirmPassword}</p>}
  </div>
  </motion.div>
  )}
@@ -715,7 +715,7 @@ export function Login() {
  <span className="font-medium text-foreground">{formatPhoneBR(regData.phone)}</span>
  </div>
  </div>
- <div className="bg-emerald-50 text-emerald-700 text-xs font-medium p-3 rounded-lg flex items-start gap-2 mt-4">
+ <div className="bg-status-ok-soft text-status-ok text-xs font-medium p-3 rounded-lg flex items-start gap-2 mt-4">
  <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
  Ao clicar em "Criar conta", você concorda com nossos Termos de Serviço e Políticas de Privacidade.
  </div>

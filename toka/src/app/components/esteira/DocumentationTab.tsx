@@ -174,24 +174,24 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
   const renderChecklistItem = (item: DocumentChecklistItem, keyPrefix: string) => (
     <div key={`${keyPrefix}${item.id}`} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
       <div className="flex items-center gap-3">
-        {item.status === "approved" && <CheckCircle className="w-5 h-5 text-emerald-500 flex-shrink-0" />}
-        {item.status === "pending" && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
-        {item.status === "rejected" && <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />}
-        {item.status === "uploaded" && <UploadCloud className="w-5 h-5 text-blue-500 flex-shrink-0" />}
+        {item.status === "approved" && <CheckCircle className="w-5 h-5 text-status-ok flex-shrink-0" />}
+        {item.status === "pending" && <Clock className="w-5 h-5 text-status-warning flex-shrink-0" />}
+        {item.status === "rejected" && <XCircle className="w-5 h-5 text-status-critical flex-shrink-0" />}
+        {item.status === "uploaded" && <UploadCloud className="w-5 h-5 text-status-info flex-shrink-0" />}
         <div>
           <p className={clsx("text-sm font-bold", item.status === "rejected" ? "text-rose-900" : "text-foreground")}>{item.name}</p>
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-            <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
-            {item.required && <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">Obrigatório</span>}
+            <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
+            {item.required && <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">Obrigatório</span>}
             {flags.multiPartyUI && item.partyId && (
-              <span className="text-[10px] bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded font-bold border border-primary-100">
+              <span className="text-micro bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded font-bold border border-primary-100">
                 {(partyRoleById[item.partyId] ? `${roleOptionLabel[partyRoleById[item.partyId]] ?? partyRoleById[item.partyId]} — ` : "") + (partyNameById[item.partyId] ?? item.partyId)}
               </span>
             )}
-            {item.ocrValidated && <span className="text-[10px] bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
-            {item.solicited && <span className="text-[10px] text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}</span>}
-            {item.rejectionReason && <span className="text-[10px] text-rose-600 font-medium">{item.rejectionReason}</span>}
-            {item.status === "uploaded" && <span className="text-[10px] text-blue-600 font-medium">Enviado pelo cliente</span>}
+            {item.ocrValidated && <span className="text-micro bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
+            {item.solicited && <span className="text-micro text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}</span>}
+            {item.rejectionReason && <span className="text-micro text-status-critical font-medium">{item.rejectionReason}</span>}
+            {item.status === "uploaded" && <span className="text-micro text-status-info font-medium">Enviado pelo cliente</span>}
             {item.fileUrl && (
               <button
                 type="button"
@@ -204,7 +204,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                     title: item.name,
                   });
                 }}
-                className="text-[10px] font-bold text-emerald-600 underline hover:text-emerald-700 ml-1"
+                className="text-micro font-bold text-status-ok underline hover:text-status-ok ml-1"
               >
                 Ver Arquivo
               </button>
@@ -216,7 +216,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
         {(item.status === "uploaded" || item.status === "pending") && (
           <button
             onClick={() => updateChecklistItemStatus(dealId, item.id, "approved")}
-            className="p-1.5 text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="p-1.5 text-muted-foreground hover:text-status-ok hover:bg-status-ok-soft rounded transition-colors opacity-0 group-hover:opacity-100"
             title="Aprovar"
           >
             <CheckCircle className="w-4 h-4" />
@@ -228,7 +228,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
               setRejectingId(item.id);
               setRejectReason("");
             }}
-            className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors opacity-0 group-hover:opacity-100"
             title="Rejeitar"
           >
             <XCircle className="w-4 h-4" />
@@ -245,7 +245,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
         )}
         <button
           onClick={() => removeChecklistItem(dealId, item.id)}
-          className="p-1.5 text-muted-foreground hover:text-rose-500 hover:bg-rose-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+          className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors opacity-0 group-hover:opacity-100"
           title="Remover"
         >
           <Trash2 className="w-4 h-4" />
@@ -261,7 +261,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
         {!isMultiParty && checklist.length === 0 ? (
           /* Template selector when empty */
           <div className="text-center py-8">
-            <UploadCloud className="w-10 h-10 mx-auto mb-3 text-slate-300" />
+            <UploadCloud className="w-10 h-10 mx-auto mb-3 text-muted-foreground/60" />
             <h3 className="font-bold text-foreground mb-1">Checklist de Documentos</h3>
             <p className="text-sm text-muted-foreground mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
             <div className="max-w-sm mx-auto space-y-2">
@@ -297,7 +297,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-3 bg-card rounded-xl border border-border">
                     <div className="lg:col-span-3">
                       <div className="text-xs font-bold text-foreground">Geral</div>
-                      <div className="text-[11px] text-muted-foreground">Itens que não pertencem a uma parte específica.</div>
+                      <div className="text-caption text-muted-foreground">Itens que não pertencem a uma parte específica.</div>
                     </div>
                     <div className="lg:col-span-5">
                       <select
@@ -326,14 +326,14 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                         type="button"
                         disabled={!selectedTemplateGeneral}
                         onClick={() => setConfirmAction({ kind: "replace", partyId: null, templateId: selectedTemplateGeneral as any })}
-                        className="px-3 py-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-lg hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-3 py-2 text-xs font-bold text-status-warning bg-status-warning-soft border border-status-warning/20 rounded-lg hover:bg-status-warning-soft disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Substituir
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmAction({ kind: "clear", partyId: null })}
-                        className="px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-100 rounded-lg hover:bg-rose-100"
+                        className="px-3 py-2 text-xs font-bold text-status-critical bg-status-critical-soft border border-status-critical/20 rounded-lg hover:bg-status-critical-soft"
                       >
                         Limpar
                       </button>
@@ -348,7 +348,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                           <div className="text-xs font-bold text-foreground truncate">
                             {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
                           </div>
-                          <div className="text-[11px] text-muted-foreground truncate">{p.email}</div>
+                          <div className="text-caption text-muted-foreground truncate">{p.email}</div>
                         </div>
                         <div className="lg:col-span-5">
                           <select
@@ -382,14 +382,14 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                             type="button"
                             disabled={!value}
                             onClick={() => setConfirmAction({ kind: "replace", partyId: p.id, templateId: value as any })}
-                            className="px-3 py-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-lg hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="px-3 py-2 text-xs font-bold text-status-warning bg-status-warning-soft border border-status-warning/20 rounded-lg hover:bg-status-warning-soft disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Substituir
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmAction({ kind: "clear", partyId: p.id })}
-                            className="px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-100 rounded-lg hover:bg-rose-100"
+                            className="px-3 py-2 text-xs font-bold text-status-critical bg-status-critical-soft border border-status-critical/20 rounded-lg hover:bg-status-critical-soft"
                           >
                             Limpar
                           </button>
@@ -424,7 +424,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                     </select>
                   )}
                   <span className="text-sm font-bold text-foreground whitespace-nowrap">
-                    <span className="text-emerald-500 text-lg">{approvedCount}</span>/{checklist.length}
+                    <span className="text-status-ok text-lg">{approvedCount}</span>/{checklist.length}
                   </span>
                 </div>
 
@@ -438,7 +438,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                   <button
                     type="button"
                     onClick={() => setOpenPicker(true)}
-                    className="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg font-bold border border-blue-100 hover:bg-blue-100 transition-colors flex items-center gap-1 whitespace-nowrap"
+                    className="text-xs bg-status-info-soft text-status-info px-3 py-1.5 rounded-lg font-bold border border-status-info/20 hover:bg-status-info-soft transition-colors flex items-center gap-1 whitespace-nowrap"
                   >
                     <ChevronsUpDown className="w-3 h-3" /> Selecionar docs
                   </button>
@@ -520,11 +520,11 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                                 <div className="min-w-0">
                                   <div className="text-sm font-semibold text-foreground">{it.name}</div>
                                   <div className="mt-1 flex items-center gap-2 flex-wrap">
-                                    <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
+                                    <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
                                       {CHECKLIST_CATEGORY_LABELS[it.category]}
                                     </span>
                                     {it.required && (
-                                      <span className="text-[10px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-bold border border-amber-100">
+                                      <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">
                                         Obrigatório
                                       </span>
                                     )}
@@ -626,13 +626,13 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
 
             {/* Reject reason modal inline */}
             {rejectingId && (
-              <div className="mt-3 p-4 bg-rose-50 rounded-xl border border-rose-200 animate-in fade-in">
+              <div className="mt-3 p-4 bg-status-critical-soft rounded-xl border border-status-critical/30 animate-in fade-in">
                 <h4 className="text-sm font-bold text-rose-900 mb-2">Motivo da Rejeição</h4>
                 <input
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   placeholder="Ex: Documento ilegível, fora da validade..."
-                  className="w-full px-3 py-2 bg-card border border-rose-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 mb-2"
+                  className="w-full px-3 py-2 bg-card border border-status-critical/30 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 mb-2"
                   onKeyDown={(e) => e.key === "Enter" && handleReject(rejectingId)}
                 />
                 <div className="flex gap-2">

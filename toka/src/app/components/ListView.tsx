@@ -18,8 +18,8 @@ interface ListViewProps {
 
 const getLeadTypeDetails = (type?: string) => {
  switch (type) {
- case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
- case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-blue-50 text-blue-700 border-blue-200' };
+ case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-status-ok-soft text-status-ok border-status-ok/30' };
+ case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-status-info-soft text-status-info border-status-info/30' };
  case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-purple-50 text-purple-700 border-purple-200' };
  default: return { label: 'Geral', icon: Home, color: 'bg-muted text-foreground border-border' };
  }
@@ -91,7 +91,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  {(() => {
  const { label, icon: Icon, color } = getLeadTypeDetails(lead.leadType);
  return (
- <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${color}`}>
+ <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-micro font-bold uppercase tracking-wider border ${color}`}>
  <Icon className="w-3 h-3 mr-1" />
  {label}
  </span>
@@ -146,10 +146,10 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  lead.status === 'Em Atendimento' ? 'bg-primary-50 text-primary-700 border-primary-200' :
  lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
  lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700 border-purple-200' :
- lead.status === 'Em Negociação' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+ lead.status === 'Em Negociação' ? 'bg-status-warning-soft text-status-warning border-status-warning/30' :
  lead.status === 'Proposta Enviada' ? 'bg-orange-50 text-orange-700 border-orange-200' :
- lead.status === 'Convertido' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
- 'bg-rose-50 text-rose-700 border-rose-200'
+ lead.status === 'Convertido' ? 'bg-status-ok-soft text-status-ok border-status-ok/30' :
+ 'bg-status-critical-soft text-status-critical border-status-critical/30'
  }
  `}>
  <span className={`w-1.5 h-1.5 rounded-full mr-1.5
@@ -157,10 +157,10 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  lead.status === 'Em Atendimento' ? 'bg-primary-500' :
  lead.status === 'Qualificado' ? 'bg-cyan-500' :
  lead.status === 'Visita Agendada' ? 'bg-purple-500' :
- lead.status === 'Em Negociação' ? 'bg-amber-500' :
+ lead.status === 'Em Negociação' ? 'bg-status-warning' :
  lead.status === 'Proposta Enviada' ? 'bg-orange-500' :
- lead.status === 'Convertido' ? 'bg-emerald-500' :
- 'bg-rose-500'
+ lead.status === 'Convertido' ? 'bg-status-ok' :
+ 'bg-status-critical'
  }
  `}></span>
  {lead.status}

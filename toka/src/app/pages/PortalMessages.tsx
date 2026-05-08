@@ -41,19 +41,19 @@ export function PortalMessages() {
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 flex flex-col">
-      <header className="px-5 pt-8 pb-4 border-b bg-white">
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Mensagens</h1>
+      <header className="px-5 pt-8 pb-4 border-b bg-card">
+        <h1 className="text-section font-bold text-foreground tracking-tight">Mensagens</h1>
         <div className="flex gap-2 mt-2 overflow-x-auto">
           {isLoading && channels.length === 0 ? (
-            <span className="text-xs text-slate-500">Carregando...</span>
+            <span className="text-xs text-muted-foreground">Carregando...</span>
           ) : channels.length === 0 ? (
-            <span className="text-xs text-slate-500">Nenhum canal encontrado</span>
+            <span className="text-xs text-muted-foreground">Nenhum canal encontrado</span>
           ) : (
             channels.map((c) => (
               <button 
                 key={c.id} 
                 onClick={() => setActiveChannel(c)}
-                className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${activeChannel?.id === c.id ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}`}
+                className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${activeChannel?.id === c.id ? 'bg-status-ok text-white border-emerald-600' : 'bg-card text-muted-foreground border-border'}`}
               >
                 {c.name || `Canal ${c.id.slice(0, 4)}`}
               </button>
@@ -81,11 +81,11 @@ export function PortalMessages() {
           
           return (
             <div key={m.id} className="flex flex-col">
-              <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed ${isMe ? 'self-end bg-emerald-500 text-white rounded-tr-sm' : 'self-start bg-white border border-slate-100 text-slate-800 rounded-tl-sm'}`}>
-                {!isMe && <div className="font-semibold text-[10px] opacity-70 mb-1">{m.sender_name || m.sender_id}</div>}
+              <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed ${isMe ? 'self-end bg-status-ok text-white rounded-tr-sm' : 'self-start bg-card border border-border text-foreground rounded-tl-sm'}`}>
+                {!isMe && <div className="font-semibold text-micro opacity-70 mb-1">{m.sender_name || m.sender_id}</div>}
                 {m.content}
               </div>
-              <span className={`text-[10px] mt-1 text-slate-400 ${isMe ? 'self-end' : 'self-start'}`}>
+              <span className={`text-micro mt-1 text-muted-foreground/70 ${isMe ? 'self-end' : 'self-start'}`}>
                 {status === "sending"
                   ? "Enviando..."
                   : status === "failed"
@@ -95,7 +95,7 @@ export function PortalMessages() {
               {isMe && status === "failed" && activeChannel && (
                 <button
                   onClick={() => retryMessage(m as any).catch(() => toast.error("Falha ao reenviar."))}
-                  className="self-end mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600"
+                  className="self-end mt-1 inline-flex items-center gap-1 text-caption font-bold text-status-ok"
                 >
                   <AlertCircle className="w-3.5 h-3.5" />
                   Reenviar
@@ -113,13 +113,13 @@ export function PortalMessages() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Digite sua mensagem..."
-            className="flex-1 h-12 rounded-full border border-slate-200 px-4 text-sm outline-none bg-white"
+            className="flex-1 h-12 rounded-full border border-border px-4 text-sm outline-none bg-card"
             disabled={!activeChannel}
           />
           <button
             type="submit"
             disabled={!input.trim() || !activeChannel}
-            className="w-12 h-12 rounded-full bg-emerald-500 text-white font-semibold flex items-center justify-center disabled:opacity-50"
+            className="w-12 h-12 rounded-full bg-status-ok text-white font-semibold flex items-center justify-center disabled:opacity-50"
           >
             →
           </button>
