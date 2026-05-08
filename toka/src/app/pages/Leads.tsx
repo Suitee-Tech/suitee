@@ -165,7 +165,7 @@ export function Leads() {
  </button>
  </div>
 
- <div className="h-6 w-px bg-slate-300 hidden sm:block"></div>
+ <div className="h-6 w-px bg-muted-foreground/30 hidden sm:block"></div>
 
  <Can permission="leads:import_export">
  <button

@@ -47,7 +47,7 @@ const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgC
  { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-muted-foreground', bgClass: 'bg-muted' },
  { id: 'Proposta', label: 'Proposta', icon: FileCheck, colorClass: 'text-primary-500', bgClass: 'bg-primary-50' },
  { id: 'Análise', label: 'Análise (Doc)', icon: UploadCloud, colorClass: 'text-status-warning', bgClass: 'bg-status-warning-soft' },
- { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-purple-500', bgClass: 'bg-purple-50' },
+ { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-purple-500', bgClass: 'bg-stage-contract/10' },
  { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-status-ok', bgClass: 'bg-status-ok-soft' }
 ];
 
@@ -620,7 +620,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
       case 'Análise':
         return [
           { label: 'Editar Análise', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Aprovar Análise', icon: PenTool, color: 'text-purple-600', action: () => moveDeal(deal.id, 'Contrato'), permission: 'deals:approve' },
+          { label: 'Aprovar Análise', icon: PenTool, color: 'text-stage-contract', action: () => moveDeal(deal.id, 'Contrato'), permission: 'deals:approve' },
           { label: 'Reprovar Análise (Perdido)', icon: XCircle, color: 'text-status-critical', action: () => moveDeal(deal.id, 'Perdido'), permission: 'deals:approve' },
         ];
       case 'Contrato':

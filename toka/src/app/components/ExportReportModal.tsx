@@ -363,7 +363,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  })}
  </div>
  {(config.filterDescription || isDateRangeActive) && (
- <span className="inline-flex items-center px-2.5 py-1 text-[10px] font-bold bg-amber-50 text-amber-700 border border-status-warning/30 rounded-lg">
+ <span className="inline-flex items-center px-2.5 py-1 text-[10px] font-bold bg-status-warning-soft text-status-warning border border-status-warning/30 rounded-lg">
  Filtros ativos
  </span>
  )}
@@ -424,7 +424,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  {effectiveData.length} de {config.data.length} registros no periodo
  </span>
  {effectiveData.length === 0 && (
- <span className="text-[10px] text-rose-500 font-medium">
+ <span className="text-[10px] text-status-critical font-medium">
  Nenhum registro encontrado neste periodo
  </span>
  )}
@@ -666,7 +666,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  exported
  ? "bg-status-ok/90 text-white"
  : exporting
- ? "bg-slate-300 text-muted-foreground cursor-wait"
+ ? "bg-muted-foreground/30 text-muted-foreground cursor-wait"
  : effectiveData.length === 0
  ? "bg-muted text-muted-foreground cursor-not-allowed"
  : "bg-primary-600 text-white hover:bg-primary-700"

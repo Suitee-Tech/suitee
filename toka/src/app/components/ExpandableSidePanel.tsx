@@ -65,7 +65,7 @@ export function ExpandableSidePanel({
 
  // Resolve bgClass based on dark mode if default
  const resolvedBg = bgClass === "bg-card"
- ? isDark ? "bg-slate-800" : "bg-card"
+ ? isDark ? "bg-foreground/90" : "bg-card"
  : bgClass;
 
  const toggleExpand = useCallback(() => {

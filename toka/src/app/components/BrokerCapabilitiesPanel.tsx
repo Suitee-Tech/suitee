@@ -233,9 +233,9 @@ export function BrokerCapabilitiesPanel(props: {
             </div>
 
             {!validation.ok && (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+              <div className="rounded-2xl border border-status-critical/30 bg-status-critical-soft p-4">
                 <div className="text-sm font-bold text-rose-900">Ajustes necessários</div>
-                <div className="mt-2 space-y-1 text-xs text-rose-700">
+                <div className="mt-2 space-y-1 text-xs text-status-critical">
                   {validation.errors.slice(0, 4).map((e, idx) => (
                     <div key={idx}>{e}</div>
                   ))}

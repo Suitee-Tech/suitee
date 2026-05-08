@@ -514,7 +514,7 @@ export function Rentals() {
  </div>
  <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-purple-50 text-purple-600"><Percent className="w-5 h-5" /></div>
+ <div className="p-2 rounded-lg bg-stage-contract/10 text-stage-contract"><Percent className="w-5 h-5" /></div>
  <h3 className="text-sm font-medium text-muted-foreground">Taxa Admin. (8%)</h3>
  </div>
  <p className="text-2xl font-bold text-foreground">{formatCurrency(selectedContract.value * 0.08)}</p>
@@ -612,7 +612,7 @@ export function Rentals() {
  <h4 className="text-sm font-bold text-foreground">{account.type}</h4>
  <span className={clsx(
  "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
- account.status === 'Em Dia' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-red-100"
+ account.status === 'Em Dia' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-status-critical/20"
  )}>{account.status}</span>
  </div>
  <p className="text-xs text-muted-foreground">{account.provider} - Conta: {account.account}</p>
@@ -664,11 +664,11 @@ export function Rentals() {
  <p className="text-[10px] font-medium text-status-ok">Recebido</p>
  <p className="text-lg font-bold text-status-ok">{formatCurrency(chargeStats.paid)}</p>
  </div>
- <div className="rounded-xl p-3 border bg-status-critical-soft border-red-100">
+ <div className="rounded-xl p-3 border bg-status-critical-soft border-status-critical/20">
  <p className="text-[10px] font-medium text-status-critical">Em Atraso</p>
  <p className="text-lg font-bold text-red-900">{formatCurrency(chargeStats.overdue)}</p>
  </div>
- <div className="rounded-xl p-3 border bg-status-info-soft border-blue-100">
+ <div className="rounded-xl p-3 border bg-status-info-soft border-status-info/20">
  <p className="text-[10px] font-medium text-status-info">A Vencer</p>
  <p className="text-lg font-bold text-blue-900">{formatCurrency(chargeStats.pending)}</p>
  </div>
@@ -713,8 +713,8 @@ export function Rentals() {
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
  charge.status === 'Pago' ? "bg-status-ok-soft text-status-ok border-status-ok/30" :
- charge.status === 'A Vencer' ? "bg-status-info-soft text-status-info border-blue-200" :
- "bg-status-critical-soft text-status-critical border-red-200"
+ charge.status === 'A Vencer' ? "bg-status-info-soft text-status-info border-status-info/30" :
+ "bg-status-critical-soft text-status-critical border-status-critical/30"
  )}>
  {charge.status === 'Pago' && <CheckCircle2 className="w-3 h-3" />}
  {charge.status === 'A Vencer' && <Clock className="w-3 h-3" />}
@@ -890,7 +890,7 @@ export function Rentals() {
  onClick={() => { setAuditContractId(selectedContract.id); setAuditLabel(`${selectedContract.id} - ${selectedContract.client}`); }}
  className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-border text-foreground bg-card text-sm font-bold rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
  ><History className="w-4 h-4" /> <span className="hidden sm:inline">Historico</span></button>
- <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-red-200 text-status-critical bg-status-critical-soft text-sm font-bold rounded-lg hover:bg-status-critical-soft transition-colors flex items-center gap-2"><X className="w-4 h-4" /> <span className="hidden sm:inline">Encerrar</span></button>
+ <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-status-critical/30 text-status-critical bg-status-critical-soft text-sm font-bold rounded-lg hover:bg-status-critical-soft transition-colors flex items-center gap-2"><X className="w-4 h-4" /> <span className="hidden sm:inline">Encerrar</span></button>
  <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Editar</span></button>
  </div>
  </div>

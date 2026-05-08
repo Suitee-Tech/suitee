@@ -92,7 +92,7 @@ export function ComparisonIndicator({
  ? "bg-gradient-to-r from-emerald-400 to-emerald-500"
  : trend === "down"
  ? "bg-gradient-to-r from-rose-400 to-rose-500"
- : "bg-slate-300"
+ : "bg-muted-foreground/30"
  )}
  style={{
  width: `${Math.min(

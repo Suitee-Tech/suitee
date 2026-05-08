@@ -86,8 +86,8 @@ export const ResetPassword = () => {
           animate={{ opacity: 1, y: 0 }}
           className="max-w-md w-full space-y-8 bg-card p-8 rounded-2xl shadow-xl border border-border text-center"
         >
-          <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-red-50">
-            <XCircle className="h-8 w-8 text-red-600" />
+          <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-status-critical-soft">
+            <XCircle className="h-8 w-8 text-status-critical" />
           </div>
           <h2 className="mt-6 text-2xl font-bold text-foreground">Link Inválido ou Expirado</h2>
           <p className="mt-2 text-sm text-muted-foreground">Este link de recuperação de senha não é mais válido. Por favor, solicite um novo link.</p>
@@ -133,7 +133,7 @@ export const ResetPassword = () => {
             animate={{ opacity: 1, scale: 1 }}
             className="text-center space-y-6 mt-8"
           >
-            <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-emerald-100 text-emerald-600 mb-4">
+            <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-status-ok-soft text-status-ok mb-4">
               <CheckCircle2 className="h-8 w-8" />
             </div>
             <h3 className="text-xl font-bold text-foreground">Senha redefinida!</h3>
@@ -148,7 +148,7 @@ export const ResetPassword = () => {
         ) : (
           <form className="mt-8 space-y-5" onSubmit={handleSubmit}>
             {error && (
-              <div className="p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+              <div className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <p className="font-medium">{error}</p>
               </div>

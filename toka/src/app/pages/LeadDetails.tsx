@@ -392,7 +392,7 @@ export function LeadDetails() {
                       {can('customers:read') && (
                         <button
                           onClick={() => setIsClientDrawerOpen(true)}
-                          className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 border border-purple-200 text-sm font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm"
+                          className="flex items-center gap-2 px-4 py-2 bg-stage-contract/10 text-stage-contract border border-stage-contract/30 text-sm font-bold rounded-lg hover:bg-stage-contract/15 transition-colors shadow-sm"
                         >
                           <User className="w-4 h-4" /> Perfil 360°
                         </button>
@@ -1525,7 +1525,7 @@ function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: s
   const stageColors: Record<string, string> = {
     'Em Negociacao': 'bg-status-info-soft text-status-info',
     'Proposta': 'bg-status-warning-soft text-status-warning',
-    'Analise': 'bg-purple-50 text-purple-700',
+    'Analise': 'bg-stage-contract/10 text-stage-contract',
     'Contrato': 'bg-primary-50 text-primary-700',
     'Concluido': 'bg-status-ok-soft text-status-ok',
     'Perdido': 'bg-status-critical-soft text-status-critical',

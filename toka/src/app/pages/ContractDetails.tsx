@@ -330,7 +330,7 @@ export function ContractDetails() {
  </div>
  <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
- <div className="p-2 bg-purple-50 text-purple-600 rounded-lg">
+ <div className="p-2 bg-stage-contract/10 text-stage-contract rounded-lg">
  <Briefcase className="w-5 h-5" />
  </div>
  <h3 className="text-sm font-medium text-muted-foreground">Deal ID</h3>

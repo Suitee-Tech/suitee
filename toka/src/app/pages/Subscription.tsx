@@ -241,7 +241,7 @@ export function Subscription() {
  />
  </div>
  {metric.percent > 90 && (
- <p className="text-xs text-red-500 flex items-center gap-1 mt-1">
+ <p className="text-xs text-status-critical flex items-center gap-1 mt-1">
  <AlertCircle className="w-3 h-3" />
  Você está próximo do limite do seu plano.
  </p>

@@ -218,7 +218,7 @@ export function Dashboard() {
  <p className="text-muted-foreground text-sm font-medium mb-1">Visitas Hoje</p>
  <h2 className="text-2xl font-bold text-foreground ">{visitsTodayCount}</h2>
  </div>
- <div className="p-3 bg-purple-50 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-xl group-hover:bg-purple-100 dark:group-hover:bg-purple-900/60 transition-colors">
+ <div className="p-3 bg-stage-contract/10 dark:bg-purple-900/40 text-stage-contract dark:text-purple-400 rounded-xl group-hover:bg-stage-contract/15 dark:group-hover:bg-purple-900/60 transition-colors">
  <Calendar className="w-6 h-6" />
  </div>
  </div>

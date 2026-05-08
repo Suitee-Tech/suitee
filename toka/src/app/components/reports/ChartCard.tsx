@@ -36,7 +36,7 @@ export function ChartCard({
  className={clsx(
  "rounded-2xl border shadow-sm flex flex-col overflow-hidden min-w-0",
  resolvedMode === "dark"
- ? "bg-slate-800 border-foreground/30"
+ ? "bg-foreground/90 border-foreground/30"
  : "bg-card border-border",
  expanded && "col-span-full",
  fullHeight && "h-full",

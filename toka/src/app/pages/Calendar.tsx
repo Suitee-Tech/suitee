@@ -69,7 +69,7 @@ import { formatPhoneBR } from "../utils/masks";
 type ViewMode = "mes" | "semana" | "dia" | "lista";
 
 const TYPE_CONFIG: Record<AppointmentType, { color: string; bg: string; border: string; icon: any; label: string }> = {
- Visita: { color: "text-purple-700", bg: "bg-purple-100", border: "border-purple-200", icon: Home, label: "Visita" },
+ Visita: { color: "text-stage-contract", bg: "bg-stage-contract/15", border: "border-stage-contract/30", icon: Home, label: "Visita" },
  Reuniao: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reuniao" },
  Reunião: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reunião" },
  Ligacao: { color: "text-status-warning", bg: "bg-status-warning-soft", border: "border-status-warning/30", icon: Phone, label: "Ligacao" },
@@ -1294,7 +1294,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  const leadRoleToBadgeColor = (role?: string): string => {
  switch (role) {
  case 'owner': return 'bg-status-info-soft text-status-info';
- case 'buyer': return 'bg-purple-100 text-purple-700';
+ case 'buyer': return 'bg-stage-contract/15 text-stage-contract';
  case 'tenant': return 'bg-status-warning-soft text-status-warning';
  case 'guarantor': return 'bg-status-critical-soft text-status-critical';
  default: return 'bg-muted text-muted-foreground';

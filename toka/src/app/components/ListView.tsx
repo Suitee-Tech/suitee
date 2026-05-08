@@ -20,7 +20,7 @@ const getLeadTypeDetails = (type?: string) => {
  switch (type) {
  case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-status-ok-soft text-status-ok border-status-ok/30' };
  case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-status-info-soft text-status-info border-status-info/30' };
- case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-purple-50 text-purple-700 border-purple-200' };
+ case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-stage-contract/10 text-stage-contract border-stage-contract/30' };
  default: return { label: 'Geral', icon: Home, color: 'bg-muted text-foreground border-border' };
  }
 };
@@ -145,7 +145,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  ${lead.status === 'Novo' ? 'bg-primary-50 text-primary-700 border-primary-200' :
  lead.status === 'Em Atendimento' ? 'bg-primary-50 text-primary-700 border-primary-200' :
  lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
- lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700 border-purple-200' :
+ lead.status === 'Visita Agendada' ? 'bg-stage-contract/10 text-stage-contract border-stage-contract/30' :
  lead.status === 'Em Negociação' ? 'bg-status-warning-soft text-status-warning border-status-warning/30' :
  lead.status === 'Proposta Enviada' ? 'bg-orange-50 text-orange-700 border-orange-200' :
  lead.status === 'Convertido' ? 'bg-status-ok-soft text-status-ok border-status-ok/30' :
