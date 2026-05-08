@@ -7,6 +7,8 @@ import type { EsteiraDeal } from "../../context/CRMContext";
 import type { DealDTO } from "../../services/deal.service";
 import { useDealsContext } from "../../context/DealsContext";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../utils/format";
+import { Button } from "../ui/button";
+import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -38,13 +40,13 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   const [notes, setNotes] = useState("");
   const { addProposal } = useDealsContext();
 
-  const proposalStatusConfig = {
-    DRAFT: { label: "Rascunho", className: "bg-muted text-muted-foreground" },
-    SENT: { label: "Enviada", className: "bg-status-info-soft text-status-info" },
-    ACCEPTED: { label: "Aceita", className: "bg-status-ok-soft text-status-ok" },
-    REJECTED: { label: "Recusada", className: "bg-status-critical-soft text-status-critical" },
-    COUNTER_OFFER: { label: "Contraproposta", className: "bg-status-warning-soft text-status-warning" },
-  } as const;
+  const proposalStatusConfig: Record<string, { label: string; tone: StatusTone }> = {
+    DRAFT: { label: "Rascunho", tone: "neutral" },
+    SENT: { label: "Enviada", tone: "info" },
+    ACCEPTED: { label: "Aceita", tone: "ok" },
+    REJECTED: { label: "Recusada", tone: "critical" },
+    COUNTER_OFFER: { label: "Contraproposta", tone: "warning" },
+  };
 
   useWsSubscription("proposal_update", (event) => {
     if (event?.payload?.deal_id === contract.id) {
@@ -85,111 +87,95 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="col-span-2 bg-card p-5 rounded-2xl border border-border shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-bold text-foreground flex items-center gap-2">
-              <FileCheck className="w-5 h-5 text-primary-600" />
-              Proposta Atual
-            </h3>
+        <section className="col-span-2 bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+          <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FileCheck className="w-4 h-4 text-primary" aria-hidden="true" />
+              <h3 className="text-label font-bold text-foreground uppercase tracking-wide truncate">
+                Proposta Atual
+              </h3>
+            </div>
             {latestProposal && (
-              <span className="bg-status-warning-soft text-status-warning text-xs font-bold px-2 py-1 rounded-lg flex items-center gap-1">
-                <Clock className="w-3 h-3" /> {new Date(latestProposal.created_at).toLocaleDateString()}
+              <span className="inline-flex items-center gap-1 text-caption text-muted-foreground tabular-nums">
+                <Clock className="w-3 h-3" aria-hidden="true" />
+                {new Date(latestProposal.created_at).toLocaleDateString()}
               </span>
             )}
-          </div>
+          </header>
 
+          <div className="p-5">
           {latestProposal ? (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-xs text-muted-foreground">Valor Ofertado</p>
-                <p className="text-lg font-bold text-foreground">{formatCurrencyBRL0(latestProposal.value)}</p>
-                <span
-                  className={clsx(
-                    "inline-flex mt-1 text-micro font-bold px-2 py-1 rounded-lg",
-                    proposalStatusConfig[latestProposal.status]?.className ?? "bg-muted text-muted-foreground",
-                  )}
-                >
-                  {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
-                </span>
+            <dl className="grid grid-cols-2 gap-px rounded-xl border border-border bg-border overflow-hidden">
+              <div className="px-4 py-3 bg-card flex flex-col gap-1">
+                <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Valor Ofertado</dt>
+                <dd className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(latestProposal.value)}</dd>
+                <dd className="mt-0.5">
+                  <StatusPill tone={proposalStatusConfig[latestProposal.status]?.tone ?? "neutral"}>
+                    {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
+                  </StatusPill>
+                </dd>
               </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Forma de Pagamento</p>
-                <p className="text-sm font-medium text-foreground">{latestProposal.payment_method}</p>
+              <div className="px-4 py-3 bg-card flex flex-col gap-1">
+                <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Forma de Pagamento</dt>
+                <dd className="text-sm font-semibold text-foreground">{latestProposal.payment_method}</dd>
                 {latestProposal.notes && (
-                  <p className="text-xs text-muted-foreground mt-1 italic">"{latestProposal.notes}"</p>
+                  <dd className="text-caption text-muted-foreground italic mt-0.5">"{latestProposal.notes}"</dd>
                 )}
               </div>
               {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
-                <div className="col-span-2">
-                  <p className="text-xs text-muted-foreground">Contraproposta do cliente</p>
-                  <p className="text-lg font-bold text-status-warning">{formatCurrencyBRL0(latestProposal.counter_value)}</p>
-                  {latestProposal.notes && (
-                    <p className="text-xs text-muted-foreground italic">"{latestProposal.notes}"</p>
-                  )}
+                <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20">
+                  <dt className="text-micro font-bold text-status-warning uppercase tracking-wide">Contraproposta do cliente</dt>
+                  <dd className="text-lg font-bold text-status-warning tabular-nums">{formatCurrencyBRL0(latestProposal.counter_value)}</dd>
                 </div>
               )}
-            </div>
+            </dl>
           ) : (
-            <div className="text-center py-4 text-muted-foreground text-sm">Nenhuma proposta registrada.</div>
+            <div className="text-center py-6 text-muted-foreground text-sm">Nenhuma proposta registrada.</div>
           )}
 
           {missingRequiredPrimaries && (
-            <div className="mt-4 p-4 bg-status-warning-soft rounded-xl border border-status-warning/30">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-status-warning">Partes primárias pendentes</div>
-                  <div className="text-xs text-status-warning mt-1">
-                    Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário para avançar com
-                    proposta/contrato.
-                  </div>
+            <div className="mt-4 p-3 bg-status-warning-soft rounded-xl border border-status-warning/30 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex items-start gap-2.5">
+                <StatusDot tone="warning" className="mt-1.5" />
+                <div>
+                  <p className="text-sm font-bold text-status-warning">Partes primárias pendentes</p>
+                  <p className="text-caption text-status-warning/85 mt-0.5">
+                    Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário para avançar.
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onGoToTab("partes")}
-                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
-                >
-                  Ir para Partes
-                </button>
               </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 border-status-warning/30 text-status-warning hover:bg-status-warning-soft shrink-0"
+                onClick={() => onGoToTab("partes")}
+              >
+                Ir para Partes
+              </Button>
             </div>
           )}
 
           {latestProposal && requiredParties.length > 0 && (
-            <div className="mt-4 p-4 bg-muted rounded-xl border border-border">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-bold text-foreground">Aceite das partes primárias</p>
-                <span
-                  className={clsx(
-                    "text-micro font-bold px-2 py-1 rounded-lg border",
-                    allRequiredAccepted
-                      ? "bg-status-ok-soft text-status-ok border-status-ok/30"
-                      : "bg-status-warning-soft text-status-warning border-status-warning/30",
-                  )}
-                >
+            <div className="mt-4 rounded-xl border border-border bg-muted/40 overflow-hidden">
+              <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <StatusDot tone={allRequiredAccepted ? "ok" : "warning"} />
+                  <p className="text-micro font-bold text-foreground uppercase tracking-wide">Aceite das partes primárias</p>
+                </div>
+                <StatusPill tone={allRequiredAccepted ? "ok" : "warning"}>
                   {allRequiredAccepted ? "Unânime" : "Pendente"}
-                </span>
+                </StatusPill>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
                 {requiredParties.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-card border border-border"
-                  >
+                  <div key={p.id} className="flex items-center justify-between px-3 py-2 bg-card">
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
-                      <div className="text-micro text-muted-foreground truncate">
-                        {ROLE_LABEL[p.role] ?? p.role}
-                      </div>
+                      <div className="text-caption font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
+                      <div className="text-micro text-muted-foreground truncate">{ROLE_LABEL[p.role] ?? p.role}</div>
                     </div>
-                    {isAcceptedBy(p.id) ? (
-                      <span className="text-micro font-bold px-2 py-1 rounded-lg bg-status-ok-soft text-status-ok border border-status-ok/30">
-                        Aceitou
-                      </span>
-                    ) : (
-                      <span className="text-micro font-bold px-2 py-1 rounded-lg bg-status-warning-soft text-status-warning border border-status-warning/30">
-                        Aguardando
-                      </span>
-                    )}
+                    <StatusPill tone={isAcceptedBy(p.id) ? "ok" : "warning"}>
+                      {isAcceptedBy(p.id) ? "Aceitou" : "Aguardando"}
+                    </StatusPill>
                   </div>
                 ))}
               </div>
@@ -197,18 +183,12 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
           )}
 
           <div className="mt-4 flex gap-2">
-            <button
-              onClick={() => setIsAdding(!isAdding)}
-              className="flex-1 bg-primary-600 text-white text-sm font-bold py-2 rounded-lg hover:bg-primary-700 transition-colors flex items-center justify-center gap-2"
-            >
+            <Button onClick={() => setIsAdding(!isAdding)} className="flex-1 gap-2">
               <Plus className="w-4 h-4" /> Nova Proposta
-            </button>
-            <button
-              onClick={() => setShowHistory((v) => !v)}
-              className="flex-1 bg-card border border-border text-foreground text-sm font-bold py-2 rounded-lg hover:bg-muted transition-colors flex items-center justify-center gap-2"
-            >
+            </Button>
+            <Button variant="outline" onClick={() => setShowHistory((v) => !v)} className="flex-1 gap-2">
               <History className="w-4 h-4" /> Histórico ({proposals.length})
-            </button>
+            </Button>
           </div>
 
           {isAdding && (
@@ -222,7 +202,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     inputMode="numeric"
                     value={formatCurrencyBRL0(newValue)}
                     onChange={(e) => setNewValue(parseMoneyBR0(e.target.value) ?? 0)}
-                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
                 <div>
@@ -231,7 +211,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     type="text"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
                 <div>
@@ -240,7 +220,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     rows={3}
-                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
+                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
                   />
                 </div>
                 <div className="flex justify-end gap-2 mt-2">
@@ -254,7 +234,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                   <button
                     type="button"
                     onClick={handleAddProposal}
-                    className="px-3 py-2 text-xs font-bold text-white bg-primary-600 rounded-lg hover:bg-primary-700 flex items-center gap-2"
+                    className="px-3 py-2 text-xs font-bold text-white bg-primary rounded-lg hover:bg-primary/90 flex items-center gap-2"
                   >
                     <Plus className="w-3 h-3" /> Salvar Proposta
                   </button>
@@ -262,14 +242,17 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </section>
 
-        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
+        <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col">
+          <header className="px-5 py-3 border-b border-border flex items-center gap-2.5">
+            <Users className="w-4 h-4 text-primary" aria-hidden="true" />
+            <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Participantes</h3>
+            <span className="ml-auto text-caption text-muted-foreground tabular-nums">{parties.length}</span>
+          </header>
+          <div className="p-4">
           <div>
-            <h4 className="text-sm font-bold text-foreground mb-2 flex items-center gap-2">
-              <Users className="w-4 h-4 text-primary-600" />
-              Participantes
-            </h4>
             {parties.length === 0 ? (
               <p className="text-xs text-muted-foreground">Nenhuma parte cadastrada.</p>
             ) : (
@@ -284,59 +267,55 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                       </div>
                     </div>
                     {isAcceptedBy(p.id) && (
-                      <span className="text-micro font-bold px-2 py-1 rounded-lg bg-status-ok-soft text-status-ok border border-status-ok/30">
-                        Aceitou
-                      </span>
+                      <StatusPill tone="ok">Aceitou</StatusPill>
                     )}
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </div>
+          </div>
+        </section>
       </div>
 
       {showHistory && (
-        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <History className="w-4 h-4 text-primary-600" />
-              Histórico de Propostas
-            </h4>
-            <span className="text-caption text-muted-foreground">{proposals.length} registro(s)</span>
-          </div>
+        <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+          <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <History className="w-4 h-4 text-primary" aria-hidden="true" />
+              <h4 className="text-label font-bold text-foreground uppercase tracking-wide">Histórico de Propostas</h4>
+            </div>
+            <span className="text-caption text-muted-foreground tabular-nums">{proposals.length} registro{proposals.length === 1 ? "" : "s"}</span>
+          </header>
+          <div className="p-5">
           {proposals.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Nenhuma proposta registrada.</p>
+            <p className="text-caption text-muted-foreground">Nenhuma proposta registrada.</p>
           ) : (
-            <div className="space-y-3 max-h-72 overflow-auto pr-1">
+            <div className="space-y-2 max-h-72 overflow-auto pr-1">
               {proposals
                 .slice()
                 .reverse()
                 .map((p) => (
                   <div key={p.id} className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl bg-muted">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground">
-                        {formatCurrencyBRL0(p.value)}{" "}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-bold text-foreground tabular-nums">{formatCurrencyBRL0(p.value)}</p>
                         <span className="text-micro text-muted-foreground">
-                          • {new Date(p.created_at).toLocaleDateString()}
+                          {new Date(p.created_at).toLocaleDateString()}
                         </span>
-                      </p>
-                      <p className="text-caption text-muted-foreground">
-                        {p.payment_method} ·{" "}
-                        <span className={clsx(
-                          "inline-flex text-micro font-bold px-2 py-0.5 rounded-lg",
-                          proposalStatusConfig[p.status]?.className ?? "bg-muted text-muted-foreground",
-                        )}>
+                        <StatusPill tone={proposalStatusConfig[p.status]?.tone ?? "neutral"}>
                           {proposalStatusConfig[p.status]?.label ?? p.status}
-                        </span>
-                      </p>
+                        </StatusPill>
+                      </div>
+                      <p className="text-caption text-muted-foreground mt-0.5">{p.payment_method}</p>
                       {p.notes && <p className="text-caption text-muted-foreground mt-1 italic">"{p.notes}"</p>}
                     </div>
                   </div>
                 ))}
             </div>
           )}
-        </div>
+          </div>
+        </section>
       )}
     </div>
   );

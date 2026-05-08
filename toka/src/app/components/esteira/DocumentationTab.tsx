@@ -184,12 +184,12 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
             <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
             {item.required && <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">Obrigatório</span>}
             {flags.multiPartyUI && item.partyId && (
-              <span className="text-micro bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded font-bold border border-primary-100">
+              <span className="text-micro bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold border border-primary/20">
                 {(partyRoleById[item.partyId] ? `${roleOptionLabel[partyRoleById[item.partyId]] ?? partyRoleById[item.partyId]} — ` : "") + (partyNameById[item.partyId] ?? item.partyId)}
               </span>
             )}
-            {item.ocrValidated && <span className="text-micro bg-primary-50 text-primary-600 px-1.5 py-0.5 rounded font-bold border border-primary-100">OCR</span>}
-            {item.solicited && <span className="text-micro text-primary-500 font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}</span>}
+            {item.ocrValidated && <span className="text-micro bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold border border-primary/20">OCR</span>}
+            {item.solicited && <span className="text-micro text-primary font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}</span>}
             {item.rejectionReason && <span className="text-micro text-status-critical font-medium">{item.rejectionReason}</span>}
             {item.status === "uploaded" && <span className="text-micro text-status-info font-medium">Enviado pelo cliente</span>}
             {item.fileUrl && (
@@ -237,7 +237,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
         {(item.status === "pending" || item.status === "rejected") && (
           <button
             onClick={() => solicitChecklistItem(dealId, item.id, item.partyId || undefined)}
-            className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="p-1.5 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded transition-colors opacity-0 group-hover:opacity-100"
             title="Solicitar ao cliente"
           >
             <Send className="w-4 h-4" />
@@ -269,14 +269,14 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                 <button
                   key={tpl.id}
                   onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
-                  className="w-full text-left px-4 py-3 bg-muted border border-border rounded-xl hover:bg-primary-50 hover:border-primary-200 transition-colors group"
+                  className="w-full text-left px-4 py-3 bg-muted border border-border rounded-xl hover:bg-primary/10 hover:border-primary/30 transition-colors group"
                 >
-                  <span className="text-sm font-bold text-foreground group-hover:text-primary-700">{tpl.label}</span>
+                  <span className="text-sm font-bold text-foreground group-hover:text-primary">{tpl.label}</span>
                   <span className="text-xs text-muted-foreground ml-2">({tpl.items.length} docs)</span>
                 </button>
               ))}
             </div>
-            <button onClick={() => setIsAddingItem(true)} className="mt-4 text-sm text-primary-600 font-medium hover:text-primary-700">
+            <button onClick={() => setIsAddingItem(true)} className="mt-4 text-sm text-primary font-medium hover:text-primary">
               ou crie um checklist personalizado
             </button>
           </div>
@@ -318,7 +318,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                         type="button"
                         disabled={!selectedTemplateGeneral}
                         onClick={() => applyTemplate(selectedTemplateGeneral as any, null, "append")}
-                        className="px-3 py-2 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-100 rounded-lg hover:bg-primary-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-3 py-2 text-xs font-bold text-primary bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/15 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Aplicar
                       </button>
@@ -374,7 +374,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                             type="button"
                             disabled={!value}
                             onClick={() => applyTemplate(value as any, p.id, "append")}
-                            className="px-3 py-2 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-100 rounded-lg hover:bg-primary-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="px-3 py-2 text-xs font-bold text-primary bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/15 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Aplicar
                           </button>
@@ -431,7 +431,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                 <div className="flex flex-wrap items-center gap-2 justify-start sm:justify-end">
                   <button
                     onClick={() => dealId && solicitAllPending(dealId, selectedPartyId)}
-                    className="text-xs bg-primary-50 text-primary-700 px-3 py-1.5 rounded-lg font-bold border border-primary-100 hover:bg-primary-100 transition-colors flex items-center gap-1 whitespace-nowrap"
+                    className="text-xs bg-primary/10 text-primary px-3 py-1.5 rounded-lg font-bold border border-primary/20 hover:bg-primary/15 transition-colors flex items-center gap-1 whitespace-nowrap"
                   >
                     <Send className="w-3 h-3" /> Solicitar Todos
                   </button>
@@ -482,7 +482,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                     value={pickerQuery}
                     onChange={(e) => setPickerQuery(e.target.value)}
                     placeholder="Ex: CPF, RG, certidão, procuração..."
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
 
@@ -515,7 +515,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                                       [key]: e.target.checked,
                                     }))
                                   }
-                                  className="mt-1 rounded border-border text-primary-600 focus:ring-primary-500"
+                                  className="mt-1 rounded border-border text-primary focus:ring-primary"
                                 />
                                 <div className="min-w-0">
                                   <div className="text-sm font-semibold text-foreground">{it.name}</div>
@@ -557,7 +557,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                   <button
                     type="button"
                     onClick={applyPickerSelection}
-                    className="px-4 py-2 text-sm font-bold text-white bg-primary-600 rounded-lg hover:bg-primary-700 transition-colors"
+                    className="px-4 py-2 text-sm font-bold text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors"
                   >
                     Adicionar selecionados
                   </button>
@@ -574,13 +574,13 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                     value={newItemName}
                     onChange={(e) => setNewItemName(e.target.value)}
                     placeholder="Nome do documento"
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                   <div className="flex gap-3">
                     <select
                       value={newItemCategory}
                       onChange={(e) => setNewItemCategory(e.target.value as ChecklistItemCategory)}
-                      className="flex-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                      className="flex-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                     >
                       {(Object.entries(CHECKLIST_CATEGORY_LABELS) as [ChecklistItemCategory, string][]).map(([k, v]) => (
                         <option key={k} value={k}>
@@ -593,7 +593,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                         type="checkbox"
                         checked={newItemRequired}
                         onChange={(e) => setNewItemRequired(e.target.checked)}
-                        className="rounded border-border text-primary-600 focus:ring-primary-500"
+                        className="rounded border-border text-primary focus:ring-primary"
                       />
                       Obrigatório
                     </label>
@@ -602,7 +602,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                     <button onClick={() => setIsAddingItem(false)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">
                       Cancelar
                     </button>
-                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg">
+                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg">
                       Adicionar
                     </button>
                   </div>
