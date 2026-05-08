@@ -218,7 +218,7 @@ export function Dashboard() {
  <p className="text-muted-foreground text-sm font-medium mb-1">Visitas Hoje</p>
  <h2 className="text-2xl font-bold text-foreground ">{visitsTodayCount}</h2>
  </div>
- <div className="p-3 bg-stage-contract/10 dark:bg-purple-900/40 text-stage-contract dark:text-purple-400 rounded-xl group-hover:bg-stage-contract/15 dark:group-hover:bg-stage-contract/60 transition-colors">
+ <div className="p-3 bg-stage-contract/10 text-stage-contract rounded-xl group-hover:bg-stage-contract/15 transition-colors">
  <Calendar className="w-6 h-6" />
  </div>
  </div>
@@ -465,7 +465,7 @@ export function Dashboard() {
  <div className="flex items-center justify-between">
  <span className="text-xs font-semibold text-foreground ">{formatCurrency(neg.value)}</span>
  </div>
- <div className="mt-2 bg-status-warning-soft text-status-warning dark:text-amber-300 text-micro font-medium p-1.5 rounded flex items-center gap-1.5">
+ <div className="mt-2 bg-status-warning-soft text-status-warning text-micro font-medium p-1.5 rounded flex items-center gap-1.5">
  <AlertTriangle className="w-3 h-3 shrink-0" />
  <span className="truncate">{neg.action}</span>
  </div>
