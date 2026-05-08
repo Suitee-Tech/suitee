@@ -146,7 +146,15 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   }, [url]);
 
   const [resolvedContentType, setResolvedContentType] = useState<string | null | undefined>(contentType);
-  const [kind, setKind] = useState<FileKind>(() => inferFileKind(effectiveUrl, contentType));
+  const initialKind = inferFileKind(effectiveUrl, contentType);
+  const [kind, setKind] = useState<FileKind>(initialKind);
+  // While `kind` is still "unknown" we may need a Range probe to determine the
+  // file type. During that window we must NOT render the unsupported state —
+  // otherwise users see a flash of "Pré-visualização indisponível" for every
+  // document with a URL that lacks an extension or content-type. `detecting`
+  // is true on mount when we don't yet know the kind, and flips to false
+  // after the probe completes (success or failure).
+  const [detecting, setDetecting] = useState<boolean>(initialKind === "unknown");
   const [zoom, setZoom] = useState(1);
   const [rotate, setRotate] = useState(0);
 
@@ -179,7 +187,9 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       setImgOffset({ x: 0, y: 0 });
       dragRef.current = null;
       setResolvedContentType(contentType);
-      setKind(inferFileKind(effectiveUrl, contentType));
+      const reset = inferFileKind(effectiveUrl, contentType);
+      setKind(reset);
+      setDetecting(reset === "unknown");
       setPdfErrored(false);
       setImgErrored(false);
       setImgLoaded(false);
@@ -191,7 +201,9 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   useEffect(() => {
     if (!open) return;
     setResolvedContentType(contentType);
-    setKind(inferFileKind(effectiveUrl, contentType));
+    const next = inferFileKind(effectiveUrl, contentType);
+    setKind(next);
+    setDetecting(next === "unknown");
   }, [open, effectiveUrl, contentType]);
 
   useEffect(() => {
@@ -199,6 +211,8 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     if (kind !== "unknown") return;
 
     const controller = new AbortController();
+    let cancelled = false;
+    setDetecting(true);
     (async () => {
       try {
         const res = await fetch(effectiveUrl, {
@@ -235,10 +249,18 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
           setKind(fromMagic);
           return;
         }
-      } catch {}
+      } catch {
+      } finally {
+        // Only flip detecting off once the probe finishes. If the effect was
+        // cancelled (cleanup), the next run resets detecting itself.
+        if (!cancelled) setDetecting(false);
+      }
     })();
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [open, kind, effectiveUrl]);
 
   const zoomIn = useCallback(() => setZoom((z) => clamp(Number((z * 1.15).toFixed(4)), 0.25, 6)), []);
@@ -520,7 +542,8 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
           </div>
         )}
 
-        {kind === "unknown" && (
+        {kind === "unknown" && detecting && <ImageDocumentSkeleton />}
+        {kind === "unknown" && !detecting && (
           <DocumentUnsupportedState url={effectiveUrl} detectedType={resolvedContentType} />
         )}
       </div>
