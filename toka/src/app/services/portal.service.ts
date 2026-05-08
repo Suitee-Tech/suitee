@@ -8,10 +8,19 @@ export interface PortalUser {
   id: string;
   email?: string;
   phone?: string;
+  /** Derived from fullname or firstname+lastname (backend doesn't return a `name` field). */
   name: string;
   firstname?: string;
   lastname?: string;
+  fullname?: string;
+  /** Display role for the portal — derived from functional_role when present. */
   role: string;
+  /** Backend account role (e.g. "user"). Kept separate from functional_role. */
+  account_role?: string;
+  /** "cliente" | "corretor" | "admin" | etc. Drives portal vs admin UI decisions. */
+  functional_role?: string;
+  account_type?: string;
+  avatar_url?: string;
   address?: {
     street: string;
     number: string;
@@ -25,6 +34,44 @@ export interface PortalUser {
     email: boolean;
     sms: boolean;
     push: boolean;
+  };
+}
+
+const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
+  cliente: "Cliente",
+  corretor: "Corretor",
+  admin: "Administrador",
+  gestor: "Gestor",
+  staff: "Equipe",
+  proprietario: "Proprietário",
+  inquilino: "Inquilino",
+  comprador: "Comprador",
+};
+
+function normalizePortalUser(raw: any): PortalUser {
+  const firstname = (raw?.firstname ?? "").trim();
+  const lastname = (raw?.lastname ?? "").trim();
+  const fullname = (raw?.fullname ?? "").trim();
+  const composed = [firstname, lastname].filter(Boolean).join(" ").trim();
+  const name = fullname || composed;
+  const functional = (raw?.functional_role ?? "").trim();
+  const accountRole = (raw?.role ?? "").trim();
+  const role = functional ? (FUNCTIONAL_ROLE_LABELS[functional] ?? functional) : accountRole;
+  return {
+    id: raw?.id,
+    email: raw?.email || undefined,
+    phone: raw?.phone || undefined,
+    name,
+    firstname: firstname || undefined,
+    lastname: lastname || undefined,
+    fullname: fullname || undefined,
+    role,
+    account_role: accountRole || undefined,
+    functional_role: functional || undefined,
+    account_type: raw?.account_type || undefined,
+    avatar_url: raw?.avatar_url || undefined,
+    address: raw?.address || undefined,
+    notifications: raw?.notifications || undefined,
   };
 }
 
@@ -189,7 +236,7 @@ export const portalService = {
 
   getCurrentUser: async (options?: { silent?: boolean }): Promise<PortalUser> => {
     const response = await portalApi.get('/auth/me', { _silent: options?.silent ?? false } as any);
-    return unwrapPortalData<PortalUser>(response);
+    return normalizePortalUser(unwrapPortalData<any>(response));
   },
 
   // Authenticated client portal endpoints (JWT-based)
