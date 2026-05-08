@@ -92,7 +92,7 @@ export function ReportFilters({
  <div
  className={clsx(
  "rounded-xl border shadow-sm",
- isDark ? "bg-foreground border-slate-700" : "bg-card border-border"
+ "bg-card border-border"
  )}
  >
  {/* Toggle bar */}
@@ -106,7 +106,7 @@ export function ReportFilters({
  <div
  className={clsx(
  "flex items-center gap-2 text-sm font-bold",
- isDark ? "text-slate-200" : "text-foreground"
+ "text-foreground"
  )}
  >
  <Filter className="w-4 h-4 text-muted-foreground" />
@@ -137,7 +137,7 @@ export function ReportFilters({
  <div
  className={clsx(
  "px-4 pb-4 pt-1 flex flex-wrap items-end gap-4 border-t",
- isDark ? "border-slate-700" : "border-border"
+ "border-border"
  )}
  >
  {/* Agent multi-select */}
@@ -342,7 +342,7 @@ export function ReportFilters({
  <div
  className={clsx(
  "w-full flex flex-wrap gap-1.5 pt-2 border-t mt-1",
- isDark ? "border-slate-700" : "border-border"
+ "border-border"
  )}
  >
  {filters.agentIds.map((id) => {

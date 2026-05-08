@@ -92,7 +92,7 @@ export function ConfirmDialog({
  transition={{ type: "spring", damping: 25, stiffness: 300 }}
  className={clsx(
  "relative rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden",
- isDark ? "bg-foreground" : "bg-card"
+ "bg-card"
  )}
  >
  <div className="px-6 pt-6 pb-0 flex items-start gap-4">
@@ -103,7 +103,7 @@ export function ConfirmDialog({
  <h3
  className={clsx(
  "text-lg font-bold",
- isDark ? "text-slate-100" : "text-foreground"
+ "text-foreground"
  )}
  >
  {title}
@@ -111,7 +111,7 @@ export function ConfirmDialog({
  <p
  className={clsx(
  "text-sm mt-1",
- isDark ? "text-muted-foreground" : "text-muted-foreground"
+ "text-muted-foreground"
  )}
  >
  {description}

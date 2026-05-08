@@ -118,11 +118,13 @@ processing:
 
 Snapshot after the third migration pass (multiple batches across ~80 files):
 
-**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **570
-remaining** = **54% reduction** project-wide. Of the 570 remaining, the vast
-majority (visible via `grep -nE "dark \? \""`) are JS ternaries that pick a
-dark/light variant manually — a separate refactor (described below) eliminates
-them by deferring to the `.dark` CSS selector.
+**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **494
+remaining** = **60% reduction** project-wide. The structural refactor of
+`resolvedMode === "dark" ? ... : ...` ternaries was done across `Layout.tsx`
+(now token-driven, no JS dark check), `Empresas.tsx`, and ~10 other components
+(Reports infra, Dialogs, ChartCard, ConfirmDialog). Layout.tsx in particular
+went from "JS-managed dark mode" to "CSS-only dark mode" — `useTheme().resolvedMode`
+is no longer dereferenced for class composition.
 
 
 

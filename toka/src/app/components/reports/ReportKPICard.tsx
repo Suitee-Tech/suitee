@@ -66,8 +66,8 @@ export function ReportKPICard({
  </div>
 
  <div>
- <p className={clsx("text-2xl font-bold tracking-tight", isDark ? "text-slate-100" : "text-foreground")}>{value}</p>
- <p className={clsx("text-xs mt-0.5", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{label}</p>
+ <p className={clsx("text-2xl font-bold tracking-tight", "text-foreground")}>{value}</p>
+ <p className={clsx("text-xs mt-0.5", "text-muted-foreground")}>{label}</p>
  </div>
 
  {sparkData && sparkData.length > 1 && (
@@ -98,7 +98,7 @@ export function ReportKPICard({
  )}
 
  {changeLabel && (
- <p className={clsx("text-[11px]", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{changeLabel}</p>
+ <p className={clsx("text-[11px]", "text-muted-foreground")}>{changeLabel}</p>
  )}
  </motion.div>
  );
