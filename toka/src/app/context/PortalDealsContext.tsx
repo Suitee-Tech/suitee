@@ -1,8 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { portalService } from "../services/portal.service";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DealDTO } from "../services/deal.service";
 import { notifyApiError } from "../services/errorToast";
 import { usePortalAuth } from "./PortalAuthContext";
+import { portalKeys } from "../hooks/portal/queryKeys";
+import { fetchPortalDeal, fetchPortalDeals } from "../hooks/portal/useDeals";
 
 interface PortalDealsContextType {
   deals: DealDTO[];
@@ -15,9 +17,13 @@ interface PortalDealsContextType {
   refreshDeals: () => Promise<void>;
   /** Convenience helper for PortalError "Tentar novamente". */
   retry: () => void;
+  /** @deprecated Prefer `usePortalDealQuery(id)` from hooks/portal/useDeals.ts. */
   getDeal: (id: string) => DealDTO | null;
+  /** @deprecated Prefer `usePortalDealQuery(id)` which auto-refetches on mount. */
   fetchDeal: (id: string, options?: { force?: boolean }) => Promise<DealDTO>;
+  /** @deprecated Prefer mutation hooks in hooks/portal/useDealMutations.ts which invalidate automatically. */
   invalidateDeal: (id: string) => Promise<DealDTO>;
+  /** @deprecated Prefer mutation hooks; for ad-hoc cache writes use `useQueryClient().setQueryData(portalKeys.deal(id), updater)`. */
   updateDeal: (id: string, updater: (prev: DealDTO) => DealDTO) => void;
 }
 
@@ -55,78 +61,60 @@ function pickDefaultDeal(deals: DealDTO[]): DealDTO | null {
 
 export function PortalDealsProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = usePortalAuth();
-  const [deals, setDeals] = useState<DealDTO[]>([]);
-  const dealCacheRef = useRef<Record<string, DealDTO>>({});
-  const [dealCache, setDealCache] = useState<Record<string, DealDTO>>({});
-  const inFlightFetch = useRef<Record<string, Promise<DealDTO> | undefined>>({});
-  const [activeDealId, setActiveDealIdState] = useState<string | null>(() => {
-    return safeStorageGet(STORAGE_KEY);
+  const queryClient = useQueryClient();
+  const [activeDealId, setActiveDealIdState] = useState<string | null>(() => safeStorageGet(STORAGE_KEY));
+
+  const dealsQuery = useQuery({
+    queryKey: portalKeys.deals(),
+    queryFn: fetchPortalDeals,
+    enabled: isAuthenticated,
   });
-  const activeDealIdRef = useRef<string | null>(activeDealId);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
 
+  const deals = useMemo(() => dealsQuery.data ?? [], [dealsQuery.data]);
+
+  // Surface fetch errors via toast so screens that haven't migrated to
+  // PortalError still see the failure.
   useEffect(() => {
-    activeDealIdRef.current = activeDealId;
-  }, [activeDealId]);
+    if (dealsQuery.isError && dealsQuery.error) {
+      notifyApiError(dealsQuery.error, { context: "Carregar negócios do portal" });
+    }
+  }, [dealsQuery.isError, dealsQuery.error]);
 
-  const upsertDeal = useCallback((deal: DealDTO) => {
-    setDealCache((prev) => {
-      const next = { ...prev, [deal.id]: deal };
-      dealCacheRef.current = next;
-      return next;
-    });
-    setDeals((prev) => {
-      const idx = prev.findIndex((d) => d.id === deal.id);
-      if (idx < 0) return [...prev, deal];
-      const next = prev.slice();
-      next[idx] = deal;
-      return next;
-    });
-  }, []);
+  // Keep the active deal selection in sync with the freshly loaded list.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (!dealsQuery.isSuccess) return;
+    const stored = safeStorageGet(STORAGE_KEY);
+    const current = stored ? deals.find((d) => d.id === stored) : null;
+    if (current) {
+      if (stored !== activeDealId) setActiveDealIdState(stored);
+      return;
+    }
+    const fallback = pickDefaultDeal(deals);
+    if (fallback?.id) {
+      setActiveDealIdState(fallback.id);
+      safeStorageSet(STORAGE_KEY, fallback.id);
+    } else {
+      setActiveDealIdState(null);
+      safeStorageRemove(STORAGE_KEY);
+    }
+    // intentionally exclude activeDealId — we only react to dataset changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deals, dealsQuery.isSuccess, isAuthenticated]);
+
+  // Reset the entire portal cache when the session ends. Mirrors the admin
+  // pattern in DealsContext.tsx: removes any cached server data tied to the
+  // previous user/tenant so a re-login starts from a clean slate.
+  useEffect(() => {
+    if (isAuthenticated) return;
+    queryClient.removeQueries({ queryKey: portalKeys.all() });
+    setActiveDealIdState(null);
+    safeStorageRemove(STORAGE_KEY);
+  }, [isAuthenticated, queryClient]);
 
   const refreshDeals = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const data = await portalService.getDeals();
-      const list = Array.isArray(data) ? (data as DealDTO[]) : [];
-      setDeals(list);
-      setDealCache((prev) => {
-        const next = { ...prev };
-        for (const d of list) {
-          next[d.id] = d;
-        }
-        dealCacheRef.current = next;
-        return next;
-      });
-
-      const currentID = activeDealIdRef.current;
-      const current = currentID ? list.find((d) => d.id === currentID) : null;
-      if (current) return;
-
-      const fallback = pickDefaultDeal(list);
-      if (fallback?.id) {
-        setActiveDealIdState(fallback.id);
-        activeDealIdRef.current = fallback.id;
-        safeStorageSet(STORAGE_KEY, fallback.id);
-      } else {
-        setActiveDealIdState(null);
-        activeDealIdRef.current = null;
-        safeStorageRemove(STORAGE_KEY);
-      }
-    } catch (e) {
-      // Surface the error so pages can render PortalError; keep notifying the
-      // user via toast so the failure is visible even on screens that haven't
-      // adopted PortalError yet.
-      const err = e instanceof Error ? e : new Error("Erro ao carregar negócios do portal");
-      setError(err);
-      notifyApiError(e, { context: 'Carregar negócios do portal' });
-      throw err;
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: portalKeys.deals() });
+  }, [queryClient]);
 
   const retry = useCallback(() => {
     refreshDeals().catch(() => {
@@ -134,60 +122,43 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
     });
   }, [refreshDeals]);
 
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    refreshDeals().catch(() => {
-      // surfaced via error state + toast inside refreshDeals
-    });
-  }, [isAuthenticated, refreshDeals]);
-
-  useEffect(() => {
-    if (isAuthenticated) return;
-    setDeals([]);
-    setDealCache({});
-    dealCacheRef.current = {};
-    inFlightFetch.current = {};
-    setActiveDealIdState(null);
-    safeStorageRemove(STORAGE_KEY);
-    setIsLoading(false);
-  }, [isAuthenticated]);
-
   const setActiveDealId = useCallback((id: string) => {
     setActiveDealIdState(id);
     safeStorageSet(STORAGE_KEY, id);
   }, []);
 
   const getDeal = useCallback(
-    (id: string) => {
+    (id: string): DealDTO | null => {
       if (!id) return null;
-      return dealCache[id] || deals.find((d) => d.id === id) || null;
+      const cached = queryClient.getQueryData<DealDTO>(portalKeys.deal(id));
+      if (cached) return cached;
+      return deals.find((d) => d.id === id) || null;
     },
-    [dealCache, deals]
+    [deals, queryClient]
   );
 
   const fetchDeal = useCallback(
     async (id: string, options?: { force?: boolean }) => {
       if (!id) throw new Error("missing deal id");
-      const cached = dealCacheRef.current[id];
-      if (cached && !options?.force) return cached;
-
-      const inflight = inFlightFetch.current[id];
-      if (inflight) return inflight;
-
-      const p = (async () => {
-        try {
-          const d = (await portalService.getDealById(id)) as DealDTO;
-          upsertDeal(d);
-          return d;
-        } finally {
-          delete inFlightFetch.current[id];
-        }
-      })();
-
-      inFlightFetch.current[id] = p;
-      return p;
+      if (options?.force) {
+        await queryClient.invalidateQueries({ queryKey: portalKeys.deal(id) });
+      }
+      const data = await queryClient.fetchQuery({
+        queryKey: portalKeys.deal(id),
+        queryFn: () => fetchPortalDeal(id),
+      });
+      // Mirror into the list cache so consumers reading from `deals` see fresh data.
+      queryClient.setQueryData<DealDTO[] | undefined>(portalKeys.deals(), (prev) => {
+        if (!prev) return prev;
+        const idx = prev.findIndex((d) => d.id === id);
+        if (idx < 0) return [...prev, data];
+        const next = prev.slice();
+        next[idx] = data;
+        return next;
+      });
+      return data;
     },
-    [upsertDeal]
+    [queryClient]
   );
 
   const invalidateDeal = useCallback(
@@ -200,12 +171,22 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
   const updateDeal = useCallback(
     (id: string, updater: (prev: DealDTO) => DealDTO) => {
       if (!id) return;
-      const current = dealCacheRef.current[id];
+      const current =
+        queryClient.getQueryData<DealDTO>(portalKeys.deal(id)) ||
+        (queryClient.getQueryData<DealDTO[]>(portalKeys.deals()) ?? []).find((d) => d.id === id);
       if (!current) return;
       const next = updater(current);
-      upsertDeal(next);
+      queryClient.setQueryData<DealDTO>(portalKeys.deal(id), next);
+      queryClient.setQueryData<DealDTO[] | undefined>(portalKeys.deals(), (prev) => {
+        if (!prev) return prev;
+        const idx = prev.findIndex((d) => d.id === id);
+        if (idx < 0) return prev;
+        const arr = prev.slice();
+        arr[idx] = next;
+        return arr;
+      });
     },
-    [upsertDeal]
+    [queryClient]
   );
 
   const activeDeal = useMemo(() => {
@@ -213,13 +194,15 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
     return deals.find((d) => d.id === activeDealId) || pickDefaultDeal(deals);
   }, [activeDealId, deals]);
 
+  const error = dealsQuery.error instanceof Error ? dealsQuery.error : dealsQuery.error ? new Error(String(dealsQuery.error)) : null;
+
   return (
     <PortalDealsContext.Provider
       value={{
         deals,
         activeDeal,
         activeDealId,
-        isLoading,
+        isLoading: dealsQuery.isPending,
         error,
         setActiveDealId,
         refreshDeals,
