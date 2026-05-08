@@ -17,6 +17,8 @@ import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { PortalEmpty, PortalLoading } from "../components/portal/PortalState";
+import { DealPartiesSection, DealSignersList } from "../components/portal/DealPartiesSection";
+import { DealStageStepper } from "../components/portal/DealStageStepper";
 import { Search as SearchIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { Textarea } from "../components/ui/textarea";
@@ -347,6 +349,19 @@ export function PortalDealDetail() {
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="px-5 mt-5">
+        <DealStageStepper status={deal.status} />
+      </section>
+
+      <section className="px-5 mt-6">
+        <DealPartiesSection
+          parties={deal.parties}
+          signers={deal.signers}
+          myPartyId={deal.my_party_id}
+          myEmail={user?.email}
+        />
       </section>
 
       <section className="px-5 mt-8">
@@ -711,7 +726,6 @@ function StageDetails({
     }
 
     const mySignerInfo = deal.signers?.find(s => s.email === userEmail);
-    const otherSigners = deal.signers?.filter(s => s.email !== userEmail) || [];
 
     return (
       <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl space-y-4">
@@ -751,24 +765,7 @@ function StageDetails({
           </div>
         )}
 
-        {otherSigners.length > 0 && (
-          <div>
-            <h4 className="text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-2 ml-1">Outros Assinantes</h4>
-            <div className="space-y-2">
-              {otherSigners.map(s => (
-                <div key={s.id} className="flex items-center justify-between bg-white border border-slate-100 rounded-lg p-3">
-                  <div>
-                    <p className="text-[13px] font-bold text-slate-800">{s.name}</p>
-                    <p className="text-[11px] text-slate-500 capitalize">{s.role}</p>
-                  </div>
-                  {s.status === "SIGNED" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-                  {s.status === "PENDING" && <Clock className="w-4 h-4 text-amber-500" />}
-                  {s.status === "REJECTED" && <XCircle className="w-4 h-4 text-red-500" />}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <DealSignersList signers={deal.signers} myEmail={userEmail} />
       </div>
     );
   }

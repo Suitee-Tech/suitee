@@ -13,8 +13,13 @@ import { Textarea } from "../components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
-import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalMaintenanceTicket, type PortalTicket } from "../services/portal.service";
+import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
+import { usePortalDealMaintenance, usePortalDealTickets } from "../hooks/portal/useDealResources";
+import { useCreateDealMaintenance, useCreateDealTicket } from "../hooks/portal/useDealMutations";
+import { PortalError } from "../components/portal/PortalState";
+import { useQueryClient } from "@tanstack/react-query";
+import { portalKeys } from "../hooks/portal/queryKeys";
 import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketCategoryLabel, ticketPriorityLabel, ticketStatusLabel, ticketTypeLabel } from "../lib/tickets/presentation";
 
 function formatDateBR(dateStr: string) {
@@ -28,12 +33,6 @@ function formatDateBR(dateStr: string) {
 export function PortalChamados() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [tickets, setTickets] = useState<PortalTicket[]>([]);
-  const [maintenanceTickets, setMaintenanceTickets] = useState<PortalMaintenanceTicket[]>([]);
-  const [isTicketsLoading, setIsTicketsLoading] = useState(false);
-  const [isMaintenanceLoading, setIsMaintenanceLoading] = useState(false);
-  const [ticketsError, setTicketsError] = useState<string | null>(null);
-  const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [tab, setTab] = useState<"all" | "support" | "maintenance" | "billing">("all");
@@ -60,9 +59,18 @@ export function PortalChamados() {
   const [maintenanceFiles, setMaintenanceFiles] = useState<File[]>([]);
   const [maintenancePreviews, setMaintenancePreviews] = useState<string[]>([]);
   const { onMessage } = usePortalWebSocket();
-  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId, invalidateDeal } = usePortalDeals();
+  const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
   const dealId = activeDeal?.id;
+  const queryClient = useQueryClient();
+  const ticketsQuery = usePortalDealTickets(dealId);
+  const maintenanceQuery = usePortalDealMaintenance(dealId);
+  const tickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
+  const maintenanceTickets = useMemo(() => maintenanceQuery.data ?? [], [maintenanceQuery.data]);
+  const isTicketsLoading = ticketsQuery.isPending && Boolean(dealId);
+  const isMaintenanceLoading = maintenanceQuery.isPending && Boolean(dealId);
+  const createMaintenance = useCreateDealMaintenance(dealId);
+  const createTicket = useCreateDealTicket(dealId);
 
   useEffect(() => {
     return () => {
@@ -76,41 +84,18 @@ export function PortalChamados() {
     };
   }, [maintenancePreviews]);
 
-  const reload = async () => {
+  const reload = () => {
     if (!dealId) return;
-    setIsTicketsLoading(true);
-    setTicketsError(null);
-    try {
-      const t = await portalService.getDealTickets(dealId);
-      setTickets(Array.isArray(t) ? t : []);
-    } catch {
-      setTicketsError("Não foi possível carregar seus chamados. Tente novamente.");
-      setTickets([]);
-    } finally {
-      setIsTicketsLoading(false);
-    }
+    queryClient.invalidateQueries({ queryKey: portalKeys.dealTickets(dealId) });
   };
 
-  const reloadMaintenance = async () => {
+  const reloadMaintenance = () => {
     if (!dealId) return;
-    setIsMaintenanceLoading(true);
-    setMaintenanceError(null);
-    try {
-      const t = await portalService.getDealMaintenance(dealId);
-      setMaintenanceTickets(Array.isArray(t) ? t : []);
-    } catch {
-      setMaintenanceError("Não foi possível carregar suas solicitações. Tente novamente.");
-      setMaintenanceTickets([]);
-    } finally {
-      setIsMaintenanceLoading(false);
-    }
+    queryClient.invalidateQueries({ queryKey: portalKeys.dealMaintenance(dealId) });
   };
 
-  useEffect(() => {
-    if (!dealId) return;
-    reload();
-    reloadMaintenance();
-  }, [dealId]);
+  const ticketsError = ticketsQuery.isError;
+  const maintenanceError = maintenanceQuery.isError;
 
   useEffect(() => {
     const raw = new URLSearchParams(location.search).get("tab");
@@ -124,13 +109,13 @@ export function PortalChamados() {
     return onMessage((type, payload) => {
       if (type === "ticket_update" || type === "ticket_comment") {
         if (payload?.deal_id && payload.deal_id !== dealId) return;
-        reload();
+        if (dealId) queryClient.invalidateQueries({ queryKey: portalKeys.dealTickets(dealId) });
         if (selectedTicketId) {
           portalService.getTicketById(selectedTicketId).then(setSelectedTicket).catch(() => {});
         }
       }
     });
-  }, [onMessage, dealId, selectedTicketId]);
+  }, [onMessage, dealId, selectedTicketId, queryClient]);
 
   useEffect(() => {
     if (tab === "maintenance") {
@@ -200,7 +185,7 @@ export function PortalChamados() {
             keys.push(urlData.storage_key);
           }
         }
-        await portalService.createDealMaintenance(dealId, {
+        await createMaintenance.mutateAsync({
           type: maintenanceForm.type,
           category: maintenanceForm.category,
           priority: maintenanceForm.priority,
@@ -212,8 +197,6 @@ export function PortalChamados() {
         for (const u of maintenancePreviews) URL.revokeObjectURL(u);
         setMaintenanceFiles([]);
         setMaintenancePreviews([]);
-        await reloadMaintenance();
-        await invalidateDeal(dealId);
         setCreateOpen(false);
         return;
       }
@@ -222,11 +205,9 @@ export function PortalChamados() {
         toast.error("Preencha assunto e descrição para abrir o chamado.");
         return;
       }
-      const created = await portalService.createDealTicket(dealId, form);
+      const created = await createTicket.mutateAsync(form);
       toast.success("Chamado aberto com sucesso!");
       setForm((prev) => ({ ...prev, subject: "", description: "" }));
-      await reload();
-      await invalidateDeal(dealId);
       setSelectedTicketId(created.id);
       setCreateOpen(false);
     } catch {
@@ -312,7 +293,7 @@ export function PortalChamados() {
       setCommentPreviews([]);
       const t = await portalService.getTicketById(selectedTicketId);
       setSelectedTicket(t);
-      await reload();
+      reload();
     } catch {
       toast.error("Não foi possível enviar o comentário.");
     }
@@ -671,15 +652,10 @@ export function PortalChamados() {
         {tab === "maintenance" ? (
           <>
             {maintenanceError && (
-              <EmptyState
-                icon={Wrench}
+              <PortalError
                 title="Não foi possível carregar"
-                message={maintenanceError}
-                action={
-                  <Button type="button" onClick={reloadMaintenance}>
-                    Tentar novamente
-                  </Button>
-                }
+                description="Não foi possível carregar suas solicitações. Tente novamente."
+                onRetry={reloadMaintenance}
               />
             )}
 
@@ -726,15 +702,10 @@ export function PortalChamados() {
         ) : (
           <>
             {ticketsError && (
-              <EmptyState
-                icon={Wrench}
+              <PortalError
                 title="Não foi possível carregar"
-                message={ticketsError}
-                action={
-                  <Button type="button" onClick={reload}>
-                    Tentar novamente
-                  </Button>
-                }
+                description="Não foi possível carregar seus chamados. Tente novamente."
+                onRetry={reload}
               />
             )}
 

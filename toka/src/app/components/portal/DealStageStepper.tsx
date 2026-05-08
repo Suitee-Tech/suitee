@@ -1,0 +1,109 @@
+import { Check, X } from "lucide-react";
+import { clsx } from "clsx";
+import type { DealStatus } from "../../services/deal.service";
+import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../lib/dealStages";
+
+// Static class lookup so Tailwind JIT can extract the styles.
+const ACCENT_BG: Record<StageMeta["accent"], string> = {
+  slate: "bg-slate-500",
+  blue: "bg-blue-500",
+  amber: "bg-amber-500",
+  purple: "bg-purple-500",
+  emerald: "bg-emerald-500",
+  rose: "bg-rose-500",
+};
+
+const ACCENT_RING: Record<StageMeta["accent"], string> = {
+  slate: "ring-slate-100",
+  blue: "ring-blue-100",
+  amber: "ring-amber-100",
+  purple: "ring-purple-100",
+  emerald: "ring-emerald-100",
+  rose: "ring-rose-100",
+};
+
+interface DealStageStepperProps {
+  status: DealStatus;
+  className?: string;
+  onStageClick?: (status: DealStatus) => void;
+}
+
+/**
+ * Compact horizontal stepper showing the 6-stage deal pipeline ("esteira
+ * digital"). When the deal is CANCELLED, renders a terminal red state with
+ * the last attempted stage marked, instead of the linear progression.
+ */
+export function DealStageStepper({ status, className, onStageClick }: DealStageStepperProps) {
+  const cancelled = isCancelled(status);
+  const currentIdx = cancelled ? -1 : getStageIndex(status);
+
+  return (
+    <nav
+      aria-label="Estágios do negócio"
+      className={clsx(
+        "bg-white border border-slate-100 rounded-2xl shadow-sm px-3 py-3",
+        className
+      )}
+    >
+      <ol className="flex items-center w-full gap-1">
+        {MAIN_STAGES.map((stageKey, idx) => {
+          const meta = getStageMeta(stageKey);
+          const completed = !cancelled && idx < currentIdx;
+          const current = !cancelled && idx === currentIdx;
+          const isLast = idx === MAIN_STAGES.length - 1;
+          const Wrapper = onStageClick ? "button" : "div";
+          const accent = current ? ACCENT_BG[meta.accent] : completed ? "bg-slate-800" : "bg-slate-200";
+          const ringClass = current ? ACCENT_RING[meta.accent] : "";
+
+          return (
+            <li key={stageKey} className="flex-1 flex items-center min-w-0">
+              <Wrapper
+                type={onStageClick ? "button" : undefined}
+                onClick={onStageClick ? () => onStageClick(stageKey) : undefined}
+                aria-current={current ? "step" : undefined}
+                className={clsx(
+                  "flex flex-col items-center gap-1 min-w-0 flex-1",
+                  onStageClick && "cursor-pointer"
+                )}
+              >
+                <span
+                  className={clsx(
+                    "w-7 h-7 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0",
+                    accent,
+                    current && "ring-4 ring-offset-0",
+                    current && ringClass
+                  )}
+                >
+                  {completed ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : idx + 1}
+                </span>
+                <span
+                  className={clsx(
+                    "text-[10px] font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
+                    current ? "text-slate-800" : completed ? "text-slate-700" : "text-slate-400"
+                  )}
+                >
+                  {meta.label}
+                </span>
+              </Wrapper>
+              {!isLast && (
+                <span
+                  aria-hidden="true"
+                  className={clsx(
+                    "h-[2px] w-6 mx-0.5 self-center -mt-3 flex-shrink-0",
+                    completed ? "bg-slate-800" : "bg-slate-200"
+                  )}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {cancelled && (
+        <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-100 text-rose-700">
+          <X className="w-4 h-4" aria-hidden="true" />
+          <span className="text-[12px] font-bold">Negócio cancelado</span>
+        </div>
+      )}
+    </nav>
+  );
+}

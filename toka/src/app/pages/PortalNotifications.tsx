@@ -4,14 +4,14 @@ import { ptBR } from "date-fns/locale";
 import { Check, Bell } from "lucide-react";
 import { Link } from "react-router";
 import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../services/portal-notification.service";
-import { Skeleton } from "../components/ui/skeleton";
-import { EmptyState } from "../components/ui/EmptyState";
+import { PortalEmpty, PortalError, PortalLoading } from "../components/portal/PortalState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
 
 export function PortalNotifications() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
@@ -21,6 +21,7 @@ export function PortalNotifications() {
 
   const fetchNotifications = async () => {
     setLoading(true);
+    setHasError(false);
     setOffset(0);
     try {
       const listRes = await portalNotificationService.getList(limit, 0);
@@ -28,6 +29,7 @@ export function PortalNotifications() {
       setTotal(listRes.total || 0);
     } catch (err) {
       console.error(err);
+      setHasError(true);
     } finally {
       setLoading(false);
     }
@@ -81,11 +83,16 @@ export function PortalNotifications() {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
         <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Notificações</h1>
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-        </div>
+        <PortalLoading rows={3} header={false} />
+      </div>
+    );
+  }
+
+  if (hasError) {
+    return (
+      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
+        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Notificações</h1>
+        <PortalError onRetry={fetchNotifications} />
       </div>
     );
   }
@@ -137,10 +144,10 @@ export function PortalNotifications() {
 function NotificationList({ notifications, onMarkAsRead }: { notifications: PortalNotification[], onMarkAsRead: (id: string, e: React.MouseEvent) => void }) {
   if (notifications.length === 0) {
     return (
-      <EmptyState
+      <PortalEmpty
         icon={Bell}
         title="Nenhuma notificação"
-        message="Você não tem notificações nesta categoria."
+        description="Você não tem notificações nesta categoria."
       />
     );
   }
