@@ -431,39 +431,25 @@ export function PartiesPanel({
                               )}
                             </div>
 
-                            {/* Primary action + overflow menu */}
-                            <div className="flex items-center gap-1 shrink-0">
-                              {canInvite && !inviteDisabledByRep && (
-                                <Button
-                                  size="sm"
-                                  variant="info"
-                                  className="gap-1.5 h-8"
-                                  onClick={async () => {
-                                    if (signer) {
-                                      await inviteSigner(deal.id, signer.id);
-                                      await onRefresh();
-                                    }
-                                  }}
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Convidar</span>
-                                </Button>
-                              )}
+                            {/* Overflow menu — only Definir primário + Remover live here.
+                                The frequently-used actions (Convidar, Cônjuge, Representação)
+                                stay visible below as they were originally, just with a calmer
+                                visual rhythm. Native <button> on the trigger because nesting
+                                Button asChild inside DropdownMenuTrigger asChild stacks two
+                                Radix Slots and the click event gets swallowed. */}
+                            <div className="shrink-0">
                               <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-8 w-8 text-muted-foreground"
-                                    aria-label="Mais ações"
-                                  >
-                                    <MoreHorizontal className="w-4 h-4" />
-                                  </Button>
+                                <DropdownMenuTrigger
+                                  type="button"
+                                  className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                  aria-label="Mais ações"
+                                >
+                                  <MoreHorizontal className="w-4 h-4" />
                                 </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-56">
+                                <DropdownMenuContent align="end" className="w-52">
                                   {!p.is_primary && (
                                     <DropdownMenuItem
-                                      onClick={async () => {
+                                      onSelect={async () => {
                                         await setPartyPrimary(deal.id, p.id);
                                         await onRefresh();
                                       }}
@@ -472,56 +458,90 @@ export function PartiesPanel({
                                       Definir como primário
                                     </DropdownMenuItem>
                                   )}
-                                  {needsSpouse && !spouse && (
-                                    <DropdownMenuItem
-                                      onClick={() => setSpouseFor({ partyId: p.id, label })}
-                                    >
-                                      <Users className="w-4 h-4 mr-2" />
-                                      Adicionar cônjuge
-                                    </DropdownMenuItem>
-                                  )}
-                                  {needsSpouse && (
-                                    <DropdownMenuItem
-                                      onClick={async () => {
-                                        await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
-                                        await onRefresh();
-                                      }}
-                                    >
-                                      {p.no_spouse_declared ? (
-                                        <>
-                                          <Undo2 className="w-4 h-4 mr-2" />
-                                          Desfazer "sem cônjuge"
-                                        </>
-                                      ) : (
-                                        <>
-                                          <UserX className="w-4 h-4 mr-2" />
-                                          Marcar sem cônjuge
-                                        </>
-                                      )}
-                                    </DropdownMenuItem>
-                                  )}
-                                  {p.role !== "spouse" && (
-                                    <DropdownMenuItem
-                                      onClick={() => {
-                                        setRepFor(p);
-                                        setOpenRep(true);
-                                      }}
-                                    >
-                                      <Scale className="w-4 h-4 mr-2" />
-                                      Representação
-                                    </DropdownMenuItem>
-                                  )}
-                                  <DropdownMenuSeparator />
+                                  {!p.is_primary && <DropdownMenuSeparator />}
                                   <DropdownMenuItem
-                                    onClick={() => setRemoving({ id: p.id, label })}
+                                    onSelect={() => setRemoving({ id: p.id, label })}
                                     className="text-destructive focus:text-destructive focus:bg-destructive/10"
                                   >
                                     <Trash2 className="w-4 h-4 mr-2" />
-                                    Remover
+                                    Remover do negócio
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </div>
+                          </div>
+
+                          {/* Action row — visible toggles for high-frequency operations.
+                              Keeps the spouse toggle, representation, and portal invite
+                              one click away. Hidden behind a menu they were undiscoverable. */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {canInvite && !inviteDisabledByRep && (
+                              <Button
+                                size="sm"
+                                variant="info"
+                                className="gap-1.5 h-8"
+                                onClick={async () => {
+                                  if (signer) {
+                                    await inviteSigner(deal.id, signer.id);
+                                    await onRefresh();
+                                  }
+                                }}
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                Convidar portal
+                              </Button>
+                            )}
+
+                            {needsSpouse && !spouse && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5 h-8"
+                                onClick={() => setSpouseFor({ partyId: p.id, label })}
+                              >
+                                <Users className="w-3.5 h-3.5" />
+                                Adicionar cônjuge
+                              </Button>
+                            )}
+
+                            {needsSpouse && !spouse && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5 h-8 border-status-warning/30 text-status-warning hover:bg-status-warning-soft"
+                                onClick={async () => {
+                                  await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
+                                  await onRefresh();
+                                }}
+                              >
+                                {p.no_spouse_declared ? (
+                                  <>
+                                    <Undo2 className="w-3.5 h-3.5" />
+                                    Desfazer
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserX className="w-3.5 h-3.5" />
+                                    Sem cônjuge
+                                  </>
+                                )}
+                              </Button>
+                            )}
+
+                            {p.role !== "spouse" && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5 h-8"
+                                onClick={() => {
+                                  setRepFor(p);
+                                  setOpenRep(true);
+                                }}
+                              >
+                                <Scale className="w-3.5 h-3.5" />
+                                Representação
+                              </Button>
+                            )}
                           </div>
 
                           {/* Compact meta grid: 3 status fields in a single row, denser & more scannable */}
