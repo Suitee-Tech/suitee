@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
-import { clsx } from "clsx";
 import { toast } from "sonner";
 import { flags } from "../../config/flags";
 import { PartyDueDiligenceCard } from "../PartyDueDiligenceCard";
 import { dealService, DealDTO } from "../../services/deal.service";
+import { Button } from "../ui/button";
+import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 
 export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO | null; onRefresh: () => void }) {
   const dd = dealDetails?.due_diligence;
@@ -29,36 +30,50 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
       : (["tenant", "owner", "guarantor", "spouse", "attorney", "legal_representative", "guardian", "curator"] as const)) as unknown as string[];
     const byRole: Record<string, typeof relevant> = {};
     for (const p of relevant) byRole[p.role] = [...(byRole[p.role] ?? []), p];
+    const aggregateStatus = (dd?.status ?? "PENDING").toUpperCase();
+    const aggregateTone: StatusTone =
+      aggregateStatus === "APPROVED" ? "ok"
+      : aggregateStatus === "REJECTED" ? "critical"
+      : aggregateStatus === "PENDING" ? "pending"
+      : "neutral";
+    const aggregateLabel: Record<string, string> = {
+      APPROVED: "Aprovado",
+      REJECTED: "Reprovado",
+      PENDING: "Pendente",
+    };
+
     return (
       <div className="space-y-4">
-        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-bold text-foreground">Due Diligence (Agregado)</h3>
-              <p className="text-xs text-muted-foreground">Status derivado das análises por parte.</p>
+        <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+          <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-primary" aria-hidden="true" />
+              <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Due Diligence agregada</h3>
             </div>
-            <span className="text-xs px-2 py-1 rounded font-bold bg-muted text-foreground border border-border">
-              {(dd?.status ?? "PENDING").toUpperCase()}
-            </span>
-          </div>
-        </div>
+            <StatusPill tone={aggregateTone}>
+              {aggregateLabel[aggregateStatus] ?? aggregateStatus}
+            </StatusPill>
+          </header>
+          <p className="px-5 py-3 text-caption text-muted-foreground">Status derivado das análises individuais por parte.</p>
+        </section>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           {order.map((role) => {
             const items = byRole[role] ?? [];
             if (items.length === 0) return null;
             return (
-              <div key={role} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-foreground">{roleOptionLabel[role] ?? role}</h4>
-                  <div className="text-xs text-muted-foreground">{items.length}</div>
-                </div>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <section key={role} className="space-y-2">
+                <header className="flex items-center gap-2.5 px-1">
+                  <StatusDot tone="neutral" />
+                  <h4 className="text-label font-bold text-foreground uppercase tracking-wide">{roleOptionLabel[role] ?? role}</h4>
+                  <span className="text-caption text-muted-foreground tabular-nums">{items.length}</span>
+                </header>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {items.map((p) => (
                     <PartyDueDiligenceCard key={p.id} dealId={dealDetails.id} dealType={dealDetails.type} party={p} onRefresh={onRefresh} />
                   ))}
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>
@@ -75,30 +90,33 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-bold text-foreground flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-primary-600" />
-              Consulta CPF/CNPJ
-            </h3>
-            <button
+        <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+          <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <UserCheck className="w-4 h-4 text-primary" aria-hidden="true" />
+              <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Consulta CPF/CNPJ</h3>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 -my-1 -mr-2 text-primary hover:bg-primary/10"
               onClick={() => setEditing((v) => !v)}
-              className="text-xs text-primary-600 font-bold bg-primary-50 px-2 py-1 rounded hover:bg-primary-100"
             >
               {editing ? "Fechar" : "Editar"}
-            </button>
-          </div>
+            </Button>
+          </header>
 
+          <div className="p-5">
           {dd?.score_serasa ? (
-            <div className="p-4 bg-status-ok-soft border border-status-ok/20 rounded-xl mb-3">
+            <div className="p-4 bg-status-ok-soft border border-status-ok/20 rounded-xl">
               <div className="flex items-center gap-2 mb-1">
                 <CheckCircle2 className="w-5 h-5 text-status-ok" />
                 <span className="font-bold text-status-ok">Nada Consta (Serasa / SPC)</span>
               </div>
-              <p className="text-xs text-status-ok">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
+              <p className="text-caption text-status-ok">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
             </div>
           ) : (
-            <div className="p-4 bg-muted border border-border rounded-xl mb-3 text-center">
+            <div className="p-4 bg-muted border border-border rounded-xl text-center">
               <p className="text-sm text-muted-foreground">Nenhuma análise realizada.</p>
             </div>
           )}
@@ -111,7 +129,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   >
                     <option value="PENDING">Pendente</option>
                     <option value="APPROVED">Aprovado</option>
@@ -124,7 +142,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                     value={scoreSerasa}
                     onChange={(e) => setScoreSerasa(e.target.value)}
                     placeholder="Ex: 750"
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
               </div>
@@ -134,7 +152,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                   value={cndStatus}
                   onChange={(e) => setCndStatus(e.target.value)}
                   placeholder="Ex: OK / PENDENTE"
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
               <div className="space-y-1">
@@ -144,7 +162,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                   onChange={(e) => setLegalOpinion(e.target.value)}
                   rows={3}
                   placeholder="Descreva o parecer..."
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-1">
@@ -169,66 +187,58 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                       toast.error("Erro ao atualizar análise.");
                     }
                   }}
-                  className="px-3 py-2 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-lg"
+                  className="px-3 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg"
                 >
                   Salvar
                 </button>
               </div>
             </div>
           )}
-        </div>
-
-        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-bold text-foreground flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-primary-600" />
-              Certidões (Despachante)
-            </h3>
-            <span
-              className={clsx(
-                "text-xs px-2 py-1 rounded font-bold",
-                dd?.cnd_status === "OK" ? "bg-status-ok-soft text-status-ok" : "bg-status-warning-soft text-status-warning",
-              )}
-            >
-              {dd?.cnd_status === "OK" ? "Concluído" : "Pendente"}
-            </span>
           </div>
-          <div className="space-y-2">
-            <div className="flex justify-between items-center text-sm border-b border-border pb-1">
+        </section>
+
+        <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+          <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Briefcase className="w-4 h-4 text-primary" aria-hidden="true" />
+              <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Certidões (Despachante)</h3>
+            </div>
+            <StatusPill tone={dd?.cnd_status === "OK" ? "ok" : "warning"}>
+              {dd?.cnd_status === "OK" ? "Concluído" : "Pendente"}
+            </StatusPill>
+          </header>
+          <div className="p-5">
+            <div className="flex items-center justify-between text-sm py-1">
               <span className="text-muted-foreground">CND Federal</span>
-              <span className={clsx("font-bold text-xs flex items-center gap-1", dd?.cnd_status === "OK" ? "text-status-ok" : "text-muted-foreground")}>
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <StatusDot tone={dd?.cnd_status === "OK" ? "ok" : "neutral"} />
                 {dd?.cnd_status === "OK" ? (
                   <>
-                    <CheckCircle className="w-3 h-3" /> Emitida
+                    <CheckCircle className="w-3 h-3 text-status-ok" /> <span className="text-status-ok">Emitida</span>
                   </>
                 ) : (
                   <>
-                    <Clock className="w-3 h-3" /> Aguardando
+                    <Clock className="w-3 h-3 text-muted-foreground" /> <span className="text-muted-foreground">Aguardando</span>
                   </>
                 )}
               </span>
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
-      <div className="bg-foreground p-5 rounded-2xl shadow-sm text-white">
-        <div className="flex justify-between items-center mb-3">
-          <h3 className="font-bold flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-primary-400" />
-            Parecer Jurídico
-          </h3>
-          <span
-            className={clsx(
-              "text-xs px-2 py-1 rounded font-bold border",
-              dd?.status === "APPROVED" ? "bg-status-ok/20 text-status-ok border-status-ok/30" : "bg-foreground/85 text-muted-foreground border-foreground/25",
-            )}
-          >
+      <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+        <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-primary" aria-hidden="true" />
+            <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Parecer Jurídico</h3>
+          </div>
+          <StatusPill tone={dd?.status === "APPROVED" ? "ok" : "pending"}>
             {dd?.status === "APPROVED" ? "Viável" : "Pendente"}
-          </span>
-        </div>
-        <p className="text-sm text-muted-foreground/60">{dd?.legal_opinion || "Aguardando análise jurídica..."}</p>
-      </div>
+          </StatusPill>
+        </header>
+        <p className="px-5 py-4 text-sm text-foreground/80 leading-relaxed">{dd?.legal_opinion || "Aguardando análise jurídica..."}</p>
+      </section>
     </div>
   );
 }

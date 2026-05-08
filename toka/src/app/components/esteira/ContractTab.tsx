@@ -23,6 +23,57 @@ import { logger } from "../../../lib/logger";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { flags } from "../../config/flags";
+import { Button } from "../ui/button";
+import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
+
+/**
+ * Local helper for the "blocking requirement" cards at the top of the tab
+ * (Partes primárias, Documentos pendentes, Aceite de proposta). Three cards
+ * shared the same shape but were inline duplicated — extracting them keeps
+ * the visual rhythm consistent and removes ~50 lines of repetition.
+ */
+function RequirementCard({
+  eyebrow,
+  status,
+  hint,
+  blocking,
+  ctaLabel,
+  onCta,
+}: {
+  eyebrow: string;
+  status: string;
+  hint?: string;
+  blocking: boolean;
+  ctaLabel?: string;
+  onCta?: () => void;
+}) {
+  const tone: StatusTone = blocking ? "warning" : "ok";
+  return (
+    <div className={clsx(
+      "p-4 rounded-2xl border shadow-sm flex items-start justify-between gap-3",
+      blocking ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border",
+    )}>
+      <div className="min-w-0 flex items-start gap-2.5">
+        <StatusDot tone={tone} className="mt-1.5" />
+        <div>
+          <p className="text-micro font-bold text-muted-foreground uppercase tracking-wide">{eyebrow}</p>
+          <p className={clsx("mt-0.5 text-sm font-bold", blocking ? "text-status-warning" : "text-foreground")}>{status}</p>
+          {hint && blocking && <p className="text-caption text-status-warning/85 mt-0.5">{hint}</p>}
+        </div>
+      </div>
+      {blocking && ctaLabel && onCta && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 border-status-warning/30 text-status-warning hover:bg-status-warning-soft shrink-0"
+          onClick={onCta}
+        >
+          {ctaLabel}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -874,78 +925,38 @@ export function ContractTab({
     <div className="space-y-6">
       {isMultiParty && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className={clsx("p-4 rounded-2xl border shadow-sm", missingPrimaries ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border")}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Partes</div>
-                <div className={clsx("mt-1 text-sm font-bold", missingPrimaries ? "text-status-warning" : "text-foreground")}>
-                  {missingPrimaries ? "Primários pendentes" : "Primários OK"}
-                </div>
-                {missingPrimaries && (
-                  <div className="text-xs text-status-warning mt-1">Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário.</div>
-                )}
-              </div>
-              {missingPrimaries && (
-                <button
-                  type="button"
-                  onClick={() => onGoToTab("partes")}
-                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
-                >
-                  Ir
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className={clsx("p-4 rounded-2xl border shadow-sm", pendingDocs > 0 ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border")}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Documentos</div>
-                <div className={clsx("mt-1 text-sm font-bold", pendingDocs > 0 ? "text-status-warning" : "text-foreground")}>
-                  {pendingDocs > 0 ? `${pendingDocs} pendente(s)` : "Sem pendências"}
-                </div>
-                {pendingDocs > 0 && <div className="text-xs text-status-warning mt-1">Solicite os itens pendentes por parte.</div>}
-              </div>
-              {pendingDocs > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onGoToTab("documentacao")}
-                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
-                >
-                  Ver
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className={clsx("p-4 rounded-2xl border shadow-sm", !canProceedContract ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border")}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Proposta</div>
-                <div className={clsx("mt-1 text-sm font-bold", !canProceedContract ? "text-status-warning" : "text-foreground")}>
-                  {!canProceedContract ? "Aceite pendente" : "Aceite OK"}
-                </div>
-                {!canProceedContract && <div className="text-xs text-status-warning mt-1">É necessário o aceite das partes primárias.</div>}
-              </div>
-              {!canProceedContract && (
-                <button
-                  type="button"
-                  onClick={() => onGoToTab("proposta")}
-                  className="px-3 py-2 text-xs font-bold text-status-warning bg-card border border-status-warning/30 rounded-lg hover:bg-status-warning-soft transition-colors"
-                >
-                  Ver
-                </button>
-              )}
-            </div>
-          </div>
+          <RequirementCard
+            eyebrow="Partes"
+            status={missingPrimaries ? "Primários pendentes" : "Primários OK"}
+            hint={`Defina ${ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário.`}
+            blocking={missingPrimaries}
+            ctaLabel="Ir"
+            onCta={() => onGoToTab("partes")}
+          />
+          <RequirementCard
+            eyebrow="Documentos"
+            status={pendingDocs > 0 ? `${pendingDocs} pendente(s)` : "Sem pendências"}
+            hint="Solicite os itens pendentes por parte."
+            blocking={pendingDocs > 0}
+            ctaLabel="Ver"
+            onCta={() => onGoToTab("documentacao")}
+          />
+          <RequirementCard
+            eyebrow="Proposta"
+            status={!canProceedContract ? "Aceite pendente" : "Aceite OK"}
+            hint="É necessário o aceite das partes primárias."
+            blocking={!canProceedContract}
+            ctaLabel="Ver"
+            onCta={() => onGoToTab("proposta")}
+          />
         </div>
       )}
 
       {!contract ? (
         <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
           <div className="flex items-start gap-4 mb-5">
-            <div className="w-14 h-14 bg-primary-50 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileText className="w-7 h-7 text-primary-600" />
+            <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center flex-shrink-0">
+              <FileText className="w-7 h-7 text-primary" />
             </div>
             <div>
               <h3 className="font-bold text-foreground text-lg">Gerar Contrato</h3>
@@ -965,7 +976,7 @@ export function ContractTab({
                     onClick={() => setSelectedTemplateId(t.id)}
                     className={clsx(
                       "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
-                      selectedTemplateId === t.id ? "border-primary-500 bg-primary-50 text-primary-700" : "border-border bg-card text-muted-foreground hover:border-border",
+                      selectedTemplateId === t.id ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:border-border",
                     )}
                   >
                     <FileText className="w-4 h-4 mb-1" />
@@ -1054,7 +1065,7 @@ export function ContractTab({
                     type="date"
                     value={rentalStartDate}
                     onChange={(e) => setRentalStartDate(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
                   />
                 </div>
                 <div>
@@ -1063,7 +1074,7 @@ export function ContractTab({
                     type="date"
                     value={rentalEndDate}
                     onChange={(e) => setRentalEndDate(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
                   />
                   {!rentalEndDate && computedEndDate && <p className="text-micro text-muted-foreground mt-1">Padrão: 30 meses a partir do início ({computedEndDate})</p>}
                 </div>
@@ -1072,7 +1083,7 @@ export function ContractTab({
                   <select
                     value={firstChargeType}
                     onChange={(e) => setFirstChargeType(e.target.value as FirstChargeType)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
                   >
                     <option value="same_month_pro_rata">Pró-rata no mês</option>
                     <option value="next_month_accumulated">Acumulado no próximo mês</option>
@@ -1086,7 +1097,7 @@ export function ContractTab({
                     max={31}
                     value={defaultDueDay}
                     onChange={(e) => setDefaultDueDay(parseInt(e.target.value || "0", 10) || 1)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -1095,7 +1106,7 @@ export function ContractTab({
                     type="date"
                     value={firstChargeDate}
                     onChange={(e) => setFirstChargeDate(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
                   />
                 </div>
               </div>
@@ -1110,7 +1121,7 @@ export function ContractTab({
               <button
                 onClick={handlePreviewContract}
                 disabled={templates.length === 0 || signers.length === 0 || !canProceedContract}
-                className="flex-1 py-3 rounded-xl font-bold text-primary-600 bg-primary-50 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary-100 transition-all disabled:opacity-50"
+                className="flex-1 py-3 rounded-xl font-bold text-primary bg-primary/10 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary/15 transition-all disabled:opacity-50"
               >
                 <Eye className="w-4 h-4" /> Pré-visualizar Contrato
               </button>
@@ -1120,7 +1131,7 @@ export function ContractTab({
                 disabled={generating}
                 className={clsx(
                   "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
-                  generating ? "bg-primary-400 cursor-not-allowed" : "bg-primary-600 hover:bg-primary-700 active:scale-[0.98]",
+                  generating ? "bg-primary-400 cursor-not-allowed" : "bg-primary hover:bg-primary/90 active:scale-[0.98]",
                 )}
               >
                 {generating ? (
@@ -1163,7 +1174,7 @@ export function ContractTab({
                       setShowPreview(false);
                     }
                   }}
-                  className="text-xs font-bold text-primary-600 bg-primary-50 px-3 py-1.5 rounded-lg hover:bg-primary-100 flex items-center gap-1.5"
+                  className="text-xs font-bold text-primary bg-primary/10 px-3 py-1.5 rounded-lg hover:bg-primary/15 flex items-center gap-1.5"
                 >
                   <Eye className="w-3.5 h-3.5" /> {showPreview ? "Ocultar Preview" : "Revisar Documento"}
                 </button>
@@ -1239,7 +1250,7 @@ export function ContractTab({
       <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
         <div className="bg-muted border-b border-border p-4 flex justify-between items-center">
           <h3 className="font-bold text-foreground flex items-center gap-2">
-            <FileSignature className="w-5 h-5 text-primary-600" />
+            <FileSignature className="w-5 h-5 text-primary" />
             Assinatura Eletrônica
           </h3>
           <button onClick={() => setIsAdding(!isAdding)} className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1">
@@ -1269,7 +1280,7 @@ export function ContractTab({
                       <button
                         role="combobox"
                         aria-expanded={leadComboOpen}
-                        className="flex-1 flex items-center justify-between px-3 py-2 bg-card border border-border rounded-lg text-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary-500 min-h-[38px]"
+                        className="flex-1 flex items-center justify-between px-3 py-2 bg-card border border-border rounded-lg text-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary min-h-[38px]"
                       >
                         {selectedLead ? (
                           <div className="flex items-center gap-2 truncate">
@@ -1295,7 +1306,7 @@ export function ContractTab({
                         <CommandList>
                           {searchingLeads && (
                             <div className="flex items-center justify-center py-4">
-                              <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
+                              <Loader2 className="w-4 h-4 text-primary animate-spin" />
                             </div>
                           )}
                           {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>}
@@ -1305,7 +1316,7 @@ export function ContractTab({
                               {suggestedLeads.map((lead) => (
                                 <CommandItem key={lead.id} value={lead.id} onSelect={() => handleSelectLead(lead)} className="flex items-center justify-between cursor-pointer">
                                   <div className="flex items-center gap-2 truncate">
-                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary-600" : "opacity-0")} />
+                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary" : "opacity-0")} />
                                     <div className="truncate">
                                       <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
                                       <p className="text-xs text-muted-foreground truncate">
@@ -1324,7 +1335,7 @@ export function ContractTab({
                           )}
                           <CommandSeparator />
                           <CommandGroup>
-                            <CommandItem onSelect={handleEnterManualMode} className="cursor-pointer text-primary-600">
+                            <CommandItem onSelect={handleEnterManualMode} className="cursor-pointer text-primary">
                               <UserPlus className="w-4 h-4 mr-2" />
                               <span className="font-medium">Destinatário não cadastrado</span>
                             </CommandItem>
@@ -1361,14 +1372,14 @@ export function ContractTab({
                       placeholder="Nome do destinatário"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                      className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                     <input
                       type="email"
                       placeholder="Email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                      className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                   </div>
                 </div>
@@ -1380,7 +1391,7 @@ export function ContractTab({
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               >
                 {dealDetails?.type === "SALE" ? (
                   <>
@@ -1403,10 +1414,10 @@ export function ContractTab({
             </div>
 
             {selectedLead && !manualEntryMode && (
-              <div className="mb-4 px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-lg text-sm text-foreground">
+              <div className="mb-4 px-3 py-2.5 bg-primary/10 border border-primary-200 rounded-lg text-sm text-foreground">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 text-primary-600" />
+                  <div className="w-8 h-8 bg-primary/15 rounded-full flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4 text-primary" />
                   </div>
                   <div className="truncate">
                     <p className="font-medium text-foreground">{selectedLead.name}</p>
@@ -1436,7 +1447,7 @@ export function ContractTab({
                 disabled={!name || !email}
                 className={clsx(
                   "px-3 py-1.5 text-xs font-bold text-white rounded-lg",
-                  name && email ? "bg-primary-600 hover:bg-primary-700" : "bg-muted-foreground/30 cursor-not-allowed",
+                  name && email ? "bg-primary hover:bg-primary/90" : "bg-muted-foreground/30 cursor-not-allowed",
                 )}
               >
                 Adicionar
