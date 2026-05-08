@@ -748,7 +748,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  )}
 
  {/* Conditional Logic */}
- <div className="p-4 bg-status-warning-soft/50 border border-status-warning/30/60 rounded-xl">
+ <div className="p-4 bg-status-warning-soft/50 border border-status-warning/60 rounded-xl">
  <label className="flex items-center gap-2.5 cursor-pointer mb-3">
  <input
  type="checkbox"

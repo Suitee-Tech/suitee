@@ -49,8 +49,8 @@ const getStatusColor = (status: PropertyStatus) => {
  case 'Em Negociação': return 'bg-status-warning/90 text-white';
  case 'Em Proposta': return 'bg-orange-500/90 text-white';
  case 'Em Análise': return 'bg-yellow-500/90 text-white';
- case 'Em Contrato': return 'bg-status-ok/80/90 text-white';
- case 'Alugado': return 'bg-status-ok/90/90 text-white';
+ case 'Em Contrato': return 'bg-status-ok/90 text-white';
+ case 'Alugado': return 'bg-status-ok/90 text-white';
  case 'Vendido': return 'bg-status-critical/90 text-white';
  case 'Em Administração': return 'bg-teal-600/90 text-white';
  case 'Em Rescisão': return 'bg-status-critical/90 text-white';

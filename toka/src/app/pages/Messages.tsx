@@ -2513,7 +2513,7 @@ export function Messages() {
                 <div className="px-5 py-4 border-t border-border ">
                   <button
                     onClick={handleCloseChannel}
-                    className="w-full py-2.5 px-4 bg-status-critical-soft hover:bg-status-critical-soft dark:hover:bg-status-critical/80/30 text-status-critical text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 bg-status-critical-soft hover:bg-status-critical-soft dark:hover:bg-status-critical/30 text-status-critical text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
                   >
                     <Lock className="w-4 h-4" /> Encerrar Canal
                   </button>
@@ -2582,7 +2582,7 @@ export function Messages() {
                   </button>
                   <button
                     onClick={() => { handleDeleteMessage(contextMenu.msg); setContextMenu(null); }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical hover:bg-status-critical-soft dark:hover:bg-status-critical/80/20 transition-colors"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical hover:bg-status-critical-soft dark:hover:bg-status-critical/20 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" /> Apagar
                   </button>
