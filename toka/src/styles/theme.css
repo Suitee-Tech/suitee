@@ -23,10 +23,49 @@
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
 
-  /* Radius */
+  /* Status colors — fixed across tenants. Available as bg-status-*,
+   * text-status-*, border-status-* via Tailwind v4 @theme inference. */
+  --color-status-ok: hsl(var(--status-ok));
+  --color-status-ok-foreground: hsl(var(--status-ok-foreground));
+  --color-status-ok-soft: hsl(var(--status-ok-soft));
+  --color-status-warning: hsl(var(--status-warning));
+  --color-status-warning-foreground: hsl(var(--status-warning-foreground));
+  --color-status-warning-soft: hsl(var(--status-warning-soft));
+  --color-status-pending: hsl(var(--status-pending));
+  --color-status-pending-foreground: hsl(var(--status-pending-foreground));
+  --color-status-pending-soft: hsl(var(--status-pending-soft));
+  --color-status-critical: hsl(var(--status-critical));
+  --color-status-critical-foreground: hsl(var(--status-critical-foreground));
+  --color-status-critical-soft: hsl(var(--status-critical-soft));
+  --color-status-info: hsl(var(--status-info));
+  --color-status-info-foreground: hsl(var(--status-info-foreground));
+  --color-status-info-soft: hsl(var(--status-info-soft));
+  --color-status-neutral: hsl(var(--status-neutral));
+  --color-status-neutral-foreground: hsl(var(--status-neutral-foreground));
+  --color-status-neutral-soft: hsl(var(--status-neutral-soft));
+
+  /* Stage colors — esteira pipeline. */
+  --color-stage-negotiation: hsl(var(--stage-negotiation));
+  --color-stage-proposal: hsl(var(--stage-proposal));
+  --color-stage-analysis: hsl(var(--stage-analysis));
+  --color-stage-contract: hsl(var(--stage-contract));
+  --color-stage-converted: hsl(var(--stage-converted));
+  --color-stage-cancelled: hsl(var(--stage-cancelled));
+
+  /* Radius — keep legacy aliases AND the new scale. */
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
+  --radius-xs: calc(var(--radius) - 8px);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  /* Elevation tokens — surfaced as shadow-token-* utilities. */
+  --shadow-token-xs: var(--shadow-xs);
+  --shadow-token-sm: var(--shadow-sm);
+  --shadow-token-md: var(--shadow-md);
+  --shadow-token-lg: var(--shadow-lg);
+  --shadow-token-xl: var(--shadow-xl);
 
   /* Primary Colors - Green Base */
   --color-primary-50: #D1FAE5;
@@ -85,4 +124,46 @@
   font-size: 1rem;
   line-height: 1.7;
   font-weight: 400;
+}
+
+/* Small typography scale — replaces the scattered text-[10px]…text-[22px]
+ * arbitrary sizes. Use these when sm/xs from Tailwind don't fit. */
+@utility text-micro {
+  font-size: 0.625rem; /* 10px */
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+
+@utility text-caption {
+  font-size: 0.6875rem; /* 11px */
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+@utility text-label {
+  font-size: 0.8125rem; /* 13px */
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+@utility text-title {
+  font-size: 0.9375rem; /* 15px */
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+@utility text-title-lg {
+  font-size: 1.0625rem; /* 17px */
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+@utility text-section {
+  font-size: 1.375rem; /* 22px */
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }

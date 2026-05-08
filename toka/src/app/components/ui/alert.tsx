@@ -11,6 +11,15 @@ const alertVariants = cva(
  default: "bg-card text-card-foreground",
  destructive:
  "text-destructive bg-card [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/90",
+ // Semantic variants tied to status tokens.
+ success:
+ "border-status-ok/20 bg-status-ok-soft text-status-ok *:data-[slot=alert-description]:text-status-ok/85",
+ warning:
+ "border-status-warning/20 bg-status-warning-soft text-status-warning *:data-[slot=alert-description]:text-status-warning/85",
+ critical:
+ "border-status-critical/20 bg-status-critical-soft text-status-critical *:data-[slot=alert-description]:text-status-critical/85",
+ info:
+ "border-status-info/20 bg-status-info-soft text-status-info *:data-[slot=alert-description]:text-status-info/85",
  },
  },
  defaultVariants: {
