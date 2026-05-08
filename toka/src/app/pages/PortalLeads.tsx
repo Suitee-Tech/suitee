@@ -1,42 +1,45 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { Heart } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "../components/ui/badge";
-import { Skeleton } from "../components/ui/skeleton";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { portalService, type PortalLead } from "../services/portal.service";
+import { PortalEmpty, PortalError, PortalLoading } from "../components/portal/PortalState";
+import { portalKeys } from "../hooks/portal/queryKeys";
+import { usePortalAuth } from "../context/PortalAuthContext";
+
+async function fetchPortalLeads(): Promise<PortalLead[]> {
+  const data = await portalService.getLeads();
+  return Array.isArray(data) ? data : [];
+}
 
 export function PortalLeads() {
-  const [leads, setLeads] = useState<PortalLead[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { isAuthenticated } = usePortalAuth();
   const { onMessage } = usePortalWebSocket();
-
-  useEffect(() => {
-    const fetchLeads = async () => {
-      try {
-        const data = await portalService.getLeads();
-        setLeads(Array.isArray(data) ? data : []);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchLeads();
-  }, []);
+  const queryClient = useQueryClient();
+  const leadsQuery = useQuery({
+    queryKey: portalKeys.leads(),
+    queryFn: fetchPortalLeads,
+    enabled: isAuthenticated,
+  });
+  const leads = leadsQuery.data ?? [];
 
   useEffect(() => {
     return onMessage((type) => {
       if (type === "lead_status_changed") {
-        portalService.getLeads().then((data) => setLeads(Array.isArray(data) ? data : [])).catch(() => {});
+        queryClient.invalidateQueries({ queryKey: portalKeys.leads() });
       }
     });
-  }, [onMessage]);
+  }, [onMessage, queryClient]);
 
-  if (isLoading) {
+  if (leadsQuery.isPending) {
+    return <PortalLoading rows={3} />;
+  }
+
+  if (leadsQuery.isError) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20 space-y-3">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-20 w-full rounded-2xl" />
-        <Skeleton className="h-20 w-full rounded-2xl" />
+      <div className="max-w-lg mx-auto px-5 pt-8 pb-20">
+        <PortalError onRetry={() => leadsQuery.refetch()} />
       </div>
     );
   }
@@ -45,7 +48,11 @@ export function PortalLeads() {
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
       <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Meus Interesses</h1>
       {leads.length === 0 ? (
-        <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm text-gray-500">Nenhum interesse registrado no momento.</div>
+        <PortalEmpty
+          icon={Heart}
+          title="Nenhum interesse registrado"
+          description="Seus imóveis favoritos e interesses aparecerão aqui."
+        />
       ) : (
         <div className="space-y-3">
           {leads.map((l) => (

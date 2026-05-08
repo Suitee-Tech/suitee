@@ -22,6 +22,7 @@ import { NotificationCenter } from "../components/portal/NotificationCenter";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { PropertyMediaCarousel } from "../components/portal/PropertyMediaCarousel";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/portal/PortalState";
+import { DealStageStepper } from "../components/portal/DealStageStepper";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
 
@@ -214,6 +215,10 @@ export function PortalDashboard() {
           <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} />
         </div>
       )}
+
+      <div className="px-5 mb-4">
+        <DealStageStepper status={activeDeal.status} />
+      </div>
 
       <section className="px-5">
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">

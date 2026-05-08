@@ -606,6 +606,59 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// deal.contract.signed -> Notify clients (esteira digital advancing into completion)
+	err = c.eventBus.SubscribeWithQueue("comm_deal_contract_signed", "deal.contract.signed", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID             string   `json:"deal_id"`
+			ContractID         string   `json:"contract_id"`
+			TenantID           string   `json:"tenant_id"`
+			CustomerAccountIDs []string `json:"customer_account_ids"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_contract_signed", payload)
+		}
+		for _, accountID := range payload.CustomerAccountIDs {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
+			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Contrato Assinado", "Todas as assinaturas foram coletadas.", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// checklist.solicited -> Notify the specific party that a document was requested
+	err = c.eventBus.SubscribeWithQueue("comm_checklist_solicited", "checklist.solicited", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			ItemID            string `json:"item_id"`
+			ItemName          string `json:"item_name"`
+			PartyID           string `json:"party_id"`
+			CustomerAccountID string `json:"customer_account_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.CustomerAccountID == "" {
+			return nil
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "checklist_solicited", payload)
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "item_id": payload.ItemID}
+		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityImportant, "Documento solicitado", fmt.Sprintf("Envie: %s", payload.ItemName), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	err = c.eventBus.SubscribeWithQueue("comm_lead_escalated", "lead.escalated", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
 			LeadID    string `json:"lead_id"`
