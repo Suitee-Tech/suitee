@@ -1585,7 +1585,7 @@ export function Messages() {
                 {metrics?.flagged_messages > 0 ? (
                   <div className="space-y-3">
                     {/* Mock flagged message */}
-                    <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50 dark:border-rose-900/30">
+                    <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50">
                       <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-bold">BR</div>
                       <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
@@ -1593,7 +1593,7 @@ export function Messages() {
                           <span className="text-xs text-muted-foreground">Há 5 min no canal "Negócio #123"</span>
                         </div>
                         <p className="text-sm text-foreground ">
-                          Isso é uma <span className="bg-status-critical-soft/60 dark:bg-rose-800 px-1 rounded">fraude</span>, não vou assinar!
+                          Isso é uma <span className="bg-status-critical-soft/60 px-1 rounded">fraude</span>, não vou assinar!
                         </p>
                         <div className="flex gap-2 mt-3">
                           <button className="px-3 py-1.5 bg-status-critical/90 text-white text-xs font-medium rounded-lg hover:bg-status-critical/85">Apagar e Bloquear</button>
