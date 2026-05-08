@@ -116,14 +116,26 @@ processing:
 
 ## Outstanding migration debt
 
-Snapshot after the second migration pass:
+Snapshot after the third migration pass (multiple batches across ~80 files):
 
-**Completed migration:**
+**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **570
+remaining** = **54% reduction** project-wide. Of the 570 remaining, the vast
+majority (visible via `grep -nE "dark \? \""`) are JS ternaries that pick a
+dark/light variant manually — a separate refactor (described below) eliminates
+them by deferring to the `.dark` CSS selector.
+
+
+
+**Completed migration (~80 files touched):**
 - All UI base components in `components/ui/*` (button, badge, card, alert, surface).
-- All esteira side panels (EsteiraDealDetails, PartiesPanel, AuditTrailPanel, PanelPrimitives).
-- All portal pages (PortalDashboard, PortalDealDetail, PortalMenu, PortalChamados, PortalFinance, PortalBuscar, PortalNotifications, PortalLeads, PortalState, DealStageStepper, DealPartiesSection).
+- All esteira side panels and tabs (EsteiraDealDetails, PartiesPanel, AuditTrailPanel, PanelPrimitives, ProposalTab, AnalysisTab, ContractTab, DocumentationTab, ProposalSettingsDrawer).
+- Esteira-adjacent components (DocumentsTab, NovaCobrancaModal, NovoRepasseModal, MarkPaidModal, RentalCreateModals, TransactionEditModal, BrokerCapabilitiesPanel, PartyDueDiligenceCard, ClientContextDrawer, SLARulesConfig, QualificationFormBuilder).
+- All portal pages and components (PortalDashboard, PortalDealDetail, PortalMenu, PortalChamados, PortalFinance, PortalBuscar, PortalNotifications, PortalLeads, PortalProfile, PortalSupport, PortalMessages, PortalState, DealStageStepper, DealPartiesSection, DealSwitcher, AppointmentPickerDialog, FileDropzone, NotificationCenter).
+- Admin pages (Login, ResetPassword, ForgotPassword, AcceptInvite, Onboarding, Dashboard, Calendar, Reports, FiscalReports, Inadimplencia, Documents, Properties, PropertyDetails, Partners, ContractDetails, ContractTemplates, Subscription, CompanySelection, Notifications, AuditTrail, LeadDetails, LeadRoulette, Maintenance, Settings, Rentals, Empresas, Messages).
 - BoardView kanban — leads funnel using stage tokens for universal outcomes.
-- Top admin hardcoded pages: Settings (75 → 5), Rentals (41 → 5), Empresas (34 → 29), Messages (59 → 49).
+- Reports infra (ReportFilters, DrillDownPanel, ChartCard, ReportKPICard, ComparisonIndicator, ExportReportModal).
+- Contract editor (VariableSidebar, VariableMappingDialog, VariableChip, PreviewVariableForm, TextToVariablePopover).
+- Property modal, dialogs, helpers (PropertyModal, PropertyMediaSection, ConfirmDialog, ListView, ErrorFallback, EmptyState, ExpandableSidePanel).
 - Typography migrations: `text-[10px..22px]` → semantic scale (`text-micro` … `text-section`).
 
 **Remaining patterns** (kept intentionally — not raw token regressions):
@@ -135,11 +147,18 @@ Snapshot after the second migration pass:
    Pattern usually appears in Empresas.tsx and similar pages. The clean fix is to
    stop branching on `dark` from JS and let the `.dark` CSS selector handle it
    via tokens — but that's a separate refactor in those files' theming logic.
-3. **Pages not yet touched** (visible in `grep -rcE "bg-(slate|emerald|...)-[0-9]+"`):
-   DocumentsTab (71), Finance (69), LeadDetails (51), PropertyDetails (34),
-   LeadRoulette (31), Reports (29), Calendar (29), QualificationFormBuilder
-   (28), PortalSupport (27), Inadimplencia (27), Login (25). These follow the
-   same migration pattern — convert opportunistically when touching them.
+3. **Files where remaining hardcodes are pure JS ternaries** — the next
+   refactor for these pages is to drop the `resolvedMode === "dark" ? ... : ...`
+   pattern and rely on the `.dark` CSS selector applied at the root. Top
+   offenders by count: Messages (49), Empresas (29), Layout (13), FiscalReports
+   (12), Rentals (10), Leads (10), Login (9), AnalysisTab (9), ReportFilters
+   (9), DrillDownPanel (9), DealSwitcher (8). Each line follows the shape:
+   ```ts
+   className={resolvedMode === "dark" ? "bg-slate-700 text-slate-100" : "bg-card text-foreground"}
+   ```
+   The migration is structural: replace with `className="bg-card text-foreground"`
+   and remove the dark branch (the `.dark` selector at the document root will
+   re-map `bg-card` to its dark variant via `--card`).
 
 **Other debt:**
 - `dark-mode.css` (638 lines) makes hardcoded class overrides — kept intact

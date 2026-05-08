@@ -53,16 +53,16 @@ export function ConfirmDialog({
 
  const iconBg =
  variant === "danger"
- ? "bg-rose-100"
+ ? "bg-status-critical-soft"
  : variant === "warning"
- ? "bg-amber-100"
+ ? "bg-status-warning-soft"
  : "bg-primary-100";
 
  const iconColor =
  variant === "danger"
- ? "text-rose-600"
+ ? "text-status-critical"
  : variant === "warning"
- ? "text-amber-600"
+ ? "text-status-warning"
  : "text-primary-600";
 
  const confirmBg =
@@ -83,7 +83,7 @@ export function ConfirmDialog({
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={handleCancel}
- className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
  />
  <motion.div
  initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -92,7 +92,7 @@ export function ConfirmDialog({
  transition={{ type: "spring", damping: 25, stiffness: 300 }}
  className={clsx(
  "relative rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden",
- isDark ? "bg-slate-800" : "bg-card"
+ isDark ? "bg-foreground" : "bg-card"
  )}
  >
  <div className="px-6 pt-6 pb-0 flex items-start gap-4">
@@ -138,14 +138,14 @@ export function ConfirmDialog({
  exit={{ height: 0, opacity: 0 }}
  className="overflow-hidden"
  >
- <div className="mx-6 mt-4 p-4 bg-rose-50 border border-rose-200 rounded-xl">
+ <div className="mx-6 mt-4 p-4 bg-status-critical-soft border border-status-critical/30 rounded-xl">
  <div className="flex items-start gap-3">
- <ShieldAlert className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
+ <ShieldAlert className="w-5 h-5 text-status-critical flex-shrink-0 mt-0.5" />
  <div>
  <p className="text-sm font-bold text-rose-900">
  {doubleConfirmLabel || "Tem certeza absoluta?"}
  </p>
- <p className="text-xs text-rose-700 mt-1">
+ <p className="text-xs text-status-critical mt-1">
  Esta acao pode ter impacto significativo nos registros
  financeiros. Clique novamente para confirmar.
  </p>

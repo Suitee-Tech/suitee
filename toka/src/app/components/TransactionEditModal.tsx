@@ -39,9 +39,9 @@ const PAYMENT_METHODS = [
 ];
 
 const STATUS_OPTIONS: { value: Transaction["status"]; label: string; color: string; icon: typeof Clock }[] = [
- { value: "Pendente", label: "Pendente", color: "bg-amber-50 text-amber-700 border-amber-200", icon: Clock },
- { value: "Pago", label: "Pago / Concluido", color: "bg-emerald-50 text-emerald-700 border-emerald-200", icon: CheckCircle2 },
- { value: "Em Atraso", label: "Em Atraso", color: "bg-rose-50 text-rose-700 border-rose-200", icon: AlertCircle },
+ { value: "Pendente", label: "Pendente", color: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: Clock },
+ { value: "Pago", label: "Pago / Concluido", color: "bg-status-ok-soft text-status-ok border-status-ok/30", icon: CheckCircle2 },
+ { value: "Em Atraso", label: "Em Atraso", color: "bg-status-critical-soft text-status-critical border-status-critical/30", icon: AlertCircle },
 ];
 
 interface TransactionEditModalProps {
@@ -168,9 +168,9 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <div className="flex items-center gap-3">
  <div className={clsx(
  "p-2.5 rounded-xl",
- mode === "cobranca" ? "bg-primary-50" : "bg-emerald-50"
+ mode === "cobranca" ? "bg-primary-50" : "bg-status-ok-soft"
  )}>
- <Pencil className={clsx("w-5 h-5", mode === "cobranca" ? "text-primary-600" : "text-emerald-600")} />
+ <Pencil className={clsx("w-5 h-5", mode === "cobranca" ? "text-primary-600" : "text-status-ok")} />
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground">
@@ -323,9 +323,9 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <motion.div
  initial={{ opacity: 0, height: 0 }}
  animate={{ opacity: 1, height: "auto" }}
- className="space-y-4 bg-emerald-50/50 rounded-xl p-4 border border-emerald-100"
+ className="space-y-4 bg-status-ok-soft/50 rounded-xl p-4 border border-status-ok/20"
  >
- <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-2">
+ <p className="text-xs font-bold text-status-ok uppercase tracking-wider flex items-center gap-2">
  <CheckCircle2 className="w-3.5 h-3.5" /> Dados do Pagamento
  </p>
  <div className="grid grid-cols-2 gap-4">
@@ -467,20 +467,20 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Taxa Administrativa</span>
- <span className="font-bold text-rose-500">-{formatCurrency(normalizeMoney(adminFee) ?? 0)}</span>
+ <span className="font-bold text-status-critical">-{formatCurrency(normalizeMoney(adminFee) ?? 0)}</span>
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Manutencao</span>
- <span className="font-bold text-rose-500">-{formatCurrency(normalizeMoney(maintenanceDeductions) ?? 0)}</span>
+ <span className="font-bold text-status-critical">-{formatCurrency(normalizeMoney(maintenanceDeductions) ?? 0)}</span>
  </div>
  <div className="flex justify-between text-sm">
  <span className="text-muted-foreground">(-) Consumo</span>
- <span className="font-bold text-rose-500">-{formatCurrency(normalizeMoney(utilityDeductions) ?? 0)}</span>
+ <span className="font-bold text-status-critical">-{formatCurrency(normalizeMoney(utilityDeductions) ?? 0)}</span>
  </div>
  <div className="h-px bg-muted w-full" />
  <div className="flex justify-between items-center">
  <span className="font-bold text-foreground">Valor Liquido</span>
- <span className="font-bold text-emerald-600 text-xl">{formatCurrency(computedNet)}</span>
+ <span className="font-bold text-status-ok text-xl">{formatCurrency(computedNet)}</span>
  </div>
  </div>
 
@@ -500,9 +500,9 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <motion.div
  initial={{ opacity: 0, height: 0 }}
  animate={{ opacity: 1, height: "auto" }}
- className="space-y-3 bg-emerald-50/50 rounded-xl p-4 border border-emerald-100"
+ className="space-y-3 bg-status-ok-soft/50 rounded-xl p-4 border border-status-ok/20"
  >
- <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-2">
+ <p className="text-xs font-bold text-status-ok uppercase tracking-wider flex items-center gap-2">
  <CheckCircle2 className="w-3.5 h-3.5" /> Dados do Pagamento
  </p>
  <div className="grid grid-cols-2 gap-4">

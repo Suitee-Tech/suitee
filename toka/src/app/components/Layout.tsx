@@ -189,12 +189,12 @@ export function Layout() {
  return (
  <div className={clsx(
  "flex h-screen w-full overflow-hidden",
- resolvedMode === "dark" ? "bg-slate-900 text-slate-100" : "bg-muted text-foreground"
+ resolvedMode === "dark" ? "bg-foreground text-slate-100" : "bg-muted text-foreground"
  )}>
  {/* Sidebar Mobile Overlay */}
  {sidebarOpen && (
  <div
- className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
+ className="fixed inset-0 z-40 bg-foreground/50 lg:hidden"
  onClick={() => setSidebarOpen(false)}
  />
  )}
@@ -202,7 +202,7 @@ export function Layout() {
  {/* Sidebar */}
  <aside className={clsx(
  "fixed inset-y-0 left-0 z-50 border-r transform transition-all duration-300 ease-in-out flex flex-col",
- resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border",
+ resolvedMode === "dark" ? "bg-foreground border-slate-700" : "bg-card border-border",
  // Mobile classes
  sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64",
  // Desktop classes
@@ -334,7 +334,7 @@ export function Layout() {
         {/* Header */}
         <header className={clsx(
           "flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b z-40 shrink-0",
-          resolvedMode === "dark" ? "bg-slate-800 border-slate-700" : "bg-card border-border"
+          resolvedMode === "dark" ? "bg-foreground border-slate-700" : "bg-card border-border"
         )}>
  <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
  <button

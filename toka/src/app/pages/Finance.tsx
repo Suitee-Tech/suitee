@@ -55,19 +55,19 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
  let icon = null;
 
  if (status === 'Pendente' || status === InvoiceStatus.ISSUED) {
- bg = "bg-amber-50";
- text = "text-amber-700";
- border = "border-amber-200";
+ bg = "bg-status-warning-soft";
+ text = "text-status-warning";
+ border = "border-status-warning/30";
  icon = <Clock className="w-3 h-3 mr-1" />;
  } else if (status === 'Pago' || status === 'Concluído' || status === InvoiceStatus.PAID) {
- bg = "bg-emerald-50";
- text = "text-emerald-700";
- border = "border-emerald-200";
+ bg = "bg-status-ok-soft";
+ text = "text-status-ok";
+ border = "border-status-ok/30";
  icon = <CheckCircle2 className="w-3 h-3 mr-1" />;
  } else if (status === 'Em Atraso' || status === InvoiceStatus.OVERDUE) {
- bg = "bg-rose-50";
- text = "text-rose-700";
- border = "border-rose-200";
+ bg = "bg-status-critical-soft";
+ text = "text-status-critical";
+ border = "border-status-critical/30";
  }
 
  return (
@@ -419,7 +419,7 @@ export function Finance() {
  <option>{name}</option>
  <option>Selecionar outro...</option>
  </select>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mt-0.5">{role}</p>
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mt-0.5">{role}</p>
  </div>
  <div className="flex items-center gap-3 shrink-0">
  <div className="relative w-20">
@@ -434,7 +434,7 @@ export function Finance() {
  <div className="w-28 text-right">
  <p className="text-sm font-bold text-foreground">{formatCurrency(calculatedValue)}</p>
  </div>
- <button onClick={() => handleRemoveParticipant(id)} className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Remover parte">
+ <button onClick={() => handleRemoveParticipant(id)} className="p-1.5 text-muted-foreground/60 hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Remover parte">
  <X className="w-3.5 h-3.5" />
  </button>
  </div>
@@ -476,9 +476,9 @@ export function Finance() {
  const totalPendentes = transactions.filter(t => (t.type === 'receita' || t.type === 'comissao') && t.status === 'Pendente').length;
 
  const summaryStats = [
- { label: "Receitas Lancadas", value: formatCurrency(totalReceitas), icon: DollarSign, iconBg: "bg-emerald-100", iconColor: "text-emerald-600" },
+ { label: "Receitas Lancadas", value: formatCurrency(totalReceitas), icon: DollarSign, iconBg: "bg-status-ok-soft", iconColor: "text-status-ok" },
  { label: "Comissoes Geradas", value: formatCurrency(totalComissoes), icon: TrendingDown, iconBg: "bg-primary-100", iconColor: "text-primary-600" },
- { label: "Pendentes", value: String(totalPendentes), icon: Clock, iconBg: "bg-amber-100", iconColor: "text-amber-600" },
+ { label: "Pendentes", value: String(totalPendentes), icon: Clock, iconBg: "bg-status-warning-soft", iconColor: "text-status-warning" },
  { label: "Contratos Ativos", value: String(contracts.length), icon: FileText, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
  ];
 
@@ -554,7 +554,7 @@ export function Finance() {
  <stat.icon className={clsx("w-5 h-5", stat.iconColor)} />
  </div>
  <div>
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{stat.label}</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider">{stat.label}</p>
  <p className="text-xl font-bold text-foreground mt-0.5">{stat.value}</p>
  </div>
  </div>
@@ -644,7 +644,7 @@ export function Finance() {
  transition={{ duration: 0.4 }}
  >
  <label className="block text-sm font-medium text-foreground mb-1.5">
- Contrato / Imovel <span className="text-rose-500">*</span>
+ Contrato / Imovel <span className="text-status-critical">*</span>
  </label>
  <select
  value={selectedContractId}
@@ -665,7 +665,7 @@ export function Finance() {
  ))}
  </select>
  {formTouched.contractId && formErrors.contractId && (
- <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
+ <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {formErrors.contractId}
  </p>
  )}
@@ -683,7 +683,7 @@ export function Finance() {
  transition={{ duration: 0.4 }}
  >
  <label className="block text-sm font-medium text-foreground mb-1.5">
- Valor Total (R$) <span className="text-rose-500">*</span>
+ Valor Total (R$) <span className="text-status-critical">*</span>
  </label>
  <input
  type="text"
@@ -700,7 +700,7 @@ export function Finance() {
  )}
  />
  {formTouched.baseValue && formErrors.baseValue && (
- <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
+ <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {formErrors.baseValue}
  </p>
  )}
@@ -802,7 +802,7 @@ export function Finance() {
  ))}
  {participants.length === 0 && (
  <div className="flex flex-col items-center justify-center py-6 text-center bg-card rounded-xl border border-dashed border-border">
- <Users className="w-8 h-8 text-slate-300 mb-2" />
+ <Users className="w-8 h-8 text-muted-foreground/60 mb-2" />
  <p className="text-sm text-muted-foreground">Selecione um contrato para carregar participantes</p>
  <p className="text-xs text-muted-foreground mt-0.5">ou adicione manualmente</p>
  </div>
@@ -813,21 +813,21 @@ export function Finance() {
  <div className="bg-card rounded-xl border border-border p-3">
  <div className="flex items-center justify-between text-xs mb-2">
  <span className="font-medium text-muted-foreground">Distribuicao Total</span>
- <span className={clsx("font-bold", totalDistribuido === 100 ? "text-emerald-600" : totalDistribuido > 100 ? "text-rose-600" : "text-amber-600")}>
+ <span className={clsx("font-bold", totalDistribuido === 100 ? "text-status-ok" : totalDistribuido > 100 ? "text-status-critical" : "text-status-warning")}>
  {totalDistribuido}% de 100%
  </span>
  </div>
  <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
  <div
- className={clsx("h-full rounded-full transition-all", totalDistribuido === 100 ? "bg-emerald-500" : totalDistribuido > 100 ? "bg-rose-500" : "bg-primary-500")}
+ className={clsx("h-full rounded-full transition-all", totalDistribuido === 100 ? "bg-status-ok" : totalDistribuido > 100 ? "bg-status-critical" : "bg-primary-500")}
  style={{ width: `${Math.min(totalDistribuido, 100)}%` }}
  />
  </div>
  {saldoRestante > 0 && saldoRestante < 100 && (
- <p className="text-[10px] text-amber-600 font-medium mt-1.5">{saldoRestante}% restante sem alocacao</p>
+ <p className="text-micro text-status-warning font-medium mt-1.5">{saldoRestante}% restante sem alocacao</p>
  )}
  {totalDistribuido > 100 && (
- <p className="text-[10px] text-rose-600 font-medium mt-1.5">Excede em {totalDistribuido - 100}% o valor total</p>
+ <p className="text-micro text-status-critical font-medium mt-1.5">Excede em {totalDistribuido - 100}% o valor total</p>
  )}
  </div>
  )}
@@ -851,7 +851,7 @@ export function Finance() {
  transition={{ duration: 0.4 }}
  >
  <label className="block text-sm font-medium text-foreground mb-1.5">
- Contrato de Origem <span className="text-rose-500">*</span>
+ Contrato de Origem <span className="text-status-critical">*</span>
  </label>
  <select
  value={selectedContractId}
@@ -872,7 +872,7 @@ export function Finance() {
  ))}
  </select>
  {formTouched.contractId && formErrors.contractId && (
- <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
+ <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {formErrors.contractId}
  </p>
  )}
@@ -902,7 +902,7 @@ export function Finance() {
  transition={{ duration: 0.4 }}
  >
  <label className="block text-sm font-medium text-foreground mb-1.5">
- Base de Calculo (R$) <span className="text-rose-500">*</span>
+ Base de Calculo (R$) <span className="text-status-critical">*</span>
  </label>
  <input
  type="text"
@@ -919,7 +919,7 @@ export function Finance() {
  )}
  />
  {formTouched.baseValue && formErrors.baseValue && (
- <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
+ <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {formErrors.baseValue}
  </p>
  )}
@@ -938,7 +938,7 @@ export function Finance() {
  </div>
  <div>
  <label className="block text-sm font-medium text-foreground mb-1.5">Valor a Pagar (R$)</label>
- <div className="w-full px-3 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm font-bold text-emerald-900 text-right">
+ <div className="w-full px-3 py-2.5 bg-status-ok-soft border border-status-ok/30 rounded-xl text-sm font-bold text-status-ok text-right">
  {formatCurrency(totalCommissionValue)}
  </div>
  </div>
@@ -1063,7 +1063,7 @@ export function Finance() {
  </div>
  <div className="flex items-center justify-between px-4 py-3">
  <span className="text-xs font-medium text-muted-foreground">Status Inicial</span>
- <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+ <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-status-warning-soft text-status-warning border border-status-warning/30">
  <Clock className="w-3 h-3 mr-1" /> Pendente
  </span>
  </div>
@@ -1082,16 +1082,16 @@ export function Finance() {
  <div key={p.id} className="flex items-center justify-between px-4 py-2.5">
  <div>
  <p className="text-sm font-medium text-foreground">{p.name}</p>
- <p className="text-[10px] text-muted-foreground uppercase">{p.role} - {p.percent}%</p>
+ <p className="text-micro text-muted-foreground uppercase">{p.role} - {p.percent}%</p>
  </div>
- <span className="text-sm font-bold text-rose-600">-{formatCurrency(pValue)}</span>
+ <span className="text-sm font-bold text-status-critical">-{formatCurrency(pValue)}</span>
  </div>
  );
  })}
  </div>
  <div className="px-4 py-3 bg-muted border-t border-border flex items-center justify-between">
  <span className="text-xs font-bold text-muted-foreground">Total Repasses</span>
- <span className="text-sm font-bold text-rose-600">
+ <span className="text-sm font-bold text-status-critical">
  -{formatCurrency(participants.filter(p => p.percent > 0).reduce((a, p) => a + totalCommissionValue * (p.percent / 100), 0))}
  </span>
  </div>
@@ -1099,7 +1099,7 @@ export function Finance() {
  )}
 
  <div className="flex items-center justify-between gap-3 pt-1">
- <p className="text-[11px] text-muted-foreground">
+ <p className="text-caption text-muted-foreground">
  {lancamentoTipo === 'recebimento' && distributeCommission && participants.filter(p => p.percent > 0).length > 0
  ? `Serao gerados ${1 + participants.filter(p => p.percent > 0).length} lancamentos no total`
  : 'Sera gerado 1 lancamento'
@@ -1193,8 +1193,8 @@ export function Finance() {
  <div className="px-6 py-4 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
  <div className="flex items-center gap-3">
  <h3 className="font-bold text-foreground">Lancamentos Recentes</h3>
- <span className="px-2 py-0.5 bg-muted text-muted-foreground text-[10px] font-bold rounded-full border border-border">{recentLaunches.length}</span>
- {!hasDateFilter && <span className="text-[10px] text-muted-foreground">Ultimos 5</span>}
+ <span className="px-2 py-0.5 bg-muted text-muted-foreground text-micro font-bold rounded-full border border-border">{recentLaunches.length}</span>
+ {!hasDateFilter && <span className="text-micro text-muted-foreground">Ultimos 5</span>}
  </div>
  <div className="flex items-center gap-3 flex-wrap">
  <div className="flex items-center gap-2">
@@ -1218,7 +1218,7 @@ export function Finance() {
  {hasDateFilter && (
  <button
  onClick={() => { setLancDateFrom(''); setLancDateTo(''); }}
- className="text-xs font-bold text-rose-600 hover:text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors"
+ className="text-xs font-bold text-status-critical hover:text-status-critical px-2 py-1 rounded-lg hover:bg-status-critical-soft transition-colors"
  >
  Limpar
  </button>
@@ -1234,7 +1234,7 @@ export function Finance() {
  <div className="overflow-x-auto">
  <table className="w-full text-left border-collapse min-w-[600px]">
  <thead>
- <tr className="bg-muted border-b border-border text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+ <tr className="bg-muted border-b border-border text-micro font-bold text-muted-foreground uppercase tracking-wider">
  <th className="px-6 py-3">ID</th>
  <th className="px-6 py-3">Descricao</th>
  <th className="px-6 py-3">Contrato</th>
@@ -1247,7 +1247,7 @@ export function Finance() {
  {recentLaunches.map(tx => (
  <tr key={tx.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-3">
- <span className="text-[10px] font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">{tx.id}</span>
+ <span className="text-micro font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">{tx.id}</span>
  </td>
  <td className="px-6 py-3 text-sm text-foreground">{tx.description}</td>
  <td className="px-6 py-3 text-sm text-muted-foreground">{tx.contractLabel}</td>
@@ -1255,7 +1255,7 @@ export function Finance() {
  <span className="flex items-center gap-1"><Calendar className="w-3 h-3 text-muted-foreground" /> {tx.date}</span>
  </td>
  <td className="px-6 py-3 text-sm font-bold text-right">
- <span className={tx.value < 0 ? "text-rose-600" : "text-foreground"}>
+ <span className={tx.value < 0 ? "text-status-critical" : "text-foreground"}>
  {tx.value < 0 ? '-' : ''}{formatCurrency(tx.value)}
  </span>
  </td>
@@ -1374,9 +1374,9 @@ export function Finance() {
 
  const dynamicStats = [
  { label: "Total Transações", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
- { label: "Pagas", value: formatCurrency(paidTotal), icon: CheckCircle2, iconBg: "bg-emerald-100", iconColor: "text-emerald-600" },
- { label: "Pendentes", value: formatCurrency(pendingTotal), icon: Clock, iconBg: "bg-amber-100", iconColor: "text-amber-600" },
- { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, iconBg: "bg-rose-100", iconColor: "text-rose-600" },
+ { label: "Pagas", value: formatCurrency(paidTotal), icon: CheckCircle2, iconBg: "bg-status-ok-soft", iconColor: "text-status-ok" },
+ { label: "Pendentes", value: formatCurrency(pendingTotal), icon: Clock, iconBg: "bg-status-warning-soft", iconColor: "text-status-warning" },
+ { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, iconBg: "bg-status-critical-soft", iconColor: "text-status-critical" },
  ];
 
  return (
@@ -1595,7 +1595,7 @@ export function Finance() {
  <td className="py-4 px-4 text-muted-foreground">{tx.imovel}</td>
  <td className="py-4 px-4">
  <div className="flex flex-col gap-1">
- <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
+ <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-micro font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
  <Zap className="w-3 h-3" /> {tx.categoria}
  </span>
  <span className="text-xs text-muted-foreground truncate max-w-[200px]" title={tx.desc}>{tx.desc}</span>
@@ -1652,7 +1652,7 @@ export function Finance() {
  });
  }
  }}
- className="flex items-center gap-1 text-emerald-600 hover:text-emerald-700 font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-emerald-50 transition-colors border border-emerald-100"
+ className="flex items-center gap-1 text-status-ok hover:text-status-ok font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-status-ok-soft transition-colors border border-status-ok/20"
  >
  <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
  </button>
@@ -1773,10 +1773,10 @@ export function Finance() {
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
  {/* Tab Flow Description */}
- <div className="bg-rose-50/50 border border-rose-200 rounded-2xl p-5">
+ <div className="bg-status-critical-soft/50 border border-status-critical/30 rounded-2xl p-5">
  <div className="flex items-start gap-4">
- <div className="p-2.5 bg-rose-100 rounded-xl shrink-0">
- <Hand className="w-5 h-5 text-rose-600" />
+ <div className="p-2.5 bg-status-critical-soft rounded-xl shrink-0">
+ <Hand className="w-5 h-5 text-status-critical" />
  </div>
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
@@ -1942,15 +1942,15 @@ export function Finance() {
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.imovel}</td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
- <td className="px-6 py-4 text-sm font-medium text-rose-500">-{formatCurrency(item.taxa)}</td>
+ <td className="px-6 py-4 text-sm font-medium text-status-critical">-{formatCurrency(item.taxa)}</td>
  <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.liquido)}</td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.data}</td>
  <td className="px-6 py-4">
  <span className={clsx(
- "px-2.5 py-1 text-[11px] font-bold rounded-full",
+ "px-2.5 py-1 text-caption font-bold rounded-full",
  item.status === 'Concluído' ? "bg-primary-900 text-white" :
- item.status === 'Aprovado' ? "bg-emerald-100 text-emerald-700" :
- "bg-amber-100 text-amber-700"
+ item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
+ "bg-status-warning-soft text-status-warning"
  )}>
  {item.status}
  </span>
@@ -2002,7 +2002,7 @@ export function Finance() {
  },
  });
  }}
- className="text-xs font-bold text-emerald-600 hover:text-emerald-700 transition-colors px-2 py-1 rounded-lg hover:bg-emerald-50"
+ className="text-xs font-bold text-status-ok hover:text-status-ok transition-colors px-2 py-1 rounded-lg hover:bg-status-ok-soft"
  >
  Processar
  </button>
@@ -2033,7 +2033,7 @@ export function Finance() {
  },
  });
  }}
- className="text-xs font-bold text-emerald-600 hover:text-emerald-700 transition-colors px-2 py-1 rounded-lg hover:bg-emerald-50"
+ className="text-xs font-bold text-status-ok hover:text-status-ok transition-colors px-2 py-1 rounded-lg hover:bg-status-ok-soft"
  >
  Dar Baixa
  </button>
@@ -2114,7 +2114,7 @@ export function Finance() {
  { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
  { label: "Automáticas", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
  { label: "Manuais", value: countManuais.toString(), icon: Hand, colorClass: "text-muted-foreground", bgClass: "bg-muted" },
- { label: "Valor Automático", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-emerald-600", bgClass: "bg-emerald-50" },
+ { label: "Valor Automático", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-status-ok", bgClass: "bg-status-ok-soft" },
  ];
 
  return (
@@ -2131,7 +2131,7 @@ export function Finance() {
  <div className="bg-sky-50/50 border border-sky-200 rounded-2xl p-5">
  <div className="flex items-start gap-4">
  <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
- <Zap className="w-5 h-5 text-sky-600" />
+ <Zap className="w-5 h-5 text-status-info" />
  </div>
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Contas de Consumo</h3>
@@ -2283,10 +2283,10 @@ export function Finance() {
  <span className={clsx(
  "px-2.5 py-1 text-xs font-medium rounded-full border",
  item.tipo === 'Água' ? "bg-primary-50 text-primary-600 border-primary-100" :
- item.tipo === 'Luz' ? "bg-amber-50 text-amber-600 border-amber-100" :
+ item.tipo === 'Luz' ? "bg-status-warning-soft text-status-warning border-status-warning/20" :
  item.tipo === 'Internet' ? "bg-primary-50 text-primary-600 border-primary-100" :
- item.tipo === 'Condomínio' ? "bg-emerald-50 text-emerald-600 border-emerald-100" :
- "bg-rose-50 text-rose-600 border-rose-100"
+ item.tipo === 'Condomínio' ? "bg-status-ok-soft text-status-ok border-status-ok/20" :
+ "bg-status-critical-soft text-status-critical border-status-critical/20"
  )}>
  {item.tipo}
  </span>
@@ -2298,7 +2298,7 @@ export function Finance() {
  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
  <Zap className="w-3.5 h-3.5" /> Pagamento Automático
  </span>
- <span className="inline-flex items-center px-2 py-1 text-[10px] font-bold text-white bg-primary-500 rounded-md">
+ <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-white bg-primary-500 rounded-md">
  Automático
  </span>
  </div>
@@ -2371,9 +2371,9 @@ export function Finance() {
 
  const dynamicStatsConciliacao = [
  { label: "Total de Movimentações", value: totalItems.toString(), highlight: "", color: "" },
- { label: "Conciliadas", value: conciliados.length.toString(), highlight: `(${pctConciliado}%)`, color: "text-emerald-500" },
- { label: "Pendentes", value: pendentes.length.toString(), highlight: "", color: "text-amber-500" },
- { label: "Divergências", value: divergencias.length.toString(), highlight: "", color: "text-rose-500" },
+ { label: "Conciliadas", value: conciliados.length.toString(), highlight: `(${pctConciliado}%)`, color: "text-status-ok" },
+ { label: "Pendentes", value: pendentes.length.toString(), highlight: "", color: "text-status-warning" },
+ { label: "Divergências", value: divergencias.length.toString(), highlight: "", color: "text-status-critical" },
  ];
 
  return (
@@ -2387,10 +2387,10 @@ export function Finance() {
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
  {/* Tab Flow Description */}
- <div className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-5">
+ <div className="bg-status-ok-soft/50 border border-status-ok/30 rounded-2xl p-5">
  <div className="flex items-start gap-4">
- <div className="p-2.5 bg-emerald-100 rounded-xl shrink-0">
- <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+ <div className="p-2.5 bg-status-ok-soft rounded-xl shrink-0">
+ <CheckCircle2 className="w-5 h-5 text-status-ok" />
  </div>
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Conciliação Bancária</h3>
@@ -2551,8 +2551,8 @@ export function Finance() {
  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.data}</td>
  <td className="px-6 py-4">
  <span className={clsx(
- "px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-md border",
- item.tipo === 'Crédito' ? "bg-emerald-50 text-emerald-600 border-emerald-100" : "bg-rose-50 text-rose-600 border-rose-100"
+ "px-2.5 py-1 text-micro font-bold uppercase tracking-wider rounded-md border",
+ item.tipo === 'Crédito' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-status-critical/20"
  )}>
  {item.tipo}
  </span>
@@ -2560,40 +2560,40 @@ export function Finance() {
  <td className="px-6 py-4">
  <p className="text-sm font-medium text-foreground">{item.desc}</p>
  {item.subdesc && (
- <p className={clsx("text-xs mt-0.5", item.isAlert ? "text-rose-500 font-medium" : "text-muted-foreground")}>
+ <p className={clsx("text-xs mt-0.5", item.isAlert ? "text-status-critical font-medium" : "text-muted-foreground")}>
  {item.subdesc}
  </p>
  )}
  </td>
  <td className="px-6 py-4">
- <span className="px-2.5 py-1 bg-muted border border-border text-muted-foreground text-[10px] font-bold rounded-md">
+ <span className="px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md">
  {item.contrato}
  </span>
  </td>
  <td className="px-6 py-4">
- <span className={clsx("text-sm font-bold", item.valor >= 0 ? "text-emerald-600" : "text-rose-600")}>
+ <span className={clsx("text-sm font-bold", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
  {item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`}
  </span>
  </td>
  <td className="px-6 py-4">
  {item.status === 'Conciliado' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full">
+ <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-full">
  <CheckCircle2 className="w-3.5 h-3.5" /> Conciliado
  </span>
  )}
  {item.status === 'Pendente' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-full">
+ <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-full">
  <Clock className="w-3.5 h-3.5" /> Pendente
  </span>
  )}
  {item.status === 'Divergência' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-full">
+ <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full">
  <AlertCircle className="w-3.5 h-3.5" /> Divergência
  </span>
  )}
  </td>
  <td className="px-6 py-4 text-right">
- {item.status === 'Conciliado' && <Check className="w-5 h-5 text-emerald-500 ml-auto" />}
+ {item.status === 'Conciliado' && <Check className="w-5 h-5 text-status-ok ml-auto" />}
  {item.status === 'Pendente' && (
  <button
  onClick={() => {
@@ -2625,7 +2625,7 @@ export function Finance() {
  </button>
  )}
  {item.status === 'Divergência' && (
- <button onClick={() => toast.info('Resolução de divergências em breve.')} className="text-sm font-bold text-rose-600 hover:text-rose-700 transition-colors flex items-center gap-1.5 ml-auto">
+ <button onClick={() => toast.info('Resolução de divergências em breve.')} className="text-sm font-bold text-status-critical hover:text-status-critical transition-colors flex items-center gap-1.5 ml-auto">
  <AlertCircle className="w-4 h-4" /> Resolver
  </button>
  )}
@@ -2646,11 +2646,11 @@ export function Finance() {
  <div className="p-6 border-t border-border bg-muted/80 flex items-center justify-between">
  <div>
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Total de Créditos</p>
- <p className="text-xl font-bold text-emerald-600">{formatCurrency(totalCreditos)}</p>
+ <p className="text-xl font-bold text-status-ok">{formatCurrency(totalCreditos)}</p>
  </div>
  <div className="text-right">
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Total de Débitos</p>
- <p className="text-xl font-bold text-rose-600">{formatCurrency(totalDebitos)}</p>
+ <p className="text-xl font-bold text-status-critical">{formatCurrency(totalDebitos)}</p>
  </div>
  </div>
  </div>
@@ -2718,7 +2718,7 @@ export function Finance() {
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={() => setSelectedTransaction(null)}
- className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40"
+ className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
  />
  <motion.div
  initial={{ x: '100%' }}

@@ -24,17 +24,17 @@ const getStatusColor = (status: PropertyStatus) => {
  case 'Em Portfólio': return 'bg-primary-500 text-white';
  case 'Anunciado': return 'bg-primary-500 text-white';
  case 'Em Atendimento': return 'bg-cyan-500 text-white';
- case 'Em Negociação': return 'bg-amber-500 text-white';
+ case 'Em Negociação': return 'bg-status-warning text-white';
  case 'Em Proposta': return 'bg-orange-500 text-white';
  case 'Em Análise': return 'bg-yellow-500 text-white';
  case 'Em Contrato': return 'bg-emerald-400 text-white';
- case 'Alugado': return 'bg-emerald-600 text-white';
- case 'Vendido': return 'bg-rose-500 text-white';
+ case 'Alugado': return 'bg-status-ok/90 text-white';
+ case 'Vendido': return 'bg-status-critical text-white';
  case 'Em Administração': return 'bg-teal-600 text-white';
- case 'Em Rescisão': return 'bg-red-500 text-white';
- case 'Disponível': return 'bg-emerald-500 text-white';
- case 'Inativo': return 'bg-slate-500 text-white';
- default: return 'bg-slate-500 text-white';
+ case 'Em Rescisão': return 'bg-status-critical text-white';
+ case 'Disponível': return 'bg-status-ok text-white';
+ case 'Inativo': return 'bg-muted-foreground/50 text-white';
+ default: return 'bg-muted-foreground/50 text-white';
  }
 };
 
@@ -125,7 +125,7 @@ export function Properties() {
  >
  <SlidersHorizontal className="w-4 h-4" />
  {activeFiltersCount > 0 && (
- <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-primary-600 text-white text-[10px] font-bold flex items-center justify-center rounded-full border-2 border-white">
+ <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-primary-600 text-white text-micro font-bold flex items-center justify-center rounded-full border-2 border-white">
  {activeFiltersCount}
  </span>
  )}
@@ -217,7 +217,7 @@ export function Properties() {
  <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
 
  <div className="absolute top-3 left-3">
- <span className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-sm backdrop-blur-md bg-opacity-95 ${getStatusColor(property.status)}`}>
+ <span className={`px-2.5 py-1.5 rounded-lg text-micro font-black uppercase tracking-wider shadow-sm backdrop-blur-md bg-opacity-95 ${getStatusColor(property.status)}`}>
  {property.status}
  </span>
  </div>
@@ -234,7 +234,7 @@ export function Properties() {
  <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-card/95 text-foreground backdrop-blur-md shadow-sm">
  {property.type}
  </span>
- <span className="text-[10px] font-bold text-white bg-slate-900/80 px-2 py-1 rounded backdrop-blur-sm">
+ <span className="text-micro font-bold text-white bg-foreground/80 px-2 py-1 rounded backdrop-blur-sm">
  REF: {property.displayId || property.id.substring(0, 8)}
  </span>
  </div>
@@ -270,7 +270,7 @@ export function Properties() {
  </div>
 
  <div className="flex items-end justify-between pt-1">
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Valor Venda</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Valor Venda</p>
  <div className="text-xl font-black text-foreground tracking-tight">
  {formattedPrice}
  </div>
@@ -333,7 +333,7 @@ export function Properties() {
  className={clsx(
  "px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors",
  typeFilter === t
- ? "bg-slate-900 border-slate-900 text-white"
+ ? "bg-foreground border-slate-900 text-white"
  : "bg-card border-border text-muted-foreground hover:border-border"
  )}
  >
