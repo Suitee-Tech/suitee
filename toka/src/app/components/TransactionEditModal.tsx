@@ -286,7 +286,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  className={clsx(
   "w-full pl-9 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
   touched.value && (!normalizeMoney(value) || (normalizeMoney(value) ?? 0) <= 0)
-   ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+   ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical"
    : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600",
  )}
  />

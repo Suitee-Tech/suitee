@@ -351,11 +351,11 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <span className="text-xs text-muted-foreground">
  <span className="font-bold text-foreground">{fields.filter((f) => f.active).length}</span> campos ativos
  </span>
- <span className="text-slate-200">|</span>
+ <span className="text-foreground/90">|</span>
  <span className="text-xs text-muted-foreground">
  <span className="font-bold text-status-critical">{fields.filter((f) => f.required && f.active).length}</span> obrigatorios
  </span>
- <span className="text-slate-200">|</span>
+ <span className="text-foreground/90">|</span>
  <span className="text-xs text-muted-foreground">
  <span className="font-bold text-status-warning">{fields.filter((f) => f.conditionalOn && f.active).length}</span> condicionais
  </span>

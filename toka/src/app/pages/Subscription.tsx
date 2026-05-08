@@ -174,7 +174,7 @@ export function Subscription() {
  current: agents.length,
  limit: currentPlan.limits.users,
  percent: Math.min(100, (agents.length / currentPlan.limits.users) * 100),
- color: "bg-slate-700"
+ color: "bg-foreground/85"
  },
  ];
 

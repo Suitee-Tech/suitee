@@ -417,7 +417,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
           className={clsx(
             "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
             error
-              ? "border-rose-400 focus:ring-rose-500/20 focus:border-rose-500 bg-status-critical-soft/30"
+              ? "border-rose-400 focus:ring-status-critical/20 focus:border-status-critical bg-status-critical-soft/30"
               : "border-border focus:ring-primary-500/20 focus:border-primary-400",
             icon && "pl-9",
             mono && "font-mono text-xs",
@@ -4210,7 +4210,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           </button>
           <button
             onClick={() => setShowResetConfirm(true)}
-            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-rose-300 hover:bg-status-critical-soft/30 transition-colors group"
+            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-status-critical/40 hover:bg-status-critical-soft/30 transition-colors group"
           >
             <div className="w-12 h-12 rounded-xl bg-status-critical-soft text-status-critical flex items-center justify-center group-hover:bg-status-critical-soft transition-colors">
               <RotateCcw className="w-6 h-6" />

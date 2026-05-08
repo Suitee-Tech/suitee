@@ -174,8 +174,8 @@ export function Dashboard() {
  <div className="flex items-center gap-2 mt-1">
  <img src="/icon.png" alt="Logo" className="w-4 h-4 object-contain opacity-80" />
  <p className="text-sm font-medium text-foreground ">{companyName}</p>
- <span className="text-muted-foreground/60 dark:text-muted-foreground">|</span>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground capitalize">{today}</p>
+ <span className="text-muted-foreground/60">|</span>
+ <p className="text-sm text-muted-foreground capitalize">{today}</p>
  </div>
  </div>
  <div className="flex items-center gap-3">
@@ -205,7 +205,7 @@ export function Dashboard() {
  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
  <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
  <div>
- <p className="text-muted-foreground dark:text-muted-foreground text-sm font-medium mb-1">Leads Ativos</p>
+ <p className="text-muted-foreground text-sm font-medium mb-1">Leads Ativos</p>
  <h2 className="text-2xl font-bold text-foreground ">{activeLeadsCount}</h2>
  </div>
  <div className="p-3 bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl group-hover:bg-primary-100 dark:group-hover:bg-primary-900/60 transition-colors">
@@ -215,7 +215,7 @@ export function Dashboard() {
 
  <div onClick={() => navigate('/agenda')} className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-purple-300 dark:hover:border-purple-600 transition-all">
  <div>
- <p className="text-muted-foreground dark:text-muted-foreground text-sm font-medium mb-1">Visitas Hoje</p>
+ <p className="text-muted-foreground text-sm font-medium mb-1">Visitas Hoje</p>
  <h2 className="text-2xl font-bold text-foreground ">{visitsTodayCount}</h2>
  </div>
  <div className="p-3 bg-purple-50 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-xl group-hover:bg-purple-100 dark:group-hover:bg-purple-900/60 transition-colors">
@@ -225,7 +225,7 @@ export function Dashboard() {
 
  <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all">
  <div>
- <p className="text-muted-foreground dark:text-muted-foreground text-sm font-medium mb-1">Propostas Pendentes</p>
+ <p className="text-muted-foreground text-sm font-medium mb-1">Propostas Pendentes</p>
  <h2 className="text-2xl font-bold text-foreground ">{pendingProposalsCount}</h2>
  </div>
  <div className="p-3 bg-orange-50 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400 rounded-xl group-hover:bg-orange-100 dark:group-hover:bg-orange-900/60 transition-colors">
@@ -235,10 +235,10 @@ export function Dashboard() {
 
  <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-status-ok/40 dark:hover:border-emerald-600 transition-all">
  <div>
- <p className="text-muted-foreground dark:text-muted-foreground text-sm font-medium mb-1">Comissões (Est.)</p>
+ <p className="text-muted-foreground text-sm font-medium mb-1">Comissões (Est.)</p>
  <h2 className="text-2xl font-bold text-foreground ">{formatCurrency(commissionValue)}</h2>
  </div>
- <div className="p-3 bg-status-ok-soft dark:bg-emerald-900/40 text-status-ok dark:text-emerald-400 rounded-xl group-hover:bg-status-ok-soft dark:group-hover:bg-emerald-900/60 transition-colors">
+ <div className="p-3 bg-status-ok-soft text-status-ok rounded-xl group-hover:bg-status-ok-soft dark:group-hover:bg-emerald-900/60 transition-colors">
  <Wallet className="w-6 h-6" />
  </div>
  </div>
@@ -274,9 +274,9 @@ export function Dashboard() {
  )}>
  {task.status === 'completed' ? <CheckCircle2 className="w-3 h-3" /> : <div className="w-1.5 h-1.5 bg-primary-500 rounded-full" />}
  </div>
- <div className="flex-1 min-w-0 overflow-hidden p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted dark:hover:bg-slate-700 transition-colors">
+ <div className="flex-1 min-w-0 overflow-hidden p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted transition-colors">
  <div className="flex items-center justify-between mb-1">
- <span className="text-xs font-bold text-muted-foreground dark:text-muted-foreground">{task.time}</span>
+ <span className="text-xs font-bold text-muted-foreground">{task.time}</span>
  {(task.type === 'visita' || task.type === 'vistoria') && <MapPin className="w-3.5 h-3.5 text-muted-foreground" />}
  {task.type === 'ligacao' && <Phone className="w-3.5 h-3.5 text-muted-foreground" />}
  {task.type !== 'visita' && task.type !== 'vistoria' && task.type !== 'ligacao' && <FileText className="w-3.5 h-3.5 text-muted-foreground" />}
@@ -285,12 +285,12 @@ export function Dashboard() {
  title={task.title}
  className={clsx(
  "text-sm font-semibold text-foreground break-words [overflow-wrap:anywhere] line-clamp-2",
- task.status === 'completed' && "line-through text-muted-foreground dark:text-muted-foreground"
+ task.status === 'completed' && "line-through text-muted-foreground"
  )}
  >
  {task.title}
  </h4>
- <p title={task.client} className="text-xs text-muted-foreground dark:text-muted-foreground mt-1 truncate">{task.client}</p>
+ <p title={task.client} className="text-xs text-muted-foreground mt-1 truncate">{task.client}</p>
  </div>
  </div>
  ))}
@@ -338,7 +338,7 @@ export function Dashboard() {
  </div>
  <div className="p-5 flex-1 space-y-4">
  {dashboardLeads.length > 0 ? dashboardLeads.map((lead) => (
- <div key={lead.id} className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-slate-600 transition-colors">
+ <div key={lead.id} className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-foreground/25 transition-colors">
  <div className="flex items-start justify-between mb-3">
  <div className="flex items-center gap-3">
  <Avatar className="w-10 h-10 border border-border shrink-0">
@@ -347,7 +347,7 @@ export function Dashboard() {
  </Avatar>
  <div>
  <h4 className="text-sm font-bold text-foreground ">{lead.name}</h4>
- <span className="text-micro text-muted-foreground dark:text-muted-foreground bg-muted px-1.5 py-0.5 rounded uppercase font-medium">
+ <span className="text-micro text-muted-foreground bg-muted px-1.5 py-0.5 rounded uppercase font-medium">
  {lead.source}
  </span>
  </div>
@@ -363,7 +363,7 @@ export function Dashboard() {
  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
  <Home className="w-3.5 h-3.5 text-muted-foreground" /> {lead.interest}
  </p>
- {/* <p className="text-xs text-muted-foreground dark:text-muted-foreground flex items-center gap-1.5">
+ {/* <p className="text-xs text-muted-foreground flex items-center gap-1.5">
  <Clock className="w-3.5 h-3.5 text-muted-foreground" /> {lead.time}
  </p> */}
  </div>
@@ -428,7 +428,7 @@ export function Dashboard() {
  {/* <div className="h-2 bg-muted rounded-full overflow-hidden">
  <div className="h-full bg-status-ok rounded-full" style={{ width: '83%' }}></div>
  </div>
- <p className="text-micro text-muted-foreground dark:text-muted-foreground mt-1 text-right">83% da meta alcançada</p> */}
+ <p className="text-micro text-muted-foreground mt-1 text-right">83% da meta alcançada</p> */}
  </div>
 
  <div>
@@ -461,11 +461,11 @@ export function Dashboard() {
  {neg.stage}
  </span>
  </div>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground truncate mb-1">{neg.property}</p>
+ <p className="text-xs text-muted-foreground truncate mb-1">{neg.property}</p>
  <div className="flex items-center justify-between">
  <span className="text-xs font-semibold text-foreground ">{formatCurrency(neg.value)}</span>
  </div>
- <div className="mt-2 bg-status-warning-soft dark:bg-amber-900/30 text-status-warning dark:text-amber-300 text-micro font-medium p-1.5 rounded flex items-center gap-1.5">
+ <div className="mt-2 bg-status-warning-soft text-status-warning dark:text-amber-300 text-micro font-medium p-1.5 rounded flex items-center gap-1.5">
  <AlertTriangle className="w-3 h-3 shrink-0" />
  <span className="truncate">{neg.action}</span>
  </div>

@@ -93,7 +93,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
             <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl mb-3">
               <div className="flex items-center gap-2 mb-1">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <span className="font-bold text-emerald-900">Nada Consta (Serasa / SPC)</span>
+                <span className="font-bold text-status-ok">Nada Consta (Serasa / SPC)</span>
               </div>
               <p className="text-xs text-emerald-700">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
             </div>
@@ -221,13 +221,13 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
           <span
             className={clsx(
               "text-xs px-2 py-1 rounded font-bold border",
-              dd?.status === "APPROVED" ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" : "bg-slate-700 text-muted-foreground border-slate-600",
+              dd?.status === "APPROVED" ? "bg-status-ok/20 text-status-ok border-status-ok/30" : "bg-foreground/85 text-muted-foreground border-foreground/25",
             )}
           >
             {dd?.status === "APPROVED" ? "Viável" : "Pendente"}
           </span>
         </div>
-        <p className="text-sm text-slate-300">{dd?.legal_opinion || "Aguardando análise jurídica..."}</p>
+        <p className="text-sm text-muted-foreground/60">{dd?.legal_opinion || "Aguardando análise jurídica..."}</p>
       </div>
     </div>
   );

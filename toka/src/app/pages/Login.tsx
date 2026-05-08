@@ -447,7 +447,7 @@ export function Login() {
  placeholder="nome@imobiliaria.com.br"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium",
- fieldErrors.email ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.email ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  </div>
@@ -475,7 +475,7 @@ export function Login() {
  placeholder="••••••••"
  className={clsx(
  "w-full pl-10 pr-10 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium",
- fieldErrors.password ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.password ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  <button
@@ -567,7 +567,7 @@ export function Login() {
  placeholder="nome@suaimobiliaria.com.br"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",
- fieldErrors.email ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.email ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  </div>
@@ -584,7 +584,7 @@ export function Login() {
  placeholder="(00) 00000-0000"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",
- fieldErrors.phone ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.phone ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  </div>
@@ -606,7 +606,7 @@ export function Login() {
  onChange={(e) => updateRegData('firstName', e.target.value)}
  className={clsx(
  "w-full pl-9 pr-3 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
- fieldErrors.firstName ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.firstName ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  </div>
@@ -620,7 +620,7 @@ export function Login() {
  onChange={(e) => updateRegData('lastName', e.target.value)}
  className={clsx(
  "w-full px-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
- fieldErrors.lastName ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.lastName ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  {fieldErrors.lastName && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.lastName}</p>}
@@ -635,7 +635,7 @@ export function Login() {
  onChange={(e) => updateRegData('role', e.target.value)}
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all appearance-none",
- fieldErrors.role ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.role ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  >
  <option value="Administrador">Administrador da Imobiliária</option>
@@ -662,7 +662,7 @@ export function Login() {
  onChange={(e) => updateRegData('password', e.target.value)}
  className={clsx(
  "w-full pl-10 pr-10 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
- fieldErrors.password ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.password ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  <button
@@ -685,7 +685,7 @@ export function Login() {
  onChange={(e) => updateRegData('confirmPassword', e.target.value)}
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
- fieldErrors.confirmPassword ? "border-red-300 focus:ring-red-200" : "border-border"
+ fieldErrors.confirmPassword ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
  </div>

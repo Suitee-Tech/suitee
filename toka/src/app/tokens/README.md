@@ -118,13 +118,22 @@ processing:
 
 Snapshot after the third migration pass (multiple batches across ~80 files):
 
-**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **494
-remaining** = **60% reduction** project-wide. The structural refactor of
-`resolvedMode === "dark" ? ... : ...` ternaries was done across `Layout.tsx`
-(now token-driven, no JS dark check), `Empresas.tsx`, and ~10 other components
-(Reports infra, Dialogs, ChartCard, ConfirmDialog). Layout.tsx in particular
-went from "JS-managed dark mode" to "CSS-only dark mode" — `useTheme().resolvedMode`
-is no longer dereferenced for class composition.
+**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **294
+remaining** = **76% reduction** project-wide. Layers attacked:
+
+1. Direct hardcodes (`bg-emerald-50` etc.) — replaced via perl batches.
+2. JS ternaries `resolvedMode === "dark" ? ... : ...` — collapsed to single
+   token-driven classes wherever both sides represented the same semantic.
+3. Redundant `dark:hover:bg-slate-700` overrides — removed since
+   `hover:bg-muted` already responds to `.dark` via `--muted`.
+4. Status pair overrides `dark:bg-emerald-900/30 dark:text-emerald-400` —
+   removed since `bg-status-ok-soft` already has its dark-mode value.
+5. Validation/error edges (`border-red-300`, `focus:ring-red-200`) — mapped
+   to `border-status-critical/40`, `focus:ring-status-critical/30`.
+
+The remaining 294 are concentrated in design-intentional surfaces (chat tags
+in Messages, contract-editor variable chips, custom panel chrome in Layout
+search) plus a long tail of single-occurrence colors across ~40 files.
 
 
 

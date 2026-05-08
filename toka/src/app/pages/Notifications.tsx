@@ -204,7 +204,7 @@ export function Notifications() {
                       </Badge>
                     )}
                     {notif.type === "lead_assigned" && (
-                      <Badge variant="outline" className="text-[10px] px-2 py-0 h-5 bg-amber-50 text-amber-700 border-amber-200">
+                      <Badge variant="outline" className="text-[10px] px-2 py-0 h-5 bg-amber-50 text-amber-700 border-status-warning/30">
                         CRM
                       </Badge>
                     )}

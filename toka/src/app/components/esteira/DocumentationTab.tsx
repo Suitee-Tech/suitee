@@ -632,7 +632,7 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   placeholder="Ex: Documento ilegível, fora da validade..."
-                  className="w-full px-3 py-2 bg-card border border-status-critical/30 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 mb-2"
+                  className="w-full px-3 py-2 bg-card border border-status-critical/30 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-status-critical mb-2"
                   onKeyDown={(e) => e.key === "Enter" && handleReject(rejectingId)}
                 />
                 <div className="flex gap-2">

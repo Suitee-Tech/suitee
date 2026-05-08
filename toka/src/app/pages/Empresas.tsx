@@ -142,12 +142,7 @@ export function Empresas() {
  }
  };
 
- const inputCls = clsx(
- "w-full px-4 py-3 border rounded-xl text-sm outline-none transition-all",
- dark
- ? "bg-slate-700 border-slate-600 text-slate-100 placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500/40 focus:bg-slate-600"
- : "bg-muted border-border text-foreground focus:bg-card focus:ring-2 focus:ring-primary-500"
- );
+ const inputCls = "w-full px-4 py-3 border border-border bg-muted text-foreground rounded-xl text-sm outline-none transition-all placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/40";
 
  const labelCls = clsx(
  "block text-xs font-bold uppercase tracking-wider mb-2",
@@ -252,14 +247,10 @@ export function Empresas() {
  animate={{ opacity: 1, y: 0 }}
  transition={{ delay: index * 0.05 }}
  className={clsx(
- "p-5 rounded-2xl border transition-all group",
+ "p-5 rounded-2xl border transition-all group bg-card",
  isActive
- ? dark
- ? "bg-foreground border-primary-500/40"
- : "bg-card border-primary-300 shadow-sm"
- : dark
- ? "bg-foreground border-slate-700 hover:border-slate-600"
- : "bg-card border-border hover:border-border hover:shadow-sm"
+ ? "border-primary/40 shadow-sm"
+ : "border-border hover:border-border hover:shadow-sm"
  )}
  >
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -334,12 +325,7 @@ export function Empresas() {
  <button
  onClick={() => handleSwitch(company.id)}
  disabled={isSwitching !== null}
- className={clsx(
- "flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto",
- dark
- ? "bg-slate-700 text-muted-foreground/60 hover:bg-primary-900/50 hover:text-primary-400"
- : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
- )}
+ className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary"
  >
  {isSwitching === company.id ? (
  <div className="w-4 h-4 border-2 border-primary-400/30 border-t-primary-400 rounded-full animate-spin" />
@@ -383,12 +369,7 @@ export function Empresas() {
  {companies.length > 0 && (
  <button
  onClick={openModal}
- className={clsx(
- "p-5 rounded-2xl border-2 border-dashed transition-all flex items-center justify-center gap-2 font-bold text-sm",
- dark
- ? "border-slate-700 text-muted-foreground hover:border-primary-500/40 hover:text-primary-400 hover:bg-foreground/50"
- : "border-border text-muted-foreground hover:border-primary-300 hover:text-primary-600 hover:bg-primary-50/30"
- )}
+ className="p-5 rounded-2xl border-2 border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-primary hover:bg-primary/5 transition-all flex items-center justify-center gap-2 font-bold text-sm"
  >
  <Plus className="w-5 h-5" />
  Cadastrar Nova Empresa
@@ -472,7 +453,7 @@ export function Empresas() {
  {/* Modal Body */}
  <div className="px-8 py-6 max-h-[60vh] overflow-y-auto">
  {error && (
- <div className="mb-5 p-3 bg-status-critical-soft dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-status-critical dark:text-red-400 text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-5 p-3 bg-status-critical-soft border border-red-200 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -677,12 +658,8 @@ export function Empresas() {
  className={clsx(
  "py-4 rounded-xl border text-sm font-bold transition-all",
  formData.size === size
- ? dark
- ? "bg-primary-900/50 border-primary-500 text-primary-300"
- : "bg-primary-50 border-primary-600 text-primary-700 shadow-sm"
- : dark
- ? "bg-slate-700 border-slate-600 text-muted-foreground hover:border-slate-500"
- : "bg-card border-border text-muted-foreground hover:border-border"
+ ? "bg-primary/10 border-primary text-primary shadow-sm"
+ : "bg-card border-border text-muted-foreground hover:border-muted-foreground/40"
  )}
  >
  {size}
@@ -717,12 +694,7 @@ export function Empresas() {
  <button
  onClick={() => setStep(step - 1)}
  disabled={isLoading}
- className={clsx(
- "px-5 py-3 border rounded-xl font-bold flex items-center justify-center transition-colors",
- dark
- ? "bg-slate-700 border-slate-600 text-muted-foreground/60 hover:bg-slate-600"
- : "bg-card border-border text-foreground hover:bg-muted"
- )}
+ className="px-5 py-3 border border-border bg-card text-foreground rounded-xl font-bold flex items-center justify-center transition-colors hover:bg-muted"
  >
  <ArrowLeft className="w-5 h-5" />
  </button>

@@ -86,8 +86,8 @@ export const ResetPassword = () => {
           animate={{ opacity: 1, y: 0 }}
           className="max-w-md w-full space-y-8 bg-card p-8 rounded-2xl shadow-xl border border-border text-center"
         >
-          <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-red-50 dark:bg-red-900/30">
-            <XCircle className="h-8 w-8 text-red-600 dark:text-red-400" />
+          <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-red-50">
+            <XCircle className="h-8 w-8 text-red-600" />
           </div>
           <h2 className="mt-6 text-2xl font-bold text-foreground">Link Inválido ou Expirado</h2>
           <p className="mt-2 text-sm text-muted-foreground">Este link de recuperação de senha não é mais válido. Por favor, solicite um novo link.</p>

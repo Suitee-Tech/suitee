@@ -654,7 +654,7 @@ export function ContractTemplates() {
  onChange={(e) => setTemplateName(e.target.value)}
  className="px-0 py-1 bg-transparent border-none text-base font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal min-w-[150px] flex-1 focus:outline-none"
  />
- <span className="text-slate-300 shrink-0 hidden md:block">|</span>
+ <span className="text-muted-foreground/60 shrink-0 hidden md:block">|</span>
  <input
  type="text"
  placeholder="Descrição (opcional)"

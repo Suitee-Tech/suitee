@@ -139,14 +139,14 @@ export function FiscalReports() {
  Ano {currentYear}
  </span>
  </div>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
  Declarações fiscais obrigatórias, notas fiscais de serviço e informes de rendimentos
  </p>
  </div>
  <button
  onClick={fetchData}
  disabled={loading}
- className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted dark:hover:bg-slate-600 transition-colors"
+ className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
  >
  <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
  Atualizar
@@ -166,8 +166,8 @@ export function FiscalReports() {
  <>
  {/* Alert Banner */}
  {hasDueSoonDeadline && (
- <div className="bg-status-warning-soft dark:bg-amber-900/20 border border-status-warning/30 dark:border-amber-800 rounded-xl p-4 flex items-start gap-3">
- <AlertCircle className="w-5 h-5 text-status-warning dark:text-amber-400 flex-shrink-0 mt-0.5" />
+ <div className="bg-status-warning-soft border border-status-warning/30 rounded-xl p-4 flex items-start gap-3">
+ <AlertCircle className="w-5 h-5 text-status-warning flex-shrink-0 mt-0.5" />
  <p className="text-sm text-status-warning dark:text-amber-200 font-medium">
  <span className="font-bold">Atenção:</span> Existem obrigações fiscais com prazo próximo. Verifique o calendário fiscal abaixo.
  </p>
@@ -186,18 +186,18 @@ export function FiscalReports() {
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground dark:text-white">DIMOB</h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground font-medium">Declaração de Atividades Imobiliárias</p>
+ <p className="text-xs text-muted-foreground font-medium">Declaração de Atividades Imobiliárias</p>
  </div>
  </div>
  <span className="px-2 py-1 bg-muted text-muted-foreground text-micro font-bold rounded uppercase tracking-wider">
  {dimobLabel}
  </span>
  </div>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground flex-1">
+ <p className="text-sm text-muted-foreground flex-1">
  Gerar arquivo para envio à Receita Federal com informações sobre aluguéis recebidos e pagos durante o ano-calendário.
  </p>
  {dimobStatus && (
- <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground dark:text-muted-foreground">
+ <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground">
  {dimobStatus.total_rentals > 0 && (
  <span>{dimobStatus.total_rentals} locações</span>
  )}
@@ -206,7 +206,7 @@ export function FiscalReports() {
  )}
  </div>
  )}
- <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground dark:text-muted-foreground">
+ <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground">
  <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Frequência: Anual</span>
  </div>
  </div>
@@ -229,20 +229,20 @@ export function FiscalReports() {
  <div className="p-6 flex-1 flex flex-col">
  <div className="flex justify-between items-start mb-4">
  <div className="flex items-center gap-3">
- <div className="w-12 h-12 rounded-xl bg-status-ok-soft dark:bg-emerald-900/30 flex items-center justify-center text-status-ok dark:text-emerald-400">
+ <div className="w-12 h-12 rounded-xl bg-status-ok-soft flex items-center justify-center text-status-ok">
  <Receipt className="w-6 h-6" />
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground dark:text-white">Nota Fiscal de Serviço</h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground font-medium">NFS-e de administração</p>
+ <p className="text-xs text-muted-foreground font-medium">NFS-e de administração</p>
  </div>
  </div>
  <span className="px-2 py-1 bg-muted text-muted-foreground text-micro font-bold rounded uppercase tracking-wider">Disponível</span>
  </div>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground flex-1">
+ <p className="text-sm text-muted-foreground flex-1">
  Emitir nota fiscal dos serviços de administração de imóveis prestados aos proprietários conforme legislação municipal.
  </p>
- <div className="mt-6 flex items-center gap-4 text-xs font-medium text-muted-foreground dark:text-muted-foreground">
+ <div className="mt-6 flex items-center gap-4 text-xs font-medium text-muted-foreground">
  <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Frequência: Mensal</span>
  </div>
  </div>
@@ -250,7 +250,7 @@ export function FiscalReports() {
             <Can permission="fiscal:generate">
               <button
                 onClick={() => toast.info("Redirecionando para emissão de NFS-e...")}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-ok/30 dark:border-emerald-700 text-status-ok dark:text-emerald-300 text-sm font-bold rounded-xl hover:bg-status-ok-soft dark:hover:bg-emerald-900/20 transition-colors shadow-sm"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-ok/30 text-status-ok dark:text-emerald-300 text-sm font-bold rounded-xl hover:bg-status-ok-soft dark:hover:bg-emerald-900/20 transition-colors shadow-sm"
               >
                 <ArrowRight className="w-4 h-4" /> Ir para Emissão
               </button>
@@ -263,20 +263,20 @@ export function FiscalReports() {
  <div className="p-6 flex-1 flex flex-col">
  <div className="flex justify-between items-start mb-4">
  <div className="flex items-center gap-3">
- <div className="w-12 h-12 rounded-xl bg-status-warning-soft dark:bg-amber-900/30 flex items-center justify-center text-status-warning dark:text-amber-400">
+ <div className="w-12 h-12 rounded-xl bg-status-warning-soft flex items-center justify-center text-status-warning">
  <DollarSign className="w-6 h-6" />
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground dark:text-white">Informe de Rendimentos</h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground font-medium">Para proprietários</p>
+ <p className="text-xs text-muted-foreground font-medium">Para proprietários</p>
  </div>
  </div>
  <span className="px-2 py-1 bg-muted text-muted-foreground text-micro font-bold rounded uppercase tracking-wider">Disponível</span>
  </div>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground flex-1">
+ <p className="text-sm text-muted-foreground flex-1">
  Comprovante anual de rendimentos recebidos para Declaração de Imposto de Renda dos proprietários locadores.
  </p>
- <div className="mt-6 flex items-center gap-4 text-xs font-medium text-muted-foreground dark:text-muted-foreground">
+ <div className="mt-6 flex items-center gap-4 text-xs font-medium text-muted-foreground">
  <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Frequência: Anual</span>
  </div>
  </div>
@@ -285,7 +285,7 @@ export function FiscalReports() {
               <button
                 onClick={handleGenerateInformes}
                 disabled={generatingInformes}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-warning/30 dark:border-amber-700 text-status-warning dark:text-amber-300 text-sm font-bold rounded-xl hover:bg-status-warning-soft dark:hover:bg-amber-900/20 transition-colors shadow-sm disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-warning/30 text-status-warning dark:text-amber-300 text-sm font-bold rounded-xl hover:bg-status-warning-soft dark:hover:bg-amber-900/20 transition-colors shadow-sm disabled:opacity-50"
               >
                 {generatingInformes ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 {generatingInformes ? "Gerando..." : "Gerar Informes"}
@@ -302,12 +302,12 @@ export function FiscalReports() {
  <Calendar className="w-5 h-5 text-primary-600 dark:text-primary-400" />
  <div>
  <h2 className="text-lg font-bold text-foreground dark:text-white">Calendário Fiscal</h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-0.5">Próximos prazos e vencimentos importantes</p>
+ <p className="text-xs text-muted-foreground mt-0.5">Próximos prazos e vencimentos importantes</p>
  </div>
  </div>
 
  {deadlines.length === 0 ? (
- <p className="text-sm text-muted-foreground dark:text-muted-foreground text-center py-8">Nenhum prazo fiscal encontrado.</p>
+ <p className="text-sm text-muted-foreground text-center py-8">Nenhum prazo fiscal encontrado.</p>
  ) : (
  <div className="space-y-4">
  {deadlines.map((deadline) => {
@@ -324,7 +324,7 @@ export function FiscalReports() {
  )}
  <div>
  <h3 className="text-sm font-bold text-foreground dark:text-white">{deadline.title}</h3>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-0.5">{deadline.description}</p>
+ <p className="text-xs text-muted-foreground mt-0.5">{deadline.description}</p>
  <p className="text-xs font-medium text-foreground mt-1">
  Prazo: {formatDate(deadline.due_date)}
  </p>
@@ -347,17 +347,17 @@ export function FiscalReports() {
  <History className="w-5 h-5 text-primary-600 dark:text-primary-400" />
  <div>
  <h2 className="text-lg font-bold text-foreground dark:text-white">Histórico de Relatórios</h2>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-0.5">Últimos relatórios gerados</p>
+ <p className="text-xs text-muted-foreground mt-0.5">Últimos relatórios gerados</p>
  </div>
  </div>
  </div>
 
  {reportHistory.length === 0 ? (
- <p className="text-sm text-muted-foreground dark:text-muted-foreground text-center py-8">Nenhum relatório gerado ainda.</p>
+ <p className="text-sm text-muted-foreground text-center py-8">Nenhum relatório gerado ainda.</p>
  ) : (
  <div className="space-y-3">
  {reportHistory.map((item) => (
- <div key={item.id} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted dark:hover:bg-slate-700/50 transition-colors group">
+ <div key={item.id} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
  <div className="flex items-center gap-4">
  <span className={clsx("px-2 py-1 text-micro font-bold rounded-md border min-w-[56px] text-center", REPORT_TAG_COLORS[item.type] || "bg-muted text-foreground border-border")}>
  {REPORT_TAG_LABELS[item.type] || item.type}
@@ -366,10 +366,10 @@ export function FiscalReports() {
  <h4 className="text-sm font-bold text-foreground dark:text-white group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors cursor-pointer">
  {item.name}
  </h4>
- <p className="text-xs text-muted-foreground dark:text-muted-foreground">{formatDate(item.generated_at)}</p>
+ <p className="text-xs text-muted-foreground">{formatDate(item.generated_at)}</p>
  </div>
  </div>
- <div className="flex items-center gap-2 text-muted-foreground dark:text-muted-foreground">
+ <div className="flex items-center gap-2 text-muted-foreground">
  {item.status === "READY" && <CheckCircle2 className="w-4 h-4 text-status-ok" />}
  <button
  onClick={() => handleDownloadReport(item)}

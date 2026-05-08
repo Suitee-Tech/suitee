@@ -41,7 +41,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  };
 
  return (
- <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+ <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 backdrop-blur-sm p-4">
  <motion.div
  initial={{ opacity: 0, scale: 0.95 }}
  animate={{ opacity: 1, scale: 1 }}
@@ -71,7 +71,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  required
  value={form.payment_method}
  onChange={e => setForm({ ...form, payment_method: e.target.value })}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all outline-none"
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-status-ok/20 focus:border-status-ok transition-all outline-none"
  >
  <option value="pix">PIX</option>
  <option value="boleto">Boleto Bancário</option>
@@ -99,12 +99,12 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
   setForm({ ...form, paid_amount: parsed ?? undefined });
  }}
   className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-   showPaidAmountError ? "border-rose-500 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500" : "border-border focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+   showPaidAmountError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-status-ok/20 focus:border-status-ok"
   } ${isPaidAmountDirty ? "" : ""}`}
  />
  </div>
  
- <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex gap-2">
+ <div className="p-3 bg-amber-50 border border-status-warning/30 rounded-xl text-xs text-status-warning flex gap-2">
  <span className="font-bold">Atenção:</span>
  <p>Ao registrar o pagamento, a cobrança constará como paga e conciliações poderão ser geradas.</p>
  </div>
@@ -121,7 +121,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
  <button
  type="submit"
  disabled={saving}
- className="px-6 py-2.5 text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors disabled:opacity-50"
+ className="px-6 py-2.5 text-sm font-bold text-white bg-status-ok/90 rounded-xl hover:bg-status-ok/85 transition-colors disabled:opacity-50"
  >
  {saving ? 'Confirmando...' : 'Confirmar Recebimento'}
  </button>

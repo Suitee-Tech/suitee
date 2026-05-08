@@ -89,7 +89,7 @@ export function PreviewVariableForm({
  {filledCount} preenchidas
  </span>
  {missingCount > 0 && (
- <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+ <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-status-warning/30 px-2 py-0.5 rounded-full">
  <AlertTriangle className="w-3 h-3" />
  {missingCount} pendentes
  </span>
@@ -136,7 +136,7 @@ export function PreviewVariableForm({
        placeholder={isPlaceholder ? "Preencher valor..." : undefined}
        className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
         isPlaceholder
-         ? "border-amber-200 bg-amber-50 placeholder:text-amber-400 text-amber-900"
+         ? "border-status-warning/30 bg-amber-50 placeholder:text-amber-400 text-status-warning"
          : "border-border bg-card text-foreground"
        }`}
       />

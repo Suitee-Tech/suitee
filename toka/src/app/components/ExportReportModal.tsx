@@ -307,7 +307,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={onClose}
- className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
  />
  <motion.div
  initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -363,7 +363,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  })}
  </div>
  {(config.filterDescription || isDateRangeActive) && (
- <span className="inline-flex items-center px-2.5 py-1 text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded-lg">
+ <span className="inline-flex items-center px-2.5 py-1 text-[10px] font-bold bg-amber-50 text-amber-700 border border-status-warning/30 rounded-lg">
  Filtros ativos
  </span>
  )}
@@ -664,7 +664,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  className={clsx(
  "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-all shadow-sm",
  exported
- ? "bg-emerald-600 text-white"
+ ? "bg-status-ok/90 text-white"
  : exporting
  ? "bg-slate-300 text-muted-foreground cursor-wait"
  : effectiveData.length === 0
