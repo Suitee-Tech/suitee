@@ -201,7 +201,7 @@ export function Empresas() {
  <div className="flex items-center gap-4 flex-1 min-w-0">
  <div className={clsx(
  "w-12 h-12 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center shrink-0",
- dark ? "bg-slate-800" : "bg-card border border-border"
+ dark ? "bg-foreground" : "bg-card border border-border"
  )}>
  <img src="/icon.png" alt="Logo" className="w-6 h-6 sm:w-8 sm:h-8 object-contain opacity-80" />
  </div>
@@ -212,7 +212,7 @@ export function Empresas() {
  </h3>
  <span className={clsx(
  "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold sm:hidden shrink-0",
- dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-700"
+ dark ? "bg-emerald-900/50 text-emerald-400" : "bg-status-ok-soft text-status-ok"
  )}>
  <Check className="w-3 h-3" /> Conectado
  </span>
@@ -234,7 +234,7 @@ export function Empresas() {
  <div className="hidden sm:flex justify-end shrink-0">
  <span className={clsx(
  "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold",
- dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-700"
+ dark ? "bg-emerald-900/50 text-emerald-400" : "bg-status-ok-soft text-status-ok"
  )}>
  <Check className="w-3 h-3" /> Conectado
  </span>
@@ -258,10 +258,10 @@ export function Empresas() {
  "p-5 rounded-2xl border transition-all group",
  isActive
  ? dark
- ? "bg-slate-800 border-primary-500/40"
+ ? "bg-foreground border-primary-500/40"
  : "bg-card border-primary-300 shadow-sm"
  : dark
- ? "bg-slate-800 border-slate-700 hover:border-slate-600"
+ ? "bg-foreground border-slate-700 hover:border-slate-600"
  : "bg-card border-border hover:border-border hover:shadow-sm"
  )}
  >
@@ -328,7 +328,7 @@ export function Empresas() {
  {isActive ? (
  <div className={clsx(
  "w-full sm:w-10 h-10 rounded-xl sm:rounded-full flex items-center justify-center shrink-0 gap-2",
- dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-600"
+ dark ? "bg-emerald-900/50 text-emerald-400" : "bg-status-ok-soft text-status-ok"
  )}>
  <Check className="w-5 h-5" />
  <span className="sm:hidden font-bold text-sm">Workspace Atual</span>
@@ -340,7 +340,7 @@ export function Empresas() {
  className={clsx(
  "flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto",
  dark
- ? "bg-slate-700 text-slate-300 hover:bg-primary-900/50 hover:text-primary-400"
+ ? "bg-slate-700 text-muted-foreground/60 hover:bg-primary-900/50 hover:text-primary-400"
  : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
  )}
  >
@@ -377,7 +377,7 @@ export function Empresas() {
  }
  className={clsx(
  "border-2 border-dashed",
- dark ? "border-slate-700 bg-slate-800" : "border-border"
+ dark ? "border-slate-700 bg-foreground" : "border-border"
  )}
  />
  )}
@@ -389,7 +389,7 @@ export function Empresas() {
  className={clsx(
  "p-5 rounded-2xl border-2 border-dashed transition-all flex items-center justify-center gap-2 font-bold text-sm",
  dark
- ? "border-slate-700 text-muted-foreground hover:border-primary-500/40 hover:text-primary-400 hover:bg-slate-800/50"
+ ? "border-slate-700 text-muted-foreground hover:border-primary-500/40 hover:text-primary-400 hover:bg-foreground/50"
  : "border-border text-muted-foreground hover:border-primary-300 hover:text-primary-600 hover:bg-primary-50/30"
  )}
  >
@@ -407,7 +407,7 @@ export function Empresas() {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm"
+ className="fixed inset-0 z-50 bg-foreground/60 backdrop-blur-sm"
  onClick={() => !isLoading && setShowModal(false)}
  />
  <motion.div
@@ -419,7 +419,7 @@ export function Empresas() {
  <div
  className={clsx(
  "w-full max-w-xl rounded-3xl border shadow-2xl overflow-hidden",
- dark ? "bg-slate-800 border-slate-700" : "bg-card border-border"
+ dark ? "bg-foreground border-slate-700" : "bg-card border-border"
  )}
  onClick={(e) => e.stopPropagation()}
  >
@@ -475,7 +475,7 @@ export function Empresas() {
  {/* Modal Body */}
  <div className="px-8 py-6 max-h-[60vh] overflow-y-auto">
  {error && (
- <div className="mb-5 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-5 p-3 bg-status-critical-soft dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-status-critical dark:text-red-400 text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -695,12 +695,12 @@ export function Empresas() {
 
  <div className={clsx(
  "mt-6 p-4 rounded-xl flex items-start gap-3",
- dark ? "bg-emerald-900/30 text-emerald-400" : "bg-emerald-50 text-emerald-800"
+ dark ? "bg-emerald-900/30 text-emerald-400" : "bg-status-ok-soft text-status-ok"
  )}>
- <CheckCircle className={clsx("w-5 h-5 shrink-0 mt-0.5", dark ? "text-emerald-500" : "text-emerald-600")} />
+ <CheckCircle className={clsx("w-5 h-5 shrink-0 mt-0.5", dark ? "text-status-ok" : "text-status-ok")} />
  <div>
  <h4 className="text-sm font-bold">Pronto para decolar!</h4>
- <p className={clsx("text-xs mt-1", dark ? "text-emerald-500" : "text-emerald-700")}>
+ <p className={clsx("text-xs mt-1", dark ? "text-status-ok" : "text-status-ok")}>
  Ao finalizar, criaremos seu ambiente seguro e isolado.
  </p>
  </div>
@@ -723,7 +723,7 @@ export function Empresas() {
  className={clsx(
  "px-5 py-3 border rounded-xl font-bold flex items-center justify-center transition-colors",
  dark
- ? "bg-slate-700 border-slate-600 text-slate-300 hover:bg-slate-600"
+ ? "bg-slate-700 border-slate-600 text-muted-foreground/60 hover:bg-slate-600"
  : "bg-card border-border text-foreground hover:bg-muted"
  )}
  >

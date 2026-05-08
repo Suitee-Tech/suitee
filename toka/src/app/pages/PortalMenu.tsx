@@ -96,7 +96,7 @@ export function PortalMenu() {
     const total = openMaintenanceCount + openTicketsCount;
     if (!total) return null;
     return (
-      <Badge variant="secondary" className="ml-2 bg-slate-100 text-slate-600 font-semibold text-[10px] py-0 px-2 h-5">
+      <Badge variant="secondary" className="ml-2 bg-muted text-muted-foreground font-semibold text-micro py-0 px-2 h-5">
         {total}
       </Badge>
     );
@@ -149,12 +149,12 @@ export function PortalMenu() {
       <div className="px-5 pt-8 pb-4">
         {/* Profile header */}
         <div className="flex items-center gap-4 mb-10">
-          <div className="w-[52px] h-[52px] rounded-full bg-slate-100 flex items-center justify-center">
-            <span className="text-[17px] font-bold text-slate-800">{initials}</span>
+          <div className="w-[52px] h-[52px] rounded-full bg-muted flex items-center justify-center">
+            <span className="text-title-lg font-bold text-foreground">{initials}</span>
           </div>
           <div>
-            <p className="text-[17px] font-bold text-slate-800">{user?.name || user?.email || "—"}</p>
-            <p className="text-[13px] text-slate-500">{user?.role || "—"}</p>
+            <p className="text-title-lg font-bold text-foreground">{user?.name || user?.email || "—"}</p>
+            <p className="text-label text-muted-foreground">{user?.role || "—"}</p>
           </div>
         </div>
 
@@ -162,10 +162,10 @@ export function PortalMenu() {
         <div className="space-y-8">
           {sections.map((section) => (
             <div key={section.title}>
-              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.05em] mb-3 px-1">
+              <p className="text-caption font-semibold text-muted-foreground uppercase tracking-[0.05em] mb-3 px-1">
                 {section.title}
               </p>
-              <div className="bg-white border border-slate-100 rounded-[20px] shadow-sm overflow-hidden">
+              <div className="bg-card border border-border rounded-[20px] shadow-sm overflow-hidden">
                 {section.items.map((item, index) => {
                   const Icon = item.icon;
                   const isLast = index === section.items.length - 1;
@@ -176,22 +176,22 @@ export function PortalMenu() {
                       disabled={item.disabled}
                       className={clsx(
                         "w-full flex items-center justify-between px-5 py-4 transition-colors",
-                        !item.disabled && "hover:bg-slate-50",
+                        !item.disabled && "hover:bg-muted/50",
                         item.disabled && "opacity-60 cursor-not-allowed",
-                        !isLast && "border-b border-slate-100"
+                        !isLast && "border-b border-border"
                       )}
                     >
                       <div className="flex items-center gap-3.5">
-                        <Icon className="w-[18px] h-[18px] text-slate-400" />
-                        <span className="text-[15px] font-medium text-slate-800">{item.label}</span>
+                        <Icon className="w-[18px] h-[18px] text-muted-foreground/70" />
+                        <span className="text-title font-medium text-foreground">{item.label}</span>
                         {!item.disabled && item.badge}
                         {item.disabled && (
-                          <Badge variant="secondary" className="ml-2 bg-slate-100 text-slate-500 font-medium text-[10px] py-0 px-2 h-5">
+                          <Badge variant="secondary" className="ml-2 bg-muted text-muted-foreground font-medium text-micro py-0 px-2 h-5">
                             Em breve
                           </Badge>
                         )}
                       </div>
-                      {!item.disabled && <ChevronRight className="w-4 h-4 text-slate-300" />}
+                      {!item.disabled && <ChevronRight className="w-4 h-4 text-muted-foreground/60" />}
                     </button>
                   );
                 })}
@@ -202,10 +202,10 @@ export function PortalMenu() {
 
         {/* Footer */}
         <div className="text-center mt-12 mb-4 space-y-4">
-          <p className="text-[11px] font-medium text-slate-400">Suitee v1.0.0</p>
+          <p className="text-caption font-medium text-muted-foreground/70">Suitee v1.0.0</p>
           <button
             onClick={logout}
-            className="inline-flex items-center gap-2 text-[15px] font-semibold text-red-500 hover:text-red-600 transition-colors"
+            className="inline-flex items-center gap-2 text-title font-semibold text-status-critical hover:text-status-critical transition-colors"
           >
             <LogOut className="w-4 h-4" />
             Sair da conta

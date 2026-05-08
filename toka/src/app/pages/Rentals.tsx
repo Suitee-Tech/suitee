@@ -359,7 +359,7 @@ export function Rentals() {
  <div className="mb-6"><h3 className="text-base font-bold text-foreground">Pagamento Automatico via Sistema</h3><p className="text-sm text-muted-foreground">Vincule contas da plataforma para pagamento automatico das contas inclusas no contrato</p></div>
  {[1, 2].map((i) => (
  <div key={i} className="bg-card border border-border p-4 rounded-xl flex items-center justify-between shadow-sm">
- <div className="flex items-center gap-4"><div className="w-10 h-10 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center"><Zap className="w-5 h-5" /></div><div><h4 className="text-sm font-bold text-foreground">Energia Eletrica</h4><p className="text-xs text-muted-foreground mt-0.5">Valor estimado: R$ 800,00 - Pago por: Inquilino</p></div></div>
+ <div className="flex items-center gap-4"><div className="w-10 h-10 rounded-full bg-status-warning-soft text-status-warning flex items-center justify-center"><Zap className="w-5 h-5" /></div><div><h4 className="text-sm font-bold text-foreground">Energia Eletrica</h4><p className="text-xs text-muted-foreground mt-0.5">Valor estimado: R$ 800,00 - Pago por: Inquilino</p></div></div>
  <button className="px-4 py-2 border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted flex items-center gap-2 transition-colors"><Settings className="w-4 h-4" /> Configurar Pagamento</button>
  </div>
  ))}
@@ -393,7 +393,7 @@ export function Rentals() {
  <div className="w-10 h-6 bg-primary-600 rounded-full relative cursor-pointer shadow-inner"><div className="absolute right-1 top-1 w-4 h-4 bg-card rounded-full shadow"></div></div>
  <div className="flex items-center gap-2 mt-4">
  <button className="p-1.5 text-muted-foreground hover:text-muted-foreground"><Bell className="w-4 h-4" /></button>
- <button className="p-1.5 text-red-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+ <button className="p-1.5 text-red-400 hover:text-status-critical"><Trash2 className="w-4 h-4" /></button>
  </div>
  </div>
  </div>
@@ -475,7 +475,7 @@ export function Rentals() {
  <div><p className="text-xs text-muted-foreground mb-1">Valor Depositado</p><p className="text-sm font-bold text-foreground">{selectedContract.guarantee_value ? formatCurrency(selectedContract.guarantee_value) : 'N/A'}</p></div>
  <div><p className="text-xs text-muted-foreground mb-1">Status</p>
  {selectedContract.guarantee_type ? (
- <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold uppercase tracking-wider rounded-md border border-emerald-100 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Ativa</span>
+ <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Ativa</span>
  ) : (
  <span className="px-2.5 py-1 bg-muted text-muted-foreground text-[11px] font-bold uppercase tracking-wider rounded-md border border-border inline-flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Pendente</span>
  )}
@@ -500,14 +500,14 @@ export function Rentals() {
  </div>
  <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600"><CheckCircle2 className="w-5 h-5" /></div>
+ <div className="p-2 rounded-lg bg-status-ok-soft text-status-ok"><CheckCircle2 className="w-5 h-5" /></div>
  <h3 className="text-sm font-medium text-muted-foreground">Recebido (6m)</h3>
  </div>
  <p className="text-2xl font-bold text-foreground">{formatCurrency(chargeStats.paid)}</p>
  </div>
  <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-red-50 text-red-600"><AlertCircle className="w-5 h-5" /></div>
+ <div className="p-2 rounded-lg bg-status-critical-soft text-status-critical"><AlertCircle className="w-5 h-5" /></div>
  <h3 className="text-sm font-medium text-muted-foreground">Em Atraso</h3>
  </div>
  <p className="text-2xl font-bold text-foreground">{formatCurrency(chargeStats.overdue)}</p>
@@ -550,7 +550,7 @@ export function Rentals() {
  {charges.filter(c => c.status === 'Pago').slice(0, 5).map(charge => (
  <div key={charge.id} className="flex items-center justify-between px-6 py-4 hover:bg-muted/50 transition-colors">
  <div className="flex items-center gap-4">
- <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><CheckCircle2 className="w-4 h-4" /></div>
+ <div className="w-9 h-9 rounded-lg bg-status-ok-soft text-status-ok flex items-center justify-center"><CheckCircle2 className="w-4 h-4" /></div>
  <div>
  <p className="text-sm font-medium text-foreground">{charge.description}</p>
  <p className="text-xs text-muted-foreground">Pago em {charge.paymentDate} via {charge.method}</p>
@@ -590,7 +590,7 @@ export function Rentals() {
  </div>
  <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
  <p className="text-xs text-muted-foreground mb-1">Pendencias</p>
- <p className="text-xl font-bold text-red-600">{MOCK_UTILITY_ACCOUNTS.filter(u => u.status === 'Pendente').length}</p>
+ <p className="text-xl font-bold text-status-critical">{MOCK_UTILITY_ACCOUNTS.filter(u => u.status === 'Pendente').length}</p>
  <p className="text-[10px] text-muted-foreground mt-1">contas com pagamento pendente</p>
  </div>
  </div>
@@ -603,7 +603,7 @@ export function Rentals() {
  <div className="flex items-start gap-4">
  <div className={clsx(
  "w-11 h-11 rounded-xl flex items-center justify-center shrink-0",
- account.status === 'Pendente' ? "bg-red-50 text-red-600" : "bg-primary-50 text-primary-600"
+ account.status === 'Pendente' ? "bg-status-critical-soft text-status-critical" : "bg-primary-50 text-primary-600"
  )}>
  {UTILITY_ICONS[account.icon]}
  </div>
@@ -612,7 +612,7 @@ export function Rentals() {
  <h4 className="text-sm font-bold text-foreground">{account.type}</h4>
  <span className={clsx(
  "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
- account.status === 'Em Dia' ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-red-50 text-red-700 border-red-100"
+ account.status === 'Em Dia' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-red-100"
  )}>{account.status}</span>
  </div>
  <p className="text-xs text-muted-foreground">{account.provider} - Conta: {account.account}</p>
@@ -629,7 +629,7 @@ export function Rentals() {
  <div className="flex items-center gap-1.5 mt-2 justify-end">
  <button className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"><Eye className="w-3.5 h-3.5" /></button>
  <button className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"><Settings className="w-3.5 h-3.5" /></button>
- <button className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+ <button className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-md transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
  </div>
  </div>
  </div>
@@ -660,16 +660,16 @@ export function Rentals() {
  <p className="text-[10px] font-medium text-muted-foreground">Total Cobrado</p>
  <p className="text-lg font-bold text-foreground">{formatCurrency(chargeStats.total)}</p>
  </div>
- <div className="rounded-xl p-3 border bg-emerald-50 border-emerald-100">
- <p className="text-[10px] font-medium text-emerald-600">Recebido</p>
- <p className="text-lg font-bold text-emerald-900">{formatCurrency(chargeStats.paid)}</p>
+ <div className="rounded-xl p-3 border bg-status-ok-soft border-status-ok/20">
+ <p className="text-[10px] font-medium text-status-ok">Recebido</p>
+ <p className="text-lg font-bold text-status-ok">{formatCurrency(chargeStats.paid)}</p>
  </div>
- <div className="rounded-xl p-3 border bg-red-50 border-red-100">
- <p className="text-[10px] font-medium text-red-600">Em Atraso</p>
+ <div className="rounded-xl p-3 border bg-status-critical-soft border-red-100">
+ <p className="text-[10px] font-medium text-status-critical">Em Atraso</p>
  <p className="text-lg font-bold text-red-900">{formatCurrency(chargeStats.overdue)}</p>
  </div>
- <div className="rounded-xl p-3 border bg-blue-50 border-blue-100">
- <p className="text-[10px] font-medium text-blue-600">A Vencer</p>
+ <div className="rounded-xl p-3 border bg-status-info-soft border-blue-100">
+ <p className="text-[10px] font-medium text-status-info">A Vencer</p>
  <p className="text-lg font-bold text-blue-900">{formatCurrency(chargeStats.pending)}</p>
  </div>
  </div>
@@ -712,9 +712,9 @@ export function Rentals() {
  <td className="px-6 py-4">
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
- charge.status === 'Pago' ? "bg-emerald-50 text-emerald-700 border-emerald-200" :
- charge.status === 'A Vencer' ? "bg-blue-50 text-blue-700 border-blue-200" :
- "bg-red-50 text-red-700 border-red-200"
+ charge.status === 'Pago' ? "bg-status-ok-soft text-status-ok border-status-ok/30" :
+ charge.status === 'A Vencer' ? "bg-status-info-soft text-status-info border-blue-200" :
+ "bg-status-critical-soft text-status-critical border-red-200"
  )}>
  {charge.status === 'Pago' && <CheckCircle2 className="w-3 h-3" />}
  {charge.status === 'A Vencer' && <Clock className="w-3 h-3" />}
@@ -728,13 +728,13 @@ export function Rentals() {
  <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Ver Recibo</button>
  ) : charge.status === 'Em Atraso' ? (
  <>
- <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-emerald-600 hover:text-emerald-800 px-2 py-1 rounded hover:bg-emerald-50 transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
+ <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-status-ok hover:text-status-ok px-2 py-1 rounded hover:bg-status-ok-soft transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
  <button className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors flex items-center gap-1"><Send className="w-3 h-3" /> Notificar</button>
  </>
  ) : (
  <>
  <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Gerar Boleto</button>
- <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-emerald-600 hover:text-emerald-800 px-2 py-1 rounded hover:bg-emerald-50 transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
+ <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-status-ok hover:text-status-ok px-2 py-1 rounded hover:bg-status-ok-soft transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
  </>
  )}
  </div>
@@ -797,12 +797,12 @@ export function Rentals() {
  <h4 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2"><Receipt className="w-4 h-4 text-primary-600" /> Demonstrativo de Repasse - {nextRepasse?.month || 'Mensal'}</h4>
  <div className="space-y-3">
  <div className="flex justify-between items-center py-2"><span className="text-sm text-muted-foreground">Aluguel Bruto</span><span className="text-sm font-bold text-foreground">{formatCurrency(nextRepasse?.grossRent || selectedContract?.value || 0)}</span></div>
- <div className="flex justify-between items-center py-2 text-red-600"><span className="text-sm">(-) Taxa de Administracao (8%)</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.adminFee || 0)}</span></div>
- <div className="flex justify-between items-center py-2 text-red-600"><span className="text-sm">(-) Deducoes de contas</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.utilityDeductions || 0)}</span></div>
- <div className="flex justify-between items-center py-2 text-red-600"><span className="text-sm">(-) Manutencoes pendentes</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.maintenanceDeductions || 0)}</span></div>
+ <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Taxa de Administracao (8%)</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.adminFee || 0)}</span></div>
+ <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Deducoes de contas</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.utilityDeductions || 0)}</span></div>
+ <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Manutencoes pendentes</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.maintenanceDeductions || 0)}</span></div>
  <div className="border-t-2 border-border pt-3 flex justify-between items-center">
  <span className="text-base font-bold text-foreground">Valor Liquido do Repasse</span>
- <span className="text-xl font-bold text-emerald-600">{formatCurrency(nextRepasse?.netRepasse || 0)}</span>
+ <span className="text-xl font-bold text-status-ok">{formatCurrency(nextRepasse?.netRepasse || 0)}</span>
  </div>
  </div>
  </div>
@@ -830,13 +830,13 @@ export function Rentals() {
  <tr key={rep.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 font-medium text-foreground">{rep.month}</td>
  <td className="px-6 py-4 text-muted-foreground">{formatCurrency(rep.grossRent)}</td>
- <td className="px-6 py-4 text-red-600">-{formatCurrency(rep.adminFee)}</td>
- <td className="px-6 py-4 text-red-600">-{formatCurrency(rep.utilityDeductions + rep.maintenanceDeductions)}</td>
- <td className="px-6 py-4 font-bold text-emerald-700">{formatCurrency(rep.netRepasse)}</td>
+ <td className="px-6 py-4 text-status-critical">-{formatCurrency(rep.adminFee)}</td>
+ <td className="px-6 py-4 text-status-critical">-{formatCurrency(rep.utilityDeductions + rep.maintenanceDeductions)}</td>
+ <td className="px-6 py-4 font-bold text-status-ok">{formatCurrency(rep.netRepasse)}</td>
  <td className="px-6 py-4">
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
- rep.status === 'Processado' ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"
+ rep.status === 'Processado' ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-status-warning-soft text-status-warning border-status-warning/30"
  )}>
  {rep.status === 'Processado' ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
  {rep.status}
@@ -849,7 +849,7 @@ export function Rentals() {
  <button className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors flex items-center gap-1"><Download className="w-3 h-3" /> PDF</button>
  </div>
  ) : (
- <button onClick={() => handleProcessRepasse(rep.id)} className="text-xs font-bold text-emerald-600 hover:text-emerald-800 px-2 py-1 rounded hover:bg-emerald-50 transition-colors flex items-center gap-1"><Banknote className="w-3 h-3" /> Processar</button>
+ <button onClick={() => handleProcessRepasse(rep.id)} className="text-xs font-bold text-status-ok hover:text-status-ok px-2 py-1 rounded hover:bg-status-ok-soft transition-colors flex items-center gap-1"><Banknote className="w-3 h-3" /> Processar</button>
  )}
  </td>
  </tr>
@@ -881,7 +881,7 @@ export function Rentals() {
  <button onClick={() => setView('list')} className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground mb-2"><ArrowLeft className="w-4 h-4" /> Voltar</button>
  <div className="flex items-center gap-3">
  <h1 className="text-2xl font-bold text-foreground">{selectedContract.id}</h1>
- <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold uppercase tracking-wider rounded-md border border-emerald-100 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
+ <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
  </div>
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
  </div>
@@ -890,7 +890,7 @@ export function Rentals() {
  onClick={() => { setAuditContractId(selectedContract.id); setAuditLabel(`${selectedContract.id} - ${selectedContract.client}`); }}
  className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-border text-foreground bg-card text-sm font-bold rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
  ><History className="w-4 h-4" /> <span className="hidden sm:inline">Historico</span></button>
- <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-red-200 text-red-600 bg-red-50 text-sm font-bold rounded-lg hover:bg-red-100 transition-colors flex items-center gap-2"><X className="w-4 h-4" /> <span className="hidden sm:inline">Encerrar</span></button>
+ <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-red-200 text-status-critical bg-status-critical-soft text-sm font-bold rounded-lg hover:bg-status-critical-soft transition-colors flex items-center gap-2"><X className="w-4 h-4" /> <span className="hidden sm:inline">Encerrar</span></button>
  <button className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Editar</span></button>
  </div>
  </div>
@@ -904,7 +904,7 @@ export function Rentals() {
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold rounded-lg transition-all flex items-center justify-center gap-2 min-w-[120px]",
  detailTab === tab.id
- ? "bg-slate-900 text-white shadow-sm"
+ ? "bg-foreground text-white shadow-sm"
  : "text-muted-foreground hover:text-foreground hover:bg-muted"
  )}
  >
@@ -1034,7 +1034,7 @@ export function Rentals() {
  <div className="flex items-start gap-3">
  <div className={clsx(
  "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-border",
- contract.type === 'venda' ? "bg-emerald-50 text-emerald-700" : "bg-primary-50 text-primary-700"
+ contract.type === 'venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-50 text-primary-700"
  )}>
  {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
  </div>
@@ -1044,11 +1044,11 @@ export function Rentals() {
  {contract.display_id || contract.id.substring(0, 8)}
  </span>
  {(contract as any).isDeal && (
- <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] uppercase tracking-wider whitespace-nowrap">
+ <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-[9px] uppercase tracking-wider whitespace-nowrap">
  Negócio
  </span>
  )}
- <span className="ml-auto px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wider rounded-md border border-emerald-100 whitespace-nowrap">
+ <span className="ml-auto px-2.5 py-1 bg-status-ok-soft text-status-ok text-[10px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 whitespace-nowrap">
  {contract.status}
  </span>
  </div>
@@ -1097,7 +1097,7 @@ export function Rentals() {
  <td className="px-6 py-4">
  <div className={clsx(
  "w-8 h-8 rounded-lg flex items-center justify-center",
- contract.type === 'venda' ? "bg-emerald-50 text-emerald-700" : "bg-primary-50 text-primary-700"
+ contract.type === 'venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-50 text-primary-700"
  )}>
  {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
  </div>
@@ -1105,7 +1105,7 @@ export function Rentals() {
  <td className="px-6 py-4">
  <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
  {contract.display_id || contract.id.substring(0, 8)}
- {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] uppercase tracking-wider">Negócio</span>}
+ {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-[9px] uppercase tracking-wider">Negócio</span>}
  </span>
  </td>
  <td className="px-6 py-4">
@@ -1125,7 +1125,7 @@ export function Rentals() {
  </div>
  </td>
  <td className="px-6 py-4"><span className="text-sm text-muted-foreground">{contract.nextAdjustment || '-'}</span></td>
- <td className="px-6 py-4"><span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold uppercase tracking-wider rounded-md border border-emerald-100">{contract.status}</span></td>
+ <td className="px-6 py-4"><span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20">{contract.status}</span></td>
  <td className="px-6 py-4">
  <div className="flex items-center justify-end gap-2">
  <button onClick={() => openModal('cobrancas', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><Settings className="w-3.5 h-3.5" /> Cobrancas</button>

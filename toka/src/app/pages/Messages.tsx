@@ -78,11 +78,11 @@ import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 // ── Constants ──
 
 const CHANNEL_TYPE_META: Record<ChannelType, { icon: typeof Hash; label: string; color: string }> = {
-  direct: { icon: MessageSquare, label: "Direto", color: "text-blue-600 bg-blue-50 dark:bg-blue-900/30 dark:text-blue-400" },
+  direct: { icon: MessageSquare, label: "Direto", color: "text-status-info bg-status-info-soft dark:bg-blue-900/30 dark:text-blue-400" },
   group: { icon: Users, label: "Grupo", color: "text-violet-600 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-400" },
-  support: { icon: Shield, label: "Suporte", color: "text-rose-600 bg-rose-50 dark:bg-rose-900/30 dark:text-rose-400" },
-  lead: { icon: UserCircle, label: "Lead", color: "text-amber-600 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400" },
-  deal: { icon: Briefcase, label: "Negócio", color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 dark:text-emerald-400" },
+  support: { icon: Shield, label: "Suporte", color: "text-status-critical bg-status-critical-soft dark:bg-rose-900/30 dark:text-rose-400" },
+  lead: { icon: UserCircle, label: "Lead", color: "text-status-warning bg-status-warning-soft dark:bg-amber-900/30 dark:text-amber-400" },
+  deal: { icon: Briefcase, label: "Negócio", color: "text-status-ok bg-status-ok-soft dark:bg-emerald-900/30 dark:text-emerald-400" },
   property: { icon: Building2, label: "Imóvel", color: "text-sky-600 bg-sky-50 dark:bg-sky-900/30 dark:text-sky-400" },
   contract: { icon: FileText, label: "Contrato", color: "text-primary-600 bg-primary-50 dark:bg-primary-900/30 dark:text-primary-400" },
   team: { icon: Hash, label: "Equipe", color: "text-teal-600 bg-teal-50 dark:bg-teal-900/30 dark:text-teal-400" },
@@ -160,7 +160,7 @@ function formatFileSize(bytes: number): string {
 }
 
 const AVATAR_COLORS = [
-  "bg-primary-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500",
+  "bg-primary-500", "bg-status-ok", "bg-status-warning", "bg-status-critical",
   "bg-sky-500", "bg-violet-500", "bg-teal-500", "bg-orange-500",
   "bg-pink-500", "bg-cyan-500",
 ];
@@ -1389,7 +1389,7 @@ export function Messages() {
             </div>
           ) : filteredChannels.length === 0 ? (
             <div className="p-8 text-center">
-              <MessageSquare className="w-10 h-10 text-slate-300 dark:text-muted-foreground mx-auto mb-3" />
+              <MessageSquare className="w-10 h-10 text-muted-foreground/60 dark:text-muted-foreground mx-auto mb-3" />
               <p className="text-sm text-muted-foreground dark:text-muted-foreground font-medium">
                 {channelSearch ? "Nenhuma conversa encontrada" : "Nenhum canal ainda"}
               </p>
@@ -1513,7 +1513,7 @@ export function Messages() {
             </div>
             <button
               onClick={() => setShowMetrics(false)}
-              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground/60 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1536,8 +1536,8 @@ export function Messages() {
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Canais Ativos</h3>
-                  <div className="p-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-lg">
-                    <Hash className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <div className="p-2 bg-status-ok-soft dark:bg-emerald-900/30 rounded-lg">
+                    <Hash className="w-4 h-4 text-status-ok dark:text-emerald-400" />
                   </div>
                 </div>
                 <div className="text-2xl font-bold text-foreground dark:text-white">
@@ -1548,8 +1548,8 @@ export function Messages() {
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Tempo Médio Resp.</h3>
-                  <div className="p-2 bg-amber-50 dark:bg-amber-900/30 rounded-lg">
-                    <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <div className="p-2 bg-status-warning-soft dark:bg-amber-900/30 rounded-lg">
+                    <Clock className="w-4 h-4 text-status-warning dark:text-amber-400" />
                   </div>
                 </div>
                 <div className="text-2xl font-bold text-foreground dark:text-white">
@@ -1560,11 +1560,11 @@ export function Messages() {
               <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-semibold text-muted-foreground dark:text-muted-foreground">Msgs Sinalizadas</h3>
-                  <div className="p-2 bg-rose-50 dark:bg-rose-900/30 rounded-lg">
-                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  <div className="p-2 bg-status-critical-soft dark:bg-rose-900/30 rounded-lg">
+                    <AlertTriangle className="w-4 h-4 text-status-critical dark:text-rose-400" />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">
+                <div className="text-2xl font-bold text-status-critical dark:text-rose-400">
                   {metrics?.flagged_messages || "0"}
                 </div>
               </div>
@@ -1574,10 +1574,10 @@ export function Messages() {
             <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-border flex justify-between items-center bg-muted/50 /50">
                 <h3 className="font-bold text-foreground dark:text-white flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-rose-500" />
+                  <Shield className="w-4 h-4 text-status-critical" />
                   Fila de Moderação
                 </h3>
-                <span className="px-2 py-1 bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400 text-[10px] font-bold rounded-md">
+                <span className="px-2 py-1 bg-status-critical-soft text-status-critical dark:bg-rose-900/30 dark:text-rose-400 text-[10px] font-bold rounded-md">
                   {metrics?.flagged_messages || 0} pendentes
                 </span>
               </div>
@@ -1585,7 +1585,7 @@ export function Messages() {
                 {metrics?.flagged_messages > 0 ? (
                   <div className="space-y-3">
                     {/* Mock flagged message */}
-                    <div className="flex items-start gap-3 p-3 rounded-xl border border-rose-200 bg-rose-50/50 dark:border-rose-900/30 dark:bg-rose-900/10">
+                    <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50 dark:border-rose-900/30 dark:bg-rose-900/10">
                       <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-bold">BR</div>
                       <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
@@ -1604,7 +1604,7 @@ export function Messages() {
                   </div>
                 ) : (
                   <div className="text-center py-8">
-                    <CheckCheck className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+                    <CheckCheck className="w-8 h-8 text-status-ok mx-auto mb-2" />
                     <p className="text-sm font-medium text-muted-foreground dark:text-muted-foreground">Nenhuma mensagem aguardando moderação</p>
                   </div>
                 )}
@@ -1636,7 +1636,7 @@ export function Messages() {
                 setMessageSearch("");
                 setSearchResults([]);
               }}
-              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+              className="p-2 text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground/60 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1658,7 +1658,7 @@ export function Messages() {
                   <div className="flex justify-between items-center mb-4">
                     <span className="font-bold text-sm text-foreground dark:text-white capitalize flex items-center gap-1">
                       {highlightText(resolveParticipantName(msg.sender_id, msg.sender_name), messageSearch)}
-                      {msg.is_pinned && <Pin className="w-3 h-3 text-amber-500" />}
+                      {msg.is_pinned && <Pin className="w-3 h-3 text-status-warning" />}
                     </span>
                     <span className="text-xs text-muted-foreground font-medium">{new Date(msg.sent_at).toLocaleString()}</span>
                   </div>
@@ -1711,7 +1711,7 @@ export function Messages() {
                   >
                     {CHANNEL_TYPE_META[activeChannel.type]?.label || activeChannel.type}
                   </span>
-                  <span className="text-slate-300 dark:text-muted-foreground flex-shrink-0">|</span>
+                  <span className="text-muted-foreground/60 dark:text-muted-foreground flex-shrink-0">|</span>
                   <Users className="w-3 h-3 flex-shrink-0" />
                   <span className="truncate">
                     <span className="hidden sm:inline">{activeChannel.participants?.length || 1} participante(s)</span>
@@ -1863,7 +1863,7 @@ export function Messages() {
                   >
                     {/* Pinned indicator */}
                     {isPinned && (
-                      <div className={clsx("flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-medium mb-0.5 px-1", isMe ? "flex-row-reverse" : "")}>
+                      <div className={clsx("flex items-center gap-1 text-[10px] text-status-warning dark:text-amber-400 font-medium mb-0.5 px-1", isMe ? "flex-row-reverse" : "")}>
                         <Pin className="w-3 h-3" /> Fixada
                       </div>
                     )}
@@ -2141,7 +2141,7 @@ export function Messages() {
                             </div>
                             <button
                               onClick={() => removeAttachment(idx)}
-                              className="p-1 rounded-full bg-muted dark:bg-slate-600 text-muted-foreground hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 shadow-sm"
+                              className="p-1 rounded-full bg-muted dark:bg-slate-600 text-muted-foreground hover:text-status-critical opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 shadow-sm"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -2297,7 +2297,7 @@ export function Messages() {
                                   "px-2.5 py-1.5 text-[11px] font-semibold rounded-t-lg transition-colors",
                                   emojiCategory === i
                                     ? "bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400"
-                                    : "text-muted-foreground hover:text-foreground dark:hover:text-slate-300"
+                                    : "text-muted-foreground hover:text-foreground dark:hover:text-muted-foreground/60"
                                 )}
                               >
                                 {cat.label}
@@ -2385,7 +2385,7 @@ export function Messages() {
               <h3 className="font-bold text-foreground dark:text-white text-sm">Detalhes</h3>
               <button
                 onClick={() => setShowDetails(false)}
-                className="p-1.5 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-300 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
+                className="p-1.5 text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground/60 rounded-lg hover:bg-muted dark:hover:bg-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2420,7 +2420,7 @@ export function Messages() {
                   </span>
                   <span className={clsx(
                     "px-2 py-1 rounded-md text-[10px] font-semibold",
-                    activeChannel.status === "open" ? "bg-emerald-50 text-emerald-600" : "bg-muted text-muted-foreground"
+                    activeChannel.status === "open" ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground"
                   )}>
                     {activeChannel.status === "open" ? "Ativo" : activeChannel.status === "archived" ? "Arquivado" : "Encerrado"}
                   </span>
@@ -2442,7 +2442,7 @@ export function Messages() {
                   onClick={handleTogglePinChannel}
                   className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
                 >
-                  {activeChannel.is_pinned ? <PinOff className="w-4 h-4 text-amber-500" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
+                  {activeChannel.is_pinned ? <PinOff className="w-4 h-4 text-status-warning" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
                   <span className="text-[10px] font-medium text-muted-foreground dark:text-muted-foreground">
                     {activeChannel.is_pinned ? "Desafixar" : "Fixar"}
                   </span>
@@ -2496,7 +2496,7 @@ export function Messages() {
                         {pId !== userId && activeChannel.status === "open" && (
                           <button
                             onClick={() => handleRemoveParticipant(pId)}
-                            className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all p-1"
+                            className="text-muted-foreground/60 hover:text-status-critical opacity-0 group-hover:opacity-100 transition-all p-1"
                             title="Remover"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2513,7 +2513,7 @@ export function Messages() {
                 <div className="px-5 py-4 border-t border-border ">
                   <button
                     onClick={handleCloseChannel}
-                    className="w-full py-2.5 px-4 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 bg-status-critical-soft dark:bg-red-900/20 hover:bg-status-critical-soft dark:hover:bg-red-900/30 text-status-critical dark:text-red-400 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
                   >
                     <Lock className="w-4 h-4" /> Encerrar Canal
                   </button>
@@ -2582,7 +2582,7 @@ export function Messages() {
                   </button>
                   <button
                     onClick={() => { handleDeleteMessage(contextMenu.msg); setContextMenu(null); }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical dark:text-red-400 hover:bg-status-critical-soft dark:hover:bg-red-900/20 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" /> Apagar
                   </button>

@@ -307,27 +307,27 @@ export function PortalDealDetail() {
         <div className="flex items-center gap-3 mb-3">
           <button
             onClick={() => navigate("/portal")}
-            className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 transition-colors hover:bg-slate-200 flex-shrink-0"
+            className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-border flex-shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-[22px] font-bold text-slate-800 leading-tight tracking-tight truncate">Minha transação</h1>
+              <h1 className="text-section font-bold text-foreground leading-tight tracking-tight truncate">Minha transação</h1>
               {(deal as any).my_role && (
-                <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+                <span className="text-micro font-bold px-2 py-1 rounded-full bg-muted text-foreground/80 border border-border whitespace-nowrap">
                   {roleLabel[(deal as any).my_role] ?? (deal as any).my_role}
                 </span>
               )}
             </div>
-            <p className="text-[14px] text-slate-500 mt-0.5 truncate">{displayTitle}</p>
+            <p className="text-sm text-muted-foreground mt-0.5 truncate">{displayTitle}</p>
           </div>
         </div>
       </header>
 
       <section className="px-5 mt-2">
-        <div className="flex items-center gap-4 bg-white rounded-3xl border border-slate-100 p-4 shadow-sm">
-          <div className="w-[60px] h-[60px] rounded-[14px] bg-slate-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+        <div className="flex items-center gap-4 bg-card rounded-3xl border border-border p-4 shadow-sm">
+          <div className="w-[60px] h-[60px] rounded-[14px] bg-muted flex items-center justify-center flex-shrink-0 overflow-hidden">
             {((property as any)?.media?.images?.length || property?.image_url) ? (
               <PropertyMediaCarousel
                 images={(property as any)?.media?.images}
@@ -337,15 +337,15 @@ export function PortalDealDetail() {
                 imgClassName="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full bg-slate-200" />
+              <div className="w-full h-full bg-border" />
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[14px] font-bold text-slate-800 truncate">{displayTitle}</p>
-            {cityLine && <p className="text-[12px] text-slate-500 mt-0.5 truncate">{cityLine}</p>}
+            <p className="text-sm font-bold text-foreground truncate">{displayTitle}</p>
+            {cityLine && <p className="text-xs text-muted-foreground mt-0.5 truncate">{cityLine}</p>}
             <div className="flex items-center gap-1.5 mt-2">
-              <span className="w-[6px] h-[6px] rounded-full bg-emerald-500" />
-              <span className="text-[11px] text-slate-500 font-medium">Em andamento</span>
+              <span className="w-[6px] h-[6px] rounded-full bg-status-ok" />
+              <span className="text-caption text-muted-foreground font-medium">Em andamento</span>
             </div>
           </div>
         </div>
@@ -379,22 +379,22 @@ export function PortalDealDetail() {
                   <div
                     className={clsx(
                       "absolute left-[11px] top-8 w-[2px] bottom-[-8px]",
-                      isCompleted ? "bg-slate-200" : "bg-slate-100"
+                      isCompleted ? "bg-border" : "bg-muted"
                     )}
                   />
                 )}
 
                 <div className="relative z-10 flex-shrink-0 mt-1 bg-[#fafafa] py-1">
                   {isCompleted ? (
-                    <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center">
+                    <div className="w-6 h-6 rounded-full bg-foreground flex items-center justify-center">
                       <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
                     </div>
                   ) : isCurrent ? (
-                    <div className="w-6 h-6 rounded-full border-2 border-emerald-500 bg-white flex items-center justify-center">
-                      <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    <div className="w-6 h-6 rounded-full border-2 border-status-ok bg-card flex items-center justify-center">
+                      <div className="w-2.5 h-2.5 rounded-full bg-status-ok" />
                     </div>
                   ) : (
-                    <div className="w-6 h-6 rounded-full border-2 border-slate-100 bg-[#fafafa]" />
+                    <div className="w-6 h-6 rounded-full border-2 border-border bg-[#fafafa]" />
                   )}
                 </div>
 
@@ -406,19 +406,19 @@ export function PortalDealDetail() {
                     <div className="text-left">
                       <p
                         className={clsx(
-                          "text-[15px] font-bold tracking-tight",
-                          isCurrent ? "text-slate-800" : isCompleted ? "text-slate-800" : "text-slate-400"
+                          "text-title font-bold tracking-tight",
+                          isCurrent ? "text-foreground" : isCompleted ? "text-foreground" : "text-muted-foreground/70"
                         )}
                       >
                         {stage.label}
                       </p>
                       {subtitle && (
-                        <p className="text-[13px] text-slate-500 mt-0.5 font-medium">{subtitle}</p>
+                        <p className="text-label text-muted-foreground mt-0.5 font-medium">{subtitle}</p>
                       )}
                     </div>
                     <ChevronDown
                       className={clsx(
-                        "w-4 h-4 text-slate-300 transition-transform duration-200",
+                        "w-4 h-4 text-muted-foreground/60 transition-transform duration-200",
                         isExpanded && "rotate-180"
                       )}
                     />
@@ -447,10 +447,10 @@ export function PortalDealDetail() {
 
       {cta && (
         <section className="px-5 mt-2 mb-6">
-          <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm">
-            <p className="text-[15px] font-bold text-slate-800 mb-1.5">O que fazer agora</p>
-            <p className="text-[13px] text-slate-500 mb-5 leading-relaxed">{cta.description}</p>
-            <Button className="w-full h-11 rounded-xl text-[15px] font-bold bg-emerald-500 hover:bg-emerald-600">
+          <div className="bg-card border border-border rounded-3xl p-6 shadow-sm">
+            <p className="text-title font-bold text-foreground mb-1.5">O que fazer agora</p>
+            <p className="text-label text-muted-foreground mb-5 leading-relaxed">{cta.description}</p>
+            <Button className="w-full h-11 rounded-xl text-title font-bold bg-status-ok hover:bg-status-ok/90">
               {cta.label}
             </Button>
           </div>
@@ -471,13 +471,13 @@ export function PortalDealDetail() {
           </DialogHeader>
           <div className="py-4">
             <div className="mb-3">
-              <label className="text-[12px] font-bold text-slate-700">Valor da contraproposta (opcional)</label>
+              <label className="text-xs font-bold text-foreground/80">Valor da contraproposta (opcional)</label>
               <input
                 inputMode="decimal"
                 value={rejectCounterValue !== null ? formatMoneyBR(rejectCounterValue, { withSymbol: true, fractionDigits: 2 }) : ""}
                 onChange={(e) => setRejectCounterValue(parseMoneyBR(e.target.value))}
                 placeholder="R$ 0,00"
-                className="mt-2 w-full h-11 rounded-xl border border-slate-200 px-3 text-sm outline-none bg-white"
+                className="mt-2 w-full h-11 rounded-xl border border-border px-3 text-sm outline-none bg-card"
               />
             </div>
             <Textarea
@@ -526,26 +526,26 @@ function StageDetails({
 }) {
   if (stageKey === "NEGOTIATION") {
     return (
-      <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl">
-        <p className="text-[13px] text-slate-600 mb-3">
+      <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl">
+        <p className="text-label text-muted-foreground mb-3">
           Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.
         </p>
         <Button
           onClick={onCreateAppointment}
-          className="w-full mb-3 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm"
+          className="w-full mb-3 h-10 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm"
         >
           Agendar visita
         </Button>
         {appointments && appointments.length > 0 ? (
           <div className="space-y-2">
             {appointments.map((appt) => (
-              <div key={appt.id} className="flex items-center gap-3 p-3 bg-white border border-slate-100 rounded-xl shadow-sm">
-                <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600 flex-shrink-0">
+              <div key={appt.id} className="flex items-center gap-3 p-3 bg-card border border-border rounded-xl shadow-sm">
+                <div className="w-10 h-10 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok flex-shrink-0">
                   <Clock className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-[14px] font-bold text-slate-800">{appt.title || "Visita Agendada"}</p>
-                  <p className="text-[12px] text-slate-500">
+                  <p className="text-sm font-bold text-foreground">{appt.title || "Visita Agendada"}</p>
+                  <p className="text-xs text-muted-foreground">
                     {appt.date} · {appt.time} — {appt.status}
                   </p>
                 </div>
@@ -553,7 +553,7 @@ function StageDetails({
             ))}
           </div>
         ) : (
-          <p className="text-[13px] text-slate-500 italic">Nenhuma visita agendada.</p>
+          <p className="text-label text-muted-foreground italic">Nenhuma visita agendada.</p>
         )}
       </div>
     );
@@ -565,61 +565,61 @@ function StageDetails({
       : null;
     const proposals = deal.proposals || [];
     const proposalStatusConfig = {
-      DRAFT: { label: "Rascunho", className: "bg-slate-100 text-slate-700" },
-      SENT: { label: "Enviada", className: "bg-blue-50 text-blue-700" },
-      ACCEPTED: { label: "Aceita", className: "bg-emerald-50 text-emerald-700" },
-      REJECTED: { label: "Rejeitada", className: "bg-red-50 text-red-700" },
-      COUNTER_OFFER: { label: "Contraproposta", className: "bg-amber-50 text-amber-700" },
+      DRAFT: { label: "Rascunho", className: "bg-muted text-foreground/80" },
+      SENT: { label: "Enviada", className: "bg-status-info-soft text-status-info" },
+      ACCEPTED: { label: "Aceita", className: "bg-status-ok-soft text-status-ok" },
+      REJECTED: { label: "Rejeitada", className: "bg-status-critical-soft text-status-critical" },
+      COUNTER_OFFER: { label: "Contraproposta", className: "bg-status-warning-soft text-status-warning" },
     } as const;
 
     return (
-      <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl">
+      <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl">
         {latestProposal ? (
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm">
-            <h4 className="text-[14px] font-bold text-slate-800 mb-2">Proposta Atual</h4>
+          <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
+            <h4 className="text-sm font-bold text-foreground mb-2">Proposta Atual</h4>
             <div className="space-y-1 mb-4">
-              <p className="text-[13px] text-slate-600 flex justify-between">
+              <p className="text-label text-muted-foreground flex justify-between">
                 <span>Valor:</span>
-                <span className="font-semibold text-slate-800">
+                <span className="font-semibold text-foreground">
                   {latestProposal.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                 </span>
               </p>
-              <p className="text-[13px] text-slate-600 flex justify-between">
+              <p className="text-label text-muted-foreground flex justify-between">
                 <span>Pagamento:</span>
-                <span className="font-semibold text-slate-800">{latestProposal.payment_method}</span>
+                <span className="font-semibold text-foreground">{latestProposal.payment_method}</span>
               </p>
-              <p className="text-[13px] text-slate-600 flex justify-between">
+              <p className="text-label text-muted-foreground flex justify-between">
                 <span>Status:</span>
                 <span
                   className={clsx(
-                    "text-[11px] font-bold px-2 py-0.5 rounded",
-                    proposalStatusConfig[latestProposal.status]?.className ?? "bg-slate-100 text-slate-700"
+                    "text-caption font-bold px-2 py-0.5 rounded",
+                    proposalStatusConfig[latestProposal.status]?.className ?? "bg-muted text-foreground/80"
                   )}
                 >
                   {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
                 </span>
               </p>
               {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value != null && (
-                <p className="text-[13px] text-slate-600 flex justify-between">
+                <p className="text-label text-muted-foreground flex justify-between">
                   <span>Contraproposta:</span>
-                  <span className="font-semibold text-amber-700">
+                  <span className="font-semibold text-status-warning">
                     {latestProposal.counter_value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                   </span>
                 </p>
               )}
               {latestProposal.notes && (
-                <p className="text-[12px] text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg italic">
+                <p className="text-xs text-muted-foreground mt-2 bg-muted/50 p-2 rounded-lg italic">
                   "{latestProposal.notes}"
                 </p>
               )}
             </div>
             
             {latestProposal.status === "ACCEPTED" ? (
-              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700 text-[13px] font-semibold">
+              <div className="p-3 rounded-xl bg-status-ok-soft text-status-ok text-label font-semibold">
                 Proposta aceita. A equipe foi notificada.
               </div>
             ) : latestProposal.status === "REJECTED" ? (
-              <div className="p-3 rounded-xl bg-red-50 text-red-700 text-[13px] font-semibold">
+              <div className="p-3 rounded-xl bg-status-critical-soft text-status-critical text-label font-semibold">
                 Proposta rejeitada. A equipe foi notificada.
               </div>
             ) : latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER" ? (
@@ -627,7 +627,7 @@ function StageDetails({
                 <Button 
                   onClick={() => onAcceptProposal(latestProposal.id)}
                   disabled={isSubmittingProposal}
-                  className="flex-1 h-10 text-[13px] font-bold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors"
+                  className="flex-1 h-10 text-label font-bold text-white bg-status-ok rounded-lg hover:bg-status-ok/90 transition-colors"
                 >
                   {isSubmittingProposal ? "Aguarde..." : "Aceitar"}
                 </Button>
@@ -635,7 +635,7 @@ function StageDetails({
                   variant="outline"
                   onClick={() => onRejectProposal(latestProposal.id)}
                   disabled={isSubmittingProposal}
-                  className="flex-1 h-10 text-[13px] font-bold text-slate-700 rounded-lg border-slate-200 hover:bg-slate-50 transition-colors"
+                  className="flex-1 h-10 text-label font-bold text-foreground/80 rounded-lg border-border hover:bg-muted/50 transition-colors"
                 >
                   Contraproposta
                 </Button>
@@ -643,42 +643,42 @@ function StageDetails({
             ) : null}
           </div>
         ) : (
-          <p className="text-[13px] text-slate-500">
+          <p className="text-label text-muted-foreground">
             Aguardando o envio da primeira proposta.
           </p>
         )}
 
         {proposals.length > 0 && (
           <div className="mt-3 space-y-2">
-            <p className="text-[12px] font-bold text-slate-700">Histórico</p>
+            <p className="text-xs font-bold text-foreground/80">Histórico</p>
             <div className="space-y-2">
               {proposals
                 .slice()
                 .reverse()
                 .map((p, idx) => (
-                  <div key={p.id ?? idx} className="bg-white border border-slate-100 rounded-xl p-3 shadow-sm">
+                  <div key={p.id ?? idx} className="bg-card border border-border rounded-xl p-3 shadow-sm">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-[13px] font-bold text-slate-800">
+                      <p className="text-label font-bold text-foreground">
                         {p.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                       </p>
                       <span
                         className={clsx(
-                          "text-[11px] font-bold px-2 py-0.5 rounded",
-                          proposalStatusConfig[p.status]?.className ?? "bg-slate-100 text-slate-700"
+                          "text-caption font-bold px-2 py-0.5 rounded",
+                          proposalStatusConfig[p.status]?.className ?? "bg-muted text-foreground/80"
                         )}
                       >
                         {proposalStatusConfig[p.status]?.label ?? p.status}
                       </span>
                     </div>
-                    <p className="text-[12px] text-slate-500 mt-0.5">
+                    <p className="text-xs text-muted-foreground mt-0.5">
                       {p.payment_method} · {formatDate(p.created_at)}
                     </p>
                     {p.status === "COUNTER_OFFER" && p.counter_value != null && (
-                      <p className="text-[12px] font-semibold text-amber-700 mt-1">
+                      <p className="text-xs font-semibold text-status-warning mt-1">
                         Contraproposta: {p.counter_value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                       </p>
                     )}
-                    {p.notes && <p className="text-[12px] text-slate-500 mt-1 italic">"{p.notes}"</p>}
+                    {p.notes && <p className="text-xs text-muted-foreground mt-1 italic">"{p.notes}"</p>}
                   </div>
                 ))}
             </div>
@@ -694,8 +694,8 @@ function StageDetails({
     );
     if (relevantItems.length === 0) {
       return (
-        <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
-          <p className="text-[13px] text-slate-500">
+        <div className="mt-3 p-3 bg-muted/50 rounded-2xl">
+          <p className="text-label text-muted-foreground">
             {deal.due_diligence?.status === "APPROVED"
               ? "Análise aprovada com sucesso."
               : deal.due_diligence?.score_serasa
@@ -717,8 +717,8 @@ function StageDetails({
   if (stageKey === "CONTRACT") {
     if (deal.status !== "CONTRACT" && deal.status !== "CONVERTED") {
       return (
-        <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
-          <p className="text-[13px] text-slate-500">
+        <div className="mt-3 p-3 bg-muted/50 rounded-2xl">
+          <p className="text-label text-muted-foreground">
             O contrato será gerado após a aprovação da análise.
           </p>
         </div>
@@ -728,20 +728,20 @@ function StageDetails({
     const mySignerInfo = deal.signers?.find(s => s.email === userEmail);
 
     return (
-      <div className="mt-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl space-y-4">
-        <p className="text-[13px] text-slate-600">
+      <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl space-y-4">
+        <p className="text-label text-muted-foreground">
           O contrato está pronto para assinatura digital.
         </p>
 
         {mySignerInfo && (
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm">
-            <h4 className="text-[14px] font-bold text-slate-800 mb-1">Sua Assinatura</h4>
+          <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
+            <h4 className="text-sm font-bold text-foreground mb-1">Sua Assinatura</h4>
             <div className="flex items-center justify-between mb-3">
-              <span className="text-[12px] text-slate-500 capitalize">Papel: {mySignerInfo.role}</span>
+              <span className="text-xs text-muted-foreground capitalize">Papel: {mySignerInfo.role}</span>
               <span className={clsx(
-                "text-[11px] font-bold px-2 py-0.5 rounded",
-                mySignerInfo.status === "SIGNED" ? "bg-emerald-50 text-emerald-600" :
-                mySignerInfo.status === "REJECTED" ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-600"
+                "text-caption font-bold px-2 py-0.5 rounded",
+                mySignerInfo.status === "SIGNED" ? "bg-status-ok-soft text-status-ok" :
+                mySignerInfo.status === "REJECTED" ? "bg-status-critical-soft text-status-critical" : "bg-status-warning-soft text-status-warning"
               )}>
                 {mySignerInfo.status === "SIGNED" ? "Assinado" : 
                  mySignerInfo.status === "REJECTED" ? "Rejeitado" : "Pendente"}
@@ -757,7 +757,7 @@ function StageDetails({
                     toast.info("Link de assinatura ainda não disponível.");
                   }
                 }}
-                className="w-full py-2.5 text-[13px] font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+                className="w-full py-2.5 text-label font-bold text-white bg-foreground rounded-lg hover:bg-foreground transition-colors"
               >
                 Assinar Documento
               </button>
@@ -773,8 +773,8 @@ function StageDetails({
   const historyEntry = deal.history?.slice().reverse().find((h) => h.status === stageKey);
   if (historyEntry?.notes) {
     return (
-      <div className="mt-3 p-3 bg-slate-50 rounded-2xl">
-        <p className="text-[13px] text-slate-500">{historyEntry.notes}</p>
+      <div className="mt-3 p-3 bg-muted/50 rounded-2xl">
+        <p className="text-label text-muted-foreground">{historyEntry.notes}</p>
       </div>
     );
   }
@@ -798,21 +798,21 @@ function ChecklistRow({
   }, [item.file_url]);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3">
+    <div className="bg-card border border-border rounded-2xl p-4 flex flex-col gap-3">
       <div className="flex items-start gap-3 min-w-0">
         <div className="mt-0.5">
-          {item.status === "APPROVED" && <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />}
-          {item.status === "UPLOADED" && <Clock className="w-5 h-5 text-amber-500 flex-shrink-0" />}
-          {item.status === "PENDING" && <FileText className="w-5 h-5 text-slate-400 flex-shrink-0" />}
-          {item.status === "REJECTED" && <XCircle className="w-5 h-5 text-red-500 flex-shrink-0" />}
+          {item.status === "APPROVED" && <CheckCircle2 className="w-5 h-5 text-status-ok flex-shrink-0" />}
+          {item.status === "UPLOADED" && <Clock className="w-5 h-5 text-status-warning flex-shrink-0" />}
+          {item.status === "PENDING" && <FileText className="w-5 h-5 text-muted-foreground/70 flex-shrink-0" />}
+          {item.status === "REJECTED" && <XCircle className="w-5 h-5 text-status-critical flex-shrink-0" />}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-bold text-slate-800 leading-snug">{item.name}</p>
-          <p className="text-[12px] text-slate-500 mt-0.5">
+          <p className="text-sm font-bold text-foreground leading-snug">{item.name}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
             {CHECKLIST_CATEGORY_LABELS[item.category as keyof typeof CHECKLIST_CATEGORY_LABELS] || item.category}
           </p>
           {item.status === "REJECTED" && item.rejection_reason && (
-            <p className="text-[12px] text-red-500 mt-1 font-medium">
+            <p className="text-xs text-status-critical mt-1 font-medium">
               Recusado: {item.rejection_reason}
             </p>
           )}
@@ -821,7 +821,7 @@ function ChecklistRow({
               <button
                 type="button"
                 onClick={() => setViewerOpen(true)}
-                className="inline-block mt-2 text-[12px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
+                className="inline-block mt-2 text-xs font-bold text-status-ok hover:text-status-ok hover:underline"
               >
                 Visualizar documento enviado
               </button>
