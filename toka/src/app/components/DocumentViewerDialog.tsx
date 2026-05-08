@@ -1,10 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, RotateCcw, RotateCw, Search, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Keyboard,
+  Maximize,
+  RotateCcw,
+  RotateCw,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
 import { Button } from "./ui/button";
 import { cn } from "./ui/utils";
 import { getGatewayOrigin } from "../services/api";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import {
+  DocumentErrorState,
+  DocumentUnsupportedState,
+  ImageDocumentSkeleton,
+  PdfPageSkeleton,
+} from "./DocumentViewerStates";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -100,19 +117,15 @@ function inferFromMagicBytes(bytes: Uint8Array): FileKind {
   return "unknown";
 }
 
-export function DocumentViewerDialog({
-  open,
-  onOpenChange,
-  url,
-  title,
-  contentType,
-}: {
+interface DocumentViewerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   url: string;
   title?: string;
   contentType?: string | null;
-}) {
+}
+
+export function DocumentViewerDialog({ open, onOpenChange, url, title, contentType }: DocumentViewerDialogProps) {
   const effectiveUrl = useMemo(() => {
     try {
       const u = new URL(url, window.location.origin);
@@ -143,7 +156,14 @@ export function DocumentViewerDialog({
   const [imgOffset, setImgOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; baseX: number; baseY: number } | null>(null);
 
-  const pdfFile = useMemo(() => effectiveUrl, [effectiveUrl]);
+  const [pdfErrored, setPdfErrored] = useState(false);
+  const [imgErrored, setImgErrored] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [pdfLoaded, setPdfLoaded] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  const pdfFile = useMemo(() => `${effectiveUrl}${effectiveUrl.includes("?") ? "&" : "?"}__retry=${retryNonce}`, [effectiveUrl, retryNonce]);
   const pdfOptions = useMemo(() => {
     const isSupabaseObject = /\/storage\/v1\/object\//i.test(effectiveUrl);
     if (!isSupabaseObject) return undefined;
@@ -160,6 +180,11 @@ export function DocumentViewerDialog({
       dragRef.current = null;
       setResolvedContentType(contentType);
       setKind(inferFileKind(effectiveUrl, contentType));
+      setPdfErrored(false);
+      setImgErrored(false);
+      setImgLoaded(false);
+      setPdfLoaded(false);
+      setShortcutsOpen(false);
     }
   }, [open, contentType, effectiveUrl]);
 
@@ -176,7 +201,12 @@ export function DocumentViewerDialog({
     const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(effectiveUrl, { method: "GET", signal: controller.signal, credentials: "omit", headers: { Range: "bytes=0-1023" } });
+        const res = await fetch(effectiveUrl, {
+          method: "GET",
+          signal: controller.signal,
+          credentials: "omit",
+          headers: { Range: "bytes=0-1023" },
+        });
         if (!res.ok) return;
 
         const ct = res.headers.get("content-type");
@@ -205,8 +235,7 @@ export function DocumentViewerDialog({
           setKind(fromMagic);
           return;
         }
-      } catch {
-      }
+      } catch {}
     })();
 
     return () => controller.abort();
@@ -228,6 +257,58 @@ export function DocumentViewerDialog({
   const goPrev = useCallback(() => setPage((p) => Math.max(1, p - 1)), []);
   const goNext = useCallback(() => setPage((p) => (numPages ? Math.min(numPages, p + 1) : p + 1)), [numPages]);
 
+  const retry = useCallback(() => {
+    setPdfErrored(false);
+    setImgErrored(false);
+    setImgLoaded(false);
+    setPdfLoaded(false);
+    setRetryNonce((n) => n + 1);
+  }, []);
+
+  // Keyboard shortcuts: arrows for paging, +/- for zoom, 0 for reset, ?/h for help.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      switch (e.key) {
+        case "ArrowLeft":
+          if (kind === "pdf" && canPrev) {
+            e.preventDefault();
+            goPrev();
+          }
+          break;
+        case "ArrowRight":
+          if (kind === "pdf" && canNext) {
+            e.preventDefault();
+            goNext();
+          }
+          break;
+        case "+":
+        case "=":
+          e.preventDefault();
+          zoomIn();
+          break;
+        case "-":
+        case "_":
+          e.preventDefault();
+          zoomOut();
+          break;
+        case "0":
+          e.preventDefault();
+          resetView();
+          break;
+        case "?":
+        case "h":
+        case "H":
+          setShortcutsOpen((s) => !s);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, kind, canPrev, canNext, goPrev, goNext, zoomIn, zoomOut, resetView]);
+
   const handleWheelZoom = useCallback(
     (e: React.WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
@@ -239,11 +320,14 @@ export function DocumentViewerDialog({
     [zoomIn, zoomOut]
   );
 
-  const handleImgPointerDown = useCallback((e: React.PointerEvent) => {
-    if (kind !== "image") return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, baseX: imgOffset.x, baseY: imgOffset.y };
-  }, [kind, imgOffset.x, imgOffset.y]);
+  const handleImgPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (kind !== "image") return;
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, baseX: imgOffset.x, baseY: imgOffset.y };
+    },
+    [kind, imgOffset.x, imgOffset.y]
+  );
 
   const handleImgPointerMove = useCallback((e: React.PointerEvent) => {
     const st = dragRef.current;
@@ -267,127 +351,226 @@ export function DocumentViewerDialog({
       defaultSize="3xl"
       expandedSize="full"
       renderHeader={({ expandButton, closeButton }) => (
-        <div className="px-6 pt-6 pb-4 border-b border-border bg-card">
+        <div className="px-6 pt-5 pb-4 border-b border-border bg-card">
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
-              <div className="text-base font-bold text-foreground truncate">{title || "Documento"}</div>
-              <div className="text-xs text-muted-foreground truncate">{resolvedContentType || ""}</div>
+              <p className="text-base font-bold text-foreground truncate">{title || "Documento"}</p>
+              <p className="text-xs text-muted-foreground truncate">{resolvedContentType || "—"}</p>
             </div>
-            <div className="flex items-center gap-1">
-              {kind === "pdf" && (
-                <>
-                  <Button variant="ghost" size="icon" onClick={goPrev} disabled={!canPrev} aria-label="Página anterior">
-                    <ChevronLeft />
-                  </Button>
-                  <div className="text-xs font-medium tabular-nums text-muted-foreground px-2">
-                    {numPages ? `${page} / ${numPages}` : `${page}`}
-                  </div>
-                  <Button variant="ghost" size="icon" onClick={goNext} disabled={!canNext} aria-label="Próxima página">
-                    <ChevronRight />
-                  </Button>
-                  <div className="w-px h-6 bg-border mx-1" />
-                </>
-              )}
-              <Button variant="ghost" size="icon" onClick={zoomOut} aria-label="Diminuir zoom">
+            <div className="flex items-center gap-1.5">
+              {expandButton}
+              {closeButton}
+            </div>
+          </div>
+
+          {/* Toolbar — grouped by function (navigate | view | export). */}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {kind === "pdf" && (
+              <ToolbarGroup label="Navegação">
+                <Button variant="ghost" size="icon" onClick={goPrev} disabled={!canPrev} aria-label="Página anterior" title="Página anterior (←)">
+                  <ChevronLeft />
+                </Button>
+                <span className="text-xs font-medium tabular-nums text-muted-foreground px-2 select-none">
+                  {numPages ? `${page} / ${numPages}` : `${page}`}
+                </span>
+                <Button variant="ghost" size="icon" onClick={goNext} disabled={!canNext} aria-label="Próxima página" title="Próxima página (→)">
+                  <ChevronRight />
+                </Button>
+              </ToolbarGroup>
+            )}
+
+            <ToolbarGroup label="Visualização">
+              <Button variant="ghost" size="icon" onClick={zoomOut} aria-label="Diminuir zoom" title="Diminuir zoom (-)">
                 <ZoomOut />
               </Button>
-              <div className="text-xs font-medium tabular-nums text-muted-foreground w-14 text-center">{Math.round(zoom * 100)}%</div>
-              <Button variant="ghost" size="icon" onClick={zoomIn} aria-label="Aumentar zoom">
+              <span className="text-xs font-medium tabular-nums text-muted-foreground w-12 text-center select-none">
+                {Math.round(zoom * 100)}%
+              </span>
+              <Button variant="ghost" size="icon" onClick={zoomIn} aria-label="Aumentar zoom" title="Aumentar zoom (+)">
                 <ZoomIn />
               </Button>
-              <div className="w-px h-6 bg-border mx-1" />
-              <Button variant="ghost" size="icon" onClick={rotateLeft} aria-label="Girar à esquerda">
+              <span className="w-px h-5 bg-border mx-0.5" aria-hidden="true" />
+              <Button variant="ghost" size="icon" onClick={rotateLeft} aria-label="Girar à esquerda" title="Girar à esquerda">
                 <RotateCcw />
               </Button>
-              <Button variant="ghost" size="icon" onClick={rotateRight} aria-label="Girar à direita">
+              <Button variant="ghost" size="icon" onClick={rotateRight} aria-label="Girar à direita" title="Girar à direita">
                 <RotateCw />
               </Button>
-              <Button variant="ghost" size="icon" onClick={resetView} aria-label="Resetar visualização">
-                <Search />
+              <Button variant="ghost" size="icon" onClick={resetView} aria-label="Restaurar visualização" title="Restaurar visualização (0)">
+                <Maximize />
               </Button>
-              <div className="w-px h-6 bg-border mx-1" />
-              <Button variant="ghost" size="icon" asChild aria-label="Abrir em nova aba">
+            </ToolbarGroup>
+
+            <ToolbarGroup label="Arquivo">
+              <Button variant="ghost" size="icon" asChild aria-label="Abrir em nova aba" title="Abrir em nova aba">
                 <a href={effectiveUrl} target="_blank" rel="noreferrer">
                   <ExternalLink />
                 </a>
               </Button>
-              <Button variant="ghost" size="icon" asChild aria-label="Baixar arquivo">
-                <a href={effectiveUrl} target="_blank" rel="noreferrer">
+              <Button variant="ghost" size="icon" asChild aria-label="Baixar arquivo" title="Baixar arquivo">
+                <a href={effectiveUrl} target="_blank" rel="noreferrer" download>
                   <Download />
                 </a>
               </Button>
-              <div className="ml-2 flex items-center gap-2">
-                {expandButton}
-                {closeButton}
-              </div>
+            </ToolbarGroup>
+
+            <div className="ml-auto">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setShortcutsOpen((s) => !s)}
+                aria-label="Atalhos de teclado"
+                title="Atalhos (?)"
+                aria-pressed={shortcutsOpen}
+              >
+                <Keyboard />
+              </Button>
             </div>
           </div>
+
+          {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
         </div>
       )}
     >
-      <div className="flex-1 bg-muted/30 overflow-hidden">
+      <div className="flex-1 bg-muted/30 overflow-hidden relative">
         {kind === "pdf" && (
           <div className="h-full w-full overflow-auto" onWheel={handleWheelZoom}>
             <div className="min-h-full w-full flex justify-center px-4 py-6">
-              <Document
-                file={pdfFile}
-                options={pdfOptions}
-                onLoadSuccess={(info) => {
-                  setNumPages(info.numPages);
-                  setPage((p) => clamp(p, 1, info.numPages));
-                }}
-                loading={<div className="text-sm text-muted-foreground">Carregando PDF…</div>}
-                error={<div className="text-sm text-destructive">Não foi possível carregar o PDF.</div>}
-              >
-                <Page pageNumber={page} scale={zoom} rotate={rotate} renderAnnotationLayer={false} renderTextLayer={false} />
-              </Document>
+              {pdfErrored ? (
+                <DocumentErrorState
+                  description="O PDF não pôde ser renderizado neste navegador. Você pode tentar novamente ou abrir o arquivo externamente."
+                  url={effectiveUrl}
+                  onRetry={retry}
+                />
+              ) : (
+                <Document
+                  file={pdfFile}
+                  options={pdfOptions}
+                  onLoadSuccess={(info) => {
+                    setNumPages(info.numPages);
+                    setPage((p) => clamp(p, 1, info.numPages));
+                    setPdfLoaded(true);
+                  }}
+                  onLoadError={() => {
+                    setPdfErrored(true);
+                    setPdfLoaded(false);
+                  }}
+                  loading={<PdfPageSkeleton pages={1} />}
+                  error={
+                    <DocumentErrorState
+                      description="O PDF não pôde ser renderizado neste navegador."
+                      url={effectiveUrl}
+                      onRetry={retry}
+                    />
+                  }
+                >
+                  {pdfLoaded ? (
+                    <Page pageNumber={page} scale={zoom} rotate={rotate} renderAnnotationLayer={false} renderTextLayer={false} />
+                  ) : null}
+                </Document>
+              )}
             </div>
           </div>
         )}
 
         {kind === "image" && (
           <div
-            className={cn("h-full w-full overflow-hidden flex items-center justify-center", zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-default")}
+            className={cn(
+              "h-full w-full overflow-hidden flex items-center justify-center",
+              zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+            )}
             onWheel={handleWheelZoom}
             onPointerDown={handleImgPointerDown}
             onPointerMove={handleImgPointerMove}
             onPointerUp={handleImgPointerUp}
           >
-            <img
-              src={effectiveUrl}
-              alt={title || "Documento"}
-              draggable={false}
-              style={{
-                transform: `translate(${imgOffset.x}px, ${imgOffset.y}px) scale(${zoom}) rotate(${rotate}deg)`,
-                transformOrigin: "center center",
-                maxWidth: "85%",
-                maxHeight: "85%",
-                userSelect: "none",
-                pointerEvents: "none",
-              }}
-            />
+            {imgErrored ? (
+              <DocumentErrorState
+                description="A imagem não pôde ser carregada."
+                url={effectiveUrl}
+                onRetry={retry}
+              />
+            ) : (
+              <>
+                {!imgLoaded && (
+                  <div className="absolute inset-0">
+                    <ImageDocumentSkeleton />
+                  </div>
+                )}
+                <img
+                  key={retryNonce}
+                  src={effectiveUrl}
+                  alt={title || "Documento"}
+                  draggable={false}
+                  onLoad={() => setImgLoaded(true)}
+                  onError={() => setImgErrored(true)}
+                  style={{
+                    transform: `translate(${imgOffset.x}px, ${imgOffset.y}px) scale(${zoom}) rotate(${rotate}deg)`,
+                    transformOrigin: "center center",
+                    maxWidth: "85%",
+                    maxHeight: "85%",
+                    userSelect: "none",
+                    pointerEvents: "none",
+                    opacity: imgLoaded ? 1 : 0,
+                    transition: "opacity 200ms ease-out",
+                  }}
+                />
+              </>
+            )}
           </div>
         )}
 
         {kind === "unknown" && (
-          <div className="h-full w-full flex flex-col items-center justify-center gap-3 px-6 text-center">
-            <div className="text-sm text-muted-foreground">Não foi possível exibir este arquivo dentro do sistema.</div>
-            <div className="text-xs text-muted-foreground">Tipo detectado: {resolvedContentType || "desconhecido"}</div>
-            <div className="flex items-center gap-2">
-              <Button asChild>
-                <a href={effectiveUrl} target="_blank" rel="noreferrer">
-                  Abrir em nova aba
-                </a>
-              </Button>
-              <Button variant="outline" asChild>
-                <a href={effectiveUrl} target="_blank" rel="noreferrer">
-                  Baixar
-                </a>
-              </Button>
-            </div>
-          </div>
+          <DocumentUnsupportedState url={effectiveUrl} detectedType={resolvedContentType} />
         )}
       </div>
     </ExpandableSidePanel>
+  );
+}
+
+function ToolbarGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg border border-border bg-card/50"
+    >
+      {children}
+    </div>
+  );
+}
+
+function ShortcutsHelp({ onClose }: { onClose: () => void }) {
+  const items: Array<[string, string]> = [
+    ["←  /  →", "Página anterior / próxima"],
+    ["+  /  −", "Aumentar / diminuir zoom"],
+    ["Ctrl + scroll", "Zoom suave"],
+    ["0", "Restaurar visualização"],
+    ["Esc", "Fechar"],
+    ["?", "Mostrar / ocultar atalhos"],
+  ];
+  return (
+    <div
+      role="dialog"
+      aria-label="Atalhos de teclado"
+      className="mt-3 rounded-xl border border-border bg-muted/40 p-3"
+    >
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-[0.06em]">Atalhos</p>
+        <button onClick={onClose} className="text-[11px] text-muted-foreground hover:text-foreground" aria-label="Fechar atalhos">
+          fechar
+        </button>
+      </div>
+      <ul className="grid grid-cols-2 gap-x-6 gap-y-1.5">
+        {items.map(([key, label]) => (
+          <li key={key} className="flex items-center justify-between text-xs gap-3">
+            <kbd className="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-card border border-border text-foreground">
+              {key}
+            </kbd>
+            <span className="text-muted-foreground text-right truncate">{label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
