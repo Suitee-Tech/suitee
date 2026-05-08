@@ -42,7 +42,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
     <nav
       aria-label="Estágios do negócio"
       className={clsx(
-        "bg-white border border-slate-100 rounded-2xl shadow-sm px-3 py-3",
+        "bg-white border border-border rounded-2xl shadow-sm px-3 py-3",
         className
       )}
     >
@@ -80,7 +80,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 <span
                   className={clsx(
                     "text-[10px] font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
-                    current ? "text-foreground" : completed ? "text-slate-700" : "text-slate-400"
+                    current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70"
                   )}
                 >
                   {meta.label}

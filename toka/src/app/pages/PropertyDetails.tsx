@@ -776,7 +776,7 @@ export function PropertyDetails() {
  <PopoverTrigger asChild>
  <button
  type="button"
- className="w-full flex items-center justify-between px-3 py-2 bg-card border border-status-warning/30 rounded-md text-sm text-foreground hover:bg-muted focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none transition-all"
+ className="w-full flex items-center justify-between px-3 py-2 bg-card border border-status-warning/30 rounded-md text-sm text-foreground hover:bg-muted focus:border-status-warning focus:ring-1 focus:ring-amber-500 outline-none transition-all"
  >
  {ownerLead ? (
  <span className="truncate">{ownerLead.name} {ownerLead.isClient ? '(Cliente)' : '(Lead)'}</span>

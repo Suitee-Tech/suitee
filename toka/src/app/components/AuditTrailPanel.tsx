@@ -65,7 +65,7 @@ const ACTION_CONFIG: Record<
 };
 
 const ENTITY_TYPE_LABELS: Record<AuditLogEntry['entityType'], { label: string; color: string; bg: string }> = {
- transaction: { label: 'Transacao', color: 'text-blue-700', bg: 'bg-blue-50' },
+ transaction: { label: 'Transacao', color: 'text-status-info', bg: 'bg-status-info-soft' },
  contract: { label: 'Contrato', color: 'text-violet-700', bg: 'bg-violet-50' },
  document: { label: 'Documento', color: 'text-cyan-700', bg: 'bg-cyan-50' },
  ticket: { label: 'Ticket', color: 'text-orange-700', bg: 'bg-orange-50' },

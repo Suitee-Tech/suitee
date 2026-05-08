@@ -666,11 +666,11 @@ export function Rentals() {
  </div>
  <div className="rounded-xl p-3 border bg-status-critical-soft border-status-critical/20">
  <p className="text-[10px] font-medium text-status-critical">Em Atraso</p>
- <p className="text-lg font-bold text-red-900">{formatCurrency(chargeStats.overdue)}</p>
+ <p className="text-lg font-bold text-status-critical">{formatCurrency(chargeStats.overdue)}</p>
  </div>
  <div className="rounded-xl p-3 border bg-status-info-soft border-status-info/20">
  <p className="text-[10px] font-medium text-status-info">A Vencer</p>
- <p className="text-lg font-bold text-blue-900">{formatCurrency(chargeStats.pending)}</p>
+ <p className="text-lg font-bold text-status-info">{formatCurrency(chargeStats.pending)}</p>
  </div>
  </div>
 
