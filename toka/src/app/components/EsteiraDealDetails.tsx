@@ -16,6 +16,7 @@ import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
+import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -28,32 +29,38 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<Error | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const { dealChecklists } = useCRM();
 
-  useEffect(() => {
-    const fetchDetails = async () => {
-      // Skip fetching for mock IDs if they don't look like MongoDB ObjectIDs (24 hex chars)
-      // or just try and fail gracefully.
-      if (!contract.id) return;
+  const fetchDetails = async () => {
+    // Skip fetching for mock IDs if they don't look like MongoDB ObjectIDs (24 hex chars)
+    // or just try and fail gracefully.
+    if (!contract.id) return;
 
-      setLoading(true);
-      try {
-        const response = await dealService.getById(contract.id);
-        const data = unwrapApiData<DealDTO>(response);
-        setDealDetails(data);
-      } catch (error) {
-        console.error("Erro ao buscar detalhes do negócio:", error);
-        // Don't show error toast for mock data to avoid annoyance
-        if (!contract.id.startsWith('NEG-')) {
-          toast.error("Não foi possível carregar os detalhes completos.");
-        }
-      } finally {
-        setLoading(false);
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const response = await dealService.getById(contract.id);
+      const data = unwrapApiData<DealDTO>(response);
+      setDealDetails(data);
+    } catch (error) {
+      console.error("Erro ao buscar detalhes do negócio:", error);
+      const err = error instanceof Error ? error : new Error("Falha ao carregar detalhes do negócio.");
+      // Don't surface errors for mock data to avoid annoyance, but still mark
+      // fetchError so the panel renders an actionable retry state.
+      if (!contract.id.startsWith('NEG-')) {
+        toast.error("Não foi possível carregar os detalhes completos.");
+        setFetchError(err);
       }
-    };
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
     fetchDetails();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contract.id]);
 
   const refreshDetails = async () => {
@@ -153,7 +160,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
               { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: checklist.length, warn: hasPendingDocs },
               { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: null as any, warn: false },
-              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? (requiredSignersCount === signersCount ? `${signedCount}/${signersCount}` : `${signedRequiredCount}/${requiredSignersCount} obrig.`) : null, warn: hasPendingSigners }
+              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -189,29 +196,31 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
       {/* Content Area */}
       <div className="flex-1 overflow-y-auto bg-muted p-6">
         {loading && !dealDetails ? (
-          <div className="h-full flex items-center justify-center">
-            <div className="flex items-center gap-3 text-sm text-muted-foreground">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Carregando detalhes…
-            </div>
-          </div>
-        ) : null}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-            className="h-full"
-          >
-            {activeTab === 'proposta' && <ProposalTab contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
-            {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
-            {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} />}
-            {activeTab === 'analise' && <AnalysisTab dealDetails={dealDetails} onRefresh={refreshDetails} />}
-            {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
-          </motion.div>
-        </AnimatePresence>
+          <DealPanelSkeleton />
+        ) : fetchError && !dealDetails ? (
+          <PanelError
+            title="Não foi possível carregar o negócio"
+            description="Verifique sua conexão e tente novamente. Se o problema persistir, entre em contato com o suporte."
+            onRetry={fetchDetails}
+          />
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+              className="h-full"
+            >
+              {activeTab === 'proposta' && <ProposalTab contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
+              {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
+              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} />}
+              {activeTab === 'analise' && <AnalysisTab dealDetails={dealDetails} onRefresh={refreshDetails} />}
+              {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
     </ExpandableSidePanel>
     {dealDetails && (

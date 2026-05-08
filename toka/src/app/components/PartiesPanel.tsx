@@ -6,6 +6,7 @@ import { PartyRepresentationPanel } from "./PartyRepresentationPanel";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
 
 const roleLabel: Record<string, string> = {
   tenant: "Inquilinos",
@@ -247,11 +248,41 @@ export function PartiesPanel({
                 : `Nenhuma parte cadastrada para ${roleLabel[role] ?? role}.`
               : null;
 
+          // Aggregate the role-section status so users can scan the panel
+          // without expanding every card. We surface signature progress + the
+          // count of incomplete (data-missing) registers since these are the
+          // two most actionable signals for an operator.
+          const completeItems = items.filter((p) => !isIncompleteParty(p));
+          const signersInRole = (deal.signers ?? []).filter((s) =>
+            completeItems.some((p) => p.id === s.id || p.email === s.email)
+          );
+          const signedInRole = signersInRole.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+          const ddPending = completeItems.filter((p) => (p.due_diligence?.status ?? "").toUpperCase() === "PENDING").length;
+          const sectionTone: StatusTone =
+            completeItems.length === 0
+              ? "neutral"
+              : signersInRole.length > 0 && signedInRole === signersInRole.length
+                ? "ok"
+                : ddPending > 0 || (signersInRole.length > 0 && signedInRole < signersInRole.length)
+                  ? "pending"
+                  : "neutral";
+          const sectionSummary =
+            signersInRole.length > 0
+              ? `${signedInRole}/${signersInRole.length} assinaturas`
+              : completeItems.length > 0
+                ? `${completeItems.length} cadastrad${completeItems.length === 1 ? "a" : "as"}`
+                : "Sem cadastros";
+
           return (
             <div key={role} className="border border-border rounded-2xl bg-card overflow-hidden">
-              <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-                <div className="text-sm font-bold text-foreground">{roleLabel[role] ?? role}</div>
-                <div className="text-xs text-muted-foreground">{items.filter((p) => !isIncompleteParty(p)).length}</div>
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <StatusDot tone={sectionTone} />
+                  <span className="text-sm font-bold text-foreground truncate">{roleLabel[role] ?? role}</span>
+                </div>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground shrink-0">
+                  <span>{sectionSummary}</span>
+                </div>
               </div>
 
               {emptyState && (
@@ -322,41 +353,37 @@ export function PartiesPanel({
                         <div className="flex items-center gap-2">
                           <div className="text-sm font-semibold text-foreground truncate">{label}</div>
                           {p.is_primary && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary-100 text-primary-700">
+                            <StatusPill tone="ok" icon={<Star className="w-3 h-3" />}>
                               Primário
-                            </span>
+                            </StatusPill>
                           )}
                         </div>
                         <div className="text-xs text-muted-foreground truncate">{p.email}</div>
                         {needsSpouse && (
                           <div className="mt-2 flex flex-wrap gap-2">
                             {spouse ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                              <StatusPill tone="neutral">
                                 Cônjuge: {partyNameById[spouse.id]}
-                              </span>
+                              </StatusPill>
                             ) : p.no_spouse_declared ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                                Sem cônjuge
-                              </span>
+                              <StatusPill tone="warning">Sem cônjuge</StatusPill>
                             ) : (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-                                Cônjuge pendente
-                              </span>
+                              <StatusPill tone="critical">Cônjuge pendente</StatusPill>
                             )}
                           </div>
                         )}
                         {isRepresented && representedBy && (
                           <div className="mt-2">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            <StatusPill tone="neutral" icon={<Scale className="w-3 h-3" />}>
                               Representado por: {representedBy}
-                            </span>
+                            </StatusPill>
                           </div>
                         )}
                         {represents.length > 0 && (
                           <div className="mt-2">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            <StatusPill tone="neutral" icon={<Scale className="w-3 h-3" />}>
                               Representa: {represents.map((x) => partyNameById[x.id]).join(", ")}
-                            </span>
+                            </StatusPill>
                           </div>
                         )}
                       </div>
@@ -449,11 +476,37 @@ export function PartiesPanel({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                       <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
                         <span className="text-muted-foreground">Due Diligence</span>
-                        <span className="font-semibold text-foreground">{ddStatus}</span>
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                          <StatusDot
+                            tone={
+                              ddStatusRaw === "APPROVED"
+                                ? "ok"
+                                : ddStatusRaw === "REJECTED"
+                                  ? "critical"
+                                  : ddStatusRaw === "PENDING"
+                                    ? "pending"
+                                    : "neutral"
+                            }
+                          />
+                          {ddStatus}
+                        </span>
                       </div>
                       <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
                         <span className="text-muted-foreground">Assinatura</span>
-                        <span className="font-semibold text-foreground">{signStatus}</span>
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                          <StatusDot
+                            tone={
+                              signStatusRaw === "SIGNED"
+                                ? "ok"
+                                : signStatusRaw === "REJECTED"
+                                  ? "critical"
+                                  : signStatusRaw === "PENDING"
+                                    ? "pending"
+                                    : "neutral"
+                            }
+                          />
+                          {signStatus}
+                        </span>
                       </div>
                       <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
                         <span className="text-muted-foreground">Papel</span>
