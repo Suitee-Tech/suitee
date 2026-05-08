@@ -12,11 +12,11 @@ export function ErrorFallback({ error, resetError, variant = 'page', className =
  if (variant === 'inline') {
  return (
  <div className={clsx(
- "bg-card rounded-2xl border border-rose-200 p-8 flex flex-col items-center justify-center text-center",
+ "bg-card rounded-2xl border border-status-critical/30 p-8 flex flex-col items-center justify-center text-center",
  className
  )}>
- <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center mb-3 border border-rose-100">
- <AlertTriangle className="w-5 h-5 text-rose-400" strokeWidth={1.5} />
+ <div className="w-12 h-12 rounded-full bg-status-critical-soft flex items-center justify-center mb-3 border border-status-critical/20">
+ <AlertTriangle className="w-5 h-5 text-status-critical" strokeWidth={1.5} />
  </div>
  <h4 className="text-sm font-semibold text-foreground mb-1">Algo deu errado</h4>
  <p className="text-xs text-muted-foreground max-w-xs mb-4">
@@ -38,8 +38,8 @@ export function ErrorFallback({ error, resetError, variant = 'page', className =
  return (
  <div className={clsx("flex-1 flex items-center justify-center p-6 lg:p-8", className)}>
  <div className="bg-card rounded-2xl border border-border shadow-sm p-12 flex flex-col items-center justify-center text-center max-w-lg w-full">
- <div className="w-16 h-16 rounded-full bg-rose-50 flex items-center justify-center mb-4 border border-rose-100">
- <AlertTriangle className="w-8 h-8 text-rose-400" strokeWidth={1.5} />
+ <div className="w-16 h-16 rounded-full bg-status-critical-soft flex items-center justify-center mb-4 border border-status-critical/20">
+ <AlertTriangle className="w-8 h-8 text-status-critical" strokeWidth={1.5} />
  </div>
  <h3 className="text-lg font-semibold text-foreground mb-2">Algo deu errado</h3>
  <p className="text-sm text-muted-foreground max-w-sm mb-6">

@@ -30,14 +30,14 @@ const ACTION_CONFIG: Record<
  AuditLogEntry["action"],
  { label: string; icon: typeof Clock; color: string; bg: string; border: string }
 > = {
- criacao: { label: "Criacao", icon: Plus, color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-200" },
+ criacao: { label: "Criacao", icon: Plus, color: "text-status-ok", bg: "bg-status-ok-soft", border: "border-status-ok/30" },
  edicao: { label: "Edicao", icon: Pencil, color: "text-primary-700", bg: "bg-primary-50", border: "border-primary-200" },
- exclusao: { label: "Exclusao", icon: Trash2, color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-200" },
- status_change: { label: "Alteracao de Status", icon: AlertTriangle, color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
+ exclusao: { label: "Exclusao", icon: Trash2, color: "text-status-critical", bg: "bg-status-critical-soft", border: "border-status-critical/30" },
+ status_change: { label: "Alteracao de Status", icon: AlertTriangle, color: "text-status-warning", bg: "bg-status-warning-soft", border: "border-status-warning/30" },
 };
 
 const ENTITY_TYPE_LABELS: Record<AuditLogEntry["entityType"], { label: string; color: string; bg: string; border: string }> = {
- transaction: { label: "Transacao", color: "text-blue-700", bg: "bg-blue-50", border: "border-blue-200" },
+ transaction: { label: "Transacao", color: "text-status-info", bg: "bg-status-info-soft", border: "border-status-info/30" },
  contract: { label: "Contrato", color: "text-violet-700", bg: "bg-violet-50", border: "border-violet-200" },
  document: { label: "Documento", color: "text-cyan-700", bg: "bg-cyan-50", border: "border-cyan-200" },
  ticket: { label: "Ticket", color: "text-orange-700", bg: "bg-orange-50", border: "border-orange-200" },
@@ -243,7 +243,7 @@ export function AuditTrail() {
  entityTypeFilter === "Todos" ? "bg-primary-50 border-primary-200 ring-2 ring-primary-600/20" : "bg-card border-border hover:bg-muted"
  )}
  >
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider">Total</p>
  <p className="text-2xl font-bold text-foreground mt-1">{filteredEntries.length}</p>
  </button>
  {(["transaction", "contract", "document", "ticket", "deal", "property"] as const).map((type) => {
@@ -260,7 +260,7 @@ export function AuditTrail() {
  : "bg-card border-border hover:bg-muted"
  )}
  >
- <p className={clsx("text-[10px] font-bold uppercase tracking-wider", entityTypeFilter === type ? config.color : "text-muted-foreground")}>
+ <p className={clsx("text-micro font-bold uppercase tracking-wider", entityTypeFilter === type ? config.color : "text-muted-foreground")}>
  {config.label}
  </p>
  <p className="text-2xl font-bold text-foreground mt-1">{count}</p>
@@ -399,7 +399,7 @@ export function AuditTrail() {
  : `${filteredEntries.length} registro${filteredEntries.length !== 1 ? "s" : ""} encontrado${filteredEntries.length !== 1 ? "s" : ""}`
  }
  </p>
- <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">
+ <span className="text-micro text-muted-foreground font-medium uppercase tracking-wider">
  Ordenado por data (mais recente)
  </span>
  </div>
@@ -434,7 +434,7 @@ export function AuditTrail() {
  return (
  <div key={entry.id} className="relative pl-12">
  <div className={clsx("absolute left-[11px] top-4 w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center z-10", config.bg, config.border)}>
- <div className={clsx("w-2 h-2 rounded-full", entry.action === "criacao" ? "bg-emerald-500" : entry.action === "edicao" ? "bg-primary-500" : entry.action === "status_change" ? "bg-amber-500" : "bg-rose-500")} />
+ <div className={clsx("w-2 h-2 rounded-full", entry.action === "criacao" ? "bg-status-ok" : entry.action === "edicao" ? "bg-primary-500" : entry.action === "status_change" ? "bg-status-warning" : "bg-status-critical")} />
  </div>
 
  <button
@@ -443,18 +443,18 @@ export function AuditTrail() {
  >
  <div className="flex items-start justify-between gap-2">
  <div className="flex items-center gap-2 flex-wrap">
- <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md border", config.bg, config.color, config.border)}>
+ <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-micro font-bold rounded-md border", config.bg, config.color, config.border)}>
  <Icon className="w-3 h-3" /> {config.label}
  </span>
- <span className={clsx("text-[10px] font-bold px-1.5 py-0.5 rounded border", entityConfig?.bg || "bg-muted", entityConfig?.color || "text-muted-foreground", entityConfig?.border || "border-border")}>
+ <span className={clsx("text-micro font-bold px-1.5 py-0.5 rounded border", entityConfig?.bg || "bg-muted", entityConfig?.color || "text-muted-foreground", entityConfig?.border || "border-border")}>
  {entityConfig?.label || entry.entityType}
  </span>
- <span className="text-[10px] font-bold text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+ <span className="text-micro font-bold text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
  {entry.entityId}
  </span>
  </div>
  <div className="flex items-center gap-2 shrink-0">
- <span className="text-[10px] text-muted-foreground">{ts.relative}</span>
+ <span className="text-micro text-muted-foreground">{ts.relative}</span>
  {isExpanded ? <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />}
  </div>
  </div>
@@ -471,7 +471,7 @@ export function AuditTrail() {
  <User className="w-3.5 h-3.5 text-muted-foreground" />
  <span className="font-medium">{entry.user}</span>
  </div>
- <span className="text-slate-300">|</span>
+ <span className="text-muted-foreground/60">|</span>
  <div className="flex items-center gap-1.5">
  <Clock className="w-3.5 h-3.5 text-muted-foreground" />
  <span>{ts.date} as {ts.time}</span>
@@ -481,16 +481,16 @@ export function AuditTrail() {
  <div className="space-y-2">
  {entry.changes.map((ch, ci) => (
  <div key={ci} className="bg-muted rounded-lg p-2.5 border border-border">
- <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
  <div className="flex items-center gap-2 text-xs">
  {ch.oldValue ? (
  <>
- <span className="px-2 py-0.5 bg-rose-50 text-rose-700 rounded border border-rose-100 font-medium line-through">{ch.oldValue}</span>
+ <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">{ch.oldValue}</span>
  <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
- <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">{ch.newValue}</span>
+ <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{ch.newValue}</span>
  </>
  ) : (
- <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-100 font-medium">{ch.newValue}</span>
+ <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{ch.newValue}</span>
  )}
  </div>
  </div>

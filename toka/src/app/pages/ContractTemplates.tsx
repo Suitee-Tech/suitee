@@ -654,7 +654,7 @@ export function ContractTemplates() {
  onChange={(e) => setTemplateName(e.target.value)}
  className="px-0 py-1 bg-transparent border-none text-base font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal min-w-[150px] flex-1 focus:outline-none"
  />
- <span className="text-slate-300 shrink-0 hidden md:block">|</span>
+ <span className="text-muted-foreground/60 shrink-0 hidden md:block">|</span>
  <input
  type="text"
  placeholder="Descrição (opcional)"
@@ -807,10 +807,10 @@ export function ContractTemplates() {
  <button onClick={() => handleDuplicate(tpl)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Duplicar">
  <Copy className="w-4 h-4" />
  </button>
- <button onClick={() => handleEdit(tpl)} className="p-2 text-muted-foreground hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors" title="Editar">
+ <button onClick={() => handleEdit(tpl)} className="p-2 text-muted-foreground hover:text-status-warning hover:bg-status-warning-soft rounded-lg transition-colors" title="Editar">
  <Edit2 className="w-4 h-4" />
  </button>
- <button onClick={() => handleDelete(tpl.id)} className="p-2 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
+ <button onClick={() => handleDelete(tpl.id)} className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors" title="Excluir">
  <Trash2 className="w-4 h-4" />
  </button>
  </div>

@@ -124,7 +124,7 @@ export function DocumentProcessingState({
                   aria-current={active ? "step" : undefined}
                   className={clsx(
                     "mt-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0",
-                    completed && "bg-emerald-500 text-white",
+                    completed && "bg-status-ok text-white",
                     active && "bg-primary-500 text-white ring-4 ring-primary-100",
                     !completed && !active && "bg-muted text-muted-foreground"
                   )}
@@ -175,8 +175,8 @@ export function DocumentErrorState({
 }) {
   return (
     <div role="alert" className="h-full w-full flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border border-rose-100 bg-rose-50/40 p-6 flex flex-col items-center text-center gap-4">
-        <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+      <div className="w-full max-w-md rounded-2xl border border-status-critical/20 bg-status-critical-soft/40 p-6 flex flex-col items-center text-center gap-4">
+        <div className="w-12 h-12 rounded-full bg-status-critical-soft text-status-critical flex items-center justify-center">
           <AlertCircle className="w-6 h-6" aria-hidden="true" />
         </div>
         <div>

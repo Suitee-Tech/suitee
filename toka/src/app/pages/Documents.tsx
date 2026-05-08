@@ -54,12 +54,12 @@ const CATEGORY_LABELS: Record<DocumentCategory, string> = {
 
 const CATEGORY_COLORS: Record<DocumentCategory, string> = {
  contrato: "bg-primary-50 text-primary-700 border-primary-200",
- aditivo: "bg-purple-50 text-purple-700 border-purple-200",
+ aditivo: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
  laudo: "bg-teal-50 text-teal-700 border-teal-200",
- vistoria: "bg-amber-50 text-amber-700 border-amber-200",
+ vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
  procuracao: "bg-sky-50 text-sky-700 border-sky-200",
- recibo: "bg-emerald-50 text-emerald-700 border-emerald-200",
- notificacao: "bg-red-50 text-red-700 border-red-200",
+ recibo: "bg-status-ok-soft text-status-ok border-status-ok/30",
+ notificacao: "bg-status-critical-soft text-status-critical border-status-critical/30",
  outros: "bg-muted text-foreground border-border",
 };
 
@@ -74,22 +74,22 @@ const STATUS_CONFIG: Record<
  },
  pendente_assinatura: {
  label: "Aguardando Assinatura",
- color: "bg-amber-50 text-amber-700 border-amber-200",
+ color: "bg-status-warning-soft text-status-warning border-status-warning/30",
  icon: <Clock className="w-3 h-3" />,
  },
  parcialmente_assinado: {
  label: "Parcialmente Assinado",
- color: "bg-blue-50 text-blue-700 border-blue-200",
+ color: "bg-status-info-soft text-status-info border-status-info/30",
  icon: <PenTool className="w-3 h-3" />,
  },
  assinado: {
  label: "Assinado",
- color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+ color: "bg-status-ok-soft text-status-ok border-status-ok/30",
  icon: <CheckCircle2 className="w-3 h-3" />,
  },
  expirado: {
  label: "Expirado",
- color: "bg-red-50 text-red-700 border-red-200",
+ color: "bg-status-critical-soft text-status-critical border-status-critical/30",
  icon: <AlertCircle className="w-3 h-3" />,
  },
  cancelado: {
@@ -190,10 +190,10 @@ export function Documents() {
  </h4>
  <p className="text-sm text-muted-foreground mt-1">Ref: {getContractInfo(showDocDetail.contractId)}</p>
  <div className="flex items-center gap-2 mt-2">
- <span className={clsx("inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-[11px] font-bold border", CATEGORY_COLORS[showDocDetail.category])}>
+ <span className={clsx("inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border", CATEGORY_COLORS[showDocDetail.category])}>
  {CATEGORY_LABELS[showDocDetail.category]}
  </span>
- <span className={clsx("inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-[11px] font-bold border", STATUS_CONFIG[showDocDetail.status].color)}>
+ <span className={clsx("inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border", STATUS_CONFIG[showDocDetail.status].color)}>
  {STATUS_CONFIG[showDocDetail.status].icon}
  {STATUS_CONFIG[showDocDetail.status].label}
  </span>
@@ -202,19 +202,19 @@ export function Documents() {
 
  <div className="grid grid-cols-2 gap-4 bg-muted p-4 rounded-xl">
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Formato</p>
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">Formato</p>
  <p className="text-sm font-bold text-foreground">{showDocDetail.fileType}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Tamanho</p>
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">Tamanho</p>
  <p className="text-sm font-bold text-foreground">{formatFileSize(showDocDetail.fileSize)}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Upload em</p>
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">Upload em</p>
  <p className="text-sm font-bold text-foreground">{showDocDetail.uploadDate}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Enviado por</p>
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">Enviado por</p>
  <p className="text-sm font-bold text-foreground">{showDocDetail.uploadedBy}</p>
  </div>
  </div>
@@ -235,7 +235,7 @@ export function Documents() {
  deleteDocument(showDocDetail.id);
  setShowDocDetail(null);
  }}
- className="px-4 py-2.5 bg-card border border-red-200 text-red-600 text-sm font-bold rounded-xl hover:bg-red-50 transition-colors flex items-center gap-2"
+ className="px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors flex items-center gap-2"
  >
  <Trash2 className="w-4 h-4" />
  </button>
@@ -281,21 +281,21 @@ export function Documents() {
  </div>
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="flex items-center gap-2 mb-2">
- <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+ <CheckCircle2 className="w-4 h-4 text-status-ok" />
  <p className="text-xs font-bold text-muted-foreground uppercase">Assinados</p>
  </div>
  <p className="text-2xl font-bold text-foreground">{stats.signed}</p>
  </div>
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="flex items-center gap-2 mb-2">
- <Clock className="w-4 h-4 text-amber-600" />
+ <Clock className="w-4 h-4 text-status-warning" />
  <p className="text-xs font-bold text-muted-foreground uppercase">Pendentes</p>
  </div>
  <p className="text-2xl font-bold text-foreground">{stats.pending}</p>
  </div>
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="flex items-center gap-2 mb-2">
- <FileText className="w-4 h-4 text-blue-600" />
+ <FileText className="w-4 h-4 text-status-info" />
  <p className="text-xs font-bold text-muted-foreground uppercase">Contratos</p>
  </div>
  <p className="text-2xl font-bold text-foreground">{stats.contracts}</p>
@@ -348,9 +348,9 @@ export function Documents() {
  className="bg-card rounded-xl border border-border shadow-sm hover:border-primary-300 transition-all p-4 flex items-center gap-4 group"
  >
  <div className={clsx("w-12 h-12 rounded-lg flex items-center justify-center border-2 shrink-0",
- doc.status === "assinado" ? "bg-emerald-50 border-emerald-100" : "bg-muted border-border"
+ doc.status === "assinado" ? "bg-status-ok-soft border-status-ok/20" : "bg-muted border-border"
  )}>
- <FileText className={clsx("w-6 h-6", doc.status === "assinado" ? "text-emerald-600" : "text-muted-foreground")} />
+ <FileText className={clsx("w-6 h-6", doc.status === "assinado" ? "text-status-ok" : "text-muted-foreground")} />
  </div>
 
  <div className="flex-1 min-w-0">
@@ -364,10 +364,10 @@ export function Documents() {
  </p>
  </div>
  <div className="flex items-center gap-2">
- <span className={clsx("text-[10px] font-bold px-2 py-1 rounded-full border", CATEGORY_COLORS[doc.category])}>
+ <span className={clsx("text-micro font-bold px-2 py-1 rounded-full border", CATEGORY_COLORS[doc.category])}>
  {CATEGORY_LABELS[doc.category]}
  </span>
- <span className={clsx("text-[10px] font-bold px-2 py-1 rounded-full border", statusConf.color)}>
+ <span className={clsx("text-micro font-bold px-2 py-1 rounded-full border", statusConf.color)}>
  {statusConf.label}
  </span>
  </div>
@@ -385,7 +385,7 @@ export function Documents() {
  </button>
  <button
  onClick={() => deleteDocument(doc.id)}
- className="p-1.5 text-muted-foreground hover:text-red-600 bg-muted hover:bg-red-50 rounded-lg transition-colors"
+ className="p-1.5 text-muted-foreground hover:text-status-critical bg-muted hover:bg-status-critical-soft rounded-lg transition-colors"
  >
  <Trash2 className="w-4 h-4" />
  </button>

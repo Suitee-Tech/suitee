@@ -22,7 +22,6 @@ import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
-import { useTheme } from "../context/ThemeContext";
 import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
 // removed suiteeIcon
 
@@ -69,8 +68,6 @@ const emptyForm = {
 
 export function Empresas() {
  const { user, companies, selectCompany, refreshUserData } = useAuth();
- const { resolvedMode } = useTheme();
- const dark = resolvedMode === "dark";
 
  const [showModal, setShowModal] = useState(false);
  const [step, setStep] = useState(1);
@@ -145,16 +142,11 @@ export function Empresas() {
  }
  };
 
- const inputCls = clsx(
- "w-full px-4 py-3 border rounded-xl text-sm outline-none transition-all",
- dark
- ? "bg-slate-700 border-slate-600 text-slate-100 placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500/40 focus:bg-slate-600"
- : "bg-muted border-border text-foreground focus:bg-card focus:ring-2 focus:ring-primary-500"
- );
+ const inputCls = "w-full px-4 py-3 border border-border bg-muted text-foreground rounded-xl text-sm outline-none transition-all placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/40";
 
  const labelCls = clsx(
  "block text-xs font-bold uppercase tracking-wider mb-2",
- dark ? "text-muted-foreground" : "text-foreground"
+ "text-foreground"
  );
 
  return (
@@ -162,10 +154,10 @@ export function Empresas() {
  {/* Header */}
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
  <div>
- <h1 className={clsx("text-2xl font-bold", dark ? "text-slate-100" : "text-foreground")}>
+ <h1 className={clsx("text-2xl font-bold", "text-foreground")}>
  Empresas
  </h1>
- <p className={clsx("text-sm mt-1", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-sm mt-1", "text-muted-foreground")}>
  Gerencie suas imobiliárias e alterne entre workspaces.
  </p>
  </div>
@@ -188,12 +180,12 @@ export function Empresas() {
  animate={{ opacity: 1, y: 0 }}
  className={clsx(
  "mb-8 p-5 rounded-2xl border-2 border-primary-500/30",
- dark ? "bg-primary-950/40" : "bg-primary-50/60"
+ "bg-primary/10"
  )}
  >
  <div className="flex items-center gap-2 mb-3">
  <Shield className="w-4 h-4 text-primary-500" />
- <span className={clsx("text-xs font-bold uppercase tracking-wider", dark ? "text-primary-400" : "text-primary-600")}>
+ <span className={clsx("text-xs font-bold uppercase tracking-wider", "text-primary")}>
  Workspace Ativo
  </span>
  </div>
@@ -201,30 +193,30 @@ export function Empresas() {
  <div className="flex items-center gap-4 flex-1 min-w-0">
  <div className={clsx(
  "w-12 h-12 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center shrink-0",
- dark ? "bg-slate-800" : "bg-card border border-border"
+ "bg-card border border-border"
  )}>
  <img src="/icon.png" alt="Logo" className="w-6 h-6 sm:w-8 sm:h-8 object-contain opacity-80" />
  </div>
  <div className="flex-1 min-w-0">
  <div className="flex items-center justify-between gap-2 sm:block">
- <h3 className={clsx("text-base sm:text-lg font-bold truncate", dark ? "text-slate-100" : "text-foreground")}>
+ <h3 className={clsx("text-base sm:text-lg font-bold truncate", "text-foreground")}>
  {current.name}
  </h3>
  <span className={clsx(
  "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold sm:hidden shrink-0",
- dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-700"
+ "bg-status-ok-soft text-status-ok"
  )}>
  <Check className="w-3 h-3" /> Conectado
  </span>
  </div>
  <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 mt-1">
  {current.email && (
- <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <span className={clsx("flex items-center gap-1 text-xs", "text-muted-foreground")}>
  <Mail className="w-3 h-3 shrink-0" /> <span className="truncate max-w-[140px] sm:max-w-none">{current.email}</span>
  </span>
  )}
  {current.phone && (
- <span className={clsx("flex items-center gap-1 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <span className={clsx("flex items-center gap-1 text-xs", "text-muted-foreground")}>
  <Phone className="w-3 h-3 shrink-0" /> {current.phone}
  </span>
  )}
@@ -234,7 +226,7 @@ export function Empresas() {
  <div className="hidden sm:flex justify-end shrink-0">
  <span className={clsx(
  "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold",
- dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-700"
+ "bg-status-ok-soft text-status-ok"
  )}>
  <Check className="w-3 h-3" /> Conectado
  </span>
@@ -255,14 +247,10 @@ export function Empresas() {
  animate={{ opacity: 1, y: 0 }}
  transition={{ delay: index * 0.05 }}
  className={clsx(
- "p-5 rounded-2xl border transition-all group",
+ "p-5 rounded-2xl border transition-all group bg-card",
  isActive
- ? dark
- ? "bg-slate-800 border-primary-500/40"
- : "bg-card border-primary-300 shadow-sm"
- : dark
- ? "bg-slate-800 border-slate-700 hover:border-slate-600"
- : "bg-card border-border hover:border-border hover:shadow-sm"
+ ? "border-primary/40 shadow-sm"
+ : "border-border hover:border-border hover:shadow-sm"
  )}
  >
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -270,8 +258,8 @@ export function Empresas() {
  <div className={clsx(
  "w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden",
  isActive
- ? dark ? "bg-slate-700" : "bg-card border border-border"
- : dark ? "bg-slate-700/50" : "bg-muted border border-border"
+ ? "bg-card border border-border"
+ : "bg-muted border border-border"
  )}>
  <img src="/icon.png" alt="Logo" className={clsx(
  "w-6 h-6 object-contain",
@@ -281,42 +269,42 @@ export function Empresas() {
 
  <div className="flex-1 min-w-0 space-y-1.5">
  <div className="flex items-center gap-2 flex-wrap">
- <h3 className={clsx("text-base font-bold truncate", dark ? "text-slate-100" : "text-foreground")}>
+ <h3 className={clsx("text-base font-bold truncate", "text-foreground")}>
  {company.name}
  </h3>
  {isActive && (
  <span className={clsx(
  "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0",
- dark ? "bg-primary-900/50 text-primary-400" : "bg-primary-50 text-primary-700"
+ "bg-primary/10 text-primary"
  )}>
  Ativo
  </span>
  )}
  </div>
  {company.legal_name && (
- <p className={clsx("text-sm truncate", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-sm truncate", "text-muted-foreground")}>
  {company.legal_name}
  </p>
  )}
  {company.tax_id && (
- <p className={clsx("text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-xs", "text-muted-foreground")}>
  CNPJ: {company.tax_id}
  </p>
  )}
  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2 pt-3 sm:pt-1 border-t sm:border-t-0 border-border/50">
  {company.email && (
- <span className={clsx("flex items-center gap-1.5 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <span className={clsx("flex items-center gap-1.5 text-xs", "text-muted-foreground")}>
  <Mail className="w-3.5 h-3.5 shrink-0" /> <span className="truncate max-w-[150px] sm:max-w-none">{company.email}</span>
  </span>
  )}
  {company.address?.city && company.address?.state && (
- <span className={clsx("flex items-center gap-1.5 text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <span className={clsx("flex items-center gap-1.5 text-xs", "text-muted-foreground")}>
  <Globe className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{company.address.city}/{company.address.state}</span>
  </span>
  )}
  <span className={clsx(
  "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0",
- dark ? "bg-slate-700 text-muted-foreground" : "bg-muted text-muted-foreground"
+ "bg-muted text-muted-foreground"
  )}>
  {company.profile === 'owner' ? 'Dono' : 'Membro'}
  </span>
@@ -328,7 +316,7 @@ export function Empresas() {
  {isActive ? (
  <div className={clsx(
  "w-full sm:w-10 h-10 rounded-xl sm:rounded-full flex items-center justify-center shrink-0 gap-2",
- dark ? "bg-emerald-900/50 text-emerald-400" : "bg-emerald-100 text-emerald-600"
+ "bg-status-ok-soft text-status-ok"
  )}>
  <Check className="w-5 h-5" />
  <span className="sm:hidden font-bold text-sm">Workspace Atual</span>
@@ -337,12 +325,7 @@ export function Empresas() {
  <button
  onClick={() => handleSwitch(company.id)}
  disabled={isSwitching !== null}
- className={clsx(
- "flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto",
- dark
- ? "bg-slate-700 text-slate-300 hover:bg-primary-900/50 hover:text-primary-400"
- : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
- )}
+ className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary"
  >
  {isSwitching === company.id ? (
  <div className="w-4 h-4 border-2 border-primary-400/30 border-t-primary-400 rounded-full animate-spin" />
@@ -377,7 +360,7 @@ export function Empresas() {
  }
  className={clsx(
  "border-2 border-dashed",
- dark ? "border-slate-700 bg-slate-800" : "border-border"
+ "border-border bg-card"
  )}
  />
  )}
@@ -386,12 +369,7 @@ export function Empresas() {
  {companies.length > 0 && (
  <button
  onClick={openModal}
- className={clsx(
- "p-5 rounded-2xl border-2 border-dashed transition-all flex items-center justify-center gap-2 font-bold text-sm",
- dark
- ? "border-slate-700 text-muted-foreground hover:border-primary-500/40 hover:text-primary-400 hover:bg-slate-800/50"
- : "border-border text-muted-foreground hover:border-primary-300 hover:text-primary-600 hover:bg-primary-50/30"
- )}
+ className="p-5 rounded-2xl border-2 border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-primary hover:bg-primary/5 transition-all flex items-center justify-center gap-2 font-bold text-sm"
  >
  <Plus className="w-5 h-5" />
  Cadastrar Nova Empresa
@@ -407,7 +385,7 @@ export function Empresas() {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm"
+ className="fixed inset-0 z-50 bg-foreground/60 backdrop-blur-sm"
  onClick={() => !isLoading && setShowModal(false)}
  />
  <motion.div
@@ -419,27 +397,27 @@ export function Empresas() {
  <div
  className={clsx(
  "w-full max-w-xl rounded-3xl border shadow-2xl overflow-hidden",
- dark ? "bg-slate-800 border-slate-700" : "bg-card border-border"
+ "bg-card border-border"
  )}
  onClick={(e) => e.stopPropagation()}
  >
  {/* Modal Header */}
  <div className={clsx(
  "flex items-center justify-between px-8 py-5 border-b",
- dark ? "border-slate-700" : "border-border"
+ "border-border"
  )}>
  <div className="flex items-center gap-3">
  <div className={clsx(
  "w-10 h-10 rounded-xl flex items-center justify-center",
- dark ? "bg-slate-700" : "bg-muted"
+ "bg-muted"
  )}>
  <img src="/icon.png" alt="Logo" className="w-5 h-5 object-contain opacity-50 grayscale" />
  </div>
  <div>
- <h2 className={clsx("text-lg font-bold", dark ? "text-slate-100" : "text-foreground")}>
+ <h2 className={clsx("text-lg font-bold", "text-foreground")}>
  Nova Empresa
  </h2>
- <p className={clsx("text-xs", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-xs", "text-muted-foreground")}>
  Passo {step} de 3
  </p>
  </div>
@@ -448,7 +426,7 @@ export function Empresas() {
  onClick={() => !isLoading && setShowModal(false)}
  className={clsx(
  "p-2 rounded-lg transition-colors",
- dark ? "text-muted-foreground hover:bg-slate-700" : "text-muted-foreground hover:bg-muted"
+ "text-muted-foreground hover:bg-muted"
  )}
  >
  <X className="w-5 h-5" />
@@ -465,7 +443,7 @@ export function Empresas() {
  "flex-1 h-1.5 rounded-full transition-colors",
  s <= step
  ? "bg-primary-600"
- : dark ? "bg-slate-700" : "bg-muted"
+ : "bg-muted"
  )}
  />
  ))}
@@ -475,7 +453,7 @@ export function Empresas() {
  {/* Modal Body */}
  <div className="px-8 py-6 max-h-[60vh] overflow-y-auto">
  {error && (
- <div className="mb-5 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-5 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -494,14 +472,14 @@ export function Empresas() {
  <div className="text-center mb-6">
  <div className={clsx(
  "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
- dark ? "bg-slate-700" : "bg-muted"
+ "bg-muted"
  )}>
  <img src="/icon.png" alt="Logo" className="w-8 h-8 object-contain opacity-50 grayscale" />
  </div>
- <h3 className={clsx("text-xl font-bold mb-1", dark ? "text-slate-100" : "text-foreground")}>
+ <h3 className={clsx("text-xl font-bold mb-1", "text-foreground")}>
  Dados da Empresa
  </h3>
- <p className={clsx("text-sm", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-sm", "text-muted-foreground")}>
  Informações básicas da sua imobiliária
  </p>
  </div>
@@ -566,14 +544,14 @@ export function Empresas() {
  <div className="text-center mb-6">
  <div className={clsx(
  "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
- dark ? "bg-primary-900/60 text-primary-400" : "bg-primary-50 text-primary-600"
+ "bg-primary/10 text-primary"
  )}>
  <MapPin className="w-7 h-7" />
  </div>
- <h3 className={clsx("text-xl font-bold mb-1", dark ? "text-slate-100" : "text-foreground")}>
+ <h3 className={clsx("text-xl font-bold mb-1", "text-foreground")}>
  Endereço Comercial
  </h3>
- <p className={clsx("text-sm", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-sm", "text-muted-foreground")}>
  Onde fica a matriz da operação?
  </p>
  </div>
@@ -660,14 +638,14 @@ export function Empresas() {
  <div className="text-center mb-6">
  <div className={clsx(
  "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
- dark ? "bg-primary-900/60 text-primary-400" : "bg-primary-50 text-primary-600"
+ "bg-primary/10 text-primary"
  )}>
  <Users className="w-7 h-7" />
  </div>
- <h3 className={clsx("text-xl font-bold mb-1", dark ? "text-slate-100" : "text-foreground")}>
+ <h3 className={clsx("text-xl font-bold mb-1", "text-foreground")}>
  Tamanho da Equipe
  </h3>
- <p className={clsx("text-sm", dark ? "text-muted-foreground" : "text-muted-foreground")}>
+ <p className={clsx("text-sm", "text-muted-foreground")}>
  Quantas pessoas usarão o sistema?
  </p>
  </div>
@@ -680,12 +658,8 @@ export function Empresas() {
  className={clsx(
  "py-4 rounded-xl border text-sm font-bold transition-all",
  formData.size === size
- ? dark
- ? "bg-primary-900/50 border-primary-500 text-primary-300"
- : "bg-primary-50 border-primary-600 text-primary-700 shadow-sm"
- : dark
- ? "bg-slate-700 border-slate-600 text-muted-foreground hover:border-slate-500"
- : "bg-card border-border text-muted-foreground hover:border-border"
+ ? "bg-primary/10 border-primary text-primary shadow-sm"
+ : "bg-card border-border text-muted-foreground hover:border-muted-foreground/40"
  )}
  >
  {size}
@@ -695,12 +669,12 @@ export function Empresas() {
 
  <div className={clsx(
  "mt-6 p-4 rounded-xl flex items-start gap-3",
- dark ? "bg-emerald-900/30 text-emerald-400" : "bg-emerald-50 text-emerald-800"
+ "bg-status-ok-soft text-status-ok"
  )}>
- <CheckCircle className={clsx("w-5 h-5 shrink-0 mt-0.5", dark ? "text-emerald-500" : "text-emerald-600")} />
+ <CheckCircle className={clsx("w-5 h-5 shrink-0 mt-0.5", "text-status-ok")} />
  <div>
  <h4 className="text-sm font-bold">Pronto para decolar!</h4>
- <p className={clsx("text-xs mt-1", dark ? "text-emerald-500" : "text-emerald-700")}>
+ <p className={clsx("text-xs mt-1", "text-status-ok")}>
  Ao finalizar, criaremos seu ambiente seguro e isolado.
  </p>
  </div>
@@ -714,18 +688,13 @@ export function Empresas() {
  {/* Modal Footer */}
  <div className={clsx(
  "px-8 py-5 border-t flex gap-3",
- dark ? "border-slate-700" : "border-border"
+ "border-border"
  )}>
  {step > 1 && (
  <button
  onClick={() => setStep(step - 1)}
  disabled={isLoading}
- className={clsx(
- "px-5 py-3 border rounded-xl font-bold flex items-center justify-center transition-colors",
- dark
- ? "bg-slate-700 border-slate-600 text-slate-300 hover:bg-slate-600"
- : "bg-card border-border text-foreground hover:bg-muted"
- )}
+ className="px-5 py-3 border border-border bg-card text-foreground rounded-xl font-bold flex items-center justify-center transition-colors hover:bg-muted"
  >
  <ArrowLeft className="w-5 h-5" />
  </button>

@@ -98,15 +98,15 @@ export function AppointmentPickerDialog({
         </DialogHeader>
 
         {propertyLabel && (
-          <div className="text-sm text-slate-500">
+          <div className="text-sm text-muted-foreground">
             {propertyLabel}
           </div>
         )}
 
         <div className="grid gap-4 py-4">
           <div className="grid gap-2">
-            <div className="text-xs font-bold text-slate-700">Data</div>
-            <div className="rounded-xl border border-slate-200 bg-white p-2">
+            <div className="text-xs font-bold text-foreground/80">Data</div>
+            <div className="rounded-xl border border-border bg-card p-2">
               <Calendar
                 mode="single"
                 selected={date}
@@ -118,34 +118,34 @@ export function AppointmentPickerDialog({
                 initialFocus
               />
             </div>
-            {errors.date?.message && <div className="text-xs text-red-600">{errors.date.message}</div>}
-            <div className="text-[11px] text-slate-500">
+            {errors.date?.message && <div className="text-xs text-status-critical">{errors.date.message}</div>}
+            <div className="text-caption text-muted-foreground">
               Selecionado: {date ? format(date, "dd/MM/yyyy") : "-"}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
-              <div className="text-xs font-bold text-slate-700">Início</div>
+              <div className="text-xs font-bold text-foreground/80">Início</div>
               <Input
                 type="time"
                 {...register("startTime", { setValueAs: (v) => (typeof v === "string" ? v : "") })}
               />
-              {errors.startTime?.message && <div className="text-xs text-red-600">{errors.startTime.message}</div>}
+              {errors.startTime?.message && <div className="text-xs text-status-critical">{errors.startTime.message}</div>}
             </div>
 
             <div className="grid gap-2">
-              <div className="text-xs font-bold text-slate-700">Término</div>
+              <div className="text-xs font-bold text-foreground/80">Término</div>
               <Input
                 type="time"
                 {...register("endTime", { setValueAs: (v) => (typeof v === "string" ? v : "") })}
               />
-              {errors.endTime?.message && <div className="text-xs text-red-600">{errors.endTime.message}</div>}
+              {errors.endTime?.message && <div className="text-xs text-status-critical">{errors.endTime.message}</div>}
             </div>
           </div>
 
           <div className="grid gap-2">
-            <div className="text-xs font-bold text-slate-700">Observações (opcional)</div>
+            <div className="text-xs font-bold text-foreground/80">Observações (opcional)</div>
             <Textarea placeholder="Alguma observação para a visita..." {...register("note")} />
           </div>
         </div>

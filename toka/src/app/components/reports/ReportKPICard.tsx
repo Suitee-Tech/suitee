@@ -39,7 +39,7 @@ export function ReportKPICard({
  className={clsx(
  "rounded-2xl border shadow-sm p-5 flex flex-col gap-3 transition-colors",
  isDark
- ? "bg-slate-800 border-slate-700 hover:border-slate-600"
+ ? "bg-foreground/90 border-foreground/30 hover:border-foreground/25"
  : "bg-card border-border hover:border-border"
  )}
  >
@@ -51,8 +51,8 @@ export function ReportKPICard({
  <div
  className={clsx(
  "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold",
- trend === "up" && "bg-emerald-50 text-emerald-700",
- trend === "down" && "bg-rose-50 text-rose-700",
+ trend === "up" && "bg-status-ok-soft text-status-ok",
+ trend === "down" && "bg-status-critical-soft text-status-critical",
  trend === "neutral" && "bg-muted text-muted-foreground"
  )}
  >
@@ -66,8 +66,8 @@ export function ReportKPICard({
  </div>
 
  <div>
- <p className={clsx("text-2xl font-bold tracking-tight", isDark ? "text-slate-100" : "text-foreground")}>{value}</p>
- <p className={clsx("text-xs mt-0.5", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{label}</p>
+ <p className={clsx("text-2xl font-bold tracking-tight", "text-foreground")}>{value}</p>
+ <p className={clsx("text-xs mt-0.5", "text-muted-foreground")}>{label}</p>
  </div>
 
  {sparkData && sparkData.length > 1 && (
@@ -82,12 +82,12 @@ export function ReportKPICard({
  "flex-1 rounded-sm min-h-[2px] transition-all",
  i === sparkData.length - 1
  ? trend === "up"
- ? "bg-emerald-400"
+ ? "bg-status-ok/80"
  : trend === "down"
- ? "bg-rose-400"
+ ? "bg-status-critical/80"
  : "bg-primary-400"
  : isDark
- ? "bg-slate-600"
+ ? "bg-foreground/75"
  : "bg-muted"
  )}
  style={{ height: `${Math.max(h, 5)}%` }}
@@ -98,7 +98,7 @@ export function ReportKPICard({
  )}
 
  {changeLabel && (
- <p className={clsx("text-[11px]", isDark ? "text-muted-foreground" : "text-muted-foreground")}>{changeLabel}</p>
+ <p className={clsx("text-[11px]", "text-muted-foreground")}>{changeLabel}</p>
  )}
  </motion.div>
  );

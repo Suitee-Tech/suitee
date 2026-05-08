@@ -68,9 +68,9 @@ const PIPELINE_STAGES: LeadStatus[] = [
 ];
 
 const LEAD_TYPE_CONFIG: Record<LeadType, { label: string; color: string; bg: string; icon: typeof Home; roleLabel: string }> = {
-  captacao: { label: 'Captacao', color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200', icon: Key, roleLabel: 'Proprietario' },
-  compra_venda: { label: 'Compra e Venda', color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', icon: Handshake, roleLabel: 'Comprador' },
-  locacao: { label: 'Locacao', color: 'text-blue-700', bg: 'bg-blue-50 border-blue-200', icon: Home, roleLabel: 'Inquilino' },
+  captacao: { label: 'Captacao', color: 'text-status-warning', bg: 'bg-status-warning-soft border-status-warning/30', icon: Key, roleLabel: 'Proprietario' },
+  compra_venda: { label: 'Compra e Venda', color: 'text-status-ok', bg: 'bg-status-ok-soft border-status-ok/30', icon: Handshake, roleLabel: 'Comprador' },
+  locacao: { label: 'Locacao', color: 'text-status-info', bg: 'bg-status-info-soft border-status-info/30', icon: Home, roleLabel: 'Inquilino' },
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -139,7 +139,7 @@ export function LeadDetails() {
           id: h.id,
           type: h.action === 'NOTE' ? 'note' : h.action === 'STATUS_CHANGED' ? 'status' : 'system',
           badge: h.action === 'NOTE' ? { label: 'Nota', bg: 'bg-primary-50', border: 'border-primary-200', color: 'text-primary-700' }
-            : h.action === 'STATUS_CHANGED' ? { label: 'Status', bg: 'bg-amber-50', border: 'border-amber-200', color: 'text-amber-700' }
+            : h.action === 'STATUS_CHANGED' ? { label: 'Status', bg: 'bg-status-warning-soft', border: 'border-status-warning/30', color: 'text-status-warning' }
               : { label: 'Sistema', bg: 'bg-muted', border: 'border-border', color: 'text-muted-foreground' },
           title: h.action === 'NOTE' ? 'Nota adicionada'
             : h.action === 'STATUS_CHANGED' ? (
@@ -147,13 +147,13 @@ export function LeadDetails() {
                 <span>Status atualizado</span>
                 {h.previous_status ? (
                   <>
-                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-muted border border-border text-muted-foreground">
+                    <span className="px-2 py-0.5 text-micro font-bold rounded-full bg-muted border border-border text-muted-foreground">
                       {leadStatusLabel(h.previous_status)}
                     </span>
                     <ArrowRight className="w-3 h-3 text-muted-foreground" />
                   </>
                 ) : null}
-                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-primary-50 border border-primary-200 text-primary-700">
+                <span className="px-2 py-0.5 text-micro font-bold rounded-full bg-primary-50 border border-primary-200 text-primary-700">
                   {leadStatusLabel(h.new_status)}
                 </span>
               </span>
@@ -162,8 +162,8 @@ export function LeadDetails() {
           desc: h.details || '',
           date: new Date(h.timestamp).toLocaleString('pt-BR'),
           icon: h.action === 'NOTE' ? FileText : h.action === 'STATUS_CHANGED' ? TrendingUp : CheckCircle2,
-          color: h.action === 'NOTE' ? 'text-primary-600' : h.action === 'STATUS_CHANGED' ? 'text-amber-700' : 'text-muted-foreground',
-          bg: h.action === 'NOTE' ? 'bg-primary-100' : h.action === 'STATUS_CHANGED' ? 'bg-amber-50' : 'bg-muted'
+          color: h.action === 'NOTE' ? 'text-primary-600' : h.action === 'STATUS_CHANGED' ? 'text-status-warning' : 'text-muted-foreground',
+          bg: h.action === 'NOTE' ? 'bg-primary-100' : h.action === 'STATUS_CHANGED' ? 'bg-status-warning-soft' : 'bg-muted'
         })).reverse();
         setHistory(mappedHistory);
       }
@@ -303,7 +303,7 @@ export function LeadDetails() {
   if (!lead) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
-        <AlertCircle className="w-12 h-12 text-slate-300 mb-4" />
+        <AlertCircle className="w-12 h-12 text-muted-foreground/60 mb-4" />
         <h2 className="text-xl font-bold text-foreground">Lead nao encontrado</h2>
         <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
       </div>
@@ -343,25 +343,25 @@ export function LeadDetails() {
                 )}
                 <div className="flex items-center gap-2 mt-1">
                   <span className="text-xs text-muted-foreground">Ref: {lead.displayId || lead.id.substring(0, 8)}</span>
-                  <span className="text-slate-300">|</span>
+                  <span className="text-muted-foreground/60">|</span>
                   <span className="text-xs text-muted-foreground">{fmtDate(lead.date)}</span>
                   {lead.leadType && (
                     <>
-                      <span className="text-slate-300">|</span>
-                      <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full border", leadTypeConf.bg, leadTypeConf.color)}>
+                      <span className="text-muted-foreground/60">|</span>
+                      <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-micro font-bold uppercase tracking-wider rounded-full border", leadTypeConf.bg, leadTypeConf.color)}>
                         <leadTypeConf.icon className="w-3 h-3" />
                         {leadTypeConf.label}
                       </span>
                     </>
                   )}
                   {isClient && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full border bg-emerald-50 border-emerald-200 text-emerald-700">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-micro font-bold uppercase tracking-wider rounded-full border bg-status-ok-soft border-status-ok/30 text-status-ok">
                       <UserCheck className="w-3 h-3" /> Cliente
                     </span>
                   )}
                   {lead.source && (
                     <>
-                      <span className="text-slate-300">|</span>
+                      <span className="text-muted-foreground/60">|</span>
                       <span className="text-xs text-muted-foreground flex items-center gap-1">
                         <Tag className="w-3 h-3" /> {SOURCE_LABELS[lead.source] || lead.source}
                       </span>
@@ -392,20 +392,20 @@ export function LeadDetails() {
                       {can('customers:read') && (
                         <button
                           onClick={() => setIsClientDrawerOpen(true)}
-                          className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 border border-purple-200 text-sm font-bold rounded-lg hover:bg-purple-100 transition-colors shadow-sm"
+                          className="flex items-center gap-2 px-4 py-2 bg-stage-contract/10 text-stage-contract border border-stage-contract/30 text-sm font-bold rounded-lg hover:bg-stage-contract/15 transition-colors shadow-sm"
                         >
                           <User className="w-4 h-4" /> Perfil 360°
                         </button>
                       )}
                       <button
                         onClick={handleInviteClient}
-                        className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 text-sm font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
+                        className="flex items-center gap-2 px-4 py-2 bg-status-info-soft text-status-info border border-status-info/30 text-sm font-bold rounded-lg hover:bg-status-info-soft transition-colors shadow-sm"
                       >
                         <Mail className="w-4 h-4" /> Convidar para Portal
                       </button>
                       <button
                         onClick={() => setIsCreatingDeal(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
+                        className="flex items-center gap-2 px-4 py-2 bg-status-ok/90 text-white text-sm font-bold rounded-lg hover:bg-status-ok/85 transition-colors shadow-sm"
                       >
                         <Briefcase className="w-4 h-4" /> Novo Negocio
                       </button>
@@ -414,14 +414,14 @@ export function LeadDetails() {
                     <div className="flex gap-2">
                       <button
                         onClick={handleInviteClient}
-                        className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 text-sm font-bold rounded-lg hover:bg-blue-100 transition-colors shadow-sm"
+                        className="flex items-center gap-2 px-4 py-2 bg-status-info-soft text-status-info border border-status-info/30 text-sm font-bold rounded-lg hover:bg-status-info-soft transition-colors shadow-sm"
                       >
                         <Mail className="w-4 h-4" /> Convidar para Portal
                       </button>
                       <button
                         onClick={handleConvertToClient}
                         disabled={isConverting}
-                        className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
+                        className="flex items-center gap-2 px-4 py-2 bg-status-ok/90 text-white text-sm font-bold rounded-lg hover:bg-status-ok/85 transition-colors shadow-sm disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-4 h-4" /> {isConverting ? 'Convertendo...' : 'Converter Lead'}
                       </button>
@@ -463,7 +463,7 @@ export function LeadDetails() {
                     {isCompleted && !isCurrent ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
                   </div>
                   <span className={clsx(
-                    "text-[10px] font-bold uppercase tracking-wider absolute -bottom-6 whitespace-nowrap",
+                    "text-micro font-bold uppercase tracking-wider absolute -bottom-6 whitespace-nowrap",
                     isCurrent ? "text-primary-700" : isCompleted ? "text-foreground" : "text-muted-foreground"
                   )}>
                     {stage}
@@ -528,11 +528,11 @@ export function LeadDetails() {
                                       {agentToDisplay.avatar ? (
                                         <AvatarImage src={getAvatarThumbUrl(agentToDisplay.avatar, 40)} alt={agentToDisplay.name} />
                                       ) : null}
-                                      <AvatarFallback className="text-[10px] font-bold">{agentToDisplay.name.charAt(0).toUpperCase()}</AvatarFallback>
+                                      <AvatarFallback className="text-micro font-bold">{agentToDisplay.name.charAt(0).toUpperCase()}</AvatarFallback>
                                     </Avatar>
                                   ) : (
                                     <Avatar className="w-5 h-5 border border-border">
-                                      <AvatarFallback className="text-[10px] font-bold bg-primary-100 text-primary-700">U</AvatarFallback>
+                                      <AvatarFallback className="text-micro font-bold bg-primary-100 text-primary-700">U</AvatarFallback>
                                     </Avatar>
                                   );
                                 })()}
@@ -581,7 +581,7 @@ export function LeadDetails() {
                                     <div className="flex items-center gap-2">
                                       <Avatar className="w-5 h-5 border border-border">
                                         {agent.avatar ? <AvatarImage src={getAvatarThumbUrl(agent.avatar, 40)} alt={agent.name} /> : null}
-                                        <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+                                        <AvatarFallback className="text-micro font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
                                       </Avatar>
                                       <span>{agent.name}</span>
                                     </div>
@@ -652,7 +652,7 @@ export function LeadDetails() {
                 {/* ── CAPTACAO: Proprietario oferecendo imovel ────────── */}
                 {lead.leadType === 'captacao' && (
                   <>
-                    <Card title="Imovel para Captacao" icon={<Key className="w-5 h-5 text-amber-500" />}>
+                    <Card title="Imovel para Captacao" icon={<Key className="w-5 h-5 text-status-warning" />}>
                       <div className="space-y-4">
                         {/* Linked property from backend */}
                         <div>
@@ -662,15 +662,15 @@ export function LeadDetails() {
                             const p = properties.find(pp => pp.id === propId);
                             return p ? (
                               <Link to={`/imoveis/${p.id}`}
-                                className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-amber-300 hover:bg-amber-50/50 transition-all group">
+                                className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-status-warning/40 hover:bg-status-warning-soft/50 transition-all group">
                                 <div className="w-12 h-12 rounded-lg bg-muted overflow-hidden shrink-0">
                                   <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-bold text-foreground truncate group-hover:text-amber-700">{p.title}</p>
+                                  <p className="text-sm font-bold text-foreground truncate group-hover:text-status-warning">{p.title}</p>
                                   <p className="text-xs text-muted-foreground mt-0.5">{p.type} · {p.beds} quartos · {p.area}m² · {p.status}</p>
                                 </div>
-                                <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-amber-500" />
+                                <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-status-warning" />
                               </Link>
                             ) : (
                               <p className="text-sm text-muted-foreground bg-muted rounded-lg p-3 border border-border">Ref: {propId?.substring(0, 8)}</p>
@@ -692,7 +692,7 @@ export function LeadDetails() {
                               placeholder="Valor de venda ou aluguel pretendido"
                               className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-amber-500" />
                           ) : (
-                            <p className="text-lg font-black text-amber-700 flex items-center gap-1">
+                            <p className="text-lg font-black text-status-warning flex items-center gap-1">
                               <Wallet className="w-5 h-5" />
                               {(() => {
                                 const propId = apiLead?.captacao_property_id || lead.property;
@@ -720,7 +720,7 @@ export function LeadDetails() {
                                       setEditInterest({ ...editInterest, type: next.join(',') });
                                     }}
                                     className={clsx("px-4 py-2 text-sm font-bold rounded-lg border transition-colors",
-                                      selected ? "bg-amber-50 border-amber-300 text-amber-700" : "bg-card border-border text-muted-foreground hover:border-border"
+                                      selected ? "bg-status-warning-soft border-status-warning/40 text-status-warning" : "bg-card border-border text-muted-foreground hover:border-border"
                                     )}>
                                     {labels[opt]}
                                   </button>
@@ -734,7 +734,7 @@ export function LeadDetails() {
                                 const p = properties.find(pp => pp.id === propId);
                                 if (p && p.availableFor && p.availableFor.length > 0) {
                                   return p.availableFor.map(t => (
-                                    <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+                                    <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-status-warning-soft border border-status-warning/30 text-status-warning">
                                       {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
                                     </span>
                                   ));
@@ -743,7 +743,7 @@ export function LeadDetails() {
                                 const types = (editInterest.type || '').split(',').filter(Boolean);
                                 if (types.length > 0) {
                                   return types.map(t => (
-                                    <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+                                    <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-status-warning-soft border border-status-warning/30 text-status-warning">
                                       {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
                                     </span>
                                   ));
@@ -808,7 +808,7 @@ export function LeadDetails() {
                         <div className="pt-3 border-t border-border">
                           <Label>Papel</Label>
                           <p className="text-sm font-bold text-foreground flex items-center gap-2">
-                            <Shield className="w-4 h-4 text-amber-500" />
+                            <Shield className="w-4 h-4 text-status-warning" />
                             {apiLead?.role === 'owner' ? 'Proprietario' : apiLead?.role || 'Proprietario'}
                           </p>
                         </div>
@@ -843,7 +843,7 @@ export function LeadDetails() {
 
                 {/* ── COMPRA E VENDA: Comprador buscando imovel ──────── */}
                 {lead.leadType === 'compra_venda' && (
-                  <Card title="Perfil do Comprador" icon={<Handshake className="w-5 h-5 text-emerald-500" />}>
+                  <Card title="Perfil do Comprador" icon={<Handshake className="w-5 h-5 text-status-ok" />}>
                     <div className="space-y-4">
                       <div>
                         <Label>Localizacao Preferida</Label>
@@ -883,11 +883,11 @@ export function LeadDetails() {
                       </div>
 
                       {/* Budget: purchase price range */}
-                      <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-100">
+                      <div className="p-4 rounded-xl bg-status-ok-soft/50 border border-status-ok/20">
                         <Label>Faixa de Preco de Compra</Label>
                         <div className="grid grid-cols-2 gap-3 mt-2">
                           <div>
-                            <span className="text-[10px] text-muted-foreground font-bold">Minimo</span>
+                            <span className="text-micro text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
                               <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.min === "number" ? formatCurrencyBRL0(editInterest.price_range.min) : ""}
                                 onChange={(e) => {
@@ -895,13 +895,13 @@ export function LeadDetails() {
                                   setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: parsed ?? 0, max: editInterest.price_range?.max || 0 } });
                                 }}
                                 placeholder="R$ 0"
-                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-status-ok" />
                             ) : (
                               <p className="text-sm font-bold text-foreground">{fmt(editInterest.price_range?.min || 0)}</p>
                             )}
                           </div>
                           <div>
-                            <span className="text-[10px] text-muted-foreground font-bold">Maximo</span>
+                            <span className="text-micro text-muted-foreground font-bold">Maximo</span>
                             {isEditing ? (
                               <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
                                 onChange={(e) => {
@@ -909,9 +909,9 @@ export function LeadDetails() {
                                   setEditInterest({ ...editInterest, price_range: { ...editInterest.price_range, min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
                                 }}
                                 placeholder="R$ 0"
-                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                                className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-status-ok" />
                             ) : (
-                              <p className="text-lg font-black text-emerald-700 flex items-center gap-1">
+                              <p className="text-lg font-black text-status-ok flex items-center gap-1">
                                 <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}
                               </p>
                             )}
@@ -961,15 +961,15 @@ export function LeadDetails() {
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
-                              className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-emerald-300 hover:bg-emerald-50/50 transition-all group">
+                              className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-status-ok/40 hover:bg-status-ok-soft/50 transition-all group">
                               <div className="w-10 h-10 rounded-lg bg-muted overflow-hidden shrink-0">
                                 <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-bold text-foreground truncate group-hover:text-emerald-700">{p.title}</p>
+                                <p className="text-sm font-bold text-foreground truncate group-hover:text-status-ok">{p.title}</p>
                                 <p className="text-xs text-muted-foreground">{fmt(p.price)} · {p.type} · {p.beds}q · {p.area}m²</p>
                               </div>
-                              <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-emerald-500" />
+                              <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-status-ok" />
                             </Link>
                           ))}
                         </div>
@@ -980,7 +980,7 @@ export function LeadDetails() {
 
                 {/* ── LOCACAO: Inquilino buscando imovel ─────────────── */}
                 {lead.leadType === 'locacao' && (
-                  <Card title="Perfil do Inquilino" icon={<Home className="w-5 h-5 text-blue-500" />}>
+                  <Card title="Perfil do Inquilino" icon={<Home className="w-5 h-5 text-status-info" />}>
                     <div className="space-y-4">
                       <div>
                         <Label>Regiao / Bairro Preferido</Label>
@@ -1019,11 +1019,11 @@ export function LeadDetails() {
                       </div>
 
                       {/* Budget: monthly rent range */}
-                      <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100">
+                      <div className="p-4 rounded-xl bg-status-info-soft/50 border border-status-info/20">
                         <Label>Orcamento Mensal (Aluguel)</Label>
                         <div className="grid grid-cols-2 gap-3 mt-2">
                           <div>
-                            <span className="text-[10px] text-muted-foreground font-bold">Minimo</span>
+                            <span className="text-micro text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
                               <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.min === "number" ? formatCurrencyBRL0(editInterest.price_range.min) : ""}
                                 onChange={(e) => {
@@ -1037,7 +1037,7 @@ export function LeadDetails() {
                             )}
                           </div>
                           <div>
-                            <span className="text-[10px] text-muted-foreground font-bold">Maximo</span>
+                            <span className="text-micro text-muted-foreground font-bold">Maximo</span>
                             {isEditing ? (
                               <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
                                 onChange={(e) => {
@@ -1047,7 +1047,7 @@ export function LeadDetails() {
                                 placeholder="R$ 0"
                                 className="w-full text-sm font-medium bg-card border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500" />
                             ) : (
-                              <p className="text-lg font-black text-blue-700 flex items-center gap-1">
+                              <p className="text-lg font-black text-status-info flex items-center gap-1">
                                 <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}<span className="text-xs font-normal text-muted-foreground">/mes</span>
                               </p>
                             )}
@@ -1097,15 +1097,15 @@ export function LeadDetails() {
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
-                              className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-blue-300 hover:bg-blue-50/50 transition-all group">
+                              className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-status-info/40 hover:bg-status-info-soft/50 transition-all group">
                               <div className="w-10 h-10 rounded-lg bg-muted overflow-hidden shrink-0">
                                 <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-bold text-foreground truncate group-hover:text-blue-700">{p.title}</p>
+                                <p className="text-sm font-bold text-foreground truncate group-hover:text-status-info">{p.title}</p>
                                 <p className="text-xs text-muted-foreground">{fmt(p.price)}/mes · {p.type} · {p.beds}q · {p.area}m²</p>
                               </div>
-                              <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-blue-500" />
+                              <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-status-info" />
                             </Link>
                           ))}
                         </div>
@@ -1119,7 +1119,7 @@ export function LeadDetails() {
                   <Card title="Perfil e Interesse" icon={<Building2 className="w-5 h-5 text-muted-foreground" />}>
                     <div className="space-y-4">
                       {/* Lead type selection prompt */}
-                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+                      <div className="p-4 rounded-xl bg-status-warning-soft border border-status-warning/30 text-status-warning text-sm">
                         <p className="font-bold flex items-center gap-2 mb-1"><AlertCircle className="w-4 h-4" /> Tipo de negocio nao definido</p>
                         <p className="text-xs">Defina o tipo de negocio deste lead para exibir o formulario adequado (Captacao, Compra/Venda ou Locacao).</p>
                       </div>
@@ -1148,7 +1148,7 @@ export function LeadDetails() {
                               const parsed = parseMoneyBR0(e.target.value);
                               setEditInterest({ ...editInterest, price_range: { min: editInterest.price_range?.min || 0, max: parsed ?? 0 } });
                             }}
-                            className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-500" />
+                            className="w-full text-sm font-medium bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-status-ok" />
                         ) : (
                           <p className="text-lg font-black text-foreground flex items-center gap-1">
                             <Wallet className="w-4 h-4" /> {fmt(editInterest.price_range?.max || lead.budget)}
@@ -1176,7 +1176,7 @@ export function LeadDetails() {
 
                 {/* Client Info (shown when converted) */}
                 {isClient && (
-                  <Card title="Dados do Cliente" icon={<UserCheck className="w-5 h-5 text-emerald-500" />}>
+                  <Card title="Dados do Cliente" icon={<UserCheck className="w-5 h-5 text-status-ok" />}>
                     <div className="space-y-3">
                       <div>
                         <Label>Papel no Negocio</Label>
@@ -1238,13 +1238,13 @@ export function LeadDetails() {
                               <div className="flex items-baseline justify-between gap-4 mb-1">
                                 <h4 className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
                                   {event.badge ? (
-                                    <span className={clsx("px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md border", event.badge.bg, event.badge.border, event.badge.color)}>
+                                    <span className={clsx("px-2 py-0.5 text-micro font-bold uppercase tracking-wider rounded-md border", event.badge.bg, event.badge.border, event.badge.color)}>
                                       {event.badge.label}
                                     </span>
                                   ) : null}
                                   {event.title}
                                 </h4>
-                                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                                <span className="text-micro font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
                                   <Clock className="w-3 h-3" /> {event.date}
                                 </span>
                               </div>
@@ -1307,7 +1307,7 @@ export function LeadDetails() {
                         </div>
                         <span className={clsx(
                           "px-3 py-1 text-xs font-bold rounded-full",
-                          c.status === ContractStatus.ACTIVE ? "bg-emerald-50 text-emerald-700" : "bg-muted text-muted-foreground"
+                          c.status === ContractStatus.ACTIVE ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground"
                         )}>
                           {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status}
                         </span>
@@ -1333,8 +1333,8 @@ export function LeadDetails() {
                     <div key={apt.id} className="bg-card rounded-xl border border-border p-4 flex items-center gap-4">
                       <div className={clsx(
                         "w-12 h-12 rounded-xl flex items-center justify-center shrink-0",
-                        apt.status === 'Concluido' ? "bg-emerald-100 text-emerald-600" :
-                          apt.status === 'Cancelado' ? "bg-rose-100 text-rose-600" :
+                        apt.status === 'Concluido' ? "bg-status-ok-soft text-status-ok" :
+                          apt.status === 'Cancelado' ? "bg-status-critical-soft text-status-critical" :
                             "bg-primary-100 text-primary-600"
                       )}>
                         <Calendar className="w-5 h-5" />
@@ -1348,8 +1348,8 @@ export function LeadDetails() {
                       </div>
                       <span className={clsx(
                         "px-3 py-1 text-xs font-bold rounded-full shrink-0",
-                        apt.status === 'Concluido' ? "bg-emerald-50 text-emerald-700" :
-                          apt.status === 'Cancelado' ? "bg-rose-50 text-rose-700" :
+                        apt.status === 'Concluido' ? "bg-status-ok-soft text-status-ok" :
+                          apt.status === 'Cancelado' ? "bg-status-critical-soft text-status-critical" :
                             "bg-primary-50 text-primary-700"
                       )}>
                         {apt.status}
@@ -1378,7 +1378,7 @@ export function LeadDetails() {
                         </div>
                         <span className={clsx(
                           "px-3 py-1 text-xs font-bold rounded-full",
-                          c.status === ContractStatus.ACTIVE ? "bg-emerald-50 text-emerald-700" : "bg-muted text-muted-foreground"
+                          c.status === ContractStatus.ACTIVE ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground"
                         )}>
                           {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status}
                         </span>
@@ -1404,7 +1404,7 @@ export function LeadDetails() {
                             {c.signatories.map(s => (
                               <span key={s.id} className={clsx(
                                 "px-2.5 py-1 text-xs font-bold rounded-full border",
-                                s.signed_at ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-muted border-border text-muted-foreground"
+                                s.signed_at ? "bg-status-ok-soft border-status-ok/30 text-status-ok" : "bg-muted border-border text-muted-foreground"
                               )}>
                                 {s.name} ({s.role}) {s.signed_at ? '✓' : '⏳'}
                               </span>
@@ -1480,7 +1480,7 @@ function Card({ title, icon, children }: { title: string; icon: React.ReactNode;
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">{children}</p>;
+  return <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">{children}</p>;
 }
 
 function AgentDisplay({ agentId, agents, user }: { agentId?: string; agents: { id: string; name: string; role: string; avatar?: string }[]; user?: any }) {
@@ -1523,12 +1523,12 @@ function FeatureField({ icon, label, value, isEditing, onChange }: {
 function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: string; title: string; image: string }[] }) {
   const property = properties.find(p => p.id === deal.propertyId);
   const stageColors: Record<string, string> = {
-    'Em Negociacao': 'bg-blue-50 text-blue-700',
-    'Proposta': 'bg-amber-50 text-amber-700',
-    'Analise': 'bg-purple-50 text-purple-700',
+    'Em Negociacao': 'bg-status-info-soft text-status-info',
+    'Proposta': 'bg-status-warning-soft text-status-warning',
+    'Analise': 'bg-stage-contract/10 text-stage-contract',
     'Contrato': 'bg-primary-50 text-primary-700',
-    'Concluido': 'bg-emerald-50 text-emerald-700',
-    'Perdido': 'bg-rose-50 text-rose-700',
+    'Concluido': 'bg-status-ok-soft text-status-ok',
+    'Perdido': 'bg-status-critical-soft text-status-critical',
   };
   return (
     <Link to="/esteira" className="bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
@@ -1541,7 +1541,7 @@ function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: s
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between mb-1">
             <p className="text-sm font-bold text-foreground truncate group-hover:text-primary-700">{deal.property}</p>
-            <span className={clsx("px-2 py-0.5 text-[10px] font-bold rounded-full uppercase shrink-0", stageColors[deal.stage] || 'bg-muted text-muted-foreground')}>
+            <span className={clsx("px-2 py-0.5 text-micro font-bold rounded-full uppercase shrink-0", stageColors[deal.stage] || 'bg-muted text-muted-foreground')}>
               {deal.stage}
             </span>
           </div>

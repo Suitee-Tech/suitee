@@ -65,7 +65,7 @@ export function ExpandableSidePanel({
 
  // Resolve bgClass based on dark mode if default
  const resolvedBg = bgClass === "bg-card"
- ? isDark ? "bg-slate-800" : "bg-card"
+ ? isDark ? "bg-foreground/90" : "bg-card"
  : bgClass;
 
  const toggleExpand = useCallback(() => {
@@ -111,7 +111,7 @@ export function ExpandableSidePanel({
  ? "text-primary-400 bg-primary-900/30 border-primary-700 hover:bg-primary-900/50"
  : "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
  : isDark
- ? "text-muted-foreground bg-slate-700 border-slate-600 hover:bg-slate-600 hover:text-slate-200 shadow-sm"
+ ? "text-muted-foreground bg-foreground/85 border-foreground/25 hover:bg-foreground/75 hover:text-foreground/90 shadow-sm"
  : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm"
  )}
  title={isExpanded ? "Recolher painel (Ctrl+Shift+E)" : "Expandir painel (Ctrl+Shift+E)"}
@@ -133,7 +133,7 @@ export function ExpandableSidePanel({
  className={clsx(
  "p-2 rounded-lg transition-colors",
  isDark
- ? "text-muted-foreground hover:text-slate-200 hover:bg-slate-700"
+ ? "text-muted-foreground hover:text-foreground/90 hover:bg-foreground/85"
  : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
  )}
  title="Fechar (Esc)"
@@ -156,7 +156,7 @@ export function ExpandableSidePanel({
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={onClose}
- className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
  />
  <motion.div
  initial={{ x: "100%" }}
@@ -167,7 +167,7 @@ export function ExpandableSidePanel({
  "relative w-full h-full shadow-2xl flex flex-col overflow-hidden transition-[max-width] duration-300 ease-in-out",
  sizeClass,
  resolvedBg,
- isDark && "border-l border-slate-700",
+ isDark && "border-l border-foreground/30",
  className
  )}
  >

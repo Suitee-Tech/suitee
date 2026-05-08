@@ -395,7 +395,7 @@ export function PartiesPanel({
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="gap-2 border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                className="gap-2"
                                 onClick={() => setSpouseFor({ partyId: p.id, label })}
                                 disabled={!!spouse}
                               >
@@ -405,7 +405,7 @@ export function PartiesPanel({
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="gap-2 border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                className="gap-2 border-status-warning/30 bg-status-warning-soft text-status-warning hover:bg-status-warning-soft/80"
                                 onClick={async () => {
                                   await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
                                   await onRefresh();
@@ -419,7 +419,7 @@ export function PartiesPanel({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="gap-2 border-slate-200 bg-card text-foreground hover:bg-muted"
+                            className="gap-2 border-border bg-card text-foreground hover:bg-muted"
                             onClick={() => {
                               setRepFor(p);
                               setOpenRep(true);
@@ -435,7 +435,7 @@ export function PartiesPanel({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="gap-2 border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100"
+                            className="gap-2 border-status-ok/30 bg-status-ok-soft text-status-ok hover:bg-status-ok-soft/80"
                             onClick={async () => {
                               await setPartyPrimary(deal.id, p.id);
                               await onRefresh();
@@ -447,7 +447,7 @@ export function PartiesPanel({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="gap-2 border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            className="gap-2 border-status-info/30 bg-status-info-soft text-status-info hover:bg-status-info-soft/80"
                             onClick={async () => {
                               if (signer) {
                                 await inviteSigner(deal.id, signer.id);

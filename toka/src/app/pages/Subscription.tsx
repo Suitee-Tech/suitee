@@ -174,7 +174,7 @@ export function Subscription() {
  current: agents.length,
  limit: currentPlan.limits.users,
  percent: Math.min(100, (agents.length / currentPlan.limits.users) * 100),
- color: "bg-slate-700"
+ color: "bg-foreground/85"
  },
  ];
 
@@ -237,11 +237,11 @@ export function Subscription() {
  initial={{ width: 0 }}
  animate={{ width: `${metric.percent}%` }}
  transition={{ duration: 1, delay: idx * 0.2 }}
- className={`h-full rounded-full ${metric.color} ${metric.percent > 90 ? "bg-red-500" : ""}`}
+ className={`h-full rounded-full ${metric.color} ${metric.percent > 90 ? "bg-status-critical" : ""}`}
  />
  </div>
  {metric.percent > 90 && (
- <p className="text-xs text-red-500 flex items-center gap-1 mt-1">
+ <p className="text-xs text-status-critical flex items-center gap-1 mt-1">
  <AlertCircle className="w-3 h-3" />
  Você está próximo do limite do seu plano.
  </p>

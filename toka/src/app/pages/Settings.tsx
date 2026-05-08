@@ -285,7 +285,7 @@ export function Settings() {
                 <motion.span
                   initial={{ opacity: 0, scale: 0.9 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="px-3 py-1.5 bg-amber-50 text-amber-700 text-xs font-bold rounded-full border border-amber-200"
+                  className="px-3 py-1.5 bg-status-warning-soft text-status-warning text-xs font-bold rounded-full border border-status-warning/30"
                 >
                   Alteracoes nao salvas
                 </motion.span>
@@ -407,7 +407,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
   return (
     <div>
       <div className="relative">
-        {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-rose-400" : "text-muted-foreground")}>{icon}</div>}
+        {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-status-critical" : "text-muted-foreground")}>{icon}</div>}
         <input
           type={type}
           value={value}
@@ -417,7 +417,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
           className={clsx(
             "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
             error
-              ? "border-rose-400 focus:ring-rose-500/20 focus:border-rose-500 bg-rose-50/30"
+              ? "border-status-critical/60 focus:ring-status-critical/20 focus:border-status-critical bg-status-critical-soft/30"
               : "border-border focus:ring-primary-500/20 focus:border-primary-400",
             icon && "pl-9",
             mono && "font-mono text-xs",
@@ -426,7 +426,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
         />
       </div>
       {error && (
-        <p className="text-[11px] text-rose-600 font-medium mt-1 flex items-center gap-1">
+        <p className="text-[11px] text-status-critical font-medium mt-1 flex items-center gap-1">
           <AlertTriangle className="w-3 h-3" />
           {error}
         </p>
@@ -479,9 +479,9 @@ function SettingsSelect({ value, onChange, options }: { value: string; onChange:
 function Badge({ text, variant = "default" }: { text: string; variant?: "default" | "success" | "warning" | "danger" | "info" }) {
   const colors = {
     default: "bg-muted text-muted-foreground border-border",
-    success: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    warning: "bg-amber-50 text-amber-700 border-amber-200",
-    danger: "bg-rose-50 text-rose-700 border-rose-200",
+    success: "bg-status-ok-soft text-status-ok border-status-ok/30",
+    warning: "bg-status-warning-soft text-status-warning border-status-warning/30",
+    danger: "bg-status-critical-soft text-status-critical border-status-critical/30",
     info: "bg-primary-50 text-primary-700 border-primary-200",
   };
   return (
@@ -804,8 +804,8 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             )}
 
             {brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual) && (
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-                <div className="text-xs font-bold text-amber-800">Alterações não salvas</div>
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3">
+                <div className="text-xs font-bold text-status-warning">Alterações não salvas</div>
                 <button
                   type="button"
                   disabled={brokerQualSaving}
@@ -832,7 +832,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       setBrokerQualSaving(false);
                     }
                   }}
-                  className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60"
+                  className="px-4 py-2 rounded-xl bg-status-warning/90 text-white text-xs font-bold hover:bg-status-warning/85 disabled:opacity-60"
                 >
                   Salvar
                 </button>
@@ -863,7 +863,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 backdrop-blur-sm p-4"
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -886,7 +886,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
               <div className="p-6 space-y-4">
                 {passwordError && (
-                  <div className="p-3 bg-rose-50 text-rose-600 text-sm font-medium rounded-xl border border-rose-100">
+                  <div className="p-3 bg-status-critical-soft text-status-critical text-sm font-medium rounded-xl border border-status-critical/20">
                     {passwordError}
                   </div>
                 )}
@@ -1425,12 +1425,12 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-start gap-3 p-4 bg-rose-50 border border-rose-200 rounded-2xl"
+          className="flex items-start gap-3 p-4 bg-status-critical-soft border border-status-critical/30 rounded-2xl"
         >
-          <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-5 h-5 text-status-critical shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm font-bold text-rose-800">Campos obrigatorios pendentes</p>
-            <p className="text-xs text-rose-600 mt-0.5">
+            <p className="text-sm font-bold text-status-critical">Campos obrigatorios pendentes</p>
+            <p className="text-xs text-status-critical mt-0.5">
               Preencha os campos destacados em vermelho: {REQUIRED_FIELDS.filter((f) => getFieldError(f.key)).map((f) => f.label).join(", ")}.
             </p>
           </div>
@@ -1446,7 +1446,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             className={clsx(
               "flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-lg transition-colors",
               showAllErrors && !hasAnyError
-                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                ? "bg-status-ok-soft text-status-ok border border-status-ok/30"
                 : "bg-muted text-muted-foreground hover:bg-muted border border-border"
             )}
           >
@@ -1489,7 +1489,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               </button>
               <p className="text-[11px] text-muted-foreground">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
               {company.logoPreview && (
-                <button onClick={() => { update("logoPreview", undefined); updateTheme("logoUrl", undefined); }} className="text-[11px] text-rose-600 hover:text-rose-700 font-bold">
+                <button onClick={() => { update("logoPreview", undefined); updateTheme("logoUrl", undefined); }} className="text-[11px] text-status-critical hover:text-status-critical font-bold">
                   Remover logo
                 </button>
               )}
@@ -1500,37 +1500,37 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Razao Social <span className="text-rose-500">*</span>
+                Razao Social <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={company.razaoSocial} onChange={(v) => update("razaoSocial", v)} error={shouldShowError("razaoSocial")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Nome Fantasia <span className="text-rose-500">*</span>
+                Nome Fantasia <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={company.nomeFantasia} onChange={(v) => update("nomeFantasia", v)} error={shouldShowError("nomeFantasia")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                CNPJ <span className="text-rose-500">*</span>
+                CNPJ <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={formatCnpj(company.cnpj)} onChange={(v) => update("cnpj", parseCnpj(v))} icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                CRECI <span className="text-rose-500">*</span>
+                CRECI <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={company.creci} onChange={(v) => update("creci", v)} icon={<Shield className="w-4 h-4" />} error={shouldShowError("creci")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                E-mail de Contato <span className="text-rose-500">*</span>
+                E-mail de Contato <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={company.email} onChange={(v) => update("email", v)} type="email" icon={<Mail className="w-4 h-4" />} error={shouldShowError("email")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Telefone <span className="text-rose-500">*</span>
+                Telefone <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={formatPhoneBR(company.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
             </div>
@@ -1546,7 +1546,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Logradouro <span className="text-rose-500">*</span>
+              Logradouro <span className="text-status-critical">*</span>
             </label>
             <SettingsInput value={company.endereco} onChange={(v) => update("endereco", v)} icon={<MapPin className="w-4 h-4" />} error={shouldShowError("endereco")} />
           </div>
@@ -1554,7 +1554,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Número <span className="text-rose-500">*</span>
+                Número <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={company.numero} onChange={(v) => update("numero", v)} error={shouldShowError("numero")} />
             </div>
@@ -1568,14 +1568,14 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Bairro <span className="text-rose-500">*</span>
+              Bairro <span className="text-status-critical">*</span>
             </label>
             <SettingsInput value={company.bairro} onChange={(v) => update("bairro", v)} error={shouldShowError("bairro")} />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Cidade <span className="text-rose-500">*</span>
+              Cidade <span className="text-status-critical">*</span>
             </label>
             <SettingsInput value={company.cidade} onChange={(v) => update("cidade", v)} error={shouldShowError("cidade")} />
           </div>
@@ -1583,13 +1583,13 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Estado <span className="text-rose-500">*</span>
+                Estado <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={company.estado} onChange={(v) => update("estado", v)} error={shouldShowError("estado")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                CEP <span className="text-rose-500">*</span>
+                CEP <span className="text-status-critical">*</span>
               </label>
               <SettingsInput value={formatCep(company.cep)} onChange={(v) => update("cep", parseCep(v))} error={shouldShowError("cep")} />
             </div>
@@ -1704,8 +1704,8 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
-                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div> Ativo
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-status-ok">
+                      <div className="w-1.5 h-1.5 rounded-full bg-status-ok"></div> Ativo
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -1723,7 +1723,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                         {member.avatar_url ? (
                           <img src={getMediaUrl(member.avatar_url)} alt={member.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
                         ) : (
-                          <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs">
+                          <div className="w-8 h-8 rounded-full bg-muted text-foreground/80 flex items-center justify-center font-bold text-xs">
                             {member.name ? member.name.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
                           </div>
                         )}
@@ -1739,15 +1739,15 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
-                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div> Ativo
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-status-ok">
+                        <div className="w-1.5 h-1.5 rounded-full bg-status-ok"></div> Ativo
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right flex justify-end gap-1">
                       {member.profile !== 'owner' && member.profile !== 'admin' && canManageGroupMembers && (
                         <button 
                           onClick={() => { setMovingMemberId(member.account_id); setShowMoveModal(true); }}
-                          className="p-1.5 text-muted-foreground hover:text-blue-600 hover:bg-blue-50 rounded transition-colors" 
+                          className="p-1.5 text-muted-foreground hover:text-status-info hover:bg-status-info-soft rounded transition-colors" 
                           title="Alterar Grupo/Perfil"
                         >
                           <Settings2 className="w-4 h-4" />
@@ -1755,7 +1755,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       )}
                       <button 
                         onClick={() => handleRemoveMember(member.account_id)}
-                        className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" 
+                        className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors" 
                         title="Remover Membro"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1769,7 +1769,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   <tr key={inv.id} className="bg-card">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs">
+                        <div className="w-8 h-8 rounded-full bg-status-warning-soft text-status-warning flex items-center justify-center font-bold text-xs">
                           {inv.email.charAt(0).toUpperCase()}
                         </div>
                         <div>
@@ -1785,14 +1785,14 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </td>
                     <td className="px-4 py-3">
                       <span className={`flex items-center gap-1.5 text-xs font-medium ${
-                        inv.status === "pending" ? "text-amber-600" :
-                        inv.status === "accepted" ? "text-emerald-600" :
-                        "text-rose-600"
+                        inv.status === "pending" ? "text-status-warning" :
+                        inv.status === "accepted" ? "text-status-ok" :
+                        "text-status-critical"
                       }`}>
                         <div className={`w-1.5 h-1.5 rounded-full ${
-                          inv.status === "pending" ? "bg-amber-500" :
-                          inv.status === "accepted" ? "bg-emerald-500" :
-                          "bg-rose-500"
+                          inv.status === "pending" ? "bg-status-warning" :
+                          inv.status === "accepted" ? "bg-status-ok" :
+                          "bg-status-critical"
                         }`}></div> 
                         {inv.status === "pending" ? "Pendente" :
                          inv.status === "accepted" ? "Aceito" : "Cancelado"}
@@ -1803,14 +1803,14 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                         <>
                           <button 
                             onClick={() => handleResendInvite(inv.id)}
-                            className="p-1.5 text-muted-foreground hover:text-blue-600 hover:bg-blue-50 rounded transition-colors" 
+                            className="p-1.5 text-muted-foreground hover:text-status-info hover:bg-status-info-soft rounded transition-colors" 
                             title="Reenviar Convite"
                           >
                             <RefreshCw className="w-4 h-4" />
                           </button>
                           <button 
                             onClick={() => handleCancelInvite(inv.id)}
-                            className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" 
+                            className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors" 
                             title="Cancelar Convite"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1828,7 +1828,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         {/* Modal de Convite (Mock) */}
         <AnimatePresence>
           {showInviteModal && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-foreground/50 backdrop-blur-sm">
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -1877,7 +1877,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       {/* Modal Mover Membro */}
       <AnimatePresence>
         {showMoveModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-foreground/50 backdrop-blur-sm">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1983,7 +1983,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                           {group.role_id?.startsWith('custom_') && (
                             <button 
                               onClick={() => handleDeleteGroup(group.id)}
-                              className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" 
+                              className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors" 
                               title="Excluir Grupo"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -2000,7 +2000,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
           <AnimatePresence>
             {showGroupModal && (
-              <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-foreground/50 backdrop-blur-sm">
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -2321,8 +2321,8 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
               className={clsx(
                 "flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors shrink-0",
                 settings.domainVerified
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : "bg-slate-800 hover:bg-slate-900 text-white"
+                  ? "bg-status-ok-soft text-status-ok border border-status-ok/30"
+                  : "bg-foreground hover:bg-foreground text-white"
               )}
             >
               {verifyingDomain ? (
@@ -2335,7 +2335,7 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
             </button>
           </div>
           {!settings.domainVerified && (
-            <div className="flex items-start gap-2 bg-amber-50 text-amber-800 p-4 rounded-xl border border-amber-200">
+            <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-4 rounded-xl border border-status-warning/30">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
               <p className="text-sm">Configure o registro CNAME no seu provedor de dominio (Registro.br, Cloudflare, etc) apontando para <strong>cname.suiteecrm.com</strong>.</p>
             </div>
@@ -2511,8 +2511,8 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                                     <div className={clsx(
                                       "w-6 h-6 rounded-md flex items-center justify-center transition-colors",
                                       permissions[perm.id]?.[mobileRole]
-                                        ? "bg-emerald-500 text-white"
-                                        : "bg-muted text-slate-300 hover:bg-muted"
+                                        ? "bg-status-ok text-white"
+                                        : "bg-muted text-muted-foreground/60 hover:bg-muted"
                                     )}>
                                       {permissions[perm.id]?.[mobileRole] && <Check className="w-3.5 h-3.5" />}
                                     </div>
@@ -2544,8 +2544,8 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                                         <div className={clsx(
                                           "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
                                           permissions[perm.id]?.[role]
-                                            ? "bg-emerald-500 text-white"
-                                            : "bg-muted text-slate-300 hover:bg-muted"
+                                            ? "bg-status-ok text-white"
+                                            : "bg-muted text-muted-foreground/60 hover:bg-muted"
                                         )}>
                                           {permissions[perm.id]?.[role] && <Check className="w-3 h-3" />}
                                         </div>
@@ -2598,7 +2598,7 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                 </button>
                 <button
                   onClick={() => setDeleteRole(role)}
-                  className="p-2 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                  className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -2822,7 +2822,7 @@ const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChang
                                       "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
                                       ch[channel]
                                         ? "bg-primary-500 text-white"
-                                        : "bg-muted text-slate-300 hover:bg-muted"
+                                        : "bg-muted text-muted-foreground/60 hover:bg-muted"
                                     )}>
                                       {ch[channel] && <Check className="w-3 h-3" />}
                                     </div>
@@ -3165,11 +3165,11 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
             <button onClick={handleCopyApiKey} className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-primary-600 transition-colors" title="Copiar">
               <Copy className="w-4 h-4" />
             </button>
-            <button onClick={handleRegenerateKey} className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-amber-600 transition-colors" title="Regenerar chave">
+            <button onClick={handleRegenerateKey} className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-status-warning transition-colors" title="Regenerar chave">
               <RefreshCw className="w-4 h-4" />
             </button>
           </div>
-          <div className="flex items-start gap-2 bg-amber-50 text-amber-800 p-3 rounded-xl border border-amber-200">
+          <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-3 rounded-xl border border-status-warning/30">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <p className="text-xs">Nunca compartilhe sua chave API publicamente. Ao regenerar, todas as integracoes existentes precisarao ser atualizadas.</p>
           </div>
@@ -3288,7 +3288,7 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
                   <Toggle checked={wh.active} onChange={() => wh.id && toggleWebhookActive(wh.id)} size="sm" />
                   <button
                     onClick={() => setDeleteWebhook(wh)}
-                    className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                    className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -3602,7 +3602,7 @@ function PortalConfigModal({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+        className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
         onClick={onClose}
       />
       <motion.div
@@ -3658,7 +3658,7 @@ function PortalConfigModal({
             <div className="space-y-6">
               {/* Error state */}
               {backendData?.status === "error" && (
-                <div className="flex items-start gap-2 bg-rose-50 text-rose-800 p-3 rounded-xl border border-rose-200">
+                <div className="flex items-start gap-2 bg-status-critical-soft text-status-critical p-3 rounded-xl border border-status-critical/30">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-xs font-bold">Erro na integracao ({backendData.consecutive_fails} falha{backendData.consecutive_fails !== 1 ? "s" : ""} consecutiva{backendData.consecutive_fails !== 1 ? "s" : ""})</p>
@@ -3861,7 +3861,7 @@ function PortalConfigModal({
                 </div>
               ) : syncHistory.length === 0 ? (
                 <div className="text-center py-12">
-                  <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  <History className="w-8 h-8 text-muted-foreground/60 mx-auto mb-2" />
                   <p className="text-sm text-muted-foreground">Nenhuma sincronizacao realizada.</p>
                 </div>
               ) : (
@@ -3888,7 +3888,7 @@ function PortalConfigModal({
                             <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatDate(sync.completed_at)}</td>
                             <td className="px-4 py-2.5 text-xs text-foreground font-bold text-right">{sync.properties_synced}</td>
                             <td className="px-4 py-2.5 text-xs text-right">
-                              <span className={sync.properties_failed > 0 ? "text-rose-600 font-bold" : "text-muted-foreground"}>
+                              <span className={sync.properties_failed > 0 ? "text-status-critical font-bold" : "text-muted-foreground"}>
                                 {sync.properties_failed}
                               </span>
                             </td>
@@ -3911,7 +3911,7 @@ function PortalConfigModal({
                 </div>
               ) : leads.length === 0 ? (
                 <div className="text-center py-12">
-                  <User className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  <User className="w-8 h-8 text-muted-foreground/60 mx-auto mb-2" />
                   <p className="text-sm text-muted-foreground">Nenhum lead recebido deste portal.</p>
                 </div>
               ) : (
@@ -4153,11 +4153,11 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               className="overflow-hidden"
             >
               <div className="py-4 pl-2">
-                <div className="flex items-start gap-3 p-4 bg-emerald-50 rounded-xl border border-emerald-200">
-                  <Shield className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="flex items-start gap-3 p-4 bg-status-ok-soft rounded-xl border border-status-ok/30">
+                  <Shield className="w-5 h-5 text-status-ok shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-sm font-bold text-emerald-900">2FA ativado</p>
-                    <p className="text-xs text-emerald-700 mt-0.5">Todos os usuarios serao solicitados a configurar autenticacao de dois fatores no proximo login.</p>
+                    <p className="text-sm font-bold text-status-ok">2FA ativado</p>
+                    <p className="text-xs text-status-ok mt-0.5">Todos os usuarios serao solicitados a configurar autenticacao de dois fatores no proximo login.</p>
                   </div>
                 </div>
               </div>
@@ -4198,9 +4198,9 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           </button>
           <button
             onClick={handleImportData}
-            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-emerald-300 hover:bg-emerald-50/30 transition-colors group"
+            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-status-ok/40 hover:bg-status-ok-soft/30 transition-colors group"
           >
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-100 transition-colors">
+            <div className="w-12 h-12 rounded-xl bg-status-ok-soft text-status-ok flex items-center justify-center group-hover:bg-status-ok-soft transition-colors">
               <FileUp className="w-6 h-6" />
             </div>
             <div className="text-center">
@@ -4210,9 +4210,9 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
           </button>
           <button
             onClick={() => setShowResetConfirm(true)}
-            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-rose-300 hover:bg-rose-50/30 transition-colors group"
+            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-status-critical/40 hover:bg-status-critical-soft/30 transition-colors group"
           >
-            <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:bg-rose-100 transition-colors">
+            <div className="w-12 h-12 rounded-xl bg-status-critical-soft text-status-critical flex items-center justify-center group-hover:bg-status-critical-soft transition-colors">
               <RotateCcw className="w-6 h-6" />
             </div>
             <div className="text-center">

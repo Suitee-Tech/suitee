@@ -190,7 +190,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/20 backdrop-blur-sm"
  />
  <motion.div
  initial={{ x: "100%", opacity: 0.5 }}
@@ -203,9 +203,9 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  initial={{ scale: 0 }}
  animate={{ scale: 1 }}
  transition={{ type: "spring", bounce: 0.4, delay: 0.2 }}
- className="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center mb-6"
+ className="w-20 h-20 rounded-full bg-status-ok-soft flex items-center justify-center mb-6"
  >
- <CheckCircle2 className="w-10 h-10 text-emerald-600" />
+ <CheckCircle2 className="w-10 h-10 text-status-ok" />
  </motion.div>
  <motion.h2
  initial={{ opacity: 0, y: 10 }}
@@ -321,19 +321,19 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="grid grid-cols-2 gap-4">
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Contrato
  </p>
  <p className="text-sm font-bold text-foreground">{contract.id}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Inquilino
  </p>
  <p className="text-sm font-bold text-foreground">{contract.client}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Imovel
  </p>
  <p className="text-sm font-bold text-foreground truncate">
@@ -341,7 +341,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Aluguel Vigente
  </p>
  <p className="text-sm font-bold text-primary-600">
@@ -391,7 +391,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  ))}
  </div>
  {errors.category && (
- <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
+ <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.category}
  </p>
  )}
@@ -410,12 +410,12 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-full px-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.description
- ? "border-red-300 focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
+ ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20 focus:border-status-critical"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
  {errors.description && (
- <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
+ <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.description}
  </p>
  )}
@@ -439,18 +439,18 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-full pl-10 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.value
- ? "border-red-300 focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
+ ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20 focus:border-status-critical"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
  </div>
  {errors.value && (
- <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
+ <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.value}
  </p>
  )}
  {form.category === "Aluguel" && (
- <p className="text-[10px] text-muted-foreground mt-1">
+ <p className="text-micro text-muted-foreground mt-1">
  Valor do aluguel vigente: {formatCurrency(contract.value || 0)}
  </p>
  )}
@@ -487,7 +487,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </label>
  <div className="grid grid-cols-3 gap-3">
  <div>
- <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Dia
  </label>
  <input
@@ -499,16 +499,16 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-center outline-none transition-all",
  errors.dueDay
- ? "border-red-300 focus:ring-2 focus:ring-red-600/20"
+ ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
  {errors.dueDay && (
- <p className="text-[10px] text-red-600 mt-0.5">{errors.dueDay}</p>
+ <p className="text-micro text-status-critical mt-0.5">{errors.dueDay}</p>
  )}
  </div>
  <div>
- <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Mes
  </label>
  <div className="relative">
@@ -527,7 +527,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </div>
  </div>
  <div>
- <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Ano
  </label>
  <div className="relative">
@@ -602,12 +602,12 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-full px-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.installments
- ? "border-red-300 focus:ring-2 focus:ring-red-600/20"
+ ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
  {errors.installments && (
- <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
+ <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.installments}
  </p>
  )}
@@ -797,7 +797,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/20 backdrop-blur-sm"
  />
  <motion.div
  initial={{ x: "100%", opacity: 0.5 }}
@@ -810,9 +810,9 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  initial={{ scale: 0 }}
  animate={{ scale: 1 }}
  transition={{ type: "spring", bounce: 0.4, delay: 0.2 }}
- className="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center mb-6"
+ className="w-20 h-20 rounded-full bg-status-ok-soft flex items-center justify-center mb-6"
  >
- <CheckCircle2 className="w-10 h-10 text-emerald-600" />
+ <CheckCircle2 className="w-10 h-10 text-status-ok" />
  </motion.div>
  <motion.h2
  initial={{ opacity: 0, y: 10 }}
@@ -847,7 +847,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  renderHeader={({ expandButton, closeButton }) => (
  <div className="bg-card px-6 py-4 border-b border-border flex items-center justify-between z-10 flex-shrink-0">
  <div className="flex items-center gap-3">
- <div className="p-2 bg-emerald-50 text-emerald-700 rounded-lg">
+ <div className="p-2 bg-status-ok-soft text-status-ok rounded-lg">
  <Banknote className="w-5 h-5" />
  </div>
  <div>
@@ -870,13 +870,13 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="grid grid-cols-2 gap-4">
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Contrato
  </p>
  <p className="text-sm font-bold text-foreground">{contract.id}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Imovel
  </p>
  <p className="text-sm font-bold text-foreground truncate">
@@ -884,13 +884,13 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Inquilino
  </p>
  <p className="text-sm font-bold text-foreground">{contract.client}</p>
  </div>
  <div>
- <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Aluguel Vigente
  </p>
  <p className="text-sm font-bold text-primary-600">
@@ -907,7 +907,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </label>
  <div className="grid grid-cols-2 gap-3">
  <div>
- <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Mes
  </label>
  <div className="relative">
@@ -926,7 +926,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </div>
  </div>
  <div>
- <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Ano
  </label>
  <div className="relative">
@@ -968,13 +968,13 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  className={clsx(
  "w-full pl-10 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.grossValue
- ? "border-red-300"
+ ? "border-status-critical/40"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
  </div>
  {errors.grossValue && (
- <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
+ <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.grossValue}
  </p>
  )}
@@ -994,12 +994,12 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  className={clsx(
  "w-full pl-10 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.adminFeePct
- ? "border-red-300"
+ ? "border-status-critical/40"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
  </div>
- <p className="text-[10px] text-muted-foreground mt-1">
+ <p className="text-micro text-muted-foreground mt-1">
  Equivale a {formatCurrency(adminFeeValue)}
  </p>
  </div>
@@ -1022,7 +1022,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  </div>
- <p className="text-[10px] text-muted-foreground mt-1">
+ <p className="text-micro text-muted-foreground mt-1">
  IPTU, condominio e outras contas do proprietario
  </p>
  </div>
@@ -1045,12 +1045,12 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  </div>
- <p className="text-[10px] text-muted-foreground mt-1">
+ <p className="text-micro text-muted-foreground mt-1">
  Ordens de servico e reparos aprovados
  </p>
  </div>
  {errors.utilityDeductions && (
- <p className="text-xs text-red-600 flex items-center gap-1">
+ <p className="text-xs text-status-critical flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.utilityDeductions}
  </p>
  )}
@@ -1084,7 +1084,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  {formatCurrency(grossValue)}
  </span>
  </div>
- <div className="flex justify-between items-center py-1 text-red-600">
+ <div className="flex justify-between items-center py-1 text-status-critical">
  <span className="text-sm">
  (-) Taxa de Administracao ({form.adminFeePct}%)
  </span>
@@ -1093,7 +1093,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </span>
  </div>
  {utilityDed > 0 && (
- <div className="flex justify-between items-center py-1 text-red-600">
+ <div className="flex justify-between items-center py-1 text-status-critical">
  <span className="text-sm">(-) Deducoes de contas</span>
  <span className="text-sm font-bold">
  -{formatCurrency(utilityDed)}
@@ -1101,7 +1101,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </div>
  )}
  {maintenanceDed > 0 && (
- <div className="flex justify-between items-center py-1 text-red-600">
+ <div className="flex justify-between items-center py-1 text-status-critical">
  <span className="text-sm">(-) Manutencoes</span>
  <span className="text-sm font-bold">
  -{formatCurrency(maintenanceDed)}
@@ -1115,7 +1115,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  <span
  className={clsx(
  "text-xl font-bold",
- netValue >= 0 ? "text-emerald-600" : "text-red-600"
+ netValue >= 0 ? "text-status-ok" : "text-status-critical"
  )}
  >
  {formatCurrency(netValue)}

@@ -26,18 +26,18 @@ const statusConfig: Record<VariableChipStatus, { bg: string; text: string; borde
  icon: null,
  },
  identified: {
- bg: "bg-emerald-50/50",
- text: "text-emerald-700",
- border: "border-emerald-200",
- hover: "hover:bg-emerald-50 hover:border-emerald-300 hover:shadow-sm",
- icon: <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />,
+ bg: "bg-status-ok-soft/50",
+ text: "text-status-ok",
+ border: "border-status-ok/30",
+ hover: "hover:bg-status-ok-soft hover:border-status-ok/40 hover:shadow-sm",
+ icon: <CheckCircle className="w-3.5 h-3.5 text-status-ok shrink-0" />,
  },
  unidentified: {
- bg: "bg-amber-50/50",
- text: "text-amber-700",
- border: "border-amber-200",
- hover: "hover:bg-amber-50 hover:border-amber-300 hover:shadow-sm",
- icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />,
+ bg: "bg-status-warning-soft/50",
+ text: "text-status-warning",
+ border: "border-status-warning/30",
+ hover: "hover:bg-status-warning-soft hover:border-status-warning/40 hover:shadow-sm",
+ icon: <AlertTriangle className="w-3.5 h-3.5 text-status-warning shrink-0" />,
  },
 };
 
@@ -103,7 +103,7 @@ export function VariableChip({
  >
  <GripVertical className="w-3.5 h-3.5 opacity-30 group-hover:opacity-60 group-hover:text-primary-600 shrink-0 cursor-grab transition-colors" />
  {config.icon}
- <span className="truncate max-w-[130px] font-mono text-[11px] leading-tight">
+ <span className="truncate max-w-[130px] font-mono text-caption leading-tight">
  {variableKey}
  </span>
  {status === "system" && (

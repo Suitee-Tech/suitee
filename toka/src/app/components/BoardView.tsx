@@ -33,10 +33,12 @@ interface BoardViewProps {
 }
 
 const getLeadTypeDetails = (type?: string) => {
+ // Lead type colors map to semantic stage tokens — they share the visual
+ // language with the deal pipeline so users learn the palette once.
  switch (type) {
- case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
- case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-blue-50 text-blue-700 border-blue-200' };
- case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-purple-50 text-purple-700 border-purple-200' };
+ case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-status-ok-soft text-status-ok border-status-ok/20' };
+ case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-stage-proposal/10 text-stage-proposal border-stage-proposal/20' };
+ case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-stage-contract/10 text-stage-contract border-stage-contract/20' };
  default: return { label: 'Geral', icon: Home, color: 'bg-muted text-foreground border-border' };
  }
 };
@@ -51,15 +53,20 @@ const currencyFormatter = new Intl.NumberFormat("pt-BR", {
  maximumFractionDigits: 0,
 });
 
+// Lead funnel column colors. Universal outcomes (Convertido, Perdido) use the
+// shared status tokens; intermediate stages keep distinctive colors so the
+// funnel remains scannable. The intermediate ones still pull from Tailwind's
+// raw palette as they're not fundamentally semantic — they're identity hues
+// for the lead funnel and don't need to vary by tenant.
 const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; bg: string }[] = [
  { id: "Novo", label: "Novo Lead", color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200" },
  { id: "Em Atendimento", label: "Em Atendimento", color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200" },
- { id: "Qualificado", label: "Qualificado", color: "text-cyan-700", bg: "bg-cyan-100", border: "border-cyan-200" },
- { id: "Visita Agendada", label: "Visita Agendada", color: "text-purple-700", bg: "bg-purple-100", border: "border-purple-200" },
- { id: "Em Negociação", label: "Em Negociação", color: "text-amber-700", bg: "bg-amber-100", border: "border-amber-200" },
- { id: "Proposta Enviada", label: "Proposta Enviada", color: "text-orange-700", bg: "bg-orange-100", border: "border-orange-200" },
- { id: "Convertido", label: "Convertido", color: "text-emerald-700", bg: "bg-emerald-100", border: "border-emerald-200" },
- { id: "Perdido", label: "Perdido", color: "text-rose-700", bg: "bg-rose-100", border: "border-rose-200" },
+ { id: "Qualificado", label: "Qualificado", color: "text-status-info", bg: "bg-status-info-soft", border: "border-status-info/20" },
+ { id: "Visita Agendada", label: "Visita Agendada", color: "text-stage-contract", bg: "bg-stage-contract/10", border: "border-stage-contract/20" },
+ { id: "Em Negociação", label: "Em Negociação", color: "text-status-warning", bg: "bg-status-warning-soft", border: "border-status-warning/20" },
+ { id: "Proposta Enviada", label: "Proposta Enviada", color: "text-stage-analysis", bg: "bg-stage-analysis/10", border: "border-stage-analysis/20" },
+ { id: "Convertido", label: "Convertido", color: "text-status-ok", bg: "bg-status-ok-soft", border: "border-status-ok/20" },
+ { id: "Perdido", label: "Perdido", color: "text-status-critical", bg: "bg-status-critical-soft", border: "border-status-critical/20" },
 ];
 
 export function BoardView({ leads, onMoveLead, agents, user, canAssign, onAssignLead }: BoardViewProps) {

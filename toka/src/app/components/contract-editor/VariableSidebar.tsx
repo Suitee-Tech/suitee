@@ -72,13 +72,13 @@ export function VariableSidebar({
  {/* Stats */}
  <div className="flex items-center gap-2 flex-wrap mb-5">
  {detection.identifiedVars.length > 0 && (
- <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50/80 border border-emerald-200/60 px-2.5 py-1 rounded-md shadow-sm">
+ <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-status-ok bg-status-ok-soft/80 border border-status-ok/60 px-2.5 py-1 rounded-md shadow-sm">
  <CheckCircle className="w-3.5 h-3.5" />
  {detection.identifiedVars.length} identificadas
  </span>
  )}
  {detection.unidentifiedKeys.length > 0 && (
- <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 bg-amber-50/80 border border-amber-200/60 px-2.5 py-1 rounded-md shadow-sm">
+ <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-status-warning bg-status-warning-soft/80 border border-status-warning/60 px-2.5 py-1 rounded-md shadow-sm">
  <AlertTriangle className="w-3.5 h-3.5" />
  {detection.unidentifiedKeys.length} pendentes
  </span>
@@ -181,10 +181,10 @@ export function VariableSidebar({
  {/* Identified */}
  {filteredIdentified.length > 0 && (
  <div className="space-y-2.5">
- <h5 className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider flex items-center gap-1.5">
+ <h5 className="text-[11px] font-bold text-status-ok uppercase tracking-wider flex items-center gap-1.5">
  <CheckCircle className="w-3.5 h-3.5" />
  Identificadas ({filteredIdentified.length})
- <div className="h-px bg-emerald-100 flex-1 ml-1" />
+ <div className="h-px bg-status-ok-soft flex-1 ml-1" />
  </h5>
  <div className="flex flex-wrap gap-2">
  {filteredIdentified.map(v => (
@@ -205,10 +205,10 @@ export function VariableSidebar({
  {/* Unidentified */}
  {filteredUnidentified.length > 0 && (
  <div className="space-y-2.5">
- <h5 className="text-[11px] font-bold text-amber-600 uppercase tracking-wider flex items-center gap-1.5">
+ <h5 className="text-[11px] font-bold text-status-warning uppercase tracking-wider flex items-center gap-1.5">
  <AlertTriangle className="w-3.5 h-3.5" />
  Não Identificadas ({filteredUnidentified.length})
- <div className="h-px bg-amber-100 flex-1 ml-1" />
+ <div className="h-px bg-status-warning-soft flex-1 ml-1" />
  </h5>
  <div className="flex flex-wrap gap-2">
  {filteredUnidentified.map(key => (
@@ -227,7 +227,7 @@ export function VariableSidebar({
  {detection.allFoundKeys.length === 0 && (
  <div className="flex flex-col items-center justify-center py-10 text-center">
  <div className="w-12 h-12 rounded-full bg-muted border border-border flex items-center justify-center mb-4">
- <FileCode2 className="w-6 h-6 text-slate-300" />
+ <FileCode2 className="w-6 h-6 text-muted-foreground/60" />
  </div>
  <p className="text-sm font-medium text-muted-foreground">Nenhuma variável detectada</p>
  <p className="text-xs text-muted-foreground mt-1.5 max-w-[200px] leading-relaxed">

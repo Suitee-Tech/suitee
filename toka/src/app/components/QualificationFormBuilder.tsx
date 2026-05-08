@@ -51,13 +51,13 @@ const FIELD_TYPE_META: Record<
 > = {
  text: { label: "Texto Curto", icon: Type, color: "text-primary-600 bg-primary-50" },
  textarea: { label: "Texto Longo", icon: AlignLeft, color: "text-violet-600 bg-violet-50" },
- select: { label: "Lista (Seleção Unica)", icon: List, color: "text-emerald-600 bg-emerald-50" },
- multiselect: { label: "Lista (Multipla Escolha)", icon: List, color: "text-teal-600 bg-teal-50" },
- currency: { label: "Moeda (R$)", icon: DollarSign, color: "text-amber-600 bg-amber-50" },
- number: { label: "Numero", icon: Hash, color: "text-sky-600 bg-sky-50" },
- date: { label: "Data", icon: CalendarDays, color: "text-rose-600 bg-rose-50" },
- phone: { label: "Telefone", icon: Phone, color: "text-emerald-600 bg-emerald-50" },
- email: { label: "E-mail", icon: Mail, color: "text-blue-600 bg-blue-50" },
+ select: { label: "Lista (Seleção Unica)", icon: List, color: "text-status-ok bg-status-ok-soft" },
+ multiselect: { label: "Lista (Multipla Escolha)", icon: List, color: "text-status-info bg-teal-50" },
+ currency: { label: "Moeda (R$)", icon: DollarSign, color: "text-status-warning bg-status-warning-soft" },
+ number: { label: "Numero", icon: Hash, color: "text-status-info bg-sky-50" },
+ date: { label: "Data", icon: CalendarDays, color: "text-status-critical bg-status-critical-soft" },
+ phone: { label: "Telefone", icon: Phone, color: "text-status-ok bg-status-ok-soft" },
+ email: { label: "E-mail", icon: Mail, color: "text-status-info bg-status-info-soft" },
  boolean: { label: "Sim / Nao", icon: ToggleLeft, color: "text-orange-600 bg-orange-50" },
 };
 
@@ -351,16 +351,16 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <span className="text-xs text-muted-foreground">
  <span className="font-bold text-foreground">{fields.filter((f) => f.active).length}</span> campos ativos
  </span>
- <span className="text-slate-200">|</span>
+ <span className="text-foreground/90">|</span>
  <span className="text-xs text-muted-foreground">
- <span className="font-bold text-rose-600">{fields.filter((f) => f.required && f.active).length}</span> obrigatorios
+ <span className="font-bold text-status-critical">{fields.filter((f) => f.required && f.active).length}</span> obrigatorios
  </span>
- <span className="text-slate-200">|</span>
+ <span className="text-foreground/90">|</span>
  <span className="text-xs text-muted-foreground">
- <span className="font-bold text-amber-600">{fields.filter((f) => f.conditionalOn && f.active).length}</span> condicionais
+ <span className="font-bold text-status-warning">{fields.filter((f) => f.conditionalOn && f.active).length}</span> condicionais
  </span>
  {dirty && (
- <span className="ml-auto flex items-center gap-1.5 text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
+ <span className="ml-auto flex items-center gap-1.5 text-xs font-bold text-status-warning bg-status-warning-soft px-2.5 py-1 rounded-full border border-status-warning/30">
  <AlertCircle className="w-3 h-3" /> Alteracoes nao salvas
  </span>
  )}
@@ -451,13 +451,13 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  return (
  <div key={field.id}>
  {condLabel && (
- <p className="text-[10px] font-bold text-amber-600 mb-1 flex items-center gap-1">
+ <p className="text-micro font-bold text-status-warning mb-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> Visivel apenas quando "{condLabel}" = "{field.conditionalValue}"
  </p>
  )}
  <label className="block text-sm font-bold text-foreground mb-1.5">
  {field.label}
- {field.required && <span className="text-rose-500 ml-1">*</span>}
+ {field.required && <span className="text-status-critical ml-1">*</span>}
  </label>
  {field.helpText && (
  <p className="text-xs text-muted-foreground mb-2">{field.helpText}</p>
@@ -544,15 +544,15 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <button
  onClick={() => moveField(field.id, -1)}
  disabled={index === 0}
- className="p-0.5 text-slate-300 hover:text-muted-foreground disabled:opacity-30 transition-colors"
+ className="p-0.5 text-muted-foreground/60 hover:text-muted-foreground disabled:opacity-30 transition-colors"
  >
  <ArrowUp className="w-3 h-3" />
  </button>
- <GripVertical className="w-4 h-4 text-slate-300" />
+ <GripVertical className="w-4 h-4 text-muted-foreground/60" />
  <button
  onClick={() => moveField(field.id, 1)}
  disabled={index === fields.length - 1}
- className="p-0.5 text-slate-300 hover:text-muted-foreground disabled:opacity-30 transition-colors"
+ className="p-0.5 text-muted-foreground/60 hover:text-muted-foreground disabled:opacity-30 transition-colors"
  >
  <ArrowDown className="w-3 h-3" />
  </button>
@@ -568,17 +568,17 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <div className="flex items-center gap-2">
  <span className="text-sm font-bold text-foreground truncate">{field.label}</span>
  {field.required && (
- <span className="px-1.5 py-0.5 text-[9px] font-bold text-rose-600 bg-rose-50 rounded border border-rose-200 uppercase">
+ <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30 uppercase">
  Obrigatorio
  </span>
  )}
  {condLabel && (
- <span className="px-1.5 py-0.5 text-[9px] font-bold text-amber-600 bg-amber-50 rounded border border-amber-200">
+ <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-warning bg-status-warning-soft rounded border border-status-warning/30">
  Condicional
  </span>
  )}
  </div>
- <span className="text-[11px] text-muted-foreground font-medium">{meta.label}</span>
+ <span className="text-caption text-muted-foreground font-medium">{meta.label}</span>
  </div>
 
  {/* Actions */}
@@ -587,7 +587,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  onClick={() => updateField(field.id, { active: !field.active })}
  className={clsx(
  "p-1.5 rounded-lg transition-colors",
- field.active ? "text-emerald-600 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted"
+ field.active ? "text-status-ok hover:bg-status-ok-soft" : "text-muted-foreground hover:bg-muted"
  )}
  title={field.active ? "Desativar campo" : "Ativar campo"}
  >
@@ -602,7 +602,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  </button>
  <button
  onClick={() => removeField(field.id)}
- className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+ className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
  title="Remover campo"
  >
  <Trash2 className="w-4 h-4" />
@@ -731,7 +731,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <button
  onClick={() => removeOption(field.id, oi)}
  disabled={field.options.length <= 1}
- className="p-1 text-muted-foreground hover:text-rose-600 disabled:opacity-30 transition-colors"
+ className="p-1 text-muted-foreground hover:text-status-critical disabled:opacity-30 transition-colors"
  >
  <X className="w-3.5 h-3.5" />
  </button>
@@ -748,7 +748,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  )}
 
  {/* Conditional Logic */}
- <div className="p-4 bg-amber-50/50 border border-amber-200/60 rounded-xl">
+ <div className="p-4 bg-status-warning-soft/50 border border-status-warning/60 rounded-xl">
  <label className="flex items-center gap-2.5 cursor-pointer mb-3">
  <input
  type="checkbox"
@@ -764,10 +764,10 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  });
  }
  }}
- className="rounded border-amber-300 text-amber-600 focus:ring-amber-600"
+ className="rounded border-status-warning/40 text-status-warning focus:ring-amber-600"
  />
- <span className="text-sm font-bold text-amber-800">Exibicao condicional</span>
- <span className="text-[10px] text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">
+ <span className="text-sm font-bold text-status-warning">Exibicao condicional</span>
+ <span className="text-micro text-status-warning bg-status-warning-soft px-1.5 py-0.5 rounded">
  Mostrar campo apenas quando...
  </span>
  </label>
@@ -775,7 +775,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  {field.conditionalOn && (
  <div className="grid grid-cols-2 gap-3 mt-2">
  <div>
- <label className="block text-[10px] font-bold text-amber-700 mb-1">Campo Pai</label>
+ <label className="block text-micro font-bold text-status-warning mb-1">Campo Pai</label>
  <select
  value={field.conditionalOn}
  onChange={(e) => {
@@ -785,7 +785,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  conditionalValue: parent?.options[0] || null,
  });
  }}
- className="w-full px-3 py-1.5 bg-card border border-amber-200 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 outline-none"
+ className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-status-warning outline-none"
  >
  {selectFields
  .filter((sf) => sf.id !== field.id)
@@ -797,11 +797,11 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  </select>
  </div>
  <div>
- <label className="block text-[10px] font-bold text-amber-700 mb-1">Valor Igual a</label>
+ <label className="block text-micro font-bold text-status-warning mb-1">Valor Igual a</label>
  <select
  value={field.conditionalValue || ""}
  onChange={(e) => updateField(field.id, { conditionalValue: e.target.value })}
- className="w-full px-3 py-1.5 bg-card border border-amber-200 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 outline-none"
+ className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-status-warning outline-none"
  >
  {(selectFields.find((sf) => sf.id === field.conditionalOn)?.options || []).map(
  (opt, i) => (
@@ -874,7 +874,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  key={key}
  onClick={() => setNewFieldType(key)}
  className={clsx(
- "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+ "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-caption font-bold border transition-colors",
  newFieldType === key
  ? "border-primary-300 bg-primary-50 text-primary-700"
  : "border-border bg-card text-muted-foreground hover:border-border"

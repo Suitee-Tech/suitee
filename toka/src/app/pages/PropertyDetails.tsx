@@ -42,21 +42,21 @@ import { Can } from "../../lib/permissions/Can";
 
 const getStatusColor = (status: PropertyStatus) => {
  switch (status) {
- case 'Em Captação': return 'bg-purple-500/90 text-white';
+ case 'Em Captação': return 'bg-stage-contract/90 text-white';
  case 'Em Portfólio': return 'bg-primary-500/90 text-white';
  case 'Anunciado': return 'bg-primary-500/90 text-white';
  case 'Em Atendimento': return 'bg-cyan-500/90 text-white';
- case 'Em Negociação': return 'bg-amber-500/90 text-white';
+ case 'Em Negociação': return 'bg-status-warning/90 text-white';
  case 'Em Proposta': return 'bg-orange-500/90 text-white';
  case 'Em Análise': return 'bg-yellow-500/90 text-white';
- case 'Em Contrato': return 'bg-emerald-400/90 text-white';
- case 'Alugado': return 'bg-emerald-600/90 text-white';
- case 'Vendido': return 'bg-rose-500/90 text-white';
+ case 'Em Contrato': return 'bg-status-ok/90 text-white';
+ case 'Alugado': return 'bg-status-ok/90 text-white';
+ case 'Vendido': return 'bg-status-critical/90 text-white';
  case 'Em Administração': return 'bg-teal-600/90 text-white';
- case 'Em Rescisão': return 'bg-red-500/90 text-white';
- case 'Disponível': return 'bg-emerald-500/90 text-white';
- case 'Inativo': return 'bg-slate-500/90 text-white';
- default: return 'bg-slate-500/90 text-white';
+ case 'Em Rescisão': return 'bg-status-critical/90 text-white';
+ case 'Disponível': return 'bg-status-ok/90 text-white';
+ case 'Inativo': return 'bg-muted-foreground/50/90 text-white';
+ default: return 'bg-muted-foreground/50/90 text-white';
  }
 };
 
@@ -168,7 +168,7 @@ export function PropertyDetails() {
  </>
  ) : (
  <>
- <button className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors border border-transparent">
+ <button className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors border border-transparent">
  <Heart className="w-5 h-5" />
  </button>
  <button className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors border border-transparent">
@@ -212,7 +212,7 @@ export function PropertyDetails() {
  </Carousel>
 
  {isEditing && (
- <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center p-6 backdrop-blur-sm z-10">
+ <div className="absolute inset-0 bg-foreground/40 flex items-center justify-center p-6 backdrop-blur-sm z-10">
  <div className="w-full max-w-sm bg-card p-4 rounded-xl shadow-xl">
  <label className="block text-xs font-bold text-muted-foreground uppercase mb-2">URL da Imagem de Capa</label>
  <input
@@ -385,34 +385,34 @@ export function PropertyDetails() {
 
  <div className="flex items-start text-muted-foreground mb-8 bg-muted p-3 rounded-xl border border-border">
  <MapPin className="w-5 h-5 mr-3 text-primary-500 shrink-0 mt-0.5" />
- <span className="text-[15px] font-medium leading-snug">{formatPropertyAddress(property.address)}</span>
+ <span className="text-title font-medium leading-snug">{formatPropertyAddress(property.address)}</span>
  </div>
 
  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-8">
  <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-card shadow-sm rounded-2xl border border-border">
  <Bed className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground mb-1.5" />
  <span className="text-lg sm:text-xl font-bold text-foreground">{property.beds}</span>
- <span className="text-[10px] sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Quartos</span>
+ <span className="text-micro sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Quartos</span>
  </div>
  <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-card shadow-sm rounded-2xl border border-border">
  <Bed className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground mb-1.5" />
  <span className="text-lg sm:text-xl font-bold text-foreground">{property.suites || 0}</span>
- <span className="text-[10px] sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Suítes</span>
+ <span className="text-micro sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Suítes</span>
  </div>
  <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-card shadow-sm rounded-2xl border border-border">
  <Bath className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground mb-1.5" />
  <span className="text-lg sm:text-xl font-bold text-foreground">{property.baths}</span>
- <span className="text-[10px] sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Banheiros</span>
+ <span className="text-micro sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Banheiros</span>
  </div>
  <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-card shadow-sm rounded-2xl border border-border">
  <Car className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground mb-1.5" />
  <span className="text-lg sm:text-xl font-bold text-foreground">{property.parkingSpaces || 0}</span>
- <span className="text-[10px] sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Vagas</span>
+ <span className="text-micro sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">Vagas</span>
  </div>
  <div className="flex flex-col items-center justify-center p-3 sm:p-4 bg-card shadow-sm rounded-2xl border border-border">
  <Square className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground mb-1.5" />
  <span className="text-lg sm:text-xl font-bold text-foreground">{property.area}</span>
- <span className="text-[10px] sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">m²</span>
+ <span className="text-micro sm:text-xs text-muted-foreground font-bold uppercase tracking-wider">m²</span>
  </div>
  </div>
 
@@ -571,7 +571,7 @@ export function PropertyDetails() {
 
  <div className="flex items-center justify-between">
  <span className="text-xs font-medium text-muted-foreground">Repasse Corretor (60%)</span>
- <span className="text-xs font-bold text-emerald-600">{formatCurrency((property.price * 0.06) * 0.6)}</span>
+ <span className="text-xs font-bold text-status-ok">{formatCurrency((property.price * 0.06) * 0.6)}</span>
  </div>
  </div>
  </div>
@@ -600,8 +600,8 @@ export function PropertyDetails() {
  <p className="text-xs text-muted-foreground mt-0.5">Adicionado em {new Date(doc.createdAt).toLocaleDateString('pt-BR')} • {doc.type}</p>
  </div>
  </div>
- <span className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-md ${doc.status === 'Válido' || doc.status === 'Assinado' ? 'bg-emerald-50 text-emerald-700' :
- doc.status === 'Pendente' ? 'bg-amber-50 text-amber-700' :
+ <span className={`px-2.5 py-1 text-micro font-bold uppercase tracking-wider rounded-md ${doc.status === 'Válido' || doc.status === 'Assinado' ? 'bg-status-ok-soft text-status-ok' :
+ doc.status === 'Pendente' ? 'bg-status-warning-soft text-status-warning' :
  'bg-muted text-foreground'
  }`}>
  {doc.status}
@@ -633,8 +633,8 @@ export function PropertyDetails() {
  <div className={clsx(
  "absolute -left-[27px] top-1.5 w-3 h-3 rounded-full border-2 border-white ring-1 ring-slate-200 z-10",
  log.action === 'criacao' ? 'bg-primary-500' :
- log.action === 'status_change' ? 'bg-emerald-500' :
- 'bg-slate-400'
+ log.action === 'status_change' ? 'bg-status-ok' :
+ 'bg-muted-foreground/30'
  )}></div>
  <div>
  <p className="text-sm font-bold text-foreground">
@@ -685,21 +685,21 @@ export function PropertyDetails() {
  </Avatar>
  <div className="flex-1 min-w-0">
  <h4 className="text-sm font-bold text-foreground truncate group-hover:text-primary-600 transition-colors">{lead.name}</h4>
- <span className={`inline-flex px-1.5 py-0.5 mt-1 rounded text-[10px] font-bold uppercase tracking-wider
+ <span className={`inline-flex px-1.5 py-0.5 mt-1 rounded text-micro font-bold uppercase tracking-wider
  ${lead.status === 'Novo' ? 'bg-primary-50 text-primary-700' :
  lead.status === 'Em Atendimento' ? 'bg-primary-50 text-primary-700' :
- lead.status === 'Qualificado' ? 'bg-cyan-50 text-cyan-700' :
- lead.status === 'Visita Agendada' ? 'bg-purple-50 text-purple-700' :
- lead.status === 'Em Negociação' ? 'bg-amber-50 text-amber-700' :
+ lead.status === 'Qualificado' ? 'bg-cyan-50 text-status-info' :
+ lead.status === 'Visita Agendada' ? 'bg-stage-contract/10 text-stage-contract' :
+ lead.status === 'Em Negociação' ? 'bg-status-warning-soft text-status-warning' :
  lead.status === 'Proposta Enviada' ? 'bg-orange-50 text-orange-700' :
- lead.status === 'Convertido' ? 'bg-emerald-50 text-emerald-700' :
- 'bg-rose-50 text-rose-700'
+ lead.status === 'Convertido' ? 'bg-status-ok-soft text-status-ok' :
+ 'bg-status-critical-soft text-status-critical'
  }
  `}>
  {lead.status}
  </span>
  </div>
- <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-primary-500 transition-colors" />
+ <ChevronRight className="w-4 h-4 text-muted-foreground/60 group-hover:text-primary-500 transition-colors" />
  </div>
  ))}
  </div>
@@ -723,17 +723,17 @@ export function PropertyDetails() {
  </div>
  <h3 className="text-lg font-bold mb-1">Performance Web</h3>
  <p className="text-muted-foreground text-sm mb-6 flex items-center gap-1.5">
- Status em Portais: <span className={clsx("font-bold", property.publicationStatus === 'published' ? "text-emerald-400" : "text-amber-400")}>{property.publicationStatus === 'published' ? 'Ativo' : 'Rascunho'}</span>
+ Status em Portais: <span className={clsx("font-bold", property.publicationStatus === 'published' ? "text-status-ok" : "text-status-warning")}>{property.publicationStatus === 'published' ? 'Ativo' : 'Rascunho'}</span>
  </p>
 
  <div className="grid grid-cols-2 gap-4 mb-4">
  <div>
  <span className="text-3xl font-black text-white">{property.views || 0}</span>
- <span className="text-muted-foreground text-[10px] uppercase font-bold tracking-wider block mt-1">Visualizações (7d)</span>
+ <span className="text-muted-foreground text-micro uppercase font-bold tracking-wider block mt-1">Visualizações (7d)</span>
  </div>
  <div>
  <span className="text-3xl font-black text-white">{property.leadsGenerated || 0}</span>
- <span className="text-muted-foreground text-[10px] uppercase font-bold tracking-wider block mt-1">Leads Gerados</span>
+ <span className="text-muted-foreground text-micro uppercase font-bold tracking-wider block mt-1">Leads Gerados</span>
  </div>
  </div>
 
@@ -743,8 +743,8 @@ export function PropertyDetails() {
  </div>
 
  {/* Owner Info (Protected) */}
- <div className="bg-amber-50 rounded-2xl border border-amber-100 p-5">
- <div className="flex items-center justify-between mb-3 text-amber-800">
+ <div className="bg-status-warning-soft rounded-2xl border border-status-warning/20 p-5">
+ <div className="flex items-center justify-between mb-3 text-status-warning">
  <div className="flex items-center gap-2">
  <Shield className="w-4 h-4" />
  <h3 className="text-sm font-bold uppercase tracking-wider">Dados do Proprietário</h3>
@@ -752,7 +752,7 @@ export function PropertyDetails() {
  {isEditing && (
  <button
  onClick={() => setProperty(prev => prev ? { ...prev, owners: [...(prev.owners || []), { id: "", percentage: 100 }] } : prev)}
- className="text-xs flex items-center gap-1 text-amber-600 hover:text-amber-800 font-medium"
+ className="text-xs flex items-center gap-1 text-status-warning hover:text-status-warning font-medium"
  >
  <Plus className="w-3 h-3" /> Adicionar
  </button>
@@ -776,7 +776,7 @@ export function PropertyDetails() {
  <PopoverTrigger asChild>
  <button
  type="button"
- className="w-full flex items-center justify-between px-3 py-2 bg-card border border-amber-200 rounded-md text-sm text-foreground hover:bg-muted focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none transition-all"
+ className="w-full flex items-center justify-between px-3 py-2 bg-card border border-status-warning/30 rounded-md text-sm text-foreground hover:bg-muted focus:border-status-warning focus:ring-1 focus:ring-amber-500 outline-none transition-all"
  >
  {ownerLead ? (
  <span className="truncate">{ownerLead.name} {ownerLead.isClient ? '(Cliente)' : '(Lead)'}</span>
@@ -824,7 +824,7 @@ export function PropertyDetails() {
  newOwners[idx] = { ...newOwners[idx], percentage: Number(e.target.value) };
  setProperty(prev => prev ? { ...prev, owners: newOwners } : prev);
  }}
- className="w-full bg-card border border-amber-200 text-foreground text-sm rounded-md px-3 py-2 outline-none focus:ring-1 focus:ring-amber-500"
+ className="w-full bg-card border border-status-warning/30 text-foreground text-sm rounded-md px-3 py-2 outline-none focus:ring-1 focus:ring-amber-500"
  />
  </div>
  <button
@@ -834,7 +834,7 @@ export function PropertyDetails() {
  newOwners.splice(idx, 1);
  setProperty(prev => prev ? { ...prev, owners: newOwners } : prev);
  }}
- className="p-2 text-muted-foreground hover:text-rose-500 transition-colors"
+ className="p-2 text-muted-foreground hover:text-status-critical transition-colors"
  >
  <Trash2 className="w-4 h-4" />
  </button>
@@ -843,12 +843,12 @@ export function PropertyDetails() {
  <>
  {ownerLead && (
  <>
- <p className="text-sm font-bold text-amber-900 flex items-center justify-between">
+ <p className="text-sm font-bold text-status-warning flex items-center justify-between">
  {ownerLead.name}
- {ownerData.percentage && <span className="text-xs bg-amber-100 px-1.5 rounded text-amber-800">{ownerData.percentage}%</span>}
+ {ownerData.percentage && <span className="text-xs bg-status-warning-soft px-1.5 rounded text-status-warning">{ownerData.percentage}%</span>}
  </p>
- {ownerLead.phone && <p className="text-xs text-amber-700">{ownerLead.phone}</p>}
- {ownerLead.email && <p className="text-xs text-amber-700 truncate">{ownerLead.email}</p>}
+ {ownerLead.phone && <p className="text-xs text-status-warning">{ownerLead.phone}</p>}
+ {ownerLead.email && <p className="text-xs text-status-warning truncate">{ownerLead.email}</p>}
  </>
  )}
  </>
@@ -858,7 +858,7 @@ export function PropertyDetails() {
  })}
  </div>
  ) : (
- <p className="text-xs text-amber-700 italic">Nenhum proprietário vinculado a este imóvel.</p>
+ <p className="text-xs text-status-warning italic">Nenhum proprietário vinculado a este imóvel.</p>
  )}
  </div>
 
@@ -902,7 +902,7 @@ export function PropertyDetails() {
  <div className="flex items-center gap-2 truncate">
  <Avatar className="w-5 h-5 border border-border">
  <AvatarImage src={broker?.avatar} alt={broker?.name || 'Corretor'} />
- <AvatarFallback className="text-[10px] font-bold">{broker ? broker.name.charAt(0).toUpperCase() : 'U'}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{broker ? broker.name.charAt(0).toUpperCase() : 'U'}</AvatarFallback>
  </Avatar>
  <span className="truncate">{broker.name}</span>
  </div>
@@ -934,7 +934,7 @@ export function PropertyDetails() {
  <div className="flex items-center gap-2">
  <Avatar className="w-5 h-5 border border-border">
  <AvatarImage src={agent.avatar} alt={agent.name} />
- <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
  </Avatar>
  <span>{agent.name}</span>
  </div>
@@ -967,7 +967,7 @@ export function PropertyDetails() {
  newBrokers.splice(idx, 1);
  setProperty(prev => prev ? { ...prev, capturingBrokers: newBrokers } : prev);
  }}
- className="p-2 text-muted-foreground hover:text-rose-500 transition-colors"
+ className="p-2 text-muted-foreground hover:text-status-critical transition-colors"
  >
  <Trash2 className="w-4 h-4" />
  </button>

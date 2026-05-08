@@ -312,7 +312,7 @@ export function PortalChamados() {
   if (!activeDeal) {
     return (
       <div className="max-w-lg mx-auto bg-background min-h-screen px-5 pt-8">
-        <h1 className="text-[22px] font-bold text-foreground tracking-tight">Chamados</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight">Chamados</h1>
         <div className="mt-8">
           <EmptyState
             icon={Wrench}
@@ -337,7 +337,7 @@ export function PortalChamados() {
         >
           <ArrowLeft className="w-5 h-5" />
         </Button>
-        <h1 className="text-[22px] font-bold text-foreground tracking-tight">{tab === "maintenance" ? "Manutenção" : "Chamados"}</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight">{tab === "maintenance" ? "Manutenção" : "Chamados"}</h1>
       </header>
 
       <div className="px-5 mt-2">
@@ -520,8 +520,8 @@ export function PortalChamados() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[16px] font-bold text-foreground">{selectedTicket.subject}</div>
-                <div className="text-[12px] text-muted-foreground mt-1">{ticketCategoryLabel(selectedTicket.category)} · {ticketTypeLabel(selectedTicket.type)}</div>
-                <div className="text-[12px] text-muted-foreground mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
+                <div className="text-xs text-muted-foreground mt-1">{ticketCategoryLabel(selectedTicket.category)} · {ticketTypeLabel(selectedTicket.type)}</div>
+                <div className="text-xs text-muted-foreground mt-1">Aberto em {formatDateBR(selectedTicket.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Badge variant={badgeVariantForTicketStatus(selectedTicket.status)}>{ticketStatusLabel(selectedTicket.status)}</Badge>
@@ -532,20 +532,20 @@ export function PortalChamados() {
             <div className="mt-3 text-sm text-foreground whitespace-pre-wrap">{selectedTicket.description}</div>
 
             <div className="mt-4 border-t pt-4">
-              <div className="text-[13px] font-bold text-foreground">Comentários</div>
+              <div className="text-label font-bold text-foreground">Comentários</div>
               <div className="mt-3 space-y-3">
                 {(selectedTicket.comments || []).map((c) => (
                   <div key={c.id} className="border rounded-xl p-3 bg-muted/30">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Badge variant={c.author_type === "client" ? "secondary" : "outline"}>{c.author_type === "client" ? "Cliente" : "Operador"}</Badge>
-                        <div className="text-[12px] font-semibold text-foreground">
+                        <div className="text-xs font-semibold text-foreground">
                           {c.author_type === "client" ? "Você" : c.author_name || "Operador"}
                         </div>
                       </div>
-                      <div className="text-[11px] text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
+                      <div className="text-caption text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
                     </div>
-                    <div className="mt-2 text-[13px] text-foreground whitespace-pre-wrap">{c.content}</div>
+                    <div className="mt-2 text-label text-foreground whitespace-pre-wrap">{c.content}</div>
                     {c.attachments && c.attachments.length > 0 && (
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         {c.attachments.map((u) => (
@@ -557,7 +557,7 @@ export function PortalChamados() {
                     )}
                   </div>
                 ))}
-                {(selectedTicket.comments || []).length === 0 && <div className="text-[13px] text-muted-foreground mt-3">Nenhum comentário ainda.</div>}
+                {(selectedTicket.comments || []).length === 0 && <div className="text-label text-muted-foreground mt-3">Nenhum comentário ainda.</div>}
               </div>
 
               <div className="mt-4 flex gap-2">
@@ -602,8 +602,8 @@ export function PortalChamados() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[16px] font-bold text-foreground">{selectedMaintenance.category || "Manutenção"}</div>
-                <div className="text-[12px] text-muted-foreground mt-1">{selectedMaintenance.type} · {selectedMaintenance.priority}</div>
-                <div className="text-[12px] text-muted-foreground mt-1">Aberto em {formatDateBR(selectedMaintenance.created_at)}</div>
+                <div className="text-xs text-muted-foreground mt-1">{selectedMaintenance.type} · {selectedMaintenance.priority}</div>
+                <div className="text-xs text-muted-foreground mt-1">Aberto em {formatDateBR(selectedMaintenance.created_at)}</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Badge variant="outline">{maintenanceStatusLabel(selectedMaintenance.status)}</Badge>
@@ -622,7 +622,7 @@ export function PortalChamados() {
                   return (
                     <div key={label} className="flex-1 flex flex-col items-center">
                       <div className={`w-3 h-3 rounded-full ${done ? "bg-primary" : "bg-muted"}`} />
-                      <div className={`mt-2 text-[11px] font-semibold ${active ? "text-foreground" : "text-muted-foreground"}`}>{label}</div>
+                      <div className={`mt-2 text-caption font-semibold ${active ? "text-foreground" : "text-muted-foreground"}`}>{label}</div>
                     </div>
                   );
                 })}
@@ -633,7 +633,7 @@ export function PortalChamados() {
 
             {selectedMaintenance.attachments && selectedMaintenance.attachments.length > 0 && (
               <div className="mt-4 border-t pt-4">
-                <div className="text-[13px] font-bold text-foreground">Fotos</div>
+                <div className="text-label font-bold text-foreground">Fotos</div>
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   {selectedMaintenance.attachments.map((u) => (
                     <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
@@ -676,12 +676,12 @@ export function PortalChamados() {
                 >
                   <CardContent className="p-4 flex items-start justify-between gap-3">
                     <div>
-                    <p className="text-[14px] font-bold text-foreground">{t.category || "Manutenção"}</p>
-                    <p className="text-[12px] text-muted-foreground mt-1">
+                    <p className="text-sm font-bold text-foreground">{t.category || "Manutenção"}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
                       {t.type} · {t.priority} · Aberto em {formatDateBR(t.created_at)}
                     </p>
-                    <p className="text-[13px] text-foreground mt-2 whitespace-pre-wrap">{t.description}</p>
-                    {t.attachments && t.attachments.length > 0 && <p className="text-[12px] text-muted-foreground mt-2">{t.attachments.length} foto(s)</p>}
+                    <p className="text-label text-foreground mt-2 whitespace-pre-wrap">{t.description}</p>
+                    {t.attachments && t.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-2">{t.attachments.length} foto(s)</p>}
                     </div>
                     <Badge variant="outline">{maintenanceStatusLabel(t.status)}</Badge>
                   </CardContent>
@@ -722,8 +722,8 @@ export function PortalChamados() {
                 <Card key={t.id} onClick={() => setSelectedTicketId(t.id)} className={`cursor-pointer ${selectedTicketId === t.id ? "ring-2 ring-ring" : ""}`}>
                   <CardContent className="p-4 flex items-center justify-between gap-3">
                     <div>
-                    <p className="text-[14px] font-bold text-foreground">{t.subject}</p>
-                    <p className="text-[12px] text-muted-foreground mt-1">
+                    <p className="text-sm font-bold text-foreground">{t.subject}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
                       {ticketCategoryLabel(t.category)} · {ticketTypeLabel(t.type)} · Aberto em {formatDateBR(t.created_at)}
                     </p>
                     </div>

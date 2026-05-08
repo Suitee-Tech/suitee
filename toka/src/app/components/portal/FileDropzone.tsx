@@ -76,7 +76,7 @@ export function FileDropzone({
     <div
       className={cn(
         "relative flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl transition-colors cursor-pointer",
-        isDragActive ? "border-emerald-500 bg-emerald-50/50" : "border-slate-200 hover:border-slate-300",
+        isDragActive ? "border-status-ok bg-status-ok-soft/50" : "border-border hover:border-border",
         disabled ? "opacity-50 cursor-not-allowed" : "",
         className
       )}
@@ -97,19 +97,19 @@ export function FileDropzone({
 
       {isUploading ? (
         <div className="flex flex-col items-center gap-2 text-muted-foreground">
-          <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+          <Loader2 className="w-8 h-8 animate-spin text-status-ok" />
           <span className="text-sm font-medium">Enviando arquivo...</span>
         </div>
       ) : currentFile ? (
         <div className="flex flex-col items-center gap-2">
-          <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+          <CheckCircle2 className="w-8 h-8 text-status-ok" />
           <div className="flex items-center gap-2 text-sm">
             <span className="font-medium truncate max-w-[200px]">{currentFile.name}</span>
             <a 
               href={currentFile.url} 
               target="_blank" 
               rel="noopener noreferrer"
-              className="text-emerald-600 hover:underline"
+              className="text-status-ok hover:underline"
               onClick={(e) => e.stopPropagation()}
             >
               (Ver arquivo)

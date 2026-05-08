@@ -165,7 +165,7 @@ export function Leads() {
  </button>
  </div>
 
- <div className="h-6 w-px bg-slate-300 hidden sm:block"></div>
+ <div className="h-6 w-px bg-muted-foreground/30 hidden sm:block"></div>
 
  <Can permission="leads:import_export">
  <button
@@ -311,7 +311,7 @@ export function Leads() {
  <div className="px-6 py-4 border-b border-border bg-muted /50 flex items-center justify-between flex-shrink-0">
  <div>
  <h2 className="text-lg font-bold text-foreground tracking-tight">Novo Lead</h2>
- <p className="text-sm text-muted-foreground dark:text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
  Selecione o tipo de lead ou preencha os dados
  </p>
  </div>
@@ -451,7 +451,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm"
+ className="fixed inset-0 bg-foreground/40 backdrop-blur-sm"
  onClick={onClose}
  />
  <motion.div
@@ -867,7 +867,7 @@ function NewLeadPanel({
  <div className="flex items-center gap-2">
  <Avatar className="w-5 h-5 border border-border">
  <AvatarImage src={selectedExistingLead.avatar} alt={selectedExistingLead.name} />
- <AvatarFallback className="text-[10px] font-bold">{selectedExistingLead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{selectedExistingLead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
  </Avatar>
  <span className="truncate">{selectedExistingLead.name}</span>
  </div>
@@ -900,7 +900,7 @@ function NewLeadPanel({
  <div className="flex items-center gap-2 min-w-0">
  <Avatar className="w-6 h-6 border border-border">
  {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 48)} alt={lead.name} /> : null}
- <AvatarFallback className="text-[10px] font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
  </Avatar>
  <div className="min-w-0">
  <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
@@ -944,10 +944,10 @@ function NewLeadPanel({
  const Icon = option.icon;
  const disabled = leadMode === "existing" && !selectedExistingLead;
  const tone = option.value === "captacao"
- ? { icon: "bg-amber-100 text-amber-700 group-hover:bg-amber-200", hover: "hover:border-amber-300 hover:bg-amber-50/50" }
+ ? { icon: "bg-status-warning-soft text-status-warning group-hover:bg-status-warning-soft/60", hover: "hover:border-status-warning/40 hover:bg-status-warning-soft/50" }
  : option.value === "compra_venda"
- ? { icon: "bg-emerald-100 text-emerald-700 group-hover:bg-emerald-200", hover: "hover:border-emerald-300 hover:bg-emerald-50/50" }
- : { icon: "bg-blue-100 text-blue-700 group-hover:bg-blue-200", hover: "hover:border-blue-300 hover:bg-blue-50/50" };
+ ? { icon: "bg-status-ok-soft text-status-ok group-hover:bg-status-ok-soft/60", hover: "hover:border-status-ok/40 hover:bg-status-ok-soft/50" }
+ : { icon: "bg-status-info-soft text-status-info group-hover:bg-status-info-soft/60", hover: "hover:border-status-info/40 hover:bg-status-info-soft/50" };
  return (
  <button
  key={option.value}
@@ -1040,31 +1040,31 @@ function NewLeadPanel({
  </div>
 
  {selectedLeadType === "captacao" && (
- <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+ <div className="p-3 rounded-lg bg-status-warning-soft border border-status-warning/30 text-xs text-status-warning">
  Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.
  </div>
  )}
 
  {leadMode === "new" && duplicateCandidates.length > 0 && dismissedDuplicateQueryKey !== duplicateQueryKey && (
- <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+ <div className="p-3 rounded-lg bg-status-warning-soft border border-status-warning/30">
  <div className="flex items-start justify-between gap-3">
  <div className="min-w-0">
- <p className="text-sm font-semibold text-amber-900">Este lead já pode existir na imobiliária</p>
- <p className="text-xs text-amber-800 mt-0.5 truncate">
+ <p className="text-sm font-semibold text-status-warning">Este lead já pode existir na imobiliária</p>
+ <p className="text-xs text-status-warning mt-0.5 truncate">
  Encontramos {duplicateCandidates.length} resultado(s) parecido(s). Você pode aproveitar e atualizar o cadastro.
  </p>
  <div className="flex items-center gap-2 mt-2">
  <button
  type="button"
  onClick={() => applyExistingLeadToForm(duplicateCandidates[0])}
- className="px-3 py-1.5 text-xs font-semibold bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
+ className="px-3 py-1.5 text-xs font-semibold bg-status-warning/90 text-white rounded-lg hover:bg-status-warning/85 transition-colors"
  >
  Aproveitar e atualizar
  </button>
  <button
  type="button"
  onClick={() => setDismissedDuplicateQueryKey(duplicateQueryKey)}
- className="px-3 py-1.5 text-xs font-semibold bg-card border border-amber-200 text-amber-900 rounded-lg hover:bg-amber-100 transition-colors"
+ className="px-3 py-1.5 text-xs font-semibold bg-card border border-status-warning/30 text-status-warning rounded-lg hover:bg-status-warning-soft transition-colors"
  >
  Criar mesmo assim
  </button>
@@ -1073,7 +1073,7 @@ function NewLeadPanel({
  <button
  type="button"
  onClick={() => setDismissedDuplicateQueryKey(duplicateQueryKey)}
- className="text-amber-800 hover:text-amber-900 transition-colors p-1"
+ className="text-status-warning hover:text-status-warning transition-colors p-1"
  >
  <X className="w-4 h-4" />
  </button>
@@ -1103,7 +1103,7 @@ function NewLeadPanel({
  <div className="flex items-center gap-2">
  <Avatar className="w-5 h-5 border border-border">
  <AvatarImage src={selectedExistingLead.avatar} alt={selectedExistingLead.name} />
- <AvatarFallback className="text-[10px] font-bold">{selectedExistingLead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{selectedExistingLead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
  </Avatar>
  <span className="truncate">{selectedExistingLead.name}</span>
  </div>
@@ -1136,7 +1136,7 @@ function NewLeadPanel({
  <div className="flex items-center gap-2 min-w-0">
  <Avatar className="w-6 h-6 border border-border">
  {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 48)} alt={lead.name} /> : null}
- <AvatarFallback className="text-[10px] font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{lead.name?.charAt(0)?.toUpperCase()}</AvatarFallback>
  </Avatar>
  <div className="min-w-0">
  <p className="text-sm font-semibold text-foreground truncate">{lead.name}</p>
@@ -1169,11 +1169,11 @@ function NewLeadPanel({
  type="text"
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.name ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.name ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder={selectedLeadType === "captacao" ? "Ex: Maria da Silva (Proprietária)" : "Ex: João Silva"}
  />
- {errors.name && <span className="text-xs text-rose-500 mt-1 block">{errors.name.message}</span>}
+ {errors.name && <span className="text-xs text-status-critical mt-1 block">{errors.name.message}</span>}
  </div>
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">E-mail *</label>
@@ -1182,11 +1182,11 @@ function NewLeadPanel({
  type="email"
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.email ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.email ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder="Ex: joao@email.com"
  />
- {errors.email && <span className="text-xs text-rose-500 mt-1 block">{errors.email.message}</span>}
+ {errors.email && <span className="text-xs text-status-critical mt-1 block">{errors.email.message}</span>}
  </div>
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">Telefone / WhatsApp *</label>
@@ -1197,11 +1197,11 @@ function NewLeadPanel({
  onChange={handlePhoneChange}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.phone ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.phone ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder="Ex: (11) 99999-9999"
  />
- {errors.phone && <span className="text-xs text-rose-500 mt-1 block">{errors.phone.message}</span>}
+ {errors.phone && <span className="text-xs text-status-critical mt-1 block">{errors.phone.message}</span>}
  </div>
 
  <div>
@@ -1216,7 +1216,7 @@ function NewLeadPanel({
  <div className="flex items-center gap-2">
  <Avatar className="w-5 h-5 border border-border">
  <AvatarImage src={selectedBroker.avatar} alt={selectedBroker.name} />
- <AvatarFallback className="text-[10px] font-bold">{selectedBroker.name.charAt(0).toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{selectedBroker.name.charAt(0).toUpperCase()}</AvatarFallback>
  </Avatar>
  <span className="truncate">{selectedBroker.name}</span>
  </div>
@@ -1257,7 +1257,7 @@ function NewLeadPanel({
  <div className="flex items-center gap-2">
  <Avatar className="w-5 h-5 border border-border">
  <AvatarImage src={agent.avatar} alt={agent.name} />
- <AvatarFallback className="text-[10px] font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
+ <AvatarFallback className="text-micro font-bold">{agent.name.charAt(0).toUpperCase()}</AvatarFallback>
  </Avatar>
  <span>{agent.name}</span>
  </div>
@@ -1317,11 +1317,11 @@ function NewLeadPanel({
  }}
  className={clsx(
  "w-full px-3 py-2 bg-card border rounded-md outline-none transition-all text-foreground",
- errors.budget ? "border-rose-500 focus:ring-1 focus:ring-rose-500" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+ errors.budget ? "border-status-critical focus:ring-1 focus:ring-status-critical" : "border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
  )}
  placeholder={selectedLeadType === "locacao" ? "Ex: 3000" : "Ex: 500000"}
  />
- {errors.budget && <span className="text-xs text-rose-500 mt-1 block">{errors.budget.message}</span>}
+ {errors.budget && <span className="text-xs text-status-critical mt-1 block">{errors.budget.message}</span>}
  </div>
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">Status Inicial</label>
@@ -1341,7 +1341,7 @@ function NewLeadPanel({
  <button
  type="button"
  onClick={onClose}
- className="px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted dark:hover:bg-slate-700 transition-colors"
+ className="px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
  >
  Cancelar
  </button>

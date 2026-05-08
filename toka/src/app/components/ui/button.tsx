@@ -9,7 +9,7 @@ const buttonVariants = cva(
  {
  variants: {
  variant: {
-      default: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
+      default: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-token-sm",
       destructive:
         "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/20",
       outline:
@@ -18,6 +18,13 @@ const buttonVariants = cva(
         "bg-secondary text-secondary-foreground hover:bg-secondary/80",
       ghost: "hover:bg-accent hover:text-accent-foreground",
       link: "text-primary underline-offset-4 hover:underline",
+      // Semantic variants — soft backgrounds for affirmative/info actions.
+      success:
+        "bg-status-ok text-status-ok-foreground hover:bg-status-ok/90 shadow-token-sm",
+      info:
+        "bg-status-info text-status-info-foreground hover:bg-status-info/90 shadow-token-sm",
+      warning:
+        "bg-status-warning text-status-warning-foreground hover:bg-status-warning/90 shadow-token-sm",
     },
  size: {
  default: "h-10 px-4 py-2 has-[>svg]:px-3",

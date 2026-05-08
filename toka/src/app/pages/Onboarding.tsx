@@ -147,7 +147,7 @@ export function Onboarding() {
  className="bg-card rounded-3xl border border-border p-8 sm:p-12 shadow-xl shadow-slate-200/40"
  >
  {error && (
- <div className="mb-6 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+ <div className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -327,11 +327,11 @@ export function Onboarding() {
  ))}
  </div>
 
- <div className="mt-8 bg-emerald-50 text-emerald-800 p-4 rounded-xl flex items-start gap-3">
- <CheckCircle className="w-5 h-5 shrink-0 mt-0.5 text-emerald-600" />
+ <div className="mt-8 bg-status-ok-soft text-status-ok p-4 rounded-xl flex items-start gap-3">
+ <CheckCircle className="w-5 h-5 shrink-0 mt-0.5 text-status-ok" />
  <div>
  <h4 className="text-sm font-bold">Pronto para decolar!</h4>
- <p className="text-xs mt-1 text-emerald-700">Ao finalizar, criaremos seu ambiente seguro e isolado para sua equipe.</p>
+ <p className="text-xs mt-1 text-status-ok">Ao finalizar, criaremos seu ambiente seguro e isolado para sua equipe.</p>
  </div>
  </div>
  </div>
