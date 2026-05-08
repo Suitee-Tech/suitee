@@ -1097,7 +1097,7 @@ export function LeadDetails() {
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
-                              className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-blue-300 hover:bg-status-info-soft/50 transition-all group">
+                              className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-status-info/40 hover:bg-status-info-soft/50 transition-all group">
                               <div className="w-10 h-10 rounded-lg bg-muted overflow-hidden shrink-0">
                                 <img src={p.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
                               </div>

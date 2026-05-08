@@ -156,7 +156,7 @@ export function ExpandableSidePanel({
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
  onClick={onClose}
- className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
+ className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
  />
  <motion.div
  initial={{ x: "100%" }}

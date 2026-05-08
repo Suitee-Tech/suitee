@@ -542,7 +542,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <button
  type="button"
  onClick={() => removeOwner(index)}
- className="p-2.5 text-muted-foreground hover:text-rose-500 transition-colors"
+ className="p-2.5 text-muted-foreground hover:text-status-critical transition-colors"
  >
  <Trash2 className="w-4 h-4" />
  </button>
@@ -643,7 +643,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <button
  type="button"
  onClick={() => removeBroker(index)}
- className="p-2.5 text-muted-foreground hover:text-rose-500 transition-colors"
+ className="p-2.5 text-muted-foreground hover:text-status-critical transition-colors"
  >
  <Trash2 className="w-4 h-4" />
  </button>

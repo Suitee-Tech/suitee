@@ -947,7 +947,7 @@ function NewLeadPanel({
  ? { icon: "bg-status-warning-soft text-status-warning group-hover:bg-amber-200", hover: "hover:border-status-warning/40 hover:bg-status-warning-soft/50" }
  : option.value === "compra_venda"
  ? { icon: "bg-status-ok-soft text-status-ok group-hover:bg-emerald-200", hover: "hover:border-status-ok/40 hover:bg-status-ok-soft/50" }
- : { icon: "bg-status-info-soft text-status-info group-hover:bg-blue-200", hover: "hover:border-blue-300 hover:bg-status-info-soft/50" };
+ : { icon: "bg-status-info-soft text-status-info group-hover:bg-blue-200", hover: "hover:border-status-info/40 hover:bg-status-info-soft/50" };
  return (
  <button
  key={option.value}
@@ -1057,7 +1057,7 @@ function NewLeadPanel({
  <button
  type="button"
  onClick={() => applyExistingLeadToForm(duplicateCandidates[0])}
- className="px-3 py-1.5 text-xs font-semibold bg-status-warning/90 text-white rounded-lg hover:bg-amber-700 transition-colors"
+ className="px-3 py-1.5 text-xs font-semibold bg-status-warning/90 text-white rounded-lg hover:bg-status-warning/85 transition-colors"
  >
  Aproveitar e atualizar
  </button>

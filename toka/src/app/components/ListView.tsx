@@ -156,7 +156,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  ${lead.status === 'Novo' ? 'bg-primary-500' :
  lead.status === 'Em Atendimento' ? 'bg-primary-500' :
  lead.status === 'Qualificado' ? 'bg-cyan-500' :
- lead.status === 'Visita Agendada' ? 'bg-purple-500' :
+ lead.status === 'Visita Agendada' ? 'bg-stage-contract' :
  lead.status === 'Em Negociação' ? 'bg-status-warning' :
  lead.status === 'Proposta Enviada' ? 'bg-orange-500' :
  lead.status === 'Convertido' ? 'bg-status-ok' :

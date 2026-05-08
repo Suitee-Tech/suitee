@@ -155,7 +155,7 @@ export function ReportFilters({
  filters.agentIds.length > 0
  ? "border-primary-300 bg-primary-50/50 text-primary-700"
  : isDark
- ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-slate-500"
+ ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-muted-foreground/30"
  : "border-border bg-card text-foreground hover:border-border"
  )}
  >
@@ -225,7 +225,7 @@ export function ReportFilters({
  filters.propertyTypes.length > 0
  ? "border-primary-300 bg-primary-50/50 text-primary-700"
  : isDark
- ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-slate-500"
+ ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-muted-foreground/30"
  : "border-border bg-card text-foreground hover:border-border"
  )}
  >
