@@ -118,8 +118,15 @@ processing:
 
 Snapshot after the third migration pass (multiple batches across ~80 files):
 
-**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **294
-remaining** = **76% reduction** project-wide. Layers attacked:
+**Global metric**: 1.230 raw hardcoded color classes (initial audit) → **0
+remaining** = **100% reduction** project-wide.
+
+Every `bg-{slate|emerald|amber|rose|red|blue|purple}-{shade}` and the equivalent
+`text-` / `border-` variants are now expressed through tokens (`bg-status-ok`,
+`bg-stage-contract`, `bg-card`, `text-foreground`, `border-status-critical/30`,
+etc.) or have been completely removed when redundant with a `.dark` token override.
+
+Layers attacked:
 
 1. Direct hardcodes (`bg-emerald-50` etc.) — replaced via perl batches.
 2. JS ternaries `resolvedMode === "dark" ? ... : ...` — collapsed to single
@@ -131,9 +138,26 @@ remaining** = **76% reduction** project-wide. Layers attacked:
 5. Validation/error edges (`border-red-300`, `focus:ring-red-200`) — mapped
    to `border-status-critical/40`, `focus:ring-status-critical/30`.
 
-The remaining 294 are concentrated in design-intentional surfaces (chat tags
-in Messages, contract-editor variable chips, custom panel chrome in Layout
-search) plus a long tail of single-occurrence colors across ~40 files.
+**6. Solid status fills** (`bg-emerald-500/600/700`, `bg-rose-600`,
+   `bg-amber-700` etc.) — collapsed to `bg-status-ok`, `bg-status-ok/85`,
+   `bg-status-critical/90` etc.
+
+**7. Stage colors** — purple shades collapsed to `bg-stage-contract` /
+   `text-stage-contract` / `border-stage-contract` since purple is the
+   stage-contract token.
+
+**8. Final long-tail cleanup** — 35 single-occurrence patterns
+   (text-amber-200/300, border-blue-300, bg-rose-200, etc.) caught with a
+   final perl sweep mapping each shade to its closest token (`/80`, `/60`,
+   `/40` opacity variants where intensity differed).
+
+**9. Double-modifier artifacts** — accidental `bg-status-X/A/B` typos from
+   intermediate batch passes were normalized to `bg-status-X/B`.
+
+**10. Remaining `dark:` token-redundant overrides** — last 8 occurrences
+   like `dark:text-amber-300` and `dark:bg-rose-800` were removed since the
+   base classes (`text-status-warning`, `bg-status-critical-soft/60`) already
+   have their dark-mode values defined via CSS vars.
 
 
 
