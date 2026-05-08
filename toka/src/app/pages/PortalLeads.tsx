@@ -46,7 +46,7 @@ export function PortalLeads() {
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-      <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Meus Interesses</h1>
+      <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Meus Interesses</h1>
       {leads.length === 0 ? (
         <PortalEmpty
           icon={Heart}
@@ -56,13 +56,13 @@ export function PortalLeads() {
       ) : (
         <div className="space-y-3">
           {leads.map((l) => (
-            <div key={l.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm">
+            <div key={l.id} className="bg-card border border-border rounded-2xl p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-[14px] font-bold text-slate-800">
+                  <div className="text-sm font-bold text-foreground">
                     {l.property_title ? l.property_title : l.preferred_location ? l.preferred_location : "Interesse"}
                   </div>
-                  <div className="text-[12px] text-slate-500 mt-1">ID: {l.id}</div>
+                  <div className="text-xs text-muted-foreground mt-1">ID: {l.id}</div>
                 </div>
                 <Badge variant="outline">{l.status}</Badge>
               </div>

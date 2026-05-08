@@ -82,7 +82,7 @@ export function PortalNotifications() {
   if (loading) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Notificações</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Notificações</h1>
         <PortalLoading rows={3} header={false} />
       </div>
     );
@@ -91,7 +91,7 @@ export function PortalNotifications() {
   if (hasError) {
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight mb-6">Notificações</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Notificações</h1>
         <PortalError onRetry={fetchNotifications} />
       </div>
     );
@@ -100,9 +100,9 @@ export function PortalNotifications() {
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-[22px] font-bold text-slate-800 tracking-tight">Notificações</h1>
+        <h1 className="text-section font-bold text-foreground tracking-tight">Notificações</h1>
         {unreadCount > 0 && (
-          <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} className="text-xs font-semibold text-emerald-600">
+          <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} className="text-xs font-semibold text-status-ok">
             Marcar todas lidas
           </Button>
         )}
@@ -112,7 +112,7 @@ export function PortalNotifications() {
         <TabsList className="w-full grid w-full grid-cols-2 mb-6">
           <TabsTrigger value="all">Todas</TabsTrigger>
           <TabsTrigger value="unread">
-            Não lidas {unreadCount > 0 && <span className="ml-1 bg-red-500 text-white px-1.5 py-0.5 rounded-full text-[10px]">{unreadCount}</span>}
+            Não lidas {unreadCount > 0 && <span className="ml-1 bg-status-critical text-status-critical-foreground px-1.5 py-0.5 rounded-full text-micro">{unreadCount}</span>}
           </TabsTrigger>
         </TabsList>
         
@@ -120,7 +120,7 @@ export function PortalNotifications() {
           <NotificationList notifications={notifications} onMarkAsRead={handleMarkAsRead} />
           {hasMore && (
             <div className="mt-6">
-              <Button onClick={loadMore} disabled={isLoadingMore} className="w-full h-11 rounded-xl text-[14px] font-bold">
+              <Button onClick={loadMore} disabled={isLoadingMore} className="w-full h-11 rounded-xl text-sm font-bold">
                 {isLoadingMore ? "Carregando..." : "Carregar mais"}
               </Button>
             </div>
@@ -130,7 +130,7 @@ export function PortalNotifications() {
           <NotificationList notifications={notifications.filter(n => !n.is_read)} onMarkAsRead={handleMarkAsRead} />
           {hasMore && (
             <div className="mt-6">
-              <Button onClick={loadMore} disabled={isLoadingMore} className="w-full h-11 rounded-xl text-[14px] font-bold">
+              <Button onClick={loadMore} disabled={isLoadingMore} className="w-full h-11 rounded-xl text-sm font-bold">
                 {isLoadingMore ? "Carregando..." : "Carregar mais"}
               </Button>
             </div>
@@ -157,7 +157,7 @@ function NotificationList({ notifications, onMarkAsRead }: { notifications: Port
       {notifications.map(n => (
         <div 
           key={n.id} 
-          className={`p-4 bg-white border border-slate-100 rounded-2xl shadow-sm transition-colors ${!n.is_read ? 'border-emerald-100 bg-emerald-50/20' : ''}`}
+          className={`p-4 bg-card border border-border rounded-2xl shadow-sm transition-colors ${!n.is_read ? 'border-status-ok/20 bg-status-ok-soft/20' : ''}`}
         >
           <div className="flex gap-3">
             <div className="flex-1 min-w-0">
@@ -165,10 +165,10 @@ function NotificationList({ notifications, onMarkAsRead }: { notifications: Port
                 const to = getPortalNotificationLink(n);
                 const content = (
                   <>
-                    <p className={`text-[15px] ${!n.is_read ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
+                    <p className={`text-title ${!n.is_read ? 'font-bold text-foreground' : 'font-semibold text-foreground/80'}`}>
                       {n.title}
                     </p>
-                    <p className="text-[13px] text-slate-500 mt-1">
+                    <p className="text-label text-muted-foreground mt-1">
                       {n.message}
                     </p>
                   </>
@@ -181,13 +181,13 @@ function NotificationList({ notifications, onMarkAsRead }: { notifications: Port
                 );
               })()}
               <div className="flex items-center justify-between mt-3">
-                <span className="text-xs font-medium text-slate-400">
+                <span className="text-xs font-medium text-muted-foreground/70">
                   {formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale: ptBR })}
                 </span>
                 {!n.is_read && (
                   <button 
                     onClick={(e) => onMarkAsRead(n.id, e)}
-                    className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
+                    className="text-xs font-bold text-status-ok hover:text-status-ok flex items-center gap-1"
                   >
                     <Check className="w-3.5 h-3.5" />
                     Marcar como lida

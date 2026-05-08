@@ -116,18 +116,71 @@ processing:
 
 ## Outstanding migration debt
 
-Audited at the time of writing:
+Snapshot after the second migration pass:
 
-- ~1.230 hardcoded `bg-{color}-{shade}` usages across the codebase. The most
-  visible (UI base components, esteira side panels, portal client surface,
-  BoardView kanban) are migrated. Remaining are pages like Messages.tsx,
-  Rentals.tsx, Settings.tsx, Empresas.tsx — convert them opportunistically
-  when touching those files.
-- ~599 arbitrary `text-[Npx]` font sizes. Migrated typography in components
-  shared across pages; pages with one-off styles still use raw `text-[Npx]`.
+**Completed migration:**
+- All UI base components in `components/ui/*` (button, badge, card, alert, surface).
+- All esteira side panels (EsteiraDealDetails, PartiesPanel, AuditTrailPanel, PanelPrimitives).
+- All portal pages (PortalDashboard, PortalDealDetail, PortalMenu, PortalChamados, PortalFinance, PortalBuscar, PortalNotifications, PortalLeads, PortalState, DealStageStepper, DealPartiesSection).
+- BoardView kanban — leads funnel using stage tokens for universal outcomes.
+- Top admin hardcoded pages: Settings (75 → 5), Rentals (41 → 5), Empresas (34 → 29), Messages (59 → 49).
+- Typography migrations: `text-[10px..22px]` → semantic scale (`text-micro` … `text-section`).
+
+**Remaining patterns** (kept intentionally — not raw token regressions):
+
+1. **`dark:hover:bg-slate-700` style overrides** (~30 occurrences). These are
+   redundant with the token system because `bg-muted` already has its own
+   `.dark` value. Cleanup PR can simply delete the `dark:` overrides.
+2. **JS-driven dark/light pairs** like `dark ? "bg-emerald-900/50" : "bg-emerald-100"`.
+   Pattern usually appears in Empresas.tsx and similar pages. The clean fix is to
+   stop branching on `dark` from JS and let the `.dark` CSS selector handle it
+   via tokens — but that's a separate refactor in those files' theming logic.
+3. **Pages not yet touched** (visible in `grep -rcE "bg-(slate|emerald|...)-[0-9]+"`):
+   DocumentsTab (71), Finance (69), LeadDetails (51), PropertyDetails (34),
+   LeadRoulette (31), Reports (29), Calendar (29), QualificationFormBuilder
+   (28), PortalSupport (27), Inadimplencia (27), Login (25). These follow the
+   same migration pattern — convert opportunistically when touching them.
+
+**Other debt:**
 - `dark-mode.css` (638 lines) makes hardcoded class overrides — kept intact
   for backwards compat. Post-migration, much of it can be deleted because
   tokens already provide their own `.dark` overrides.
+
+## Migration recipe (perl one-liner)
+
+For other files, the same mechanical batch can be applied. Run from
+`toka/` directory:
+
+```bash
+for f in path/to/file.tsx; do
+  perl -i -pe '
+    s/\bbg-slate-50\b/bg-muted\/50/g;
+    s/\bbg-slate-100\b/bg-muted/g;
+    s/\bbg-slate-200\b/bg-border/g;
+    s/\btext-slate-500\b/text-muted-foreground/g;
+    s/\btext-slate-700\b/text-foreground\/80/g;
+    s/\btext-slate-800\b/text-foreground/g;
+    s/\bborder-slate-100\b/border-border/g;
+    s/\bborder-slate-200\b/border-border/g;
+    s/\bbg-emerald-50\b/bg-status-ok-soft/g;
+    s/\bbg-emerald-500\b/bg-status-ok/g;
+    s/\btext-emerald-700\b/text-status-ok/g;
+    s/\bbg-amber-50\b/bg-status-warning-soft/g;
+    s/\btext-amber-700\b/text-status-warning/g;
+    s/\bbg-rose-50\b/bg-status-critical-soft/g;
+    s/\btext-rose-700\b/text-status-critical/g;
+    s/\bbg-blue-50\b/bg-status-info-soft/g;
+    s/\btext-blue-700\b/text-status-info/g;
+    s/\bbg-white\b/bg-card/g;
+    s/\btext-\[10px\]/text-micro/g;
+    s/\btext-\[11px\]/text-caption/g;
+    s/\btext-\[13px\]/text-label/g;
+    s/\btext-\[15px\]/text-title/g;
+  ' "$f"
+done
+```
+
+Then `pnpm lint` and visually verify in the preview.
 
 ## Don't
 
