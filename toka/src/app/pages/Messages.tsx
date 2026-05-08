@@ -1593,7 +1593,7 @@ export function Messages() {
                           <span className="text-xs text-muted-foreground">Há 5 min no canal "Negócio #123"</span>
                         </div>
                         <p className="text-sm text-foreground ">
-                          Isso é uma <span className="bg-rose-200 dark:bg-rose-800 px-1 rounded">fraude</span>, não vou assinar!
+                          Isso é uma <span className="bg-status-critical-soft/60 dark:bg-rose-800 px-1 rounded">fraude</span>, não vou assinar!
                         </p>
                         <div className="flex gap-2 mt-3">
                           <button className="px-3 py-1.5 bg-status-critical/90 text-white text-xs font-medium rounded-lg hover:bg-status-critical/85">Apagar e Bloquear</button>

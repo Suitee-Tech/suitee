@@ -76,7 +76,7 @@ export function FileDropzone({
     <div
       className={cn(
         "relative flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl transition-colors cursor-pointer",
-        isDragActive ? "border-emerald-500 bg-status-ok-soft/50" : "border-border hover:border-slate-300",
+        isDragActive ? "border-status-ok bg-status-ok-soft/50" : "border-border hover:border-border",
         disabled ? "opacity-50 cursor-not-allowed" : "",
         className
       )}

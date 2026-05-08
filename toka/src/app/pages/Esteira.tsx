@@ -47,7 +47,7 @@ const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgC
  { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-muted-foreground', bgClass: 'bg-muted' },
  { id: 'Proposta', label: 'Proposta', icon: FileCheck, colorClass: 'text-primary-500', bgClass: 'bg-primary-50' },
  { id: 'Análise', label: 'Análise (Doc)', icon: UploadCloud, colorClass: 'text-status-warning', bgClass: 'bg-status-warning-soft' },
- { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-purple-500', bgClass: 'bg-stage-contract/10' },
+ { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-stage-contract', bgClass: 'bg-stage-contract/10' },
  { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-status-ok', bgClass: 'bg-status-ok-soft' }
 ];
 

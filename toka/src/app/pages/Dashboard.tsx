@@ -213,7 +213,7 @@ export function Dashboard() {
  </div>
  </div>
 
- <div onClick={() => navigate('/agenda')} className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-purple-300 dark:hover:border-purple-600 transition-all">
+ <div onClick={() => navigate('/agenda')} className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-stage-contract/40 dark:hover:border-stage-contract transition-all">
  <div>
  <p className="text-muted-foreground text-sm font-medium mb-1">Visitas Hoje</p>
  <h2 className="text-2xl font-bold text-foreground ">{visitsTodayCount}</h2>

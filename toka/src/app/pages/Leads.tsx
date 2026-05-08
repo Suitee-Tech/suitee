@@ -944,10 +944,10 @@ function NewLeadPanel({
  const Icon = option.icon;
  const disabled = leadMode === "existing" && !selectedExistingLead;
  const tone = option.value === "captacao"
- ? { icon: "bg-status-warning-soft text-status-warning group-hover:bg-amber-200", hover: "hover:border-status-warning/40 hover:bg-status-warning-soft/50" }
+ ? { icon: "bg-status-warning-soft text-status-warning group-hover:bg-status-warning-soft/60", hover: "hover:border-status-warning/40 hover:bg-status-warning-soft/50" }
  : option.value === "compra_venda"
- ? { icon: "bg-status-ok-soft text-status-ok group-hover:bg-emerald-200", hover: "hover:border-status-ok/40 hover:bg-status-ok-soft/50" }
- : { icon: "bg-status-info-soft text-status-info group-hover:bg-blue-200", hover: "hover:border-status-info/40 hover:bg-status-info-soft/50" };
+ ? { icon: "bg-status-ok-soft text-status-ok group-hover:bg-status-ok-soft/60", hover: "hover:border-status-ok/40 hover:bg-status-ok-soft/50" }
+ : { icon: "bg-status-info-soft text-status-info group-hover:bg-status-info-soft/60", hover: "hover:border-status-info/40 hover:bg-status-info-soft/50" };
  return (
  <button
  key={option.value}

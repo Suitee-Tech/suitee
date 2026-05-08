@@ -193,7 +193,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="Ex: Cobertura Duplex no Leblon"
  />
- {errors.title && <span className="text-xs text-red-500 mt-1">{errors.title.message}</span>}
+ {errors.title && <span className="text-xs text-status-critical mt-1">{errors.title.message}</span>}
  </div>
 
  <div className="md:col-span-2">
