@@ -85,11 +85,12 @@ export function PortalMenu() {
   const initials = user?.name
     ? user.name
         .split(" ")
+        .filter(Boolean)
         .map((w) => w[0])
         .slice(0, 2)
         .join("")
         .toUpperCase()
-    : "LF";
+    : "—";
 
   const maintenanceBadge = useMemo(() => {
     const total = openMaintenanceCount + openTicketsCount;
@@ -152,8 +153,8 @@ export function PortalMenu() {
             <span className="text-[17px] font-bold text-slate-800">{initials}</span>
           </div>
           <div>
-            <p className="text-[17px] font-bold text-slate-800">{user?.name || "Cliente"}</p>
-            <p className="text-[13px] text-slate-500 capitalize">{user?.role || "Usuário"}</p>
+            <p className="text-[17px] font-bold text-slate-800">{user?.name || user?.email || "—"}</p>
+            <p className="text-[13px] text-slate-500">{user?.role || "—"}</p>
           </div>
         </div>
 
