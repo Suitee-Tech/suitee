@@ -57,8 +57,8 @@ export function PortalSupport() {
             <span className="text-caption font-bold text-foreground/80">E-mail</span>
           </a>
           
-          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center gap-2 p-3 bg-status-ok rounded-2xl border border-emerald-600 hover:bg-status-ok/90 transition-colors shadow-sm">
-            <div className="w-10 h-10 rounded-full bg-emerald-400 flex items-center justify-center text-white">
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center gap-2 p-3 bg-status-ok rounded-2xl border border-status-ok hover:bg-status-ok/90 transition-colors shadow-sm">
+            <div className="w-10 h-10 rounded-full bg-status-ok/80 flex items-center justify-center text-white">
               <MessageCircle className="w-5 h-5" />
             </div>
             <span className="text-caption font-bold text-white">WhatsApp</span>
@@ -67,7 +67,7 @@ export function PortalSupport() {
       </div>
 
       <div className="bg-card border border-border rounded-3xl shadow-sm mb-6 overflow-hidden">
-        <div className="p-5 border-b border-slate-50">
+        <div className="p-5 border-b border-border/50">
           <h2 className="text-title font-bold text-foreground">Precisa de manutenção?</h2>
           <p className="text-label text-muted-foreground mt-1">Abra um chamado para reparos no seu imóvel.</p>
         </div>

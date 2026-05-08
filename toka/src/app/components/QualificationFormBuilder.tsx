@@ -785,7 +785,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  conditionalValue: parent?.options[0] || null,
  });
  }}
- className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 outline-none"
+ className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-status-warning outline-none"
  >
  {selectFields
  .filter((sf) => sf.id !== field.id)
@@ -801,7 +801,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <select
  value={field.conditionalValue || ""}
  onChange={(e) => updateField(field.id, { conditionalValue: e.target.value })}
- className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-amber-600 outline-none"
+ className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-status-warning outline-none"
  >
  {(selectFields.find((sf) => sf.id === field.conditionalOn)?.options || []).map(
  (opt, i) => (

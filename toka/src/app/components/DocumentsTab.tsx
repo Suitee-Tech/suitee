@@ -838,7 +838,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </div>
  <button
  onClick={() => removeSigner(i)}
- className="p-1 text-red-400 hover:text-status-critical"
+ className="p-1 text-status-critical hover:text-status-critical"
  >
  <X className="w-3.5 h-3.5" />
  </button>

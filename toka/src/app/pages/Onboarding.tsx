@@ -327,7 +327,7 @@ export function Onboarding() {
  ))}
  </div>
 
- <div className="mt-8 bg-status-ok-soft text-emerald-800 p-4 rounded-xl flex items-start gap-3">
+ <div className="mt-8 bg-status-ok-soft text-status-ok p-4 rounded-xl flex items-start gap-3">
  <CheckCircle className="w-5 h-5 shrink-0 mt-0.5 text-status-ok" />
  <div>
  <h4 className="text-sm font-bold">Pronto para decolar!</h4>

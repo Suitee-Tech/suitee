@@ -653,7 +653,7 @@ export function Finance() {
  className={clsx(
  "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
  formTouched.contractId && formErrors.contractId
- ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-rose-600"
+ ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
  : "border-border focus:ring-primary-600/20 focus:border-primary-600"
  )}
  >
@@ -695,7 +695,7 @@ export function Finance() {
  className={clsx(
  "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
  formTouched.baseValue && formErrors.baseValue
- ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-rose-600"
+ ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
  : "border-border focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
@@ -860,7 +860,7 @@ export function Finance() {
  className={clsx(
  "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
  formTouched.contractId && formErrors.contractId
- ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-rose-600"
+ ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
  : "border-border focus:ring-primary-600/20 focus:border-primary-600"
  )}
  >
@@ -914,7 +914,7 @@ export function Finance() {
  className={clsx(
  "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
  formTouched.baseValue && formErrors.baseValue
- ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-rose-600"
+ ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
  : "border-border focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />

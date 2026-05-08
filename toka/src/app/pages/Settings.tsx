@@ -407,7 +407,7 @@ function SettingsInput({ value, onChange, placeholder, type = "text", className 
   return (
     <div>
       <div className="relative">
-        {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-rose-400" : "text-muted-foreground")}>{icon}</div>}
+        {icon && <div className={clsx("absolute left-3 top-1/2 -translate-y-1/2", error ? "text-status-critical" : "text-muted-foreground")}>{icon}</div>}
         <input
           type={type}
           value={value}
@@ -832,7 +832,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       setBrokerQualSaving(false);
                     }
                   }}
-                  className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60"
+                  className="px-4 py-2 rounded-xl bg-status-warning/90 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60"
                 >
                   Salvar
                 </button>

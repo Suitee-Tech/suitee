@@ -972,7 +972,7 @@ export function Inadimplencia() {
  onClick={handleRescisao}
  disabled={loading}
  className={clsx(
- "flex-2 px-4 py-2.5 bg-status-critical/90 text-white text-sm font-bold rounded-xl hover:bg-rose-700 transition-colors shadow-md",
+ "flex-2 px-4 py-2.5 bg-status-critical/90 text-white text-sm font-bold rounded-xl hover:bg-status-critical/85 transition-colors shadow-md",
  loading && "opacity-70 cursor-not-allowed"
  )}
  >

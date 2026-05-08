@@ -1400,7 +1400,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  {Object.entries(analytics.leadsByStatus).map(([status, count]: [string, any]) => {
  const pctVal = analytics.totalLeads > 0 ? (count / analytics.totalLeads) * 100 : 0;
  return (
- <tr key={status} className="border-b border-slate-50 hover:bg-muted/50 transition-colors">
+ <tr key={status} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
  <td className="px-5 py-3 font-bold text-foreground">{status}</td>
  <td className="px-5 py-3 text-right text-foreground">{count}</td>
  <td className="px-5 py-3 text-right text-foreground">{pctVal.toFixed(1)}%</td>
@@ -1613,7 +1613,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <div className="mt-1 flex items-center justify-between text-xs">
  <span className="text-muted-foreground">Satisfacao</span>
  <span className="font-bold text-muted-foreground flex items-center gap-1">
- {agent.satisfaction != null ? (<><Star className="w-3 h-3 fill-amber-400 text-amber-400" /> <span className="text-status-warning">{agent.satisfaction}/5.0</span></>) : "N/D"}
+ {agent.satisfaction != null ? (<><Star className="w-3 h-3 fill-amber-400 text-status-warning" /> <span className="text-status-warning">{agent.satisfaction}/5.0</span></>) : "N/D"}
  </span>
  </div>
 
@@ -1683,7 +1683,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  {analytics.agentPerformance
  .sort((a: any, b: any) => b.dealsValue - a.dealsValue)
  .map((agent: any, i: number) => (
- <tr key={agent.id} className="border-b border-slate-50 hover:bg-muted/50 transition-colors">
+ <tr key={agent.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
  <td className="px-5 py-3">
  <span className={clsx(
  "w-6 h-6 rounded-full flex items-center justify-center text-micro font-bold",
@@ -1718,7 +1718,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <td className="px-5 py-3 text-right">
  {agent.satisfaction != null ? (
  <span className="flex items-center justify-end gap-1 font-bold text-status-warning">
- <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+ <Star className="w-3 h-3 fill-amber-400 text-status-warning" />
  {agent.satisfaction}
  </span>
  ) : (

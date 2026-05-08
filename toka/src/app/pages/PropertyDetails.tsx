@@ -49,7 +49,7 @@ const getStatusColor = (status: PropertyStatus) => {
  case 'Em Negociação': return 'bg-status-warning/90 text-white';
  case 'Em Proposta': return 'bg-orange-500/90 text-white';
  case 'Em Análise': return 'bg-yellow-500/90 text-white';
- case 'Em Contrato': return 'bg-emerald-400/90 text-white';
+ case 'Em Contrato': return 'bg-status-ok/80/90 text-white';
  case 'Alugado': return 'bg-status-ok/90/90 text-white';
  case 'Vendido': return 'bg-status-critical/90 text-white';
  case 'Em Administração': return 'bg-teal-600/90 text-white';
@@ -723,7 +723,7 @@ export function PropertyDetails() {
  </div>
  <h3 className="text-lg font-bold mb-1">Performance Web</h3>
  <p className="text-muted-foreground text-sm mb-6 flex items-center gap-1.5">
- Status em Portais: <span className={clsx("font-bold", property.publicationStatus === 'published' ? "text-status-ok" : "text-amber-400")}>{property.publicationStatus === 'published' ? 'Ativo' : 'Rascunho'}</span>
+ Status em Portais: <span className={clsx("font-bold", property.publicationStatus === 'published' ? "text-status-ok" : "text-status-warning")}>{property.publicationStatus === 'published' ? 'Ativo' : 'Rascunho'}</span>
  </p>
 
  <div className="grid grid-cols-2 gap-4 mb-4">

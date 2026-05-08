@@ -67,9 +67,9 @@ export function ConfirmDialog({
 
  const confirmBg =
  variant === "danger"
- ? "bg-rose-600 hover:bg-rose-700"
+ ? "bg-status-critical/90 hover:bg-status-critical/85"
  : variant === "warning"
- ? "bg-amber-600 hover:bg-amber-700"
+ ? "bg-status-warning/90 hover:bg-amber-700"
  : "bg-primary-600 hover:bg-primary-700";
 
  const Icon = variant === "danger" ? ShieldAlert : AlertTriangle;
@@ -142,7 +142,7 @@ export function ConfirmDialog({
  <div className="flex items-start gap-3">
  <ShieldAlert className="w-5 h-5 text-status-critical flex-shrink-0 mt-0.5" />
  <div>
- <p className="text-sm font-bold text-rose-900">
+ <p className="text-sm font-bold text-status-critical">
  {doubleConfirmLabel || "Tem certeza absoluta?"}
  </p>
  <p className="text-xs text-status-critical mt-1">
@@ -173,7 +173,7 @@ export function ConfirmDialog({
  whileTap={{ scale: 0.97 }}
  className={clsx(
  "flex items-center gap-2 px-6 py-2.5 text-white text-sm font-bold rounded-xl transition-colors shadow-sm",
- step === 1 ? "bg-rose-600 hover:bg-rose-700" : confirmBg,
+ step === 1 ? "bg-status-critical/90 hover:bg-status-critical/85" : confirmBg,
  )}
  >
  {step === 1 ? (

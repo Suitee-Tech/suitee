@@ -53,7 +53,7 @@ export function PortalMessages() {
               <button 
                 key={c.id} 
                 onClick={() => setActiveChannel(c)}
-                className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${activeChannel?.id === c.id ? 'bg-status-ok text-white border-emerald-600' : 'bg-card text-muted-foreground border-border'}`}
+                className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${activeChannel?.id === c.id ? 'bg-status-ok text-white border-status-ok' : 'bg-card text-muted-foreground border-border'}`}
               >
                 {c.name || `Canal ${c.id.slice(0, 4)}`}
               </button>

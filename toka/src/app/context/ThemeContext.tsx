@@ -30,7 +30,7 @@ import { settingsService } from "../services/settings.service";
 //
 // Consequence for component authors: when expressing semantic intent
 // ("approved", "rejected", "rejected document") use status tokens — never
-// reach for `bg-emerald-500` directly. White-label primary should be reached
+// reach for `bg-status-ok` directly. White-label primary should be reached
 // via `bg-primary` (or the runtime palette `--color-primary-{50..950}`).
 // ============================================================
 

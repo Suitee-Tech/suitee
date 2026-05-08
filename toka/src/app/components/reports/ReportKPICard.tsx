@@ -82,9 +82,9 @@ export function ReportKPICard({
  "flex-1 rounded-sm min-h-[2px] transition-all",
  i === sparkData.length - 1
  ? trend === "up"
- ? "bg-emerald-400"
+ ? "bg-status-ok/80"
  : trend === "down"
- ? "bg-rose-400"
+ ? "bg-status-critical/80"
  : "bg-primary-400"
  : isDark
  ? "bg-foreground/75"

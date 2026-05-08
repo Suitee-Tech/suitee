@@ -1633,7 +1633,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <span className="text-sm font-bold text-foreground">{item.broker}</span>
  {item.status === 'redirecionado' && (
  <span title="Foi redirecionado para outro corretor">
- <ArrowRight className="w-4 h-4 text-rose-400" />
+ <ArrowRight className="w-4 h-4 text-status-critical" />
  </span>
  )}
  </div>

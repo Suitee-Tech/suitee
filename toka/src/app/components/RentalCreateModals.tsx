@@ -410,7 +410,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-full px-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.description
- ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
+ ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20 focus:border-status-critical"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
@@ -439,7 +439,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-full pl-10 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.value
- ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20 focus:border-red-600"
+ ? "border-status-critical/40 focus:ring-2 focus:ring-red-600/20 focus:border-status-critical"
  : "border-border focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  )}
  />
