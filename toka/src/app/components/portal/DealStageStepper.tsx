@@ -53,7 +53,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
           const current = !cancelled && idx === currentIdx;
           const isLast = idx === MAIN_STAGES.length - 1;
           const Wrapper = onStageClick ? "button" : "div";
-          const accent = current ? ACCENT_BG[meta.accent] : completed ? "bg-foreground/90" : "bg-slate-200";
+          const accent = current ? ACCENT_BG[meta.accent] : completed ? "bg-foreground/90" : "bg-border";
           const ringClass = current ? ACCENT_RING[meta.accent] : "";
 
           return (
@@ -80,7 +80,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 <span
                   className={clsx(
                     "text-[10px] font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
-                    current ? "text-slate-800" : completed ? "text-slate-700" : "text-slate-400"
+                    current ? "text-foreground" : completed ? "text-slate-700" : "text-slate-400"
                   )}
                 >
                   {meta.label}
@@ -91,7 +91,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                   aria-hidden="true"
                   className={clsx(
                     "h-[2px] w-6 mx-0.5 self-center -mt-3 flex-shrink-0",
-                    completed ? "bg-foreground/90" : "bg-slate-200"
+                    completed ? "bg-foreground/90" : "bg-border"
                   )}
                 />
               )}

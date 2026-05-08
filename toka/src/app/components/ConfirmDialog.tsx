@@ -69,7 +69,7 @@ export function ConfirmDialog({
  variant === "danger"
  ? "bg-status-critical/90 hover:bg-status-critical/85"
  : variant === "warning"
- ? "bg-status-warning/90 hover:bg-amber-700"
+ ? "bg-status-warning/90 hover:bg-status-warning/85"
  : "bg-primary-600 hover:bg-primary-700";
 
  const Icon = variant === "danger" ? ShieldAlert : AlertTriangle;

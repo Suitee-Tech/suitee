@@ -42,7 +42,7 @@ import { Can } from "../../lib/permissions/Can";
 
 const getStatusColor = (status: PropertyStatus) => {
  switch (status) {
- case 'Em Captação': return 'bg-purple-500/90 text-white';
+ case 'Em Captação': return 'bg-stage-contract/90 text-white';
  case 'Em Portfólio': return 'bg-primary-500/90 text-white';
  case 'Anunciado': return 'bg-primary-500/90 text-white';
  case 'Em Atendimento': return 'bg-cyan-500/90 text-white';

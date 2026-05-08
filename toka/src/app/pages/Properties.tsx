@@ -20,7 +20,7 @@ import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 
 const getStatusColor = (status: PropertyStatus) => {
  switch (status) {
- case 'Em Captação': return 'bg-purple-500 text-white';
+ case 'Em Captação': return 'bg-stage-contract text-white';
  case 'Em Portfólio': return 'bg-primary-500 text-white';
  case 'Anunciado': return 'bg-primary-500 text-white';
  case 'Em Atendimento': return 'bg-cyan-500 text-white';
@@ -151,7 +151,7 @@ export function Properties() {
  key={tab}
  onClick={() => setActiveTab(tab)}
  className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors border-b-2 ${activeTab === tab
- ? 'border-slate-900 text-foreground bg-muted'
+ ? 'border-foreground text-foreground bg-muted'
  : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-muted'
  }`}
  >
@@ -333,7 +333,7 @@ export function Properties() {
  className={clsx(
  "px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors",
  typeFilter === t
- ? "bg-foreground border-slate-900 text-white"
+ ? "bg-foreground border-foreground text-white"
  : "bg-card border-border text-muted-foreground hover:border-border"
  )}
  >

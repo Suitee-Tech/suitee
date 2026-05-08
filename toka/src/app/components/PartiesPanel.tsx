@@ -419,7 +419,7 @@ export function PartiesPanel({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="gap-2 border-slate-200 bg-card text-foreground hover:bg-muted"
+                            className="gap-2 border-border bg-card text-foreground hover:bg-muted"
                             onClick={() => {
                               setRepFor(p);
                               setOpenRep(true);

@@ -250,7 +250,7 @@ export function FiscalReports() {
             <Can permission="fiscal:generate">
               <button
                 onClick={() => toast.info("Redirecionando para emissão de NFS-e...")}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-ok/30 text-status-ok dark:text-emerald-300 text-sm font-bold rounded-xl hover:bg-status-ok-soft dark:hover:bg-emerald-900/20 transition-colors shadow-sm"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-ok/30 text-status-ok dark:text-emerald-300 text-sm font-bold rounded-xl hover:bg-status-ok-soft dark:hover:bg-status-ok/80/20 transition-colors shadow-sm"
               >
                 <ArrowRight className="w-4 h-4" /> Ir para Emissão
               </button>

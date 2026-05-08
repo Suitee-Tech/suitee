@@ -832,7 +832,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       setBrokerQualSaving(false);
                     }
                   }}
-                  className="px-4 py-2 rounded-xl bg-status-warning/90 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60"
+                  className="px-4 py-2 rounded-xl bg-status-warning/90 text-white text-xs font-bold hover:bg-status-warning/85 disabled:opacity-60"
                 >
                   Salvar
                 </button>

@@ -2047,9 +2047,9 @@ export function Messages() {
             {Object.keys(typingUsers).length > 0 && (
               <div className="flex items-center gap-2 px-3 sm:px-4 py-1">
                 <div className="flex gap-1 items-center bg-card rounded-full px-3 py-1.5 shadow-sm border border-border ">
-                  <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                  <div className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                  <div className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                 </div>
                 <span className="text-xs text-muted-foreground font-medium">
                   {Object.values(typingUsers).map(u => u.senderName).join(', ')} {Object.keys(typingUsers).length > 1 ? 'estão digitando...' : 'está digitando...'}
@@ -2513,7 +2513,7 @@ export function Messages() {
                 <div className="px-5 py-4 border-t border-border ">
                   <button
                     onClick={handleCloseChannel}
-                    className="w-full py-2.5 px-4 bg-status-critical-soft hover:bg-status-critical-soft dark:hover:bg-red-900/30 text-status-critical text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 bg-status-critical-soft hover:bg-status-critical-soft dark:hover:bg-status-critical/80/30 text-status-critical text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
                   >
                     <Lock className="w-4 h-4" /> Encerrar Canal
                   </button>
@@ -2582,7 +2582,7 @@ export function Messages() {
                   </button>
                   <button
                     onClick={() => { handleDeleteMessage(contextMenu.msg); setContextMenu(null); }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical hover:bg-status-critical-soft dark:hover:bg-red-900/20 transition-colors"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical hover:bg-status-critical-soft dark:hover:bg-status-critical/80/20 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" /> Apagar
                   </button>

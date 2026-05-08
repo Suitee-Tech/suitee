@@ -212,7 +212,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
         </div>
       </div>
 
-      <div className="bg-slate-900 p-5 rounded-2xl shadow-sm text-white">
+      <div className="bg-foreground p-5 rounded-2xl shadow-sm text-white">
         <div className="flex justify-between items-center mb-3">
           <h3 className="font-bold flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-primary-400" />
