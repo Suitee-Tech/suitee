@@ -989,7 +989,7 @@ export function ContractTab({
 
           <div className="bg-muted rounded-xl p-4 mb-5 border border-border">
             <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">Dados do Contrato</h4>
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <div>
                 <span className="text-muted-foreground text-xs">Tipo</span>
                 <p className="font-medium text-foreground">{dealDetails?.type === "SALE" ? "Venda" : "Locação"}</p>

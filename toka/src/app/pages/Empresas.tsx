@@ -504,7 +504,7 @@ export function Empresas() {
  className={inputCls}
  />
  </div>
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className={labelCls}>CNPJ</label>
   <input
@@ -556,7 +556,7 @@ export function Empresas() {
  </p>
  </div>
 
- <div className="grid grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div>
  <label className={labelCls}>CEP</label>
   <input
@@ -577,7 +577,7 @@ export function Empresas() {
  />
  </div>
  </div>
- <div className="grid grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div>
  <label className={labelCls}>Número</label>
  <input
@@ -597,7 +597,7 @@ export function Empresas() {
  />
  </div>
  </div>
- <div className="grid grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div>
  <label className={labelCls}>Bairro</label>
  <input
@@ -650,7 +650,7 @@ export function Empresas() {
  </p>
  </div>
 
- <div className="grid grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  {["1-10", "11-50", "51-200", "200+"].map((size) => (
  <button
  key={size}

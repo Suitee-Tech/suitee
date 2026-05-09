@@ -460,7 +460,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  <label className="block text-sm font-bold text-foreground mb-2">
  Formato de Exportacao
  </label>
- <div className="grid grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <button
  onClick={() => setFormat("csv")}
  className={clsx(

@@ -134,7 +134,7 @@ export function FiscalReports() {
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
  <div>
  <div className="flex items-center gap-3 mb-1">
- <h1 className="text-3xl font-bold text-foreground dark:text-white tracking-tight">Fiscal</h1>
+ <h1 className="text-2xl sm:text-3xl font-bold text-foreground dark:text-white tracking-tight">Fiscal</h1>
  <span className="px-2.5 py-1 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-xs font-bold rounded-full border border-primary-100 dark:border-primary-800">
  Ano {currentYear}
  </span>

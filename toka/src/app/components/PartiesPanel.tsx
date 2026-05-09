@@ -525,7 +525,7 @@ export function PartiesPanel({
                           </div>
 
                           {/* Compact meta grid: 3 status fields in a single row, denser & more scannable */}
-                          <dl className="grid grid-cols-3 gap-px rounded-xl border border-border bg-border overflow-hidden text-caption">
+                          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-px rounded-xl border border-border bg-border overflow-hidden text-caption">
                             <div className="px-3 py-2 bg-card flex flex-col gap-0.5">
                               <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Due Diligence</dt>
                               <dd className="inline-flex items-center gap-1.5 font-semibold text-foreground">
