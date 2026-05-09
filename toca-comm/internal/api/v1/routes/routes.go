@@ -18,7 +18,7 @@ import (
 func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()
@@ -79,7 +79,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 
 	// Authenticated messaging endpoints
 	v1.GET("/messages/search", authMiddleware, msgHandler.SearchMessages)
-	
+
 	channels := v1.Group("/channels", authMiddleware)
 	{
 		channels.POST("", msgHandler.CreateChannel)

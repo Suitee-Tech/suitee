@@ -12,8 +12,8 @@ import (
 )
 
 type ChargeService struct {
-	repo            charge.RepositoryInterface
-	paymentSvc      *PaymentService
+	repo             charge.RepositoryInterface
+	paymentSvc       *PaymentService
 	rentalConfigRepo rental_charge_config.Repository
 }
 
@@ -26,19 +26,19 @@ func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, o
 	if err != nil {
 		return nil, fmt.Errorf("failed to create charge entity: %w", err)
 	}
-	
+
 	// Create Payment in AbacatePay automatically
 	req := domain.CreatePaymentRequest{
-		Amount:      int64(amount * 100), // convert to cents
+		Amount:      int64(amount * 100),     // convert to cents
 		Method:      domain.PaymentMethodPix, // default to PIX
 		Description: description,
 		Customer: domain.PaymentCustomer{
-			Name:  tenantPartyID, // Mock: usually you'd fetch real tenant details
+			Name:  tenantPartyID,        // Mock: usually you'd fetch real tenant details
 			Email: "tenant@example.com", // Mock
-			TaxID: "00000000000", // Mock
+			TaxID: "00000000000",        // Mock
 		},
 	}
-	
+
 	if s.paymentSvc != nil {
 		pay, err := s.paymentSvc.CreatePayment(ctx, tenantID, req)
 		if err == nil && pay != nil {

@@ -33,7 +33,7 @@ func (r *invoicePostgresRepository) GetByID(ctx context.Context, id string) (*in
 		return nil, fmt.Errorf("invoice not found: %w", err)
 	}
 	var i invoice.Invoice
-	json.Unmarshal(metadata, &i)
+	_ = json.Unmarshal(metadata, &i)
 	return &i, nil
 }
 

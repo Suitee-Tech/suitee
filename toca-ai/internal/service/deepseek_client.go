@@ -14,11 +14,11 @@ import (
 )
 
 type DeepseekTool struct {
-	Type     string                `json:"type"`
-	Function DeepseekToolFunction   `json:"function"`
-	ReadOnly bool                  `json:"-"`
-	Domain   string                `json:"-"`
-	MinRole  string                `json:"-"`
+	Type     string               `json:"type"`
+	Function DeepseekToolFunction `json:"function"`
+	ReadOnly bool                 `json:"-"`
+	Domain   string               `json:"-"`
+	MinRole  string               `json:"-"`
 }
 
 type DeepseekToolFunction struct {
@@ -30,15 +30,15 @@ type DeepseekToolFunction struct {
 type DeepseekMessage struct {
 	Role       string             `json:"role"`
 	Content    string             `json:"content,omitempty"`
-	ToolCalls  []DeepseekToolCall  `json:"tool_calls,omitempty"`
+	ToolCalls  []DeepseekToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string             `json:"tool_call_id,omitempty"`
 	Name       string             `json:"name,omitempty"`
 }
 
 type DeepseekToolCall struct {
-	ID       string                `json:"id"`
-	Type     string                `json:"type"`
-	Function DeepseekToolCallFunc   `json:"function"`
+	ID       string               `json:"id"`
+	Type     string               `json:"type"`
+	Function DeepseekToolCallFunc `json:"function"`
 }
 
 type DeepseekToolCallFunc struct {
@@ -73,13 +73,13 @@ func NewDeepseekClient(apiKey, baseURL, model string, timeout time.Duration) *De
 }
 
 type deepseekChatRequest struct {
-	Model       string           `json:"model"`
+	Model       string            `json:"model"`
 	Messages    []DeepseekMessage `json:"messages"`
 	Tools       []DeepseekTool    `json:"tools,omitempty"`
-	ToolChoice  string           `json:"tool_choice,omitempty"`
-	MaxTokens   int              `json:"max_tokens,omitempty"`
-	Temperature float64          `json:"temperature,omitempty"`
-	Stream      bool             `json:"stream,omitempty"`
+	ToolChoice  string            `json:"tool_choice,omitempty"`
+	MaxTokens   int               `json:"max_tokens,omitempty"`
+	Temperature float64           `json:"temperature,omitempty"`
+	Stream      bool              `json:"stream,omitempty"`
 }
 
 type deepseekChatResponse struct {
@@ -90,7 +90,7 @@ type deepseekChatResponse struct {
 }
 
 type deepseekToolCallDelta struct {
-	Index    int `json:"index,omitempty"`
+	Index    int    `json:"index,omitempty"`
 	ID       string `json:"id,omitempty"`
 	Type     string `json:"type,omitempty"`
 	Function struct {
@@ -102,7 +102,7 @@ type deepseekToolCallDelta struct {
 type deepseekChatStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string               `json:"content,omitempty"`
+			Content   string                  `json:"content,omitempty"`
 			ToolCalls []deepseekToolCallDelta `json:"tool_calls,omitempty"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason,omitempty"`

@@ -156,7 +156,7 @@ func TestPaymentService_GetPaymentStatus_Syncs(t *testing.T) {
 		TransactionID: "abacate_123",
 		Status:        domain.PaymentStatusPending,
 	}
-	repo.Create(context.Background(), payment)
+	_ = repo.Create(context.Background(), payment)
 	id := payment.ID
 
 	updated, err := svc.GetPaymentStatus(context.Background(), "tenant_1", id)
@@ -179,7 +179,7 @@ func TestPaymentService_CancelPayment(t *testing.T) {
 		TransactionID: "abacate_123",
 		Status:        domain.PaymentStatusPending,
 	}
-	repo.Create(context.Background(), payment)
+	_ = repo.Create(context.Background(), payment)
 	id := payment.ID
 
 	err := svc.CancelPayment(context.Background(), "tenant_1", id)
@@ -203,7 +203,7 @@ func TestPaymentService_ProcessWebhook(t *testing.T) {
 		TransactionID: "abacate_123",
 		Status:        domain.PaymentStatusPending,
 	}
-	repo.Create(context.Background(), payment)
+	_ = repo.Create(context.Background(), payment)
 	id := payment.ID
 
 	payload := domain.WebhookPayload{

@@ -33,7 +33,7 @@ func (r *transferPostgresRepository) GetByID(ctx context.Context, tenantID, id s
 		return nil, fmt.Errorf("transfer not found: %w", err)
 	}
 	var t transfer.OwnerTransfer
-	json.Unmarshal(metadata, &t)
+	_ = json.Unmarshal(metadata, &t)
 	return &t, nil
 }
 

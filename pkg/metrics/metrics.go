@@ -213,10 +213,8 @@ func formatLabels(l labels, extra map[string]string) string {
 		"path":    l.path,
 		"status":  l.status,
 	}
-	if extra != nil {
-		for k, v := range extra {
-			m[k] = v
-		}
+	for k, v := range extra {
+		m[k] = v
 	}
 
 	keys := make([]string, 0, len(m))

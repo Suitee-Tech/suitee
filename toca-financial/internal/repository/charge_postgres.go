@@ -33,7 +33,7 @@ func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id str
 		return nil, fmt.Errorf("charge not found: %w", err)
 	}
 	var c charge.Charge
-	json.Unmarshal(metadata, &c)
+	_ = json.Unmarshal(metadata, &c)
 	return &c, nil
 }
 

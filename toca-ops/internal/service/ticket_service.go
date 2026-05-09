@@ -21,17 +21,17 @@ func NewTicketService(repo ticket.Repository, eventBus events.EventBus) *TicketS
 }
 
 type CreateTicketRequest struct {
-	TenantID            string
-	DealID              string
-	PropertyID          string
-	Type                ticket.TicketType
-	Category            string
-	Subject             string
-	Description         string
-	Priority            ticket.TicketPriority
-	RequesterAccountID  string
-	RequesterName       string
-	RequesterEmail      string
+	TenantID           string
+	DealID             string
+	PropertyID         string
+	Type               ticket.TicketType
+	Category           string
+	Subject            string
+	Description        string
+	Priority           ticket.TicketPriority
+	RequesterAccountID string
+	RequesterName      string
+	RequesterEmail     string
 }
 
 func (s *TicketService) Create(ctx context.Context, req CreateTicketRequest) (*ticket.Ticket, error) {
@@ -219,4 +219,3 @@ func (s *TicketService) ListByRequester(ctx context.Context, tenantID, accountID
 	}
 	return s.repo.ListByRequester(ctx, tenantID, accountID)
 }
-

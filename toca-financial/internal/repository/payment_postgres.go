@@ -33,7 +33,7 @@ func (r *paymentPostgresRepository) GetByID(ctx context.Context, tenantID, id st
 		return nil, fmt.Errorf("payment not found: %w", err)
 	}
 	var p domain.Payment
-	json.Unmarshal(metadata, &p)
+	_ = json.Unmarshal(metadata, &p)
 	return &p, nil
 }
 func (r *paymentPostgresRepository) FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
@@ -44,7 +44,7 @@ func (r *paymentPostgresRepository) FindByTransactionID(ctx context.Context, txI
 		return nil, fmt.Errorf("payment not found: %w", err)
 	}
 	var p domain.Payment
-	json.Unmarshal(metadata, &p)
+	_ = json.Unmarshal(metadata, &p)
 	return &p, nil
 }
 

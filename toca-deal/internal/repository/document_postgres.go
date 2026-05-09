@@ -37,7 +37,7 @@ func (r *documentPostgresRepository) GetByID(ctx context.Context, id string) (*d
 		return nil, fmt.Errorf("document not found: %w", err)
 	}
 	var d document.Document
-	json.Unmarshal(metadata, &d)
+	_ = json.Unmarshal(metadata, &d)
 	return &d, nil
 }
 

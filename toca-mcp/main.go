@@ -73,7 +73,7 @@ func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string
 	if err := json.Indent(&prettyJSON, respBody, "", "  "); err == nil {
 		return mcp.NewToolResultText(prettyJSON.String()), nil
 	}
-	
+
 	return mcp.NewToolResultText(string(respBody)), nil
 }
 
@@ -224,7 +224,7 @@ func main() {
 
 	shutdown, err := tracing.InitProvider("toca-mcp")
 	if err == nil {
-		defer shutdown(context.Background())
+		defer func() { _ = shutdown(context.Background()) }()
 	} else {
 		logger.Error("Failed to initialize OpenTelemetry", "error", err)
 	}
@@ -238,14 +238,10 @@ func main() {
 				func(ctx context.Context, id any, message *mcp.ListToolsRequest, result *mcp.ListToolsResult) {
 					auth := ""
 					if message != nil && message.Header != nil {
-						if vals, ok := message.Header["Authorization"]; ok && len(vals) > 0 {
-							auth = vals[0]
-						}
-						if auth == "" {
-							if vals, ok := message.Header["authorization"]; ok && len(vals) > 0 {
-								auth = vals[0]
-							}
-						}
+						// http.Header keys are canonicalized; .Get does the
+						// canonicalization for us, so a single lookup covers
+						// "Authorization", "authorization" and any case mix.
+						auth = message.Header.Get("Authorization")
 					}
 					role, _ := decodeJWTClaims(auth)
 					if role == "" || roleRank(role) == 0 {
@@ -1009,12 +1005,12 @@ func main() {
 		if !ok {
 			limit = 50
 		}
-		
+
 		endpoint := fmt.Sprintf("/api/v1/transactions?limit=%v", limit)
 		if contractID, ok := args["contract_id"].(string); ok && contractID != "" {
 			endpoint += fmt.Sprintf("&contract_id=%s", contractID)
 		}
-		
+
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1029,7 +1025,7 @@ func main() {
 		if !ok {
 			limit = 50
 		}
-		
+
 		endpoint := fmt.Sprintf("/api/v1/charges?limit=%v", limit)
 		if status, ok := args["status"].(string); ok && status != "" {
 			endpoint += fmt.Sprintf("&status=%s", status)
@@ -1037,7 +1033,7 @@ func main() {
 		if contractID, ok := args["contract_id"].(string); ok && contractID != "" {
 			endpoint += fmt.Sprintf("&contract_id=%s", contractID)
 		}
-		
+
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1052,7 +1048,7 @@ func main() {
 		if !ok {
 			limit = 50
 		}
-		
+
 		endpoint := fmt.Sprintf("/api/v1/transfers?limit=%v", limit)
 		if status, ok := args["status"].(string); ok && status != "" {
 			endpoint += fmt.Sprintf("&status=%s", status)
@@ -1060,7 +1056,7 @@ func main() {
 		if ownerID, ok := args["owner_id"].(string); ok && ownerID != "" {
 			endpoint += fmt.Sprintf("&owner_id=%s", ownerID)
 		}
-		
+
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1130,7 +1126,7 @@ func main() {
 		endpoint := "/api/v1/documents"
 		eType, typeOk := args["entity_type"].(string)
 		eID, idOk := args["entity_id"].(string)
-		
+
 		if typeOk && idOk && eType != "" && eID != "" {
 			endpoint = fmt.Sprintf("/api/v1/documents/entity/%s/%s", eType, eID)
 		}
@@ -1786,7 +1782,7 @@ func main() {
 		args := request.Params.Arguments.(map[string]interface{})
 		appointmentID := args["appointment_id"].(string)
 		dryRun, _ := args["dry_run"].(bool)
-		
+
 		// Remove the ID from the payload so we only send the fields to update
 		delete(args, "appointment_id")
 		delete(args, "dry_run")
@@ -1831,7 +1827,7 @@ func main() {
 		args := request.Params.Arguments.(map[string]interface{})
 		inspectionID := args["inspection_id"].(string)
 		dryRun, _ := args["dry_run"].(bool)
-		
+
 		delete(args, "inspection_id")
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)

@@ -37,15 +37,15 @@ const (
 )
 
 type Ticket struct {
-	ID          string `json:"id" bson:"_id"`
-	TenantID    string `json:"tenant_id" bson:"tenant_id"`
-	DealID      string `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
-	PropertyID  string `json:"property_id,omitempty" bson:"property_id,omitempty"`
+	ID         string `json:"id" bson:"_id"`
+	TenantID   string `json:"tenant_id" bson:"tenant_id"`
+	DealID     string `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
+	PropertyID string `json:"property_id,omitempty" bson:"property_id,omitempty"`
 
-	Type        TicketType     `json:"type" bson:"type"`
-	Category    string         `json:"category" bson:"category"`
-	Subject     string         `json:"subject" bson:"subject"`
-	Description string         `json:"description,omitempty" bson:"description,omitempty"`
+	Type        TicketType `json:"type" bson:"type"`
+	Category    string     `json:"category" bson:"category"`
+	Subject     string     `json:"subject" bson:"subject"`
+	Description string     `json:"description,omitempty" bson:"description,omitempty"`
 
 	Status   TicketStatus   `json:"status" bson:"status"`
 	Priority TicketPriority `json:"priority" bson:"priority"`
@@ -78,7 +78,7 @@ type Comment struct {
 func New(tenantID, dealID, propertyID string, t TicketType, category, subject, description string, priority TicketPriority, requesterAccountID, requesterName, requesterEmail string) *Ticket {
 	now := time.Now()
 	return &Ticket{
-		ID:                uuid.New().String(),
+		ID:                 uuid.New().String(),
 		TenantID:           tenantID,
 		DealID:             dealID,
 		PropertyID:         propertyID,

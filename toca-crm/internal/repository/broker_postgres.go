@@ -39,7 +39,7 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, id string) (*bro
 		return nil, fmt.Errorf("broker not found: %w", err)
 	}
 	var b broker.Broker
-	json.Unmarshal(metadata, &b)
+	_ = json.Unmarshal(metadata, &b)
 	return &b, nil
 }
 

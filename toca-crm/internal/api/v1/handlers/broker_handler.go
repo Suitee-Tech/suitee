@@ -21,39 +21,39 @@ func NewBrokerHandler(repo broker.Repository) *BrokerHandler {
 }
 
 type CreateBrokerRequest struct {
-	ID             string `json:"id,omitempty"`
-	Name           string `json:"name" binding:"required"`
-	Role           string `json:"role" binding:"required"`
-	Email          string `json:"email,omitempty"`
-	Avatar         string `json:"avatar,omitempty"`
-	Active         *bool  `json:"active,omitempty"`
-	MaxActiveLeads *int   `json:"max_active_leads,omitempty"`
-	Specialties    []string `json:"specialties,omitempty"`
-	Regions        []string `json:"regions,omitempty"`
-	Weight         *float64 `json:"weight,omitempty"`
-	IsPriority     *bool    `json:"is_priority,omitempty"`
-	Paused         *bool    `json:"paused,omitempty"`
+	ID             string                `json:"id,omitempty"`
+	Name           string                `json:"name" binding:"required"`
+	Role           string                `json:"role" binding:"required"`
+	Email          string                `json:"email,omitempty"`
+	Avatar         string                `json:"avatar,omitempty"`
+	Active         *bool                 `json:"active,omitempty"`
+	MaxActiveLeads *int                  `json:"max_active_leads,omitempty"`
+	Specialties    []string              `json:"specialties,omitempty"`
+	Regions        []string              `json:"regions,omitempty"`
+	Weight         *float64              `json:"weight,omitempty"`
+	IsPriority     *bool                 `json:"is_priority,omitempty"`
+	Paused         *bool                 `json:"paused,omitempty"`
 	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
 }
 
 type UpdateBrokerRequest struct {
-	Name           *string `json:"name,omitempty"`
-	Role           *string `json:"role,omitempty"`
-	Email          *string `json:"email,omitempty"`
-	Avatar         *string `json:"avatar,omitempty"`
-	Active         *bool   `json:"active,omitempty"`
-	MaxActiveLeads *int    `json:"max_active_leads,omitempty"`
-	Specialties    []string `json:"specialties,omitempty"`
-	Regions        []string `json:"regions,omitempty"`
-	Weight         *float64 `json:"weight,omitempty"`
-	IsPriority     *bool    `json:"is_priority,omitempty"`
-	Paused         *bool    `json:"paused,omitempty"`
+	Name           *string               `json:"name,omitempty"`
+	Role           *string               `json:"role,omitempty"`
+	Email          *string               `json:"email,omitempty"`
+	Avatar         *string               `json:"avatar,omitempty"`
+	Active         *bool                 `json:"active,omitempty"`
+	MaxActiveLeads *int                  `json:"max_active_leads,omitempty"`
+	Specialties    []string              `json:"specialties,omitempty"`
+	Regions        []string              `json:"regions,omitempty"`
+	Weight         *float64              `json:"weight,omitempty"`
+	IsPriority     *bool                 `json:"is_priority,omitempty"`
+	Paused         *bool                 `json:"paused,omitempty"`
 	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
 }
 
 type UpdateMyQualificationRequest struct {
-	Specialties   []string `json:"specialties,omitempty"`
-	Regions       []string `json:"regions,omitempty"`
+	Specialties   []string              `json:"specialties,omitempty"`
+	Regions       []string              `json:"regions,omitempty"`
 	BusinessHours *broker.BusinessHours `json:"business_hours,omitempty"`
 }
 

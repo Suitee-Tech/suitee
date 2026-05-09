@@ -9,11 +9,11 @@ import (
 type Status string
 
 const (
-	StatusActive              Status = "ACTIVE"
-	StatusNegotiated          Status = "NEGOTIATED"
-	StatusGuaranteeActivated  Status = "GUARANTEE_ACTIVATED"
-	StatusJudicial            Status = "JUDICIAL"
-	StatusResolved            Status = "RESOLVED"
+	StatusActive             Status = "ACTIVE"
+	StatusNegotiated         Status = "NEGOTIATED"
+	StatusGuaranteeActivated Status = "GUARANTEE_ACTIVATED"
+	StatusJudicial           Status = "JUDICIAL"
+	StatusResolved           Status = "RESOLVED"
 )
 
 // CollectionStats represents collection case statistics

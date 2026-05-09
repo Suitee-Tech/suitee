@@ -37,7 +37,7 @@ func (r *dealPostgresRepository) GetByID(ctx context.Context, tenantID, id strin
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
 	var d deal.Deal
-	json.Unmarshal(metadata, &d)
+	_ = json.Unmarshal(metadata, &d)
 	return &d, nil
 }
 

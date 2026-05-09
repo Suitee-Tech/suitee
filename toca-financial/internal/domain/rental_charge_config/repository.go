@@ -9,4 +9,3 @@ type Repository interface {
 	Update(ctx context.Context, config *RentalChargeConfig) error
 	Delete(ctx context.Context, tenantID, id string) error
 }
-

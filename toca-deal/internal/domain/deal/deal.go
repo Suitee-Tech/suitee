@@ -78,38 +78,38 @@ const (
 )
 
 type PartyRepresentation struct {
-	Type                      RepresentationType `json:"type" bson:"type"`
-	RepresentativePartyID      string             `json:"representative_party_id" bson:"representative_party_id"`
-	RequiresPrincipalSignature bool               `json:"requires_principal_signature" bson:"requires_principal_signature"`
-	AllowRepresentativeProposal bool              `json:"allow_representative_proposal" bson:"allow_representative_proposal"`
+	Type                        RepresentationType `json:"type" bson:"type"`
+	RepresentativePartyID       string             `json:"representative_party_id" bson:"representative_party_id"`
+	RequiresPrincipalSignature  bool               `json:"requires_principal_signature" bson:"requires_principal_signature"`
+	AllowRepresentativeProposal bool               `json:"allow_representative_proposal" bson:"allow_representative_proposal"`
 }
 
 type Party struct {
-	ID           string        `json:"id" bson:"_id"`
-	LeadID       string        `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
-	AccountID    string        `json:"account_id,omitempty" bson:"account_id,omitempty"`
-	Name         string        `json:"name" bson:"name"`
-	Email        string        `json:"email" bson:"email"`
-	Phone        string        `json:"phone,omitempty" bson:"phone,omitempty"`
-	Document     string        `json:"document,omitempty" bson:"document,omitempty"`
-	Kind         PartyKind     `json:"kind,omitempty" bson:"kind,omitempty"`
-	Role         PartyRole     `json:"role" bson:"role"`
-	SpouseOfPartyID  string             `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
-	NoSpouseDeclared bool               `json:"no_spouse_declared,omitempty" bson:"no_spouse_declared,omitempty"`
+	ID               string               `json:"id" bson:"_id"`
+	LeadID           string               `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
+	AccountID        string               `json:"account_id,omitempty" bson:"account_id,omitempty"`
+	Name             string               `json:"name" bson:"name"`
+	Email            string               `json:"email" bson:"email"`
+	Phone            string               `json:"phone,omitempty" bson:"phone,omitempty"`
+	Document         string               `json:"document,omitempty" bson:"document,omitempty"`
+	Kind             PartyKind            `json:"kind,omitempty" bson:"kind,omitempty"`
+	Role             PartyRole            `json:"role" bson:"role"`
+	SpouseOfPartyID  string               `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
+	NoSpouseDeclared bool                 `json:"no_spouse_declared,omitempty" bson:"no_spouse_declared,omitempty"`
 	Representation   *PartyRepresentation `json:"representation,omitempty" bson:"representation,omitempty"`
-	SharePct     float64       `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
-	IsPrimary    bool          `json:"is_primary" bson:"is_primary"`
+	SharePct         float64              `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
+	IsPrimary        bool                 `json:"is_primary" bson:"is_primary"`
 	// SignatureRequired marks whether this party's acceptance is mandatory for
 	// the deal to advance past the proposal stage. nil means "not configured" —
 	// the helper IsSignatureRequired() falls back to IsPrimary so deals created
 	// before this field existed keep the previous behavior.
-	SignatureRequired *bool        `json:"signature_required,omitempty" bson:"signature_required,omitempty"`
-	SignStatus   SignerStatus  `json:"sign_status,omitempty" bson:"sign_status,omitempty"`
-	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
-	SignatureURL string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
-	DueDiligence *DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
-	CreatedAt    time.Time     `json:"created_at" bson:"created_at"`
-	UpdatedAt    time.Time     `json:"updated_at" bson:"updated_at"`
+	SignatureRequired *bool         `json:"signature_required,omitempty" bson:"signature_required,omitempty"`
+	SignStatus        SignerStatus  `json:"sign_status,omitempty" bson:"sign_status,omitempty"`
+	SignedAt          *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
+	SignatureURL      string        `json:"signature_url,omitempty" bson:"signature_url,omitempty"`
+	DueDiligence      *DueDiligence `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
+	CreatedAt         time.Time     `json:"created_at" bson:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at" bson:"updated_at"`
 }
 
 // IsSignatureRequired returns whether this party must accept the proposal for
@@ -202,16 +202,16 @@ type ProposalAcceptance struct {
 }
 
 type Proposal struct {
-	ID            string         `json:"id" bson:"_id"`
-	Value         float64        `json:"value" bson:"value"`
-	CounterValue  *float64       `json:"counter_value,omitempty" bson:"counter_value,omitempty"`
-	PaymentMethod string         `json:"payment_method" bson:"payment_method"`
-	Installments  int            `json:"installments,omitempty" bson:"installments,omitempty"`
-	DownPayment   float64        `json:"down_payment,omitempty" bson:"down_payment,omitempty"`
-	Status        ProposalStatus `json:"status" bson:"status"`
-	CreatedAt     time.Time      `json:"created_at" bson:"created_at"`
-	CreatedBy     string         `json:"created_by" bson:"created_by"`
-	Notes         string         `json:"notes,omitempty" bson:"notes,omitempty"`
+	ID            string               `json:"id" bson:"_id"`
+	Value         float64              `json:"value" bson:"value"`
+	CounterValue  *float64             `json:"counter_value,omitempty" bson:"counter_value,omitempty"`
+	PaymentMethod string               `json:"payment_method" bson:"payment_method"`
+	Installments  int                  `json:"installments,omitempty" bson:"installments,omitempty"`
+	DownPayment   float64              `json:"down_payment,omitempty" bson:"down_payment,omitempty"`
+	Status        ProposalStatus       `json:"status" bson:"status"`
+	CreatedAt     time.Time            `json:"created_at" bson:"created_at"`
+	CreatedBy     string               `json:"created_by" bson:"created_by"`
+	Notes         string               `json:"notes,omitempty" bson:"notes,omitempty"`
 	AcceptedBy    []ProposalAcceptance `json:"accepted_by,omitempty" bson:"accepted_by,omitempty"`
 }
 
@@ -472,13 +472,13 @@ func (d *Deal) EnsurePartiesFromLegacy() {
 	}
 	if d.CustomerID != "" || customerLeadID != "" {
 		_ = d.AddParty(Party{
-			ID:        uuid.New().String(),
-			LeadID:    customerLeadID,
-			Role:      customerRole,
-			IsPrimary: true,
+			ID:           uuid.New().String(),
+			LeadID:       customerLeadID,
+			Role:         customerRole,
+			IsPrimary:    true,
 			DueDiligence: d.DueDiligence,
-			CreatedAt: now,
-			UpdatedAt: now,
+			CreatedAt:    now,
+			UpdatedAt:    now,
 		})
 	}
 
@@ -526,7 +526,8 @@ func (d *Deal) SyncLegacyIDsFromParties() {
 }
 
 // AddBrokerParticipation adds a broker with a specific role to the deal (idempotent by broker+role).
-func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationRole, commission, percentage float64) {	for _, bp := range d.BrokerParticipations {
+func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationRole, commission, percentage float64) {
+	for _, bp := range d.BrokerParticipations {
 		if bp.BrokerID == brokerID && bp.Role == role {
 			return // already registered
 		}

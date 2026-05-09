@@ -33,7 +33,7 @@ func NewLeadSLAService(lRepo lead.Repository, rRepo lead.RouletteRepository, bRe
 func (s *LeadSLAService) RunSLAWorker() {
 	ticker := time.NewTicker(1 * time.Minute)
 	for range ticker.C {
-		s.CheckSLAViolations(context.Background())
+		_ = s.CheckSLAViolations(context.Background())
 	}
 }
 

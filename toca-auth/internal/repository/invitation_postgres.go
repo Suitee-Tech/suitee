@@ -36,7 +36,7 @@ func (r *invitationPostgresRepository) GetByToken(ctx context.Context, token str
 		return nil, nil
 	}
 	var invite invitation.Invitation
-	json.Unmarshal(metadata, &invite)
+	_ = json.Unmarshal(metadata, &invite)
 	return &invite, nil
 }
 
@@ -47,7 +47,7 @@ func (r *invitationPostgresRepository) GetByEmailAndCompany(ctx context.Context,
 		return nil, nil
 	}
 	var invite invitation.Invitation
-	json.Unmarshal(metadata, &invite)
+	_ = json.Unmarshal(metadata, &invite)
 	return &invite, nil
 }
 

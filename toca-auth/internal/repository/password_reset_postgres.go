@@ -32,7 +32,7 @@ func (r *passwordResetPostgresRepository) GetByToken(ctx context.Context, token 
 		return nil, nil
 	}
 	var reset auth.PasswordResetToken
-	json.Unmarshal(metadata, &reset)
+	_ = json.Unmarshal(metadata, &reset)
 	return &reset, nil
 }
 

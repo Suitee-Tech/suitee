@@ -15,4 +15,3 @@ func (e *SSEError) Error() string {
 	}
 	return "chat error"
 }
-

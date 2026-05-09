@@ -32,7 +32,7 @@ func (r *partnershipPostgresRepository) GetByID(ctx context.Context, id string) 
 		return nil, err
 	}
 	var p partnership.Partnership
-	json.Unmarshal(metadata, &p)
+	_ = json.Unmarshal(metadata, &p)
 	return &p, nil
 }
 

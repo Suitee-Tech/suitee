@@ -23,7 +23,7 @@ import (
 func main() {
 	shutdown, err := tracing.InitProvider("toca-ai")
 	if err == nil {
-		defer shutdown(context.Background())
+		defer func() { _ = shutdown(context.Background()) }()
 	} else {
 		log.Printf("Failed to initialize OpenTelemetry: %v", err)
 	}

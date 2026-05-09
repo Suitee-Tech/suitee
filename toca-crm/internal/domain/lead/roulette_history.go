@@ -9,9 +9,8 @@ type RouletteHistory struct {
 	LeadID       string    `bson:"lead_id"`
 	FromBrokerID string    `bson:"from_broker_id,omitempty"`
 	ToBrokerID   string    `bson:"to_broker_id"`
-	Stage        string    `bson:"stage"`   // normalmente status do lead (NEW, QUALIFIED, ...)
+	Stage        string    `bson:"stage"`  // normalmente status do lead (NEW, QUALIFIED, ...)
 	Method       string    `bson:"method"` // sequential, load_balance, etc.
 	Reason       string    `bson:"reason,omitempty"`
 	CreatedAt    time.Time `bson:"created_at"`
 }
-

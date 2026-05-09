@@ -23,7 +23,7 @@ func (r *appearancePostgresRepository) GetByTenantID(ctx context.Context, tenant
 		return nil, nil
 	}
 	var s settings.AppearanceSettings
-	json.Unmarshal(metadata, &s)
+	_ = json.Unmarshal(metadata, &s)
 	return &s, nil
 }
 

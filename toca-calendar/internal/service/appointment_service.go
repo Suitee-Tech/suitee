@@ -16,7 +16,7 @@ type appointmentEvent struct {
 	payload interface{}
 }
 
-func (e *appointmentEvent) Name() string        { return e.name }
+func (e *appointmentEvent) Name() string         { return e.name }
 func (e *appointmentEvent) Payload() interface{} { return e.payload }
 
 type AppointmentService struct {

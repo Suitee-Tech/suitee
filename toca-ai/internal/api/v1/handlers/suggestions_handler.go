@@ -20,8 +20,8 @@ type Suggestion struct {
 
 type SuggestionsHandler struct {
 	deepseek *service.DeepseekClient
-	mcp     *service.MCPClient
-	cache   *suggestionsCache
+	mcp      *service.MCPClient
+	cache    *suggestionsCache
 }
 
 type suggestionsCache struct {
@@ -41,8 +41,8 @@ func newSuggestionsCache() *suggestionsCache {
 func NewSuggestionsHandler(deepseek *service.DeepseekClient, mcp *service.MCPClient) *SuggestionsHandler {
 	return &SuggestionsHandler{
 		deepseek: deepseek,
-		mcp:     mcp,
-		cache:   newSuggestionsCache(),
+		mcp:      mcp,
+		cache:    newSuggestionsCache(),
 	}
 }
 
@@ -147,7 +147,7 @@ func (h *SuggestionsHandler) generateSuggestions(
 			"- prompt em pt-BR, sem emojis, sem cumprimentos.\n",
 	}
 	user := service.DeepseekMessage{
-		Role:    "user",
+		Role: "user",
 		Content: "Tela: " + screenLabel + "\nPath: " + strings.TrimSpace(screenPath) + "\n" +
 			"Contexto de usuário:\n" +
 			"- role: " + strings.TrimSpace(role) + "\n" +
@@ -167,7 +167,11 @@ func (h *SuggestionsHandler) generateSuggestions(
 	}
 
 	raw := strings.TrimSpace(msg.Content)
-	raw = strings.Trim(raw, "```")
+	// strings.Trim takes a cutset (set of chars), so passing "```" was equivalent
+	// to "`" — but the intent is to strip a code-fence wrapper, so we use
+	// TrimPrefix/TrimSuffix instead and then drop a remaining "```" pair.
+	raw = strings.TrimPrefix(raw, "```")
+	raw = strings.TrimSuffix(raw, "```")
 	raw = strings.TrimSpace(raw)
 
 	var parsed struct {

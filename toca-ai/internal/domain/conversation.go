@@ -35,4 +35,3 @@ type Message struct {
 	TokensOut      int            `json:"tokens_out,omitempty"`
 	CreatedAt      time.Time      `json:"created_at"`
 }
-
