@@ -266,6 +266,11 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	}
 
 	for iteration := 0; iteration < s.maxIterations; iteration++ {
+		// Always sanitize before hitting DeepSeek — protects against orphan
+		// tool_calls / tool messages from any source (trim boundaries, abandoned
+		// confirmations, partial executions). Cheap O(n) scan.
+		messages = sanitizeHistoryForDeepseek(messages)
+
 		var streamed strings.Builder
 		assistant, usage, err := s.deepseek.ChatStream(ctx, messages, tools, s.maxTokens, func(text string) {
 			if strings.TrimSpace(text) == "" {
@@ -543,6 +548,16 @@ func toDeepseekMessage(m domain.Message) DeepseekMessage {
 	return msg
 }
 
+// trimHistory keeps the tail of the conversation up to `max` messages while
+// preserving tool-call atomicity. A naive `in[len(in)-max:]` can place the
+// cut in the middle of an `assistant(tool_calls) → tool → tool` block, leaving
+// either an orphan tool response at the start or an assistant with unmatched
+// tool_calls — both produce DeepSeek 400 ("insufficient tool messages...").
+//
+// We never cut inside such a block: the start index is moved BACK to include
+// the assistant message that preceded any tool messages at the boundary. If a
+// pending assistant(tool_calls) is included but its tool responses were already
+// trimmed away, it gets dropped by sanitizeHistoryForDeepseek before send.
 func trimHistory(in []domain.Message, max int) []domain.Message {
 	if max <= 0 {
 		return in
@@ -550,7 +565,97 @@ func trimHistory(in []domain.Message, max int) []domain.Message {
 	if len(in) <= max {
 		return in
 	}
-	return in[len(in)-max:]
+	start := len(in) - max
+	// If the tentative start is a `tool` message, walk backward to include the
+	// preceding assistant(tool_calls). Then keep walking back while the new
+	// start is itself a tool message tail of an earlier assistant.
+	for start > 0 && in[start].Role == domain.RoleTool {
+		start--
+	}
+	// At this point start may sit on an assistant. If that assistant has
+	// tool_calls and the tail of the slice still contains its tool responses,
+	// we keep it; otherwise sanitizeHistoryForDeepseek will drop it later.
+	return in[start:]
+}
+
+// sanitizeHistoryForDeepseek removes any structural inconsistency from the
+// message list before it goes to the DeepSeek API. It enforces the OpenAI tool
+// calling contract:
+//
+//   - every `tool` message must follow an assistant message in the same slice
+//     whose tool_calls include the matching tool_call_id;
+//   - every assistant message with `tool_calls` must be followed by a `tool`
+//     message for EACH tool_call_id before any further assistant/user content.
+//
+// We drop messages that violate these rules instead of failing — better to send
+// a slightly shorter context than to refuse the call. This protects against:
+//   1. trimHistory boundaries that lost some tool responses;
+//   2. abandoned conversations where the user closed the chat before confirming
+//      a write tool, leaving an orphan assistant(tool_calls);
+//   3. partial executions in tryExecutePendingToolCall that resolved only one
+//      of multiple tool_calls.
+func sanitizeHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
+	if len(messages) == 0 {
+		return messages
+	}
+
+	out := make([]DeepseekMessage, 0, len(messages))
+
+	// First pass: index assistant messages with tool_calls so we can decide
+	// up-front whether each one has all of its tool responses present.
+	for i := 0; i < len(messages); i++ {
+		m := messages[i]
+
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			// Collect required IDs.
+			required := make(map[string]bool, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				required[tc.ID] = true
+			}
+			// Walk forward until we hit another assistant/user/system message,
+			// collecting tool responses by id.
+			seen := make(map[string]bool, len(m.ToolCalls))
+			j := i + 1
+			for j < len(messages) {
+				nxt := messages[j]
+				if nxt.Role != "tool" {
+					break
+				}
+				if nxt.ToolCallID != "" && required[nxt.ToolCallID] {
+					seen[nxt.ToolCallID] = true
+				}
+				j++
+			}
+			complete := len(seen) == len(required)
+			if !complete {
+				// Drop this assistant entry AND any partial tool responses it
+				// produced; jump i past them.
+				i = j - 1
+				continue
+			}
+			// Keep the assistant + all matching tool responses; emit them now
+			// and advance.
+			out = append(out, m)
+			for k := i + 1; k < j; k++ {
+				if messages[k].Role == "tool" && required[messages[k].ToolCallID] {
+					out = append(out, messages[k])
+				}
+			}
+			i = j - 1
+			continue
+		}
+
+		if m.Role == "tool" {
+			// Orphan tool message (no preceding assistant with matching id, or
+			// preceded one that we already emitted/dropped above). The matching
+			// case is already handled inside the assistant branch via the inner
+			// j-loop, so reaching here means orphan — skip it.
+			continue
+		}
+
+		out = append(out, m)
+	}
+	return out
 }
 
 func isFirstTurn(history []domain.Message) bool {
@@ -1276,6 +1381,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 			"Responda diretamente com o resultado e próximos passos objetivos. Não cumprimente e não descreva capacidades.",
 	})
 
+	messages = sanitizeHistoryForDeepseek(messages)
 	assistant, usage, err := s.deepseek.ChatNoTools(ctx, messages, s.maxTokens)
 	if err != nil {
 		if emit != nil {
