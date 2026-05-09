@@ -319,7 +319,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  >
  {/* Contract Info Card */}
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Contrato
@@ -356,7 +356,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  <label className="block text-sm font-bold text-foreground mb-3">
  Categoria da Cobranca *
  </label>
- <div className="grid grid-cols-3 gap-2">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
  {CHARGE_CATEGORIES.map((cat) => (
  <button
  key={cat.value}
@@ -485,7 +485,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  <label className="block text-sm font-bold text-foreground mb-3">
  Data de Vencimento *
  </label>
- <div className="grid grid-cols-3 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
  <div>
  <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Dia
@@ -868,7 +868,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  <div className="flex-1 overflow-y-auto p-6 space-y-6">
  {/* Contract Info */}
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Contrato
@@ -905,7 +905,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  <label className="block text-sm font-bold text-foreground mb-3">
  Competencia *
  </label>
- <div className="grid grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div>
  <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Mes

@@ -200,36 +200,36 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
  <MapPin className="w-4 h-4 text-muted-foreground" /> Endereço
  </label>
- <div className="grid grid-cols-6 gap-3">
- <div className="col-span-4">
+ <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+ <div className="sm:col-span-4">
  <input
  {...register("address.street", { required: "Rua é obrigatória" })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="Rua / Avenida"
  />
  </div>
- <div className="col-span-2">
+ <div className="sm:col-span-2">
  <input
  {...register("address.number", { required: "Número é obrigatório" })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="Número"
  />
  </div>
- <div className="col-span-3">
+ <div className="sm:col-span-3">
  <input
  {...register("address.complement")}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="Complemento (Apto, Bloco...)"
  />
  </div>
- <div className="col-span-3">
+ <div className="sm:col-span-3">
  <input
  {...register("address.neighborhood", { required: "Bairro é obrigatório" })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="Bairro"
  />
  </div>
- <div className="col-span-3">
+ <div className="sm:col-span-3">
  <input
  {...register("address.city", { required: "Cidade é obrigatória" })}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
@@ -244,7 +244,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  maxLength={2}
  />
  </div>
- <div className="col-span-2">
+ <div className="sm:col-span-2">
  <input
  {...postalCodeField}
  value={formatCep(postalCode || "")}

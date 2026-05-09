@@ -757,7 +757,7 @@ export function LeadDetails() {
                         {/* Property features the owner describes */}
                         <div>
                           <Label>Caracteristicas do Imovel</Label>
-                          <div className="grid grid-cols-2 gap-3 mt-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                             {(() => {
                               const propId = apiLead?.captacao_property_id || lead.property;
                               const p = properties.find(pp => pp.id === propId);
@@ -885,7 +885,7 @@ export function LeadDetails() {
                       {/* Budget: purchase price range */}
                       <div className="p-4 rounded-xl bg-status-ok-soft/50 border border-status-ok/20">
                         <Label>Faixa de Preco de Compra</Label>
-                        <div className="grid grid-cols-2 gap-3 mt-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <div>
                             <span className="text-micro text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
@@ -922,7 +922,7 @@ export function LeadDetails() {
                       {/* Features desired */}
                       <div>
                         <Label>Caracteristicas Desejadas</Label>
-                        <div className="grid grid-cols-2 gap-3 mt-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
                             value={editInterest.features?.bedrooms} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
@@ -1021,7 +1021,7 @@ export function LeadDetails() {
                       {/* Budget: monthly rent range */}
                       <div className="p-4 rounded-xl bg-status-info-soft/50 border border-status-info/20">
                         <Label>Orcamento Mensal (Aluguel)</Label>
-                        <div className="grid grid-cols-2 gap-3 mt-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <div>
                             <span className="text-micro text-muted-foreground font-bold">Minimo</span>
                             {isEditing ? (
@@ -1058,7 +1058,7 @@ export function LeadDetails() {
                       {/* Features desired */}
                       <div>
                         <Label>Caracteristicas Desejadas</Label>
-                        <div className="grid grid-cols-2 gap-3 mt-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
                             value={editInterest.features?.bedrooms} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, bedrooms: v } })} />
