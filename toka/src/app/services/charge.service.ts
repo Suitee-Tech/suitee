@@ -53,7 +53,7 @@ export interface MarkPaidDTO {
 class ChargeService {
  private readonly baseUrl = '/charges';
 
- async getAll(params?: { contract_id?: string; status?: string; reference_month?: string; limit?: number; offset?: number }) {
+ async getAll(params?: { contract_id?: string; deal_id?: string; lead_id?: string; status?: string; reference_month?: string; limit?: number; offset?: number }) {
  const response = await api.get<{ data: Charge[]; meta: any }>(this.baseUrl, { params });
  return response.data;
  }

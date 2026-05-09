@@ -25,6 +25,10 @@ import (
 
 type LeadRepository interface {
 	GetInterest(ctx context.Context, tenantID, id string) (interface{}, error)
+	// Exists returns true when a lead with the given id exists in the tenant
+	// and is not soft-deleted. Used by Create to prevent cross-tenant leak via
+	// forged lead IDs.
+	Exists(ctx context.Context, tenantID, id string) (bool, error)
 }
 
 type PropertyRepository interface {
@@ -107,6 +111,51 @@ func (s *DealService) Create(
 	tenantID string,
 	customerName, customerEmail, customerAccountID, customerRole string,
 ) (*deal.Deal, error) {
+	// Cross-tenant validation gate. Without this, a tenant could create a deal
+	// referencing a property or lead that belongs to a different tenant by
+	// passing a forged ID — a real risk because Deal stores foreign IDs as
+	// plain strings (not FKs to a single shared schema).
+	//
+	// We validate eagerly (before deal.New) so domain validation errors only
+	// surface for genuinely well-formed requests. Repos may be nil in tests;
+	// when nil we skip — production wiring always passes them.
+	if s.propertyRepo != nil && strings.TrimSpace(propertyID) != "" {
+		if _, err := s.propertyRepo.GetSummaryByID(ctx, tenantID, propertyID, dealType); err != nil {
+			return nil, fmt.Errorf("invalid property_id for tenant: %w", err)
+		}
+	}
+	if s.leadRepo != nil {
+		// De-duplicate lookups: ownerID, customerID and leadID often coincide.
+		seen := map[string]struct{}{}
+		check := func(label, id string) error {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				return nil
+			}
+			if _, ok := seen[id]; ok {
+				return nil
+			}
+			seen[id] = struct{}{}
+			ok, err := s.leadRepo.Exists(ctx, tenantID, id)
+			if err != nil {
+				return fmt.Errorf("validating %s: %w", label, err)
+			}
+			if !ok {
+				return fmt.Errorf("invalid %s for tenant: lead %s not found", label, id)
+			}
+			return nil
+		}
+		if err := check("owner_id", ownerID); err != nil {
+			return nil, err
+		}
+		if err := check("customer_id", customerID); err != nil {
+			return nil, err
+		}
+		if err := check("lead_id", leadID); err != nil {
+			return nil, err
+		}
+	}
+
 	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
 	if err != nil {
 		return nil, err

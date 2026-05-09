@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	stdcontext "context"
 	"bytes"
 	"io"
 	"net/http"
@@ -15,16 +16,87 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
 
-type DocumentHandler struct {
-	service *service.DocumentService
+// DealAccessChecker is the minimal surface DocumentHandler needs to validate
+// that a non-admin requester is actually a participant of the deal whose
+// documents they want to read. We accept just an interface so tests can stub
+// it without standing up a full DealService.
+type DealAccessChecker interface {
+	GetByID(ctx stdcontext.Context, tenantID, id, brokerID string) (*deal.Deal, error)
 }
 
-func NewDocumentHandler(svc *service.DocumentService) *DocumentHandler {
-	return &DocumentHandler{service: svc}
+type DocumentHandler struct {
+	service     *service.DocumentService
+	dealChecker DealAccessChecker
+}
+
+func NewDocumentHandler(svc *service.DocumentService, dealChecker DealAccessChecker) *DocumentHandler {
+	return &DocumentHandler{service: svc, dealChecker: dealChecker}
+}
+
+// privilegedRoles match the existing DealHandler.scopedBrokerID convention —
+// admin/owner/manager bypass party-level checks; everyone else must prove
+// they're a party of the deal whose documents they query.
+var privilegedRoles = map[string]bool{
+	"admin":   true,
+	"owner":   true,
+	"manager": true,
+}
+
+// canAccessDeal reports whether the requester can read documents tied to the
+// given deal. Returns (allowed, error). An error here is *internal* (e.g.
+// deal lookup failed) and should yield 500; `false` with nil error means
+// authenticated-but-not-party and should yield 403.
+func (h *DocumentHandler) canAccessDeal(c *gin.Context, tenantID, dealID string) (bool, error) {
+	if h.dealChecker == nil {
+		// Defensive: if the handler was constructed without a checker
+		// (e.g. legacy test), fall back to allowing — the original
+		// behavior. Production wiring always passes a checker.
+		return true, nil
+	}
+	role, _ := context.GetUserPermission(c.Request.Context())
+	if privilegedRoles[role] {
+		return true, nil
+	}
+	accountID, err := context.GetAccountID(c.Request.Context())
+	if err != nil || strings.TrimSpace(accountID) == "" {
+		// No account_id = nothing to match against; deny.
+		return false, nil
+	}
+	d, err := h.dealChecker.GetByID(c.Request.Context(), tenantID, dealID, "")
+	if err != nil || d == nil {
+		// Don't 500 on a missing/foreign deal — treat as "not a party".
+		// Real DB failures still bubble via the actual list call below.
+		return false, nil
+	}
+	if d.BrokerID == accountID {
+		return true, nil
+	}
+	for _, p := range d.BrokerParticipations {
+		if p.BrokerID == accountID {
+			return true, nil
+		}
+	}
+	for _, party := range d.Parties {
+		if party.AccountID != "" && party.AccountID == accountID {
+			return true, nil
+		}
+		// Some parties may carry only LeadID — match it too in case the
+		// portal user's account_id was provisioned from the lead id.
+		if party.LeadID != "" && party.LeadID == accountID {
+			return true, nil
+		}
+	}
+	for _, signer := range d.Signers {
+		if signer.AccountID != "" && signer.AccountID == accountID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ── Request DTOs ──
@@ -409,6 +481,17 @@ func (h *DocumentHandler) List(c *gin.Context) {
 
 	// Shortcut: list by entity
 	if entityID != "" && entityType != "" {
+		// Defense in depth: when listing documents of a specific deal, make
+		// sure the requester is privileged (admin/owner/manager) or actually
+		// a party/broker of that deal — otherwise any role with `documents:
+		// read` could read any deal's documents in their tenant.
+		if document.EntityType(entityType) == document.EntityDeal {
+			allowed, _ := h.canAccessDeal(c, tenantID, entityID)
+			if !allowed {
+				response.Forbidden(c, "you are not a party of this deal")
+				return
+			}
+		}
 		docs, err := h.service.ListByEntity(c.Request.Context(), entityID, document.EntityType(entityType), tenantID)
 		if err != nil {
 			if isNotImplemented(err) {
@@ -437,6 +520,16 @@ func (h *DocumentHandler) List(c *gin.Context) {
 	}
 	if entityType != "" {
 		filters.EntityType = document.EntityType(entityType)
+	}
+
+	// Same gate applies when /documents is queried with a deal filter via
+	// the generic listing path — protects e.g. ?entity_type=deal&entity_id=X.
+	if filters.EntityType == document.EntityDeal && filters.EntityID != "" {
+		allowed, _ := h.canAccessDeal(c, tenantID, filters.EntityID)
+		if !allowed {
+			response.Forbidden(c, "you are not a party of this deal")
+			return
+		}
 	}
 
 	docs, total, err := h.service.List(c.Request.Context(), tenantID, filters)
@@ -532,6 +625,40 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 
 // ── List by entity (convenience endpoint) ──
 
+// ListByDeal is the convenience endpoint `GET /deals/:id/documents`. Internally
+// it reuses the same party-aware gate + service.ListByEntity as `?entity_type=
+// deal&entity_id=:id`, but the dedicated path is friendlier for clients and
+// keeps Swagger docs scoped under /deals.
+func (h *DocumentHandler) ListByDeal(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	dealID := c.Param("id")
+	if strings.TrimSpace(dealID) == "" {
+		response.ValidationError(c, "deal id is required")
+		return
+	}
+
+	allowed, _ := h.canAccessDeal(c, tenantID, dealID)
+	if !allowed {
+		response.Forbidden(c, "you are not a party of this deal")
+		return
+	}
+
+	docs, err := h.service.ListByEntity(c.Request.Context(), dealID, document.EntityDeal, tenantID)
+	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Documents retrieved successfully", []*document.Document{})
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Documents retrieved successfully", docs)
+}
+
 func (h *DocumentHandler) ListByEntity(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -541,6 +668,16 @@ func (h *DocumentHandler) ListByEntity(c *gin.Context) {
 
 	entityType := document.EntityType(c.Param("entityType"))
 	entityID := c.Param("entityId")
+
+	// Same party-aware gate as the generic List path: a non-privileged user
+	// must be a party/broker/signer of the deal to see its documents.
+	if entityType == document.EntityDeal {
+		allowed, _ := h.canAccessDeal(c, tenantID, entityID)
+		if !allowed {
+			response.Forbidden(c, "you are not a party of this deal")
+			return
+		}
+	}
 
 	docs, err := h.service.ListByEntity(c.Request.Context(), entityID, entityType, tenantID)
 	if err != nil {

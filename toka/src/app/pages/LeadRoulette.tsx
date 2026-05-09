@@ -63,6 +63,14 @@ type BrokerRow = {
  role: string;
 };
 
+// Phase 6.4 — TODO: split LEAD_STAGES into LEAD_STAGES_DEMANDA (current
+// list, for buyers/tenants) and LEAD_STAGES_CAPTACAO (Contato inicial →
+// Visita ao imóvel → Documentação → Em portfólio) and add a `leadTypeFilter`
+// toggle at the top of the page. Owner-leads (role=owner) should only
+// surface in the Captação tab. Defer because this page is 1500+ lines
+// and the segregation is now also achievable via the dedicated
+// `/captacoes` page added in Phase 6.3 — opening LeadRoulette to that
+// kind of refactor risks regressing the live monitor view.
 const LEAD_STAGES = [
   { value: "NEW", label: "Novo" },
   { value: "PENDING_ACCEPTANCE", label: "Pendente Aceite" },

@@ -22,10 +22,26 @@ func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentServic
 }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
+	return s.CreateWithRefs(ctx, contractID, "", "", tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+}
+
+// CreateWithRefs persists a charge while denormalizing upstream deal_id /
+// lead_id into the charge metadata. Use this when the caller knows which
+// deal originated the charge — the original Create signature is preserved
+// for legacy callers and just delegates here with empty refs.
+//
+// Why denormalize instead of joining: charges live in JSONB and the only
+// existing FK is contract_id. To answer "all charges of deal X" or "lead's
+// total balance" without N+1 we'd otherwise have to traverse contract→deal
+// at query time. Storing the refs on the charge is the cheapest fix; the
+// new index on `(tenant_id, metadata->>'deal_id')` makes lookups O(log n).
+func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
 	c, err := charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create charge entity: %w", err)
 	}
+	c.DealID = dealID
+	c.LeadID = leadID
 
 	// Create Payment in AbacatePay automatically
 	req := domain.CreatePaymentRequest{

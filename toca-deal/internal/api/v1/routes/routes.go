@@ -58,7 +58,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
 	docService := service.NewDocumentService(docRepo, storageService)
-	docHandler := handlers.NewDocumentHandler(docService)
+	// Wire DealService as the access checker so DocumentHandler can enforce
+	// party-aware RBAC on deal-scoped document queries (Phase 1, item 2).
+	docHandler := handlers.NewDocumentHandler(docService, dealService)
 
 	templateRepo := repository.NewTemplatePostgresRepository(pgDB)
 	templateService := service.NewTemplateService(templateRepo)
@@ -167,6 +169,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// Contracts within Deals context
 		deals.GET("/:id/contracts", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.ListByDeal)
+		// Documents within Deals context — party-aware (admin/broker/party only).
+		// See DocumentHandler.canAccessDeal for the gate logic.
+		deals.GET("/:id/documents", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByDeal)
 	}
 
 	contracts := v1.Group("/contracts")

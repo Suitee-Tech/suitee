@@ -128,6 +128,11 @@ import { usePermissionsContext } from "../../lib/permissions/PermissionsContext"
 interface CRMContextType {
  properties: Property[];
  setProperties: React.Dispatch<React.SetStateAction<Property[]>>;
+ // Phase 7.0 — explicit refresh hook for callers that just mutated the
+ // properties list out-of-band (e.g. CaptacaoWizard's POST /captacao).
+ // Re-fetches the full list so PropertyDetails finds the new id without
+ // a hard reload.
+ refreshProperties: () => Promise<void>;
  contracts: Contract[];
  setContracts: React.Dispatch<React.SetStateAction<Contract[]>>;
  leads: Lead[];
@@ -247,6 +252,7 @@ const noop = () => { };
 const defaultContextValue: CRMContextType = {
  properties: [],
  setProperties: noop as any,
+ refreshProperties: async () => {},
  contracts: [],
  setContracts: noop as any,
  leads: [],
@@ -459,6 +465,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   addProperty,
   updateProperty,
   updatePropertyStatus,
+  fetchProperties,
  } = usePropertiesContext();
  const {
   fetchDeals: fetchDealDTOs,
@@ -2134,6 +2141,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  return (
  <CRMContext.Provider value={{
  properties, setProperties,
+ refreshProperties: fetchProperties,
  contracts, setContracts,
  leads,
     setLeads,

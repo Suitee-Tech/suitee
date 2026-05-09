@@ -44,6 +44,7 @@ const InadimplenciaPage = withSuspense(lazy(() => import("./pages/Inadimplencia"
 const FiscalReportsPage = withSuspense(lazy(() => import("./pages/FiscalReports").then((m) => ({ default: m.FiscalReports }))));
 const ReportsPage = withSuspense(lazy(() => import("./pages/Reports").then((m) => ({ default: m.Reports }))));
 const RentalsPage = withSuspense(lazy(() => import("./pages/Rentals").then((m) => ({ default: m.Rentals }))));
+const RentalDetailsPage = withSuspense(lazy(() => import("./pages/RentalDetails").then((m) => ({ default: m.RentalDetails }))));
 const MaintenancePage = withSuspense(lazy(() => import("./pages/Maintenance").then((m) => ({ default: m.Maintenance }))));
 const ChamadosPage = withSuspense(lazy(() => import("./pages/Chamados")));
 const PartnersPage = withSuspense(lazy(() => import("./pages/Partners").then((m) => ({ default: m.Partners }))));
@@ -69,6 +70,12 @@ const PortalProfilePage = withSuspense(lazy(() => import("./pages/PortalProfile"
 const PortalLeadsPage = withSuspense(lazy(() => import("./pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
 const PortalNotificationsPage = withSuspense(lazy(() => import("./pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
 const PortalSupportPage = withSuspense(lazy(() => import("./pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
+// Phase 5 — consolidated rentals + owner-facing properties view.
+const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
+const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))));
+const PortalImoveisPage = withSuspense(lazy(() => import("./pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
+// Phase 6 — captação workflows.
+const CaptacoesPage = withSuspense(lazy(() => import("./pages/CaptacoesPage").then((m) => ({ default: m.CaptacoesPage }))));
 
 export const router = createBrowserRouter([
  { path: "/login", Component: LoginPage },
@@ -98,6 +105,9 @@ export const router = createBrowserRouter([
                 { path: "/portal/chamados", Component: PortalChamadosPage },
                 { path: "/portal/perfil", Component: PortalProfilePage },
                 { path: "/portal/leads", Component: PortalLeadsPage },
+                { path: "/portal/locacao", Component: PortalRentalsPage },
+                { path: "/portal/locacao/:id", Component: PortalRentalDetailsPage },
+                { path: "/portal/imoveis", Component: PortalImoveisPage },
                 { path: "/portal/notificacoes", Component: PortalNotificationsPage },
                 { path: "/portal/suporte", Component: PortalSupportPage },
               ],
@@ -120,6 +130,7 @@ export const router = createBrowserRouter([
  { path: "leads/:id", element: <RequirePermission permission="leads:read"><LeadDetailsPage /></RequirePermission>, errorElement: routeError },
  { path: "roleta", element: <RequirePermission permission="leads:configure_roulette"><LeadRoulettePage /></RequirePermission>, errorElement: routeError },
  { path: "imoveis", element: <RequirePermission permission="properties:read"><PropertiesPage /></RequirePermission>, errorElement: routeError },
+ { path: "captacoes", element: <RequirePermission permission="properties:capture"><CaptacoesPage /></RequirePermission>, errorElement: routeError },
  { path: "imoveis/:id", element: <RequirePermission permission="properties:read"><PropertyDetailsPage /></RequirePermission>, errorElement: routeError },
  { path: "contratos/:id", element: <RequirePermission permission="contracts:read"><ContractDetailsPage /></RequirePermission>, errorElement: routeError },
  { path: "modelos-contrato", element: <RequirePermission permission="templates:read"><ContractTemplatesPage /></RequirePermission>, errorElement: routeError },
@@ -131,6 +142,7 @@ export const router = createBrowserRouter([
  { path: "fiscal", element: <RequirePermission permission="fiscal:read"><FiscalReportsPage /></RequirePermission>, errorElement: routeError },
  { path: "relatorios", element: <RequirePermission permission="reports:read"><ReportsPage /></RequirePermission>, errorElement: routeError },
  { path: "locacao", element: <RequirePermission permission="rentals:read"><RentalsPage /></RequirePermission>, errorElement: routeError },
+ { path: "locacao/:id", element: <RequirePermission permission="rentals:read"><RentalDetailsPage /></RequirePermission>, errorElement: routeError },
  { path: "manutencao", element: <RequirePermission permission="rentals:inspect"><MaintenancePage /></RequirePermission>, errorElement: routeError },
  { path: "chamados", element: <RequirePermission permission="tickets:read"><ChamadosPage /></RequirePermission>, errorElement: routeError },
  { path: "parceiros", Component: PartnersPage, errorElement: routeError },
