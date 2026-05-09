@@ -7,6 +7,7 @@ import (
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/service"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
@@ -23,6 +24,10 @@ func SetupRouter(
 	partnershipService *service.PartnershipService,
 	settingsService *service.SettingsService,
 	storageSvc storage.Service,
+	// eventBus is used by the captação aggregator handler to emit
+	// `property.captured`. Pass nil when RabbitMQ is not wired (the handler
+	// degrades gracefully — the property is still persisted).
+	eventBus events.EventBus,
 ) *gin.Engine {
 	if cfg.AppMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -51,11 +56,12 @@ func SetupRouter(
 	r.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
 
 	// Dependencies
-	propertyHandler := handlers.NewPropertyHandler(propertyService, storageSvc)
+	propertyHandler := handlers.NewPropertyHandler(propertyService, storageSvc, eventBus)
 	partnershipHandler := handlers.NewPartnershipHandler(partnershipService)
 	healthHandler := handlers.NewHealthHandler()
 	settingsHandler := handlers.NewSettingsHandler(settingsService)
 	permissionsHandler := handlers.NewPermissionsHandler(settingsService)
+	captacaoHandler := handlers.NewCaptacaoHandler(propertyService, eventBus)
 
 	permissionAdapter := middleware.NewPermissionAdapter(settingsService)
 
@@ -77,8 +83,13 @@ func SetupRouter(
 
 		properties := v1.Group("/properties")
 		{
-			// Exemplo de aplicação do middleware ABAC (RequirePermission)
-			properties.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Create)
+			// `Create` registers a brand-new property in the portfolio — that's
+			// the captação act, so it requires `properties:capture`. Existing
+			// edits (Update/UploadImage/etc.) keep `properties:write`. Adding
+			// owners and capturing brokers to an already-created property are
+			// also part of the captação flow and so are gated by the same
+			// permission. See plan Phase 1 item 4.
+			properties.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.Create)
 			properties.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetByID)
 			properties.GET("", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetAll)
 			properties.PUT("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Update)
@@ -89,9 +100,18 @@ func SetupRouter(
 			// Cross-entity linking — single source of truth
 			properties.POST("/:id/interested-leads", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.AddInterestedLead)
 			properties.DELETE("/:id/interested-leads/:leadId", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.RemoveInterestedLead)
-			properties.POST("/:id/capturing-brokers", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.AddCapturingBroker)
-			properties.POST("/:id/owners", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.AddOwner)
+			properties.POST("/:id/capturing-brokers", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.AddCapturingBroker)
+			properties.POST("/:id/owners", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.AddOwner)
 			properties.PATCH("/:id/active-deal", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.SetActiveDeal)
+		}
+
+		// Captação aggregator endpoint — Phase 3.4. Single POST creates the
+		// Property, attaches owner-leads and capturing brokers, and publishes
+		// `property.captured`. Same `properties:capture` permission as the
+		// individual sub-endpoints (no extra permission needed).
+		captacao := v1.Group("/captacao")
+		{
+			captacao.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), captacaoHandler.Capturar)
 		}
 
 		partnerships := v1.Group("/partnerships")

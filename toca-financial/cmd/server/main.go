@@ -84,6 +84,13 @@ func main() {
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
 	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
 
+	// Phase 2.6 — consolidated Rental aggregate. Wired through to the
+	// contract.signed handler so a Rental row is created next to the
+	// existing rental_charge_config when a RENT contract is signed. The
+	// service is built inside the rb branch below once the event bus
+	// exists, so we only declare the repo here.
+	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
+
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
@@ -112,7 +119,10 @@ func main() {
 				logger.Info("Subscribed to deal.converted")
 			}
 
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService)
+			// Build the rental service now that we have an event bus to
+			// publish RentalCreatedEvent on.
+			rentalService := service.NewRentalService(rentalRepo, rb)
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
@@ -124,6 +134,16 @@ func main() {
 				logger.Error("Failed to subscribe to invoice.paid events", "error", err)
 			} else {
 				logger.Info("Subscribed to invoice.paid")
+			}
+
+			// Phase 3.2 — auto-charge for maintenance tickets per tenant
+			// policy. The handler is a no-op when payer_role is empty, so
+			// existing tenants without a configured policy keep working.
+			maintenanceHandler := service.NewMaintenanceRequestedEventHandler(chargeService)
+			if err := rb.SubscribeWithQueue("toca-financial.maintenance.requested", "maintenance.requested", maintenanceHandler); err != nil {
+				logger.Error("Failed to subscribe to maintenance.requested events", "error", err)
+			} else {
+				logger.Info("Subscribed to maintenance.requested")
 			}
 
 			rb.StartDLQConsumers()

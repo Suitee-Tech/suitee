@@ -31,6 +31,13 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "properties:write", Label: "Editar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true}},
 	{ID: "properties:delete", Label: "Excluir Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
 	{ID: "properties:publish", Label: "Publicar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "marketing": true}},
+	// `properties:capture` is the dedicated permission for the captação flow
+	// (registering a new property in the portfolio with owner-lead + capturing
+	// brokers). Kept distinct from `properties:write` so a tenant can grant
+	// generic editing without granting the right to onboard new portfolio
+	// entries — common when ops/marketing edit listings but only senior
+	// brokers/managers should captar.
+	{ID: "properties:capture", Label: "Captar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},
 
 	{ID: "deals:read", Label: "Visualizar Esteira", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true}},
 	{ID: "deals:write", Label: "Editar Esteira", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},

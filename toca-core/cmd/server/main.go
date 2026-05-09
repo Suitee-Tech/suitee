@@ -71,7 +71,10 @@ func main() {
 	// Services
 	logger.Info("Using Postgres Repository for Properties", nil)
 	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
-	propertyService := service.NewPropertyService(propertyRepo)
+	// crossRepo lets PropertyService validate broker/owner-lead IDs against
+	// the crm.* schemas during the captação flow (Phase 1, item 5).
+	crossRepo := repository.NewCrossPostgresRepository(pgDB)
+	propertyService := service.NewPropertyServiceWithCrossRepo(propertyRepo, crossRepo)
 
 	partnershipRepo := repository.NewPartnershipPostgresRepository(pgDB)
 	partnershipService := service.NewPartnershipService(partnershipRepo)
@@ -109,7 +112,14 @@ func main() {
 		logger.Warn("RabbitMQ URI not configured. Event subscription disabled.")
 	}
 
-	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService)
+	// rb may be nil here if RabbitMQ wasn't configured — SetupRouter handles
+	// the nil case by passing a nil event bus to the captação aggregator
+	// (which then degrades to "persist without emitting").
+	var eventBusForRoutes events.EventBus
+	if rb != nil {
+		eventBusForRoutes = rb
+	}
+	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService, eventBusForRoutes)
 	router.Use(tracing.Middleware("toca-core"))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(router, rb)

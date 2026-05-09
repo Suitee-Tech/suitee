@@ -31,9 +31,18 @@ const (
 )
 
 type Charge struct {
-	ID             string              `json:"id"`
-	TenantID       string              `json:"tenant_id"`
-	ContractID     string              `json:"contract_id"`
+	ID         string `json:"id"`
+	TenantID   string `json:"tenant_id"`
+	ContractID string `json:"contract_id"`
+	// DealID is the upstream deal that originated this charge (when applicable).
+	// Persisted as `metadata->>'deal_id'` since the table uses JSONB storage;
+	// indexed via supabase migration 20260510120000_charge_rental_indexes.sql.
+	// Lets queries like "all charges of deal X" or "lead financial summary"
+	// traverse the chain without joining via contract.
+	DealID string `json:"deal_id,omitempty"`
+	// LeadID denormalizes the customer lead id for the same reason — we want
+	// to answer "everything this lead owes" without going through deal+contract.
+	LeadID         string              `json:"lead_id,omitempty"`
 	TenantPartyID  string              `json:"tenant_party_id"`
 	OwnerID        string              `json:"owner_id"`
 	PropertyID     string              `json:"property_id"`

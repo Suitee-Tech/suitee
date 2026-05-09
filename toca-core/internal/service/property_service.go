@@ -27,13 +27,56 @@ type PropertyService interface {
 }
 
 type propertyService struct {
-	repo repository.PropertyRepository
+	repo      repository.PropertyRepository
+	crossRepo repository.CrossTenantRepository
 }
 
 func NewPropertyService(repo repository.PropertyRepository) PropertyService {
 	return &propertyService{
 		repo: repo,
 	}
+}
+
+// NewPropertyServiceWithCrossRepo wires an additional repo that lets the
+// service validate broker/lead IDs against `crm.*` schemas. When the cross
+// repo is nil (e.g. in unit tests), the validation is silently skipped — same
+// pattern as toca-deal's DealService for nil repos.
+func NewPropertyServiceWithCrossRepo(repo repository.PropertyRepository, crossRepo repository.CrossTenantRepository) PropertyService {
+	return &propertyService{
+		repo:      repo,
+		crossRepo: crossRepo,
+	}
+}
+
+// validateBrokerInTenant returns nil when `crossRepo` says the broker exists
+// in the given tenant, an error otherwise. Skips when crossRepo is nil.
+func (s *propertyService) validateBrokerInTenant(ctx context.Context, tenantID, brokerID string) error {
+	if s.crossRepo == nil || brokerID == "" {
+		return nil
+	}
+	ok, err := s.crossRepo.BrokerExists(ctx, tenantID, brokerID)
+	if err != nil {
+		return fmt.Errorf("validating capturing broker: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("invalid capturing broker for tenant: broker %s not found", brokerID)
+	}
+	return nil
+}
+
+// validateLeadInTenant — same idea as above but for owner-lead ids.
+func (s *propertyService) validateLeadInTenant(ctx context.Context, tenantID, leadID string) error {
+	if s.crossRepo == nil || leadID == "" {
+		return nil
+	}
+	ok, err := s.crossRepo.LeadExists(ctx, tenantID, leadID)
+	if err != nil {
+		return fmt.Errorf("validating owner lead: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("invalid owner for tenant: lead %s not found", leadID)
+	}
+	return nil
 }
 
 func (s *propertyService) Create(ctx context.Context, p *property.Property) error {
@@ -46,6 +89,22 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 		}
 	}
 	p.TenantID = tenantID
+
+	// Phase 1 captação gate: when the create payload already includes
+	// capturing_brokers/owners, every referenced ID must belong to the same
+	// tenant. Without this, a tenant could attach a foreign broker/lead by
+	// forging an id at creation time.
+	for _, cb := range p.CapturingBrokers {
+		if err := s.validateBrokerInTenant(ctx, tenantID, cb.ID); err != nil {
+			return err
+		}
+	}
+	for _, ow := range p.Owners {
+		if err := s.validateLeadInTenant(ctx, tenantID, ow.ID); err != nil {
+			return err
+		}
+	}
+
 	return s.repo.Create(ctx, p)
 }
 
@@ -146,6 +205,12 @@ func (s *propertyService) AddCapturingBroker(ctx context.Context, propertyID str
 	if err != nil {
 		return err
 	}
+	// Validate the broker belongs to the same tenant as the property — the
+	// property fetch above already verified the property is in this tenant
+	// (s.GetByID is tenant-scoped).
+	if err := s.validateBrokerInTenant(ctx, p.TenantID, broker.ID); err != nil {
+		return err
+	}
 	for _, cb := range p.CapturingBrokers {
 		if cb.ID == broker.ID {
 			return nil // already registered, idempotent
@@ -162,6 +227,9 @@ func (s *propertyService) AddCapturingBroker(ctx context.Context, propertyID str
 func (s *propertyService) AddOwner(ctx context.Context, propertyID string, owner property.OwnerRef) error {
 	p, err := s.GetByID(ctx, propertyID)
 	if err != nil {
+		return err
+	}
+	if err := s.validateLeadInTenant(ctx, p.TenantID, owner.ID); err != nil {
 		return err
 	}
 	for _, o := range p.Owners {

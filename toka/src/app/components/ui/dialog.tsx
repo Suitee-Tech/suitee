@@ -30,12 +30,16 @@ function DialogClose({
  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-function DialogOverlay({
- className,
- ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
- return (
+// forwardRef — DialogPortal/SlotClone passes a ref down for focus trap +
+// dismiss handling; without forwarding, a "Function components cannot be
+// given refs" warning fires each render and the dismiss-on-overlay-click
+// handler doesn't bind to the right node.
+const DialogOverlay = React.forwardRef<
+ React.ElementRef<typeof DialogPrimitive.Overlay>,
+ React.ComponentProps<typeof DialogPrimitive.Overlay>
+>(({ className, ...props }, ref) => (
  <DialogPrimitive.Overlay
+ ref={ref}
  data-slot="dialog-overlay"
  className={cn(
  "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
@@ -43,8 +47,8 @@ function DialogOverlay({
  )}
  {...props}
  />
- );
-}
+));
+DialogOverlay.displayName = "DialogOverlay";
 
 function DialogContent({
  className,

@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router";
 import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
-import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2 } from "lucide-react";
+import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -119,7 +120,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               )}
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
+                  {/* Phase 4.2 — name links to lead detail when clientId is
+                      available; falls back to plain text. ExternalLink icon
+                      only on hover to keep the visual quiet. */}
+                  {contract.clientId ? (
+                    <Link
+                      to={`/leads/${contract.clientId}`}
+                      className="text-xl font-bold text-foreground hover:text-primary transition-colors group inline-flex items-center gap-1.5"
+                      title="Ver perfil do cliente"
+                    >
+                      {contract.client}
+                      <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-60 transition-opacity" />
+                    </Link>
+                  ) : (
+                    <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
+                  )}
                   <span className="text-[10px] font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
                     {contract.id}
                   </span>
@@ -132,8 +147,30 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                     {contract.type}
                   </span>
                 </div>
-                <p className="text-sm text-muted-foreground mt-0.5 flex items-center gap-2">
-                  <Building className="w-3.5 h-3.5" /> {contract.property} • <span className="font-bold text-foreground">{formatCurrency(contract.value)}</span>
+                <p className="text-sm text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
+                  <Building className="w-3.5 h-3.5" />
+                  {contract.propertyId ? (
+                    <Link
+                      to={`/imoveis/${contract.propertyId}`}
+                      className="hover:text-primary transition-colors underline-offset-2 hover:underline"
+                      title="Ver detalhes do imóvel"
+                    >
+                      {contract.property}
+                    </Link>
+                  ) : (
+                    <span>{contract.property}</span>
+                  )}
+                  <span>•</span>
+                  <span className="font-bold text-foreground">{formatCurrency(contract.value)}</span>
+                  {/* Captador pill — only renders when the deal has a captador
+                      participation. Uses the dealDetails state populated by
+                      the existing DealService.getById call. */}
+                  {dealDetails?.broker_participations?.find(p => p.role === 'captador')?.broker_id && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold border border-primary/20">
+                      <Award className="w-3 h-3" />
+                      Captador
+                    </span>
+                  )}
                 </p>
               </div>
             </div>

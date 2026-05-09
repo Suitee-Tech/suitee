@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef, useDeferredValue } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { List, LayoutGrid, Plus, Filter, Download, Search, X, Settings, Users, ToggleLeft, ToggleRight, Check, Home, ShoppingBag, Key, Building2 } from "lucide-react";
+import { List, LayoutGrid, Plus, Filter, Download, Search, X, Settings, Users, ToggleLeft, ToggleRight, Check, Home, ShoppingBag, Key, Building2, Briefcase } from "lucide-react";
 import { clsx } from "clsx";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
@@ -22,6 +22,7 @@ import { getAvatarThumbUrl } from "../lib/media";
 import { leadService, ApiLead } from "../services/lead.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 import { PropertyPicker } from "../components/PropertyPicker";
+import { CaptacaoWizard } from "../components/CaptacaoWizard";
 
 import { useAuth } from "../context/AuthContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
@@ -62,6 +63,7 @@ export function Leads() {
  // Modal State
  const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
  const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
+ const [isCaptacaoWizardOpen, setIsCaptacaoWizardOpen] = useState(false);
 
  const deferredSearchTerm = useDeferredValue(searchTerm);
 
@@ -183,6 +185,19 @@ export function Leads() {
  >
  <Plus className="w-4 h-4" />
  Novo Lead
+ </button>
+ </Can>
+ {/* Phase 6.2 — Iniciar Captação. Sits next to Novo Lead so the broker
+     can pick the right entry point without hunting through PropertyModal.
+     Permission gate uses `properties:capture` (Phase 1.4) so only roles
+     authorised to add new portfolio entries see the action. */}
+ <Can permission="properties:capture">
+ <button
+ onClick={() => setIsCaptacaoWizardOpen(true)}
+ className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-card border border-primary-200 text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-50 transition-colors shadow-sm"
+ >
+ <Briefcase className="w-4 h-4" />
+ Iniciar Captação
  </button>
  </Can>
  <Can permission="leads:configure_roulette">
@@ -342,6 +357,13 @@ export function Leads() {
  />
  )}
  </AnimatePresence>
+
+ {/* Phase 6.2 — Captação wizard. Renders outside the DndProvider scope
+     so its <Dialog> portal isn't subject to drag handlers. */}
+ <CaptacaoWizard
+ open={isCaptacaoWizardOpen}
+ onClose={() => setIsCaptacaoWizardOpen(false)}
+ />
  </DndProvider>
  );
 }

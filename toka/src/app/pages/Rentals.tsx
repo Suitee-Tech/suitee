@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import { Link } from "react-router";
 import {
  Search,
  Plus,
@@ -39,7 +40,8 @@ import {
  Flame,
  BarChart3,
  Percent,
- History
+ History,
+ ExternalLink
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -1133,6 +1135,13 @@ export function Rentals() {
  <button onClick={() => openModal('reajuste', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</button>
  )}
  <button onClick={() => viewDetail(contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><Eye className="w-3.5 h-3.5" /> Ver</button>
+ {/* Phase 4.6 — direct link to consolidated RentalDetails page when the
+     contract is a locação. Falls back gracefully (RentalDetails shows
+     a friendly empty state) for legacy contracts that didn't go
+     through the new contract.signed → Rental aggregate path. */}
+ {contract.type === 'locacao' && (
+   <Link to={`/locacao/${contract.id}`} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors" title="Visão consolidada da locação"><ExternalLink className="w-3.5 h-3.5" /> Locação</Link>
+ )}
  </div>
  </td>
  </tr>

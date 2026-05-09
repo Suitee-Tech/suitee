@@ -27,7 +27,14 @@ func getString(m map[string]interface{}, key string) string {
 	return ""
 }
 
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService) events.EventHandler {
+// NewContractSignedEventHandler wires the contract.signed pipeline:
+// charges → transfers → broker commissions → (RENT only) rental config +
+// consolidated Rental aggregate.
+//
+// `rentalService` is optional — handlers built before Phase 2 passed nil and
+// the chain still works (just without the consolidated Rental row). Once
+// every caller is updated, this can become required.
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -127,15 +134,15 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		// Execute as an atomic transaction (simulated for PG pilot)
 		if pgDB != nil {
-			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 		}
 
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, &payload, contractID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, payload *contracts.ContractSignedEventPayload, contractID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
 	var err error
 
@@ -149,6 +156,34 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 				return fmt.Errorf("failed to generate rental charges: %v", err)
 			}
 		}
+		// Phase 2.6 — also create the consolidated Rental aggregate so admin
+		// UX (LeadDetails > Locações) and portal (PortalImoveis) can navigate
+		// without traversing contract→deal manually. Idempotent on (tenant,
+		// deal_id), so re-deliveries of contract.signed don't duplicate.
+		if rentalService != nil && customerID != "" && ownerID != "" {
+			brokerID := ""
+			if len(payload.BrokerParticipations) > 0 {
+				brokerID = payload.BrokerParticipations[0].BrokerID
+			}
+			monthlyCents := int64(math.Round(value * 100))
+			if _, err := rentalService.CreateFromDeal(txCtx, CreateFromDealInput{
+				TenantID:          tenantID,
+				DealID:            dealID,
+				ContractID:        contractID,
+				PropertyID:        propertyID,
+				TenantLeadID:      customerID,
+				OwnerLeadID:       ownerID,
+				BrokerID:          brokerID,
+				StartDate:         startDate,
+				EndDate:           endDate,
+				MonthlyValueCents: monthlyCents,
+			}); err != nil {
+				// Don't fail the entire pipeline — log the orchestration error
+				// and let the underlying charges still get created. The
+				// rental can be backfilled by a CLI tool if needed.
+				log.Printf("[WARN] CreateFromDeal failed for deal %s: %v", dealID, err)
+			}
+		}
 	} else {
 		// 1. Generate Charge
 		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
@@ -159,7 +194,11 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 			desc = "Parcela Inicial / Sinal"
 		}
 
-		_, err = chargeService.Create(txCtx, contractID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
+		// Use CreateWithRefs so the charge denormalizes deal_id + customer
+		// lead id — this is what enables LeadDetails "Cobranças" to query
+		// `?lead_id=X` and EsteiraDealDetails to show charges per deal
+		// without joining contract→deal.
+		_, err = chargeService.CreateWithRefs(txCtx, contractID, dealID, customerID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
 		if err != nil {
 			return fmt.Errorf("failed to create charge: %v", err)
 		}
