@@ -183,7 +183,7 @@ export function Onboarding() {
  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
  />
  </div>
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CNPJ</label>
   <input
@@ -218,7 +218,7 @@ export function Onboarding() {
  <p className="text-muted-foreground">Onde fica a matriz da sua operação?</p>
  </div>
 
- <div className="grid grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="col-span-1">
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CEP</label>
   <input
@@ -240,7 +240,7 @@ export function Onboarding() {
  </div>
  </div>
 
- <div className="grid grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="col-span-1">
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Número</label>
  <input
@@ -261,7 +261,7 @@ export function Onboarding() {
  </div>
  </div>
 
- <div className="grid grid-cols-3 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="col-span-1">
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Bairro</label>
  <input
@@ -310,7 +310,7 @@ export function Onboarding() {
  <p className="text-muted-foreground">Quantas pessoas usarão o sistema?</p>
  </div>
 
- <div className="grid grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  {['1-10', '11-50', '51-200', '200+'].map(size => (
  <button
  key={size}

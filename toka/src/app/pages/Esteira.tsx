@@ -42,6 +42,7 @@ import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Can } from "../../lib/permissions/Can";
+import { useIsAtLeastMd } from "../hooks/useMediaQuery";
 
 const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[] = [
  { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-muted-foreground', bgClass: 'bg-muted' },
@@ -57,6 +58,7 @@ const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
  const { deals, moveDeal, deleteDeal } = useCRM();
+ const isAtLeastMd = useIsAtLeastMd();
  const [esteiraView, setEsteiraView] = useViewPreferences<{
  viewMode: 'kanban' | 'list';
  filterType: 'Todos' | 'Venda' | 'Locação';
@@ -70,7 +72,11 @@ function EsteiraBoard() {
  sortBy: 'recent',
  activeTab: 'Consolidada',
  });
- const { viewMode, filterType, dateFilter, sortBy, activeTab } = esteiraView;
+ // Below `md` the kanban board doesn't fit — drop into list mode regardless of
+ // the user's saved preference. The preference itself is preserved so going back
+ // to a wider viewport restores their kanban/list choice.
+ const { viewMode: savedViewMode, filterType, dateFilter, sortBy, activeTab } = esteiraView;
+ const viewMode = isAtLeastMd ? savedViewMode : 'list';
  const setViewMode = (v: 'kanban' | 'list') => setEsteiraView({ viewMode: v });
  const setFilterType = (v: 'Todos' | 'Venda' | 'Locação') => setEsteiraView({ filterType: v });
  const setDateFilter = (v: 'all' | 'today' | 'week') => setEsteiraView({ dateFilter: v });
@@ -133,22 +139,26 @@ function EsteiraBoard() {
  <p className="text-sm text-muted-foreground mt-1">Gestão de propostas, due diligence e assinaturas.</p>
  </div>
  <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+ {/* Toggle is desktop-only — kanban requires horizontal space the mobile
+     viewport doesn't have, so we force list view there (see viewMode override above). */}
+ {isAtLeastMd && (
  <div className="flex items-center bg-card border border-border rounded-lg p-0.5 shadow-sm">
- <button 
+ <button
  onClick={() => setViewMode('kanban')}
- className={clsx("p-1.5 rounded-md transition-colors", viewMode === 'kanban' ? "bg-muted text-primary-600" : "text-muted-foreground hover:text-muted-foreground")}
+ className={clsx("p-1.5 rounded-md transition-colors", savedViewMode === 'kanban' ? "bg-muted text-primary-600" : "text-muted-foreground hover:text-muted-foreground")}
  title="Visualização em Kanban"
  >
  <LayoutGrid className="w-4 h-4" />
  </button>
- <button 
+ <button
  onClick={() => setViewMode('list')}
- className={clsx("p-1.5 rounded-md transition-colors", viewMode === 'list' ? "bg-muted text-primary-600" : "text-muted-foreground hover:text-muted-foreground")}
+ className={clsx("p-1.5 rounded-md transition-colors", savedViewMode === 'list' ? "bg-muted text-primary-600" : "text-muted-foreground hover:text-muted-foreground")}
  title="Visualização em Lista"
  >
  <List className="w-4 h-4" />
  </button>
  </div>
+ )}
  
  <div className="relative w-full sm:w-64">
  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
