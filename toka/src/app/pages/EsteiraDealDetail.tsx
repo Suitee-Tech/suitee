@@ -77,7 +77,7 @@ export function EsteiraDealDetail() {
     );
   }
 
-  if (!id || (!loading && !contract)) {
+  if (!id || (!dealLoading && !contract)) {
     return (
       <div className="p-8 text-center text-muted-foreground">
         Negócio não encontrado.
