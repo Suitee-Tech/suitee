@@ -7,8 +7,9 @@ type Props = {
   resultPreview?: string;
 };
 
-const labelForTool = (toolName: string) => {
-  const base = toolName.replace(/_/g, ' ');
+const labelForTool = (toolName: string | undefined | null) => {
+  const safe = typeof toolName === 'string' ? toolName : '';
+  const base = safe.replace(/_/g, ' ');
   return base.length ? base : 'Executando';
 };
 

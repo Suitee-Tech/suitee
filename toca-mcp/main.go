@@ -33,6 +33,14 @@ const (
 	userPermKey contextKey = "user_permission"
 )
 
+// gatewayHTTPClient is the HTTP client used by every MCP tool to reach the
+// gateway. It has an explicit timeout so a slow/unresponsive backend cannot
+// hang a tool call forever — which previously blocked the parent SSE stream
+// in toca-ai (`wg.Wait()` would never return when N parallel calls fan out).
+var gatewayHTTPClient = &http.Client{
+	Timeout: 30 * time.Second,
+}
+
 func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, body []byte) (*mcp.CallToolResult, error) {
 	var reqBody io.Reader
 	if body != nil {
@@ -55,7 +63,7 @@ func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := gatewayHTTPClient.Do(req)
 	if err != nil {
 		logger.Error("Failed to execute request", "error", err)
 		return mcp.NewToolResultError(fmt.Sprintf("failed to execute request: %v", err)), nil
@@ -96,7 +104,7 @@ func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, 
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := gatewayHTTPClient.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -573,9 +581,12 @@ func main() {
 		mcp.WithDescription("Fetch a single broker by its ID."),
 		mcp.WithString("broker_id", mcp.Required(), mcp.Description("Broker ID")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		brokerID := args["broker_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/brokers/%s", brokerID)
+		args, _ := request.Params.Arguments.(map[string]interface{})
+		brokerID := getStringArg(args, "broker_id")
+		if brokerID == "" {
+			return mcp.NewToolResultError("broker_id is required"), nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/brokers/%s", url.PathEscape(brokerID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1147,9 +1158,12 @@ func main() {
 		mcp.WithDescription("Fetch performance metrics and statistics for a specific broker."),
 		mcp.WithString("broker_id", mcp.Required(), mcp.Description("The ID of the broker")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		brokerID := args["broker_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/brokers/%s/performance", brokerID)
+		args, _ := request.Params.Arguments.(map[string]interface{})
+		brokerID := getStringArg(args, "broker_id")
+		if brokerID == "" {
+			return mcp.NewToolResultError("broker_id is required"), nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/brokers/%s/performance", url.PathEscape(brokerID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1854,7 +1868,7 @@ func main() {
 				req.Header.Set("Authorization", auth)
 			}
 
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := gatewayHTTPClient.Do(req)
 			if err != nil {
 				return nil, err
 			}
