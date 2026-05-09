@@ -697,6 +697,114 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	// Phase 3.3 — rental.created → in-app notification for both leads of the
+	// rental. Tenant gets "Locação iniciada"; owner gets "Imóvel locado".
+	err = c.eventBus.SubscribeWithQueue("comm_rental_created", "rental.created", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			RentalID     string `json:"rental_id"`
+			TenantID     string `json:"tenant_id"`
+			DealID       string `json:"deal_id"`
+			PropertyID   string `json:"property_id"`
+			TenantLeadID string `json:"tenant_lead_id"`
+			OwnerLeadID  string `json:"owner_lead_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.RentalID == "" {
+			return nil
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "deal_id": payload.DealID, "property_id": payload.PropertyID}
+		if payload.TenantLeadID != "" {
+			_ = c.inAppService.Create(ctx, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Locação iniciada", "Sua locação foi registrada com sucesso.", fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+		}
+		if payload.OwnerLeadID != "" {
+			_ = c.inAppService.Create(ctx, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Imóvel locado", "Seu imóvel foi locado e os repasses estão configurados.", fmt.Sprintf("/portal/imoveis/%s", payload.PropertyID), data)
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			recipients := []string{}
+			if payload.TenantLeadID != "" {
+				recipients = append(recipients, payload.TenantLeadID)
+			}
+			if payload.OwnerLeadID != "" {
+				recipients = append(recipients, payload.OwnerLeadID)
+			}
+			if len(recipients) > 0 {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "rental_created", payload)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// Phase 3.3 — property.captured → in-app for the owner-lead.
+	err = c.eventBus.SubscribeWithQueue("comm_property_captured", "property.captured", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			PropertyID    string `json:"property_id"`
+			TenantID      string `json:"tenant_id"`
+			OwnerLeadID   string `json:"owner_lead_id"`
+			PropertyTitle string `json:"property_title"`
+			Status        string `json:"status"`
+			ListingType   string `json:"listing_type"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.OwnerLeadID == "" {
+			return nil
+		}
+		title := payload.PropertyTitle
+		if title == "" {
+			title = "Seu imóvel"
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "property_id": payload.PropertyID, "status": payload.Status, "listing_type": payload.ListingType}
+		_ = c.inAppService.Create(ctx, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Captação iniciada", fmt.Sprintf("%s foi cadastrado no portfólio.", title), fmt.Sprintf("/portal/imoveis/%s", payload.PropertyID), data)
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.OwnerLeadID}, "property_captured", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// Phase 3.3 — rental.charge_overdue → urgent in-app to tenant + nudge owner.
+	err = c.eventBus.SubscribeWithQueue("comm_rental_charge_overdue", "rental.charge_overdue", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			ChargeID      string  `json:"charge_id"`
+			RentalID      string  `json:"rental_id"`
+			TenantID      string  `json:"tenant_id"`
+			TenantLeadID  string  `json:"tenant_lead_id"`
+			OwnerLeadID   string  `json:"owner_lead_id"`
+			Amount        float64 `json:"amount"`
+			DueDate       string  `json:"due_date"`
+			DaysOverdue   int     `json:"days_overdue"`
+			PropertyTitle string  `json:"property_title"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.ChargeID == "" {
+			return nil
+		}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "charge_id": payload.ChargeID, "amount": payload.Amount, "days_overdue": payload.DaysOverdue}
+		if payload.TenantLeadID != "" {
+			_ = c.inAppService.Create(ctx, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("R$ %.2f vencida há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+		}
+		if payload.OwnerLeadID != "" {
+			_ = c.inAppService.Create(ctx, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de R$ %.2f está atrasada há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
+		}
+		return nil
+	})
 
 	return err
 }

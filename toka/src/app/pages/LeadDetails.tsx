@@ -38,7 +38,8 @@ import {
   Shield,
   ChevronRight,
   ChevronsUpDown,
-  Check
+  Check,
+  Wrench
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
@@ -49,6 +50,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
+import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { ContractStatus } from "../types";
@@ -58,6 +60,11 @@ import { usePermissionsContext } from "../../lib/permissions/PermissionsContext"
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 import { getAvatarThumbUrl } from "../lib/media";
+import { useQuery } from "@tanstack/react-query";
+import { fetchRentalsList, rentalsListQueryKey } from "../queries/rentals";
+import { chargeService, type Charge } from "../services/charge.service";
+import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
+import { unwrapApiData } from "../services/api";
 import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
 
 // ── Constants ──────────────────────────────────────────────────────
@@ -78,7 +85,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'Manual': 'Manual', 'Campanha': 'Campanha', 'Outros': 'Outros',
 };
 
-type Tab = 'info' | 'negocios' | 'agenda' | 'documentos';
+type Tab = 'info' | 'negocios' | 'agenda' | 'documentos' | 'locacoes' | 'cobrancas' | 'tickets';
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -108,6 +115,9 @@ export function LeadDetails() {
   const [activeTab, setActiveTab] = useState<Tab>('info');
   const [isEditing, setIsEditing] = useState(false);
   const [isCreatingDeal, setIsCreatingDeal] = useState(false);
+  // Phase 7.5 dir1 — captação-leads abrem o wizard ao invés do EsteiraDealModal,
+  // já que o fluxo correto pra owner-leads é registrar captação, não negócio.
+  const [isCaptacaoWizardOpen, setIsCaptacaoWizardOpen] = useState(false);
   const [lead, setLead] = useState<Lead | null>(originalLead || null);
   const [noteText, setNoteText] = useState("");
   const [isSubmittingNote, setIsSubmittingNote] = useState(false);
@@ -201,6 +211,46 @@ export function LeadDetails() {
   const relatedAppointments = useMemo(() =>
     appointments.filter(a => a.leadId === id), [appointments, id]);
 
+  // Phase 4.4 — fetch rentals/charges/maintenance via react-query so each
+  // tab caches independently and refetches in background. We pick the role
+  // (tenant/owner) from the lead's role field; for buyers/guarantors the
+  // rentals tab simply renders empty.
+  const leadRole = (apiLead?.role ?? '').toLowerCase();
+  const rentalRole: 'tenant' | 'owner' | undefined =
+    leadRole === 'tenant' ? 'tenant' :
+    leadRole === 'owner' ? 'owner' : undefined;
+
+  const rentalsQuery = useQuery({
+    queryKey: rentalsListQueryKey({ lead_id: id, role: rentalRole }),
+    queryFn: () => fetchRentalsList({ lead_id: id, role: rentalRole, limit: 50 }),
+    enabled: Boolean(id && rentalRole),
+    staleTime: 60_000,
+  });
+
+  const chargesQuery = useQuery({
+    queryKey: ['lead-charges', id],
+    queryFn: async () => {
+      const res = await chargeService.getAll({ lead_id: id, limit: 50 });
+      return unwrapApiData<Charge[]>(res);
+    },
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  });
+
+  const maintenanceQuery = useQuery({
+    queryKey: ['lead-maintenance', id],
+    queryFn: async () => {
+      const res = await maintenanceService.getAll({ requester_lead_id: id });
+      return unwrapApiData<MaintenanceTicket[]>(res);
+    },
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  });
+
+  const rentals = rentalsQuery.data ?? [];
+  const charges = chargesQuery.data ?? [];
+  const maintenanceTickets = maintenanceQuery.data ?? [];
+
   // ── Handlers ─────────────────────────────────────────────────────
 
   const handleAddNote = async () => {
@@ -281,6 +331,12 @@ export function LeadDetails() {
 
   const handleConvertToClient = async () => {
     if (!id || !lead) return;
+    // Phase 7.5 — captação-leads vão para o wizard de captação (registrar
+    // imóvel + owner). Demais leads continuam abrindo EsteiraDealModal.
+    if (lead.leadType === "captacao") {
+      setIsCaptacaoWizardOpen(true);
+      return;
+    }
     setIsCreatingDeal(true);
   };
 
@@ -481,6 +537,11 @@ export function LeadDetails() {
             { key: 'negocios' as Tab, label: `Negocios (${relatedDeals.length})`, icon: Briefcase },
             { key: 'agenda' as Tab, label: `Agenda (${relatedAppointments.length})`, icon: Calendar },
             { key: 'documentos' as Tab, label: `Contratos (${relatedContracts.length})`, icon: FileText },
+            // Phase 4.4 — tabs new in this iteration. Hidden when empty so
+            // Lead detail of pure buyers/guarantors stays compact.
+            ...(rentals.length > 0 ? [{ key: 'locacoes' as Tab, label: `Locacoes (${rentals.length})`, icon: Home }] : []),
+            ...(charges.length > 0 ? [{ key: 'cobrancas' as Tab, label: `Cobrancas (${charges.length})`, icon: Wallet }] : []),
+            ...(maintenanceTickets.length > 0 ? [{ key: 'tickets' as Tab, label: `Manutencao (${maintenanceTickets.length})`, icon: Wrench }] : []),
           ]).map(tab => (
             <button
               key={tab.key}
@@ -1419,8 +1480,147 @@ export function LeadDetails() {
             </div>
           )}
 
+          {/* ── Tab: Locações ─────────────────────────────────── */}
+          {activeTab === 'locacoes' && (
+            <div className="space-y-4">
+              <h3 className="text-lg font-bold text-foreground">
+                {rentalRole === 'owner' ? 'Imóveis locados' : 'Locações'}
+              </h3>
+              {rentals.length === 0 ? (
+                <EmptyState icon={Home} message="Nenhuma locação encontrada." />
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {rentals.map(r => (
+                    <Link
+                      key={r.id}
+                      to={`/locacao/${r.id}`}
+                      className="bg-card rounded-xl border border-border p-5 hover:border-primary-300 hover:shadow-md transition-all group"
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="min-w-0">
+                          <p className="text-base font-bold text-foreground group-hover:text-primary-700 transition-colors truncate">
+                            Locação #{r.id.slice(0, 8)}
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Imóvel: {r.property_id.slice(0, 8)}
+                          </p>
+                        </div>
+                        <span className={clsx(
+                          "px-2.5 py-1 text-xs font-bold rounded-full shrink-0",
+                          r.status === 'ACTIVE' ? "bg-status-ok-soft text-status-ok" :
+                          r.status === 'ENDED' ? "bg-muted text-muted-foreground" :
+                          "bg-status-critical-soft text-status-critical"
+                        )}>
+                          {r.status === 'ACTIVE' ? 'Ativa' : r.status === 'ENDED' ? 'Encerrada' : 'Rescindida'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                          <Label>Aluguel mensal</Label>
+                          <p className="font-bold text-foreground">{fmt((r.monthly_value_cents || 0) / 100)}</p>
+                        </div>
+                        <div>
+                          <Label>Início</Label>
+                          <p className="font-bold text-foreground">{r.start_date ? new Date(r.start_date).toLocaleDateString('pt-BR') : '—'}</p>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Tab: Cobranças ─────────────────────────────────── */}
+          {activeTab === 'cobrancas' && (
+            <div className="space-y-4">
+              <h3 className="text-lg font-bold text-foreground">Cobranças</h3>
+              {charges.length === 0 ? (
+                <EmptyState icon={Wallet} message="Nenhuma cobrança encontrada para este lead." />
+              ) : (
+                <div className="space-y-2">
+                  {charges.map(c => (
+                    <div key={c.id} className="bg-card rounded-xl border border-border p-4 flex items-center justify-between">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-foreground truncate">{c.description || c.type}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Vencimento: {c.due_date ? new Date(c.due_date).toLocaleDateString('pt-BR') : '—'}
+                          {c.reference_month && ` · Ref: ${c.reference_month}`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="font-bold text-foreground">{fmt(((c.total_amount as any)?.current_amount ?? (c.amount as any)?.current_amount ?? 0) / 100)}</span>
+                        <span className={clsx(
+                          "px-2.5 py-1 text-xs font-bold rounded-full",
+                          c.status === 'PAID' ? "bg-status-ok-soft text-status-ok" :
+                          c.status === 'OVERDUE' ? "bg-status-critical-soft text-status-critical" :
+                          c.status === 'CANCELLED' ? "bg-muted text-muted-foreground" :
+                          "bg-status-warning-soft text-status-warning"
+                        )}>
+                          {c.status === 'PAID' ? 'Pago' :
+                           c.status === 'OVERDUE' ? 'Vencido' :
+                           c.status === 'CANCELLED' ? 'Cancelado' :
+                           c.status === 'PARTIALLY_PAID' ? 'Parcial' : 'Pendente'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ── Tab: Manutenção ───────────────────────────────── */}
+          {activeTab === 'tickets' && (
+            <div className="space-y-4">
+              <h3 className="text-lg font-bold text-foreground">Tickets de manutenção</h3>
+              {maintenanceTickets.length === 0 ? (
+                <EmptyState icon={Wrench} message="Nenhum ticket de manutenção." />
+              ) : (
+                <div className="space-y-2">
+                  {maintenanceTickets.map(t => (
+                    <Link
+                      key={t.id}
+                      to={`/manutencao?ticket=${t.id}`}
+                      className="block bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-foreground truncate group-hover:text-primary-700 transition-colors">
+                            {t.category || 'Manutenção'} · {t.priority || 'Normal'}
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
+                            {t.description || t.property_title || '—'}
+                          </p>
+                        </div>
+                        <span className={clsx(
+                          "px-2.5 py-1 text-xs font-bold rounded-full shrink-0",
+                          t.status === 'Concluído' ? "bg-status-ok-soft text-status-ok" :
+                          t.status === 'Em Andamento' ? "bg-status-info-soft text-status-info" :
+                          t.status === 'Cancelado' ? "bg-muted text-muted-foreground" :
+                          "bg-status-warning-soft text-status-warning"
+                        )}>
+                          {t.status}
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
         </div>
       </div>
+
+      {/* Phase 7.5 dir1 — wizard de captação para owner-leads. O wizard
+          já cuida de pré-selecionar o lead, criar Property + atribuir
+          owner/captador, converter o lead pra cliente e refrescar o CRM. */}
+      <CaptacaoWizard
+        open={isCaptacaoWizardOpen}
+        onClose={() => setIsCaptacaoWizardOpen(false)}
+        initialOwnerLeadId={id ?? undefined}
+      />
 
       {/* ── Deal Creation Modal ────────────────────────────────── */}
       {isCreatingDeal && (

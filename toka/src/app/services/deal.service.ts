@@ -288,6 +288,17 @@ class DealService {
     return api.get<{ data: DealDTO[], meta: any }>(`${this.baseUrl}?limit=${limit}&offset=${offset}`);
   }
 
+  /**
+   * Filtered listing — backend accepts `customer_id`, `property_id`,
+   * `broker_id`, `status`, `type`, `search` query params (added in Phase 1).
+   * Used by LeadDetails > Negócios and PropertyDetails > Negócios sections
+   * (Phase 4) to fetch deals related to a single entity without dragging
+   * the full deal pipeline.
+   */
+  async list(params?: { customer_id?: string; property_id?: string; broker_id?: string; status?: string; type?: string; search?: string; limit?: number; offset?: number }) {
+    return api.get<{ data: DealDTO[], meta: any }>(this.baseUrl, { params });
+  }
+
   async getById(id: string) {
     return api.get<{ data: DealDTO }>(`${this.baseUrl}/${id}`);
   }

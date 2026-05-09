@@ -40,25 +40,30 @@ const buttonVariants = cva(
  },
 );
 
-function Button({
- className,
- variant,
- size,
- asChild = false,
- ...props
-}: React.ComponentProps<"button"> &
+// Forward refs so Radix's `asChild` consumers (TooltipTrigger,
+// DropdownTrigger, PopoverTrigger, …) can attach the ref they need for
+// portaling/focus management. Without forwardRef, "Function components
+// cannot be given refs" warnings fire whenever a Button sits inside an
+// `asChild` parent — and any focus-management features on that parent
+// silently break (e.g. tooltip dismiss, dialog autofocus).
+type ButtonProps = React.ComponentProps<"button"> &
  VariantProps<typeof buttonVariants> & {
  asChild?: boolean;
- }) {
- const Comp = asChild ? Slot : "button";
+ };
 
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+ ({ className, variant, size, asChild = false, ...props }, ref) => {
+ const Comp = asChild ? Slot : "button";
  return (
  <Comp
+ ref={ref as React.Ref<HTMLButtonElement>}
  data-slot="button"
  className={cn(buttonVariants({ variant, size, className }))}
  {...props}
  />
  );
-}
+ },
+);
+Button.displayName = "Button";
 
 export { Button, buttonVariants };

@@ -220,6 +220,33 @@ export interface PropertySearchParams {
   offset?: number;
 }
 
+// Phase 5.1 — Portal Rental DTO (mirrors handler PortalRentalDTO).
+// `my_role` tells the UI whether to render this rental in the "Minhas
+// Locações" (tenant) or "Minhas Propriedades alugadas" (owner) bucket.
+export type PortalMyRentalRole = 'tenant' | 'owner' | 'both' | '';
+
+export interface PortalRental {
+  id: string;
+  tenant_id: string;
+  deal_id: string;
+  contract_id: string;
+  property_id: string;
+  tenant_lead_id: string;
+  owner_lead_id: string;
+  broker_id?: string;
+  start_date: string;
+  end_date: string;
+  monthly_value_cents: number;
+  status: 'ACTIVE' | 'ENDED' | 'RESCINDED';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortalRentalDTO {
+  rental: PortalRental;
+  my_role: PortalMyRentalRole;
+}
+
 export const portalService = {
   requestOtp: async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
     await portalApi.post('/auth/otp/request', { contact, method });
@@ -243,6 +270,16 @@ export const portalService = {
   getDeals: async () => {
     const response = await portalApi.get('/client-portal/deals');
     return unwrapPortalData(response);
+  },
+
+  // Phase 5.1 — consolidated rentals view. Backend resolves the JWT's
+  // account_id → leads → rentals where the user is tenant or owner.
+  // Returns PortalRentalDTO[] with `my_role` hint so the UI can group
+  // "Minhas Locações" (tenant) and "Minhas Propriedades alugadas" (owner)
+  // without re-deriving from the rental fields.
+  getMyRentals: async (): Promise<PortalRentalDTO[]> => {
+    const response = await portalApi.get('/client-portal/rentals');
+    return unwrapPortalData<PortalRentalDTO[]>(response);
   },
 
   getDealById: async (id: string) => {

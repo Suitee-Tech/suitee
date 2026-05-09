@@ -77,6 +77,17 @@ func SetupRouter(
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
 	chargeHandler := handlers.NewChargeHandler(chargeService)
 
+	// Phase 5.1 — Rental aggregate + portal-scoped handler. Reuses the same
+	// rentalRepo/service the contract.signed event handler builds; this
+	// router-time instance just wires the HTTP entrypoints.
+	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
+	rentalService := service.NewRentalService(rentalRepo, eventBus)
+	crossRepo := repository.NewCrossPostgresRepository(pgDB)
+	portalRentalHandler := handlers.NewPortalRentalHandler(rentalService, crossRepo)
+	// Phase 4 admin handler — powers /rentals + /rentals/:id used by
+	// LeadDetails > Locações and the admin RentalDetails page.
+	rentalHandler := handlers.NewRentalHandler(rentalService)
+
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
 	transferHandler := handlers.NewTransferHandler(transferService)
@@ -99,6 +110,17 @@ func SetupRouter(
 	internalFinancial.Use(auth.RequireInternalKey())
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
+	}
+
+	// Phase 5.1 — Client portal routes. Distinct from `secured` because
+	// these endpoints are scoped to authenticated clients (functional_role=
+	// cliente) and gate access by JWT account_id rather than admin
+	// permissions. See PortalRentalHandler.ListMine for the resolution
+	// flow (account_id → leads → rentals).
+	clientPortal := v1.Group("/client-portal")
+	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
+	{
+		clientPortal.GET("/rentals", portalRentalHandler.ListMine)
 	}
 
 	secured := v1.Group("")
@@ -136,6 +158,14 @@ func SetupRouter(
 		charges.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetByID)
 		charges.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Update)
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
+	}
+
+	// Phase 4 admin rental endpoints. Reuses existing `rentals:read` /
+	// `rentals:write` permissions defined in pkg/auth/permission_catalog.go.
+	rentals := secured.Group("/rentals")
+	{
+		rentals.GET("", auth.RequirePermission(permissionProvider, "rentals:read"), rentalHandler.List)
+		rentals.GET("/:id", auth.RequirePermission(permissionProvider, "rentals:read"), rentalHandler.GetByID)
 	}
 
 	rentalChargeConfigs := secured.Group("/rental-charge-configs")

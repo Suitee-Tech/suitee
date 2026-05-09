@@ -10,6 +10,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/service"
+	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -19,14 +22,21 @@ import (
 var _ = property.Property{}
 
 type PropertyHandler struct {
-	service service.PropertyService
-	storage storage.Service
+	service  service.PropertyService
+	storage  storage.Service
+	eventBus events.EventBus
 }
 
-func NewPropertyHandler(service service.PropertyService, storageSvc storage.Service) *PropertyHandler {
+// NewPropertyHandler accepts an optional event bus so AddCapturingBroker
+// and AddOwner (Phase 7.3) can fan-out events when a captador joins or an
+// owner is added to an existing property — closing the loop with toca-comm
+// notifications for the "imóvel já cadastrado" branch of the wizard.
+// Pass nil if events are not wired (no-op then).
+func NewPropertyHandler(service service.PropertyService, storageSvc storage.Service, eventBus events.EventBus) *PropertyHandler {
 	return &PropertyHandler{
-		service: service,
-		storage: storageSvc,
+		service:  service,
+		storage:  storageSvc,
+		eventBus: eventBus,
 	}
 }
 
@@ -374,6 +384,23 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	if err := h.service.AddCapturingBroker(c.Request.Context(), id, broker); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
+	}
+
+	// Phase 7.3 — emit `property.capturing_broker_added` so toca-comm can
+	// notify the broker (and analytics can update commission projections).
+	// Best-effort: a publish failure shouldn't fail the HTTP request.
+	if h.eventBus != nil {
+		tenantID, _ := pkgctx.GetTenantID(c.Request.Context())
+		_ = h.eventBus.Publish(c.Request.Context(), contracts.CapturingBrokerAddedEvent{
+			Data: contracts.CapturingBrokerAddedEventPayload{
+				PropertyID: id,
+				TenantID:   tenantID,
+				BrokerID:   req.BrokerID,
+				Role:       req.Role,
+				Creci:      req.Creci,
+				Timestamp:  contracts.NowRFC3339(),
+			},
+		})
 	}
 
 	response.Success(c, "Capturing broker added to property", nil)
