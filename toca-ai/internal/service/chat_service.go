@@ -630,6 +630,18 @@ func sanitizeHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
 			if !complete {
 				// Drop this assistant entry AND any partial tool responses it
 				// produced; jump i past them.
+				missing := make([]string, 0, len(required)-len(seen))
+				for id := range required {
+					if !seen[id] {
+						missing = append(missing, id)
+					}
+				}
+				logger.Warn(
+					"sanitizeHistoryForDeepseek: dropping orphan assistant tool_calls",
+					"required_count", len(required),
+					"seen_count", len(seen),
+					"missing_ids", missing,
+				)
 				i = j - 1
 				continue
 			}
