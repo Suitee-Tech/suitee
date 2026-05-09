@@ -23,7 +23,7 @@ func (r *notificationSettingsPostgresRepository) GetByTenantID(ctx context.Conte
 		return nil, nil
 	}
 	var s settings.NotificationSettings
-	json.Unmarshal(metadata, &s)
+	_ = json.Unmarshal(metadata, &s)
 	return &s, nil
 }
 

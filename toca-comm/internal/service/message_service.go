@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net/url"
-
 	"regexp"
 	"time"
 
@@ -128,7 +128,7 @@ func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Chann
 	if userID == "" {
 		return nil // system call or no user context
 	}
-	
+
 	for _, p := range ch.Participants {
 		if p == userID {
 			return nil
@@ -164,7 +164,9 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 	}
 	if !hasCreator && ch.CreatedBy != "" {
 		ch.Participants = append(ch.Participants, ch.CreatedBy)
-		go s.repo.UpdateChannelParticipants(context.Background(), channelID, ch.Participants)
+		go func() {
+			_ = s.repo.UpdateChannelParticipants(context.Background(), channelID, ch.Participants)
+		}()
 	}
 
 	return ch, nil
@@ -194,7 +196,9 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 		}
 		if !hasCreator && ch.CreatedBy != "" {
 			ch.Participants = append(ch.Participants, ch.CreatedBy)
-			go s.repo.UpdateChannelParticipants(context.Background(), ch.ID, ch.Participants)
+			go func(chID string, participants []string) {
+				_ = s.repo.UpdateChannelParticipants(context.Background(), chID, participants)
+			}(ch.ID, ch.Participants)
 		}
 	}
 
@@ -333,7 +337,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	if ch.Status == message.ChannelStatusClosed {
 		return nil, errors.New("channel is closed")
 	}
-	
+
 	// If tenantID was empty, use the channel's tenant ID for the message
 	if tenantID == "" {
 		tenantID = ch.TenantID
@@ -341,32 +345,32 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 
 	// Get sender name if provided in context, else fallback to ID
 	senderName := senderID
-	if name, ok := ctx.Value("sender_name").(string); ok && name != "" {
+	if name, ok := ctx.Value(CtxSenderName).(string); ok && name != "" {
 		senderName = name
 	}
 
 	msg := message.NewMessage(channelID, tenantID, senderID, senderName, content)
 
 	// Add sender avatar URL if provided in context
-	if avatarURL, ok := ctx.Value("sender_avatar_url").(string); ok && avatarURL != "" {
+	if avatarURL, ok := ctx.Value(CtxSenderAvatarURL).(string); ok && avatarURL != "" {
 		msg.SenderAvatarURL = avatarURL
 	}
 
 	// Add support for replying
-	if replyToID, ok := ctx.Value("reply_to_id").(string); ok && replyToID != "" {
+	if replyToID, ok := ctx.Value(CtxReplyToID).(string); ok && replyToID != "" {
 		msg.ReplyToID = replyToID
 	}
 
 	// Add support for content_type (e.g., file/image)
-	if contentType, ok := ctx.Value("content_type").(string); ok && contentType != "" {
+	if contentType, ok := ctx.Value(CtxContentType).(string); ok && contentType != "" {
 		msg.ContentType = contentType
 	}
 
 	// Add support for attachments
-	if attachments, ok := ctx.Value("attachments").([]message.Attachment); ok && len(attachments) > 0 {
+	if attachments, ok := ctx.Value(CtxAttachments).([]message.Attachment); ok && len(attachments) > 0 {
 		msg.Attachments = attachments
 	}
-	
+
 	// Execute Slash Commands
 	if len(content) > 0 && content[0] == '/' {
 		// Command execution usually replaces the message sending
@@ -377,12 +381,12 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	// Extract Mentions and Hashtags
 	msg.Mentions = s.extractMentions(content)
 	msg.Hashtags = s.extractHashtags(content)
-	
+
 	// Moderation check
 	if s.isMessageFlagged(content) {
 		msg.IsFlagged = true
 	}
-	
+
 	if err := s.repo.SaveMessage(ctx, msg); err != nil {
 		return nil, err
 	}
@@ -424,6 +428,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	// Update last message on channel
 	if err := s.repo.UpdateChannelLastMessage(ctx, channelID, msg); err != nil {
 		// Log error but don't fail message send
+		log.Printf("Failed to update last message for channel %s: %v", channelID, err)
 	}
 
 	return msg, nil
@@ -660,7 +665,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 	}
 
 	userID, _ := pkgcontext.GetAccountID(ctx)
-	
+
 	var channelIDs []string
 	if channelID != "" {
 		// Validate that the user is in this specific channel
@@ -738,10 +743,10 @@ func (s *MessageService) isMessageFlagged(content string) bool {
 func (s *MessageService) extractMentions(content string) []string {
 	re := regexp.MustCompile(`@([a-zA-Z0-9_-]+)`)
 	matches := re.FindAllStringSubmatch(content, -1)
-	
+
 	mentions := make([]string, 0)
 	seen := make(map[string]bool)
-	
+
 	for _, match := range matches {
 		if len(match) > 1 {
 			id := match[1]
@@ -757,10 +762,10 @@ func (s *MessageService) extractMentions(content string) []string {
 func (s *MessageService) extractHashtags(content string) []string {
 	re := regexp.MustCompile(`#([a-zA-Z0-9_]+)`)
 	matches := re.FindAllStringSubmatch(content, -1)
-	
+
 	tags := make([]string, 0)
 	seen := make(map[string]bool)
-	
+
 	for _, match := range matches {
 		if len(match) > 1 {
 			tag := match[1]
@@ -818,7 +823,7 @@ func (s *MessageService) handleSlashCommand(ctx context.Context, channelID, cont
 
 	// Create system message to show command result
 	msg.ContentType = "system"
-	
+
 	switch cmd {
 	case "/encerrar":
 		if err := s.UpdateChannelStatus(ctx, channelID, message.ChannelStatusClosed); err != nil {
@@ -929,7 +934,7 @@ func (s *MessageService) SendTyping(ctx context.Context, channelID string) error
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 	senderName := userID
-	if name, ok := ctx.Value("sender_name").(string); ok && name != "" {
+	if name, ok := ctx.Value(CtxSenderName).(string); ok && name != "" {
 		senderName = name
 	}
 

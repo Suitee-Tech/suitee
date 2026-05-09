@@ -130,8 +130,8 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"  \"tool_name\": \"<nome da ferramenta>\",\n"+
 			"  \"title\": \"<título curto>\",\n"+
 			"  \"description\": \"<uma frase objetiva>\",\n"+
-			"  \"confirm_message\": \"CONFIRMAR <tool_name>\",\n" +
-			"  \"prefill\": \"<texto opcional para preencher o input>\",\n" +
+			"  \"confirm_message\": \"CONFIRMAR <tool_name>\",\n"+
+			"  \"prefill\": \"<texto opcional para preencher o input>\",\n"+
 			"  \"primary_label\": \"Executar\",\n"+
 			"  \"secondary_label\": \"Editar\",\n"+
 			"  \"inputs_schema\": {\"type\":\"object\", \"properties\": { ... } },\n"+

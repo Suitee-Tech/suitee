@@ -38,7 +38,7 @@ func (r *leadPostgresRepository) GetByID(ctx context.Context, id string) (*lead.
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	json.Unmarshal(metadata, &l)
+	_ = json.Unmarshal(metadata, &l)
 	return &l, nil
 }
 
@@ -57,7 +57,7 @@ func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	json.Unmarshal(metadata, &l)
+	_ = json.Unmarshal(metadata, &l)
 	return &l, nil
 }
 
@@ -76,7 +76,7 @@ func (r *leadPostgresRepository) GetByPhone(ctx context.Context, tenantID, phone
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	json.Unmarshal(metadata, &l)
+	_ = json.Unmarshal(metadata, &l)
 	return &l, nil
 }
 
@@ -95,7 +95,7 @@ func (r *leadPostgresRepository) GetByDisplayID(ctx context.Context, tenantID, d
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	json.Unmarshal(metadata, &l)
+	_ = json.Unmarshal(metadata, &l)
 	return &l, nil
 }
 

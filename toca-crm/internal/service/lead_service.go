@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -32,8 +31,10 @@ type LeadCreatedEvent struct {
 	Timestamp        time.Time `json:"timestamp"`
 }
 
-func (e LeadCreatedEvent) EventID() string      { return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano()) }
-func (e LeadCreatedEvent) Name() string      { return "lead.created" }
+func (e LeadCreatedEvent) EventID() string {
+	return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano())
+}
+func (e LeadCreatedEvent) Name() string         { return "lead.created" }
 func (e LeadCreatedEvent) Payload() interface{} { return e }
 
 // LeadStatusChangedEvent is published when a lead's status changes
@@ -46,8 +47,10 @@ type LeadStatusChangedEvent struct {
 	Timestamp         time.Time `json:"timestamp"`
 }
 
-func (e LeadStatusChangedEvent) EventID() string      { return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano()) }
-func (e LeadStatusChangedEvent) Name() string      { return "lead.status_changed" }
+func (e LeadStatusChangedEvent) EventID() string {
+	return fmt.Sprintf("%s-%s-%d", e.Name(), e.LeadID, time.Now().UnixNano())
+}
+func (e LeadStatusChangedEvent) Name() string         { return "lead.status_changed" }
 func (e LeadStatusChangedEvent) Payload() interface{} { return e }
 
 type LeadService struct {
@@ -58,7 +61,6 @@ type LeadService struct {
 	eventBus     events.EventBus
 	db           *database.PostgresDB // NOVO
 
-	bootstrapMu   sync.Mutex
 	bootstrapping map[string]bool // tenantID -> running
 }
 
@@ -82,12 +84,12 @@ func NewLeadService(
 	db *database.PostgresDB,
 ) *LeadService {
 	return &LeadService{
-		repo:         repo,
-		rouletteRepo: rouletteRepo,
-		historyRepo:  historyRepo,
-		brokerRepo:   brokerRepo,
-		eventBus:     eventBus,
-		db:           db,
+		repo:          repo,
+		rouletteRepo:  rouletteRepo,
+		historyRepo:   historyRepo,
+		brokerRepo:    brokerRepo,
+		eventBus:      eventBus,
+		db:            db,
 		bootstrapping: map[string]bool{},
 	}
 }
@@ -361,7 +363,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 				}
 			}
 		}
-		
+
 		s.publishAsync(ctx, LeadAssignedEvent{
 			LeadID:   l.ID,
 			TenantID: l.TenantID,
@@ -410,7 +412,7 @@ type ClientInvitedEvent struct {
 func (e ClientInvitedEvent) EventID() string {
 	return fmt.Sprintf("%s-%s-%d", e.Name(), e.Email, time.Now().UnixNano())
 }
-func (e ClientInvitedEvent) Name() string      { return "auth.client.invited" }
+func (e ClientInvitedEvent) Name() string         { return "auth.client.invited" }
 func (e ClientInvitedEvent) Payload() interface{} { return e }
 
 func (s *LeadService) InviteClient(ctx context.Context, id string) error {

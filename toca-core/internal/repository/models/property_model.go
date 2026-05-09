@@ -40,9 +40,9 @@ type PropertyModel struct {
 	// Interested leads
 	InterestedLeads []InterestedLeadModel `bson:"interested_leads,omitempty" json:"interested_leads,omitempty"`
 	// Partnership portfolio
-	PartnershipPortfolio bool     `bson:"partnership_portfolio,omitempty" json:"partnership_portfolio,omitempty"`
-	Tags                 []string `bson:"tags,omitempty" json:"tags,omitempty"`
-	TenantID             string   `bson:"tenant_id" json:"tenant_id"`
+	PartnershipPortfolio bool      `bson:"partnership_portfolio,omitempty" json:"partnership_portfolio,omitempty"`
+	Tags                 []string  `bson:"tags,omitempty" json:"tags,omitempty"`
+	TenantID             string    `bson:"tenant_id" json:"tenant_id"`
 	CreatedAt            time.Time `bson:"created_at" json:"created_at"`
 	UpdatedAt            time.Time `bson:"updated_at" json:"updated_at"`
 }

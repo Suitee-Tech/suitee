@@ -51,16 +51,6 @@ func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBui
 	}
 }
 
-func (s *ChatService) emitPersistenceError(emit SSEEmitter, conversationID string) {
-	if emit == nil {
-		return
-	}
-	_ = emit("error", domain.ErrorEvent{Message: "Não consegui salvar o histórico desta conversa. Tente novamente."})
-	if strings.TrimSpace(conversationID) != "" {
-		_ = emit("done", map[string]any{"conversation_id": conversationID})
-	}
-}
-
 func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, conv *domain.Conversation) error {
 	if err := s.repo.CreateConversation(ctx, conv); err != nil {
 		tenantID, _ := appCtx.GetTenantID(ctx)
@@ -589,11 +579,11 @@ func trimHistory(in []domain.Message, max int) []domain.Message {
 //
 // We drop messages that violate these rules instead of failing — better to send
 // a slightly shorter context than to refuse the call. This protects against:
-//   1. trimHistory boundaries that lost some tool responses;
-//   2. abandoned conversations where the user closed the chat before confirming
-//      a write tool, leaving an orphan assistant(tool_calls);
-//   3. partial executions in tryExecutePendingToolCall that resolved only one
-//      of multiple tool_calls.
+//  1. trimHistory boundaries that lost some tool responses;
+//  2. abandoned conversations where the user closed the chat before confirming
+//     a write tool, leaving an orphan assistant(tool_calls);
+//  3. partial executions in tryExecutePendingToolCall that resolved only one
+//     of multiple tool_calls.
 func sanitizeHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
 	if len(messages) == 0 {
 		return messages
@@ -668,22 +658,6 @@ func sanitizeHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
 		out = append(out, m)
 	}
 	return out
-}
-
-func isFirstTurn(history []domain.Message) bool {
-	userCount := 0
-	assistantCount := 0
-	for _, m := range history {
-		switch m.Role {
-		case domain.RoleUser:
-			userCount++
-		case domain.RoleAssistant:
-			if strings.TrimSpace(m.Content) != "" {
-				assistantCount++
-			}
-		}
-	}
-	return userCount == 1 && assistantCount == 0
 }
 
 func screenFieldsFromContext(screenContext any) (string, string) {
@@ -859,15 +833,6 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		}
 	}
 	return m
-}
-
-func isConfirmationMessage(msg string) bool {
-	m := strings.TrimSpace(msg)
-	if m == "" {
-		return false
-	}
-	m = strings.ToUpper(m)
-	return strings.HasPrefix(m, "CONFIRMAR")
 }
 
 func shouldAttemptAutoToolRouting(assistantContent string) bool {
@@ -1468,14 +1433,6 @@ func findPendingToolCalls(history []domain.Message, toolIndex map[string]Deepsee
 	return nil
 }
 
-func mustJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "{}"
-	}
-	return string(b)
-}
-
 func parseToolArgs(raw string) any {
 	if strings.TrimSpace(raw) == "" {
 		return map[string]any{}
@@ -1647,7 +1604,7 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		return "Não consegui interpretar a resposta da ferramenta. Tente novamente.", true
 	}
 
-	data, _ := obj["data"]
+	data := obj["data"]
 	meta, _ := obj["meta"].(map[string]any)
 	listWanted := userExplicitlyRequestsList(userMessage)
 
@@ -1672,13 +1629,13 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			Title: "Deal",
 			Items: []suiteeCardItem{
 				{
-					Key:         dealID,
-					Title:       "Deal criado",
-					Subtitle:    "ID " + dealID,
-					Badges:      []string{fmt.Sprintf("%d operações", opsCount)},
-					StatusColor: "green",
-					OpenPath:    "/esteira/deals/" + dealID,
-					Copy:        dealID,
+					Key:          dealID,
+					Title:        "Deal criado",
+					Subtitle:     "ID " + dealID,
+					Badges:       []string{fmt.Sprintf("%d operações", opsCount)},
+					StatusColor:  "green",
+					OpenPath:     "/esteira/deals/" + dealID,
+					Copy:         dealID,
 					ActionPrompt: "Sugira os próximos passos imediatos para este deal (checklist, proposta e pendências).",
 				},
 			},
@@ -1752,16 +1709,16 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 
 			block.Items = append(block.Items, suiteeCardItem{
-				Key:         id,
-				Title:       strings.TrimSpace(name),
-				Subtitle:    sub,
-				Badges:      badges,
-				StatusColor: statusColorFromStatus(status),
-				OpenPath:    openPath,
-				Copy:        copyText,
+				Key:          id,
+				Title:        strings.TrimSpace(name),
+				Subtitle:     sub,
+				Badges:       badges,
+				StatusColor:  statusColorFromStatus(status),
+				OpenPath:     openPath,
+				Copy:         copyText,
 				ActionPrompt: actionPrompt,
-				Metadata:    metadata,
-				Details:     details,
+				Metadata:     metadata,
+				Details:      details,
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1845,16 +1802,16 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 
 			block.Items = append(block.Items, suiteeCardItem{
-				Key:         id,
-				Title:       strings.TrimSpace(title),
-				Subtitle:    sub,
-				Badges:      badges,
-				StatusColor: statusColorFromStatus(status),
-				OpenPath:    openPath,
-				Copy:        copyText,
+				Key:          id,
+				Title:        strings.TrimSpace(title),
+				Subtitle:     sub,
+				Badges:       badges,
+				StatusColor:  statusColorFromStatus(status),
+				OpenPath:     openPath,
+				Copy:         copyText,
 				ActionPrompt: actionPrompt,
-				Metadata:    metadata,
-				Details:     details,
+				Metadata:     metadata,
+				Details:      details,
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1915,13 +1872,13 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			actionPrompt := "Sugira a próxima ação mais provável para avançar este deal: \"" + strings.TrimSpace(title) + "\"."
 
 			block.Items = append(block.Items, suiteeCardItem{
-				Key:         id,
-				Title:       strings.TrimSpace(title),
-				Subtitle:    sub,
-				Badges:      badges,
-				StatusColor: statusColorFromStatus(stage),
-				OpenPath:    openPath,
-				Copy:        copyText,
+				Key:          id,
+				Title:        strings.TrimSpace(title),
+				Subtitle:     sub,
+				Badges:       badges,
+				StatusColor:  statusColorFromStatus(stage),
+				OpenPath:     openPath,
+				Copy:         copyText,
 				ActionPrompt: actionPrompt,
 				Metadata: func() []suiteeCardMetadata {
 					if valueFmt == "" {
@@ -2150,9 +2107,9 @@ func isPipelineAggregate(items []any) bool {
 
 func formatPipelineMarkdown(items []any) string {
 	type row struct {
-		stage string
-		count int
-		value string
+		stage    string
+		count    int
+		value    string
 		isClosed bool
 	}
 	rows := make([]row, 0, len(items))
@@ -2200,9 +2157,9 @@ func formatPipelineMarkdown(items []any) string {
 			}
 		}
 		rows = append(rows, row{
-			stage: stageHuman,
-			count: count,
-			value: valStr,
+			stage:    stageHuman,
+			count:    count,
+			value:    valStr,
 			isClosed: isClosed,
 		})
 	}
@@ -2359,16 +2316,16 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 	items := make([]suiteeCardItem, 0, 10)
 	if dealID != "" {
 		items = append(items, suiteeCardItem{
-			Key:         dealID,
-			Title:       title,
-			Subtitle:    sub,
-			Badges:      badges,
-			StatusColor: statusColorFromStatus(status),
-			OpenPath:    "/esteira/deals/" + dealID,
-			Copy:        title,
+			Key:          dealID,
+			Title:        title,
+			Subtitle:     sub,
+			Badges:       badges,
+			StatusColor:  statusColorFromStatus(status),
+			OpenPath:     "/esteira/deals/" + dealID,
+			Copy:         title,
 			ActionPrompt: "Sugira os próximos passos imediatos para avançar este deal, considerando status e checklist.",
-			Metadata:    meta,
-			Details:     details,
+			Metadata:     meta,
+			Details:      details,
 		})
 	}
 
@@ -2456,16 +2413,16 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 				title = "Item " + fmt.Sprintf("%d", i+1)
 			}
 			items = append(items, suiteeCardItem{
-				Key:         itemID,
-				Title:       title,
-				Subtitle:    strings.TrimSpace(humanizeChecklistCategory(category)),
-				Badges:      b,
-				StatusColor: checklistStatusColor(st),
-				OpenPath:    "/esteira/deals/" + dealID,
-				Copy:        title + " — " + strings.TrimSpace(humanizeChecklistStatus(st)),
+				Key:          itemID,
+				Title:        title,
+				Subtitle:     strings.TrimSpace(humanizeChecklistCategory(category)),
+				Badges:       b,
+				StatusColor:  checklistStatusColor(st),
+				OpenPath:     "/esteira/deals/" + dealID,
+				Copy:         title + " — " + strings.TrimSpace(humanizeChecklistStatus(st)),
 				ActionPrompt: "Sugira o próximo passo objetivo para este item do checklist (" + title + ") considerando o status atual.",
-				Metadata:    meta,
-				Details:     det,
+				Metadata:     meta,
+				Details:      det,
 			})
 		}
 	}
@@ -2729,14 +2686,14 @@ func firstString(m map[string]any, keys ...string) string {
 }
 
 type suiteeCardItem struct {
-	Key          string   `json:"key,omitempty"`
-	Title        string   `json:"title"`
-	Subtitle     string   `json:"subtitle,omitempty"`
-	Badges       []string `json:"badges,omitempty"`
-	StatusColor  string   `json:"status_color,omitempty"`
-	OpenPath     string   `json:"open_path,omitempty"`
-	Copy         string   `json:"copy,omitempty"`
-	ActionPrompt string   `json:"action_prompt,omitempty"`
+	Key          string               `json:"key,omitempty"`
+	Title        string               `json:"title"`
+	Subtitle     string               `json:"subtitle,omitempty"`
+	Badges       []string             `json:"badges,omitempty"`
+	StatusColor  string               `json:"status_color,omitempty"`
+	OpenPath     string               `json:"open_path,omitempty"`
+	Copy         string               `json:"copy,omitempty"`
+	ActionPrompt string               `json:"action_prompt,omitempty"`
 	Metadata     []suiteeCardMetadata `json:"metadata,omitempty"`
 	Details      []suiteeCardDetail   `json:"details,omitempty"`
 }
@@ -2752,7 +2709,7 @@ type suiteeCardDetail struct {
 }
 
 type suiteeCardsBlock struct {
-	Title string          `json:"title,omitempty"`
+	Title string           `json:"title,omitempty"`
 	Items []suiteeCardItem `json:"items"`
 }
 

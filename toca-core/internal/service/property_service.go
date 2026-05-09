@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository"
+	appCtx "github.com/oginoino/toca/pkg/context"
 )
 
 type PropertyService interface {
@@ -74,11 +74,11 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 			return fmt.Errorf("tenant identification failed: %w", err)
 		}
 	}
-	
+
 	// Ensure we are updating a property that belongs to this tenant
 	// Also ensure p.TenantID matches context to prevent moving property to another tenant
 	p.TenantID = tenantID
-	
+
 	return s.repo.Update(ctx, p)
 }
 
@@ -95,11 +95,11 @@ func (s *propertyService) UpdateStatus(ctx context.Context, id string, status pr
 	if err != nil {
 		return err
 	}
-	
+
 	if !isValidTransition(p.Status, status) {
 		return fmt.Errorf("invalid status transition from %s to %s", p.Status, status)
 	}
-	
+
 	p.Status = status
 	return s.Update(ctx, p)
 }
@@ -200,7 +200,7 @@ func isValidTransition(current, next property.PropertyStatus) bool {
 	switch current {
 	case property.PropertyStatusProspecting:
 		return next == property.PropertyStatusInPortfolio
-		
+
 	case property.PropertyStatusInPortfolio:
 		return next == property.PropertyStatusPublished || next == property.PropertyStatusProspecting
 
@@ -233,13 +233,13 @@ func isValidTransition(current, next property.PropertyStatus) bool {
 
 	case property.PropertyStatusAvailable:
 		return next == property.PropertyStatusInPortfolio || next == property.PropertyStatusPublished
-		
+
 	case property.PropertyStatusSold:
 		return false // End state
 
 	case property.PropertyStatusInactive:
 		return next == property.PropertyStatusInPortfolio // Reactivation
-		
+
 	default:
 		return false
 	}

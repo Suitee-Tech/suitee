@@ -31,7 +31,7 @@ func (r *webhookPostgresRepository) GetByID(ctx context.Context, id string) (*se
 		return nil, nil
 	}
 	var w settings.WebhookEndpoint
-	json.Unmarshal(metadata, &w)
+	_ = json.Unmarshal(metadata, &w)
 	return &w, nil
 }
 

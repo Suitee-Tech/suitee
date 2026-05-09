@@ -78,7 +78,7 @@ func (r *inAppNotificationPostgresRepository) GetByID(ctx context.Context, tenan
 		return nil, fmt.Errorf("inapp_notification not found: %w", err)
 	}
 	var n notification.InAppNotification
-	json.Unmarshal(metadata, &n)
+	_ = json.Unmarshal(metadata, &n)
 	return &n, nil
 }
 

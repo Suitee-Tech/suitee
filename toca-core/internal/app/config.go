@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+
 	"github.com/oginoino/toca/pkg/config"
 )
 
@@ -15,4 +16,3 @@ func LoadAppConfig() *Config {
 		BaseConfig: config.LoadBaseConfig(),
 	}
 }
-

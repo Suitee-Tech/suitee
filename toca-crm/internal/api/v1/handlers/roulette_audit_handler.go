@@ -46,4 +46,3 @@ func (h *RouletteAuditHandler) ListRouletteAudit(c *gin.Context) {
 		"offset": offset,
 	})
 }
-

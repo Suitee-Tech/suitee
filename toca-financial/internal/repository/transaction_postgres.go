@@ -33,7 +33,7 @@ func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) 
 		return nil, fmt.Errorf("transaction not found: %w", err)
 	}
 	var t transaction.Transaction
-	json.Unmarshal(metadata, &t)
+	_ = json.Unmarshal(metadata, &t)
 	return &t, nil
 }
 

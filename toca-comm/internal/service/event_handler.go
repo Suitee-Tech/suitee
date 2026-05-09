@@ -49,7 +49,7 @@ func (h *CommEventHandler) HandleDealCreated(ctx context.Context, event events.E
 		systemID = brokerID
 	}
 	ctx = pkgcontext.WithAccountID(ctx, systemID)
-	ctx = context.WithValue(ctx, "sender_name", "Toca Imóveis")
+	ctx = context.WithValue(ctx, CtxSenderName, "Toca Imóveis")
 
 	channelName := fmt.Sprintf("Negócio: %s", title)
 	if title == "" {
@@ -73,10 +73,10 @@ func (h *CommEventHandler) HandleDealCreated(ctx context.Context, event events.E
 
 	// Send an initial automated message
 	content := "Canal de comunicação criado automaticamente para este negócio. Todos os participantes já foram adicionados."
-	
+
 	// Add content_type system
-	ctx = context.WithValue(ctx, "content_type", "system")
-	
+	ctx = context.WithValue(ctx, CtxContentType, "system")
+
 	_, err = h.msgService.SendMessage(ctx, ch.ID, content)
 	if err != nil {
 		log.Printf("Failed to send welcome message for deal %s: %v", dealID, err)

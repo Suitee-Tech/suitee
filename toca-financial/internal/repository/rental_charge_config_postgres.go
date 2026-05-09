@@ -32,7 +32,7 @@ func (r *rentalChargeConfigPostgresRepository) GetByID(ctx context.Context, tena
 		return nil, fmt.Errorf("rental_charge_config not found: %w", err)
 	}
 	var c rental_charge_config.RentalChargeConfig
-	json.Unmarshal(metadata, &c)
+	_ = json.Unmarshal(metadata, &c)
 	return &c, nil
 }
 

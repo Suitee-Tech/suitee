@@ -20,4 +20,3 @@ type RouletteAuditRepository interface {
 	Create(ctx context.Context, entry *RouletteAuditEntry) error
 	List(ctx context.Context, tenantID string, limit, offset int64, action string) ([]*RouletteAuditEntry, int64, error)
 }
-

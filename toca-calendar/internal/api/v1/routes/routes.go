@@ -14,7 +14,7 @@ import (
 func SetupRouter(cfg config.BaseConfig, appointmentService *service.AppointmentService) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()

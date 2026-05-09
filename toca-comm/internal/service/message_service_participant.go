@@ -39,7 +39,7 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 	if s.hub != nil {
 		// Broadcast to all participants (including the new one)
 		s.hub.BroadcastEvent(tenantID, ch.Participants, "participant_added", map[string]interface{}{
-			"channel_id": channelID,
+			"channel_id":     channelID,
 			"participant_id": participantID,
 		})
 		// For the new participant, they also need to know the channel exists
@@ -70,7 +70,7 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 			newParticipants = append(newParticipants, p)
 		}
 	}
-	
+
 	if len(newParticipants) != len(ch.Participants) {
 		err = s.repo.UpdateChannelParticipants(ctx, channelID, newParticipants)
 		if err != nil {
@@ -80,7 +80,7 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 			// Notify remaining participants
 			if len(newParticipants) > 0 {
 				s.hub.BroadcastEvent(tenantID, newParticipants, "participant_removed", map[string]interface{}{
-					"channel_id": channelID,
+					"channel_id":     channelID,
 					"participant_id": participantID,
 				})
 			}

@@ -23,7 +23,7 @@ func (r *preferencesPostgresRepository) GetByAccountID(ctx context.Context, acco
 		return nil, nil
 	}
 	var prefs preferences.UserPreferences
-	json.Unmarshal(metadata, &prefs)
+	_ = json.Unmarshal(metadata, &prefs)
 	return &prefs, nil
 }
 

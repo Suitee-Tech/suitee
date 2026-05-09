@@ -150,12 +150,8 @@ func main() {
 		frontendURL = "http://localhost:5173"
 	}
 	frontendCORSURL := frontendURL
-	if strings.Contains(frontendURL, "localhost") {
-		frontendURL = strings.Replace(frontendURL, "localhost", "host.docker.internal", 1)
-	}
-	if strings.Contains(frontendURL, "127.0.0.1") {
-		frontendURL = strings.Replace(frontendURL, "127.0.0.1", "host.docker.internal", 1)
-	}
+	frontendURL = strings.Replace(frontendURL, "localhost", "host.docker.internal", 1)
+	frontendURL = strings.Replace(frontendURL, "127.0.0.1", "host.docker.internal", 1)
 
 	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
 	if authServiceURL == "" {
@@ -210,7 +206,7 @@ func main() {
 	// Initialize OpenTelemetry
 	shutdown, err := tracing.InitProvider("gateway")
 	if err == nil {
-		defer shutdown(context.Background())
+		defer func() { _ = shutdown(context.Background()) }()
 	} else {
 		log.Printf("Failed to initialize OpenTelemetry: %v", err)
 	}
@@ -426,7 +422,9 @@ func main() {
 	log.Printf("Portal Service: %s", portalServiceURL)
 	log.Printf("AI Service: %s", aiServiceURL)
 
-	r.Run(":" + port)
+	if err := r.Run(":" + port); err != nil {
+		panic(err)
+	}
 }
 
 func reverseProxy(target string) gin.HandlerFunc {

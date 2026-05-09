@@ -24,15 +24,15 @@ const (
 )
 
 type Notification struct {
-	ID        string    `json:"id"`
-	Type      Type      `json:"type"`
-	Recipient string    `json:"recipient"` // Email, Phone, DeviceID
-	Subject   string    `json:"subject,omitempty"`
-	Content   string    `json:"content"`
-	Status    Status    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string     `json:"id"`
+	Type      Type       `json:"type"`
+	Recipient string     `json:"recipient"` // Email, Phone, DeviceID
+	Subject   string     `json:"subject,omitempty"`
+	Content   string     `json:"content"`
+	Status    Status     `json:"status"`
+	CreatedAt time.Time  `json:"created_at"`
 	SentAt    *time.Time `json:"sent_at,omitempty"`
-	Error     string    `json:"error,omitempty"`
+	Error     string     `json:"error,omitempty"`
 }
 
 func New(notifType Type, recipient, subject, content string) *Notification {

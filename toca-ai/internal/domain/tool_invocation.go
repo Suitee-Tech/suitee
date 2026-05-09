@@ -15,4 +15,3 @@ type ToolInvocation struct {
 	DurationMS     int            `json:"duration_ms,omitempty"`
 	CreatedAt      time.Time      `json:"created_at"`
 }
-

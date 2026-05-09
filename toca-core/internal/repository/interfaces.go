@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
+	"github.com/oginoino/toca-core/internal/domain/core/property"
 )
 
 type PropertyRepository interface {

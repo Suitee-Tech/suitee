@@ -26,7 +26,7 @@ func (s *PartnershipService) CreatePartnership(ctx context.Context, p *partnersh
 	p.Status = partnership.PartnershipStatusPending
 	p.CreatedAt = time.Now()
 	p.UpdatedAt = time.Now()
-	
+
 	// Add initial audit log
 	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{
 		Action:    "created",
@@ -60,7 +60,7 @@ func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id strin
 
 	p.FinancialConfig = config
 	p.UpdatedAt = time.Now()
-	
+
 	log := partnership.AuditLog{
 		Action:    "updated_financial_config",
 		UserID:    userID,

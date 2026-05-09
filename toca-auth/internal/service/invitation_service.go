@@ -468,7 +468,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		return errors.New("invitation is not pending")
 	}
 	if time.Now().After(invite.ExpiresAt) {
-		s.invitationRepo.UpdateStatus(ctx, invite.ID, "expired")
+		_ = s.invitationRepo.UpdateStatus(ctx, invite.ID, "expired")
 		return errors.New("invitation expired")
 	}
 

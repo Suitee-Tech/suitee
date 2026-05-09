@@ -33,8 +33,8 @@ type Channel struct {
 	Name         string        `json:"name" bson:"name"`
 	Type         ChannelType   `json:"type" bson:"type"`
 	Status       ChannelStatus `json:"status" bson:"status"`
-	Participants []string      `json:"participants" bson:"participants"` // Account IDs
-	EntityID     string        `json:"entity_id,omitempty" bson:"entityid,omitempty"`   // Optional: linked lead/deal ID
+	Participants []string      `json:"participants" bson:"participants"`                  // Account IDs
+	EntityID     string        `json:"entity_id,omitempty" bson:"entityid,omitempty"`     // Optional: linked lead/deal ID
 	EntityType   string        `json:"entity_type,omitempty" bson:"entitytype,omitempty"` // "lead", "deal", "contract"
 	CreatedBy    string        `json:"created_by" bson:"createdby"`
 	PinnedBy     []string      `json:"pinned_by,omitempty" bson:"pinnedby,omitempty"` // User IDs who pinned this channel
@@ -77,25 +77,25 @@ type Attachment struct {
 
 // Message represents a message sent in a channel
 type Message struct {
-	ID          string       `json:"id" bson:"id"`
-	ChannelID   string       `json:"channel_id" bson:"channelid"`
-	TenantID    string       `json:"tenant_id" bson:"tenantid"`
+	ID              string       `json:"id" bson:"id"`
+	ChannelID       string       `json:"channel_id" bson:"channelid"`
+	TenantID        string       `json:"tenant_id" bson:"tenantid"`
 	SenderID        string       `json:"sender_id" bson:"senderid"`
 	SenderName      string       `json:"sender_name" bson:"sendername"`
 	SenderAvatarURL string       `json:"sender_avatar_url,omitempty" bson:"sender_avatar_url,omitempty"`
 	Content         string       `json:"content" bson:"content"`
-	ContentType string       `json:"content_type" bson:"contenttype"` // "text", "image", "file"
-	Attachments []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`
-	Reactions   []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`
-	Mentions    []string     `json:"mentions,omitempty" bson:"mentions,omitempty"` // Account IDs
-	Hashtags    []string     `json:"hashtags,omitempty" bson:"hashtags,omitempty"` // Strings
-	ReplyToID   string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
-	IsPinned    bool         `json:"is_pinned,omitempty" bson:"ispinned,omitempty"`
-	IsEdited    bool         `json:"is_edited,omitempty" bson:"isedited,omitempty"`
-	EditedAt    *time.Time   `json:"edited_at,omitempty" bson:"editedat,omitempty"`
-	SentAt      time.Time    `json:"sent_at" bson:"sentat"`
-	ReadBy      []string     `json:"read_by" bson:"readby"` // Account IDs who read the message
-	IsFlagged   bool         `json:"is_flagged,omitempty" bson:"isflagged,omitempty"` // For moderation
+	ContentType     string       `json:"content_type" bson:"contenttype"` // "text", "image", "file"
+	Attachments     []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`
+	Reactions       []Reaction   `json:"reactions,omitempty" bson:"reactions,omitempty"`
+	Mentions        []string     `json:"mentions,omitempty" bson:"mentions,omitempty"` // Account IDs
+	Hashtags        []string     `json:"hashtags,omitempty" bson:"hashtags,omitempty"` // Strings
+	ReplyToID       string       `json:"reply_to_id,omitempty" bson:"replytoid,omitempty"`
+	IsPinned        bool         `json:"is_pinned,omitempty" bson:"ispinned,omitempty"`
+	IsEdited        bool         `json:"is_edited,omitempty" bson:"isedited,omitempty"`
+	EditedAt        *time.Time   `json:"edited_at,omitempty" bson:"editedat,omitempty"`
+	SentAt          time.Time    `json:"sent_at" bson:"sentat"`
+	ReadBy          []string     `json:"read_by" bson:"readby"`                           // Account IDs who read the message
+	IsFlagged       bool         `json:"is_flagged,omitempty" bson:"isflagged,omitempty"` // For moderation
 }
 
 // NewMessage creates a new Message with generated ID and timestamp

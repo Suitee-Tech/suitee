@@ -35,7 +35,7 @@ func (r *commissionPostgresRepository) GetByID(ctx context.Context, tenantID, id
 		return nil, fmt.Errorf("commission not found: %w", err)
 	}
 	var c commission.Commission
-	json.Unmarshal(metadata, &c)
+	_ = json.Unmarshal(metadata, &c)
 	return &c, nil
 }
 
