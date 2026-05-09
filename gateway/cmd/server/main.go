@@ -257,7 +257,7 @@ func main() {
 	} else {
 		corsConfig.AllowOrigins = buildDevCorsOrigins(frontendCORSURL)
 	}
-	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id"}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id", "X-Idempotency-Key"}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 	corsConfig.AllowCredentials = true
 	corsConfig.MaxAge = 12 * time.Hour
@@ -297,6 +297,11 @@ func main() {
 	r.Any("/api/v1/charges/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/rental-charge-configs", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/rental-charge-configs/*path", reverseProxy(financialServiceURL))
+	// Phase 4 admin rentals + Phase 5 portal rentals. Both live in
+	// toca-financial. The /rental-charge-configs route above is unrelated
+	// (cobrança recorrente config) — Rental aggregate is its own thing.
+	r.Any("/api/v1/rentals", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/rentals/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/transfers", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/transfers/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/collections", reverseProxy(financialServiceURL))
@@ -330,8 +335,23 @@ func main() {
 	r.Any("/api/v1/portal", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/portal/*path", reverseProxy(dealServiceURL))
 
+	// Phase 5.1 — /client-portal/* fan-out. Most endpoints live in toca-deal
+	// (deals/charges/maintenance/tickets), but /rentals lives in
+	// toca-financial. Gin doesn't allow `/client-portal/rentals` to
+	// coexist with the wildcard `/client-portal/*path` at the same level
+	// (panics on startup), so we use a single wildcard with a runtime
+	// check to pick the upstream.
+	clientPortalRouter := func(c *gin.Context) {
+		// `path` here always starts with "/" — e.g. "/rentals", "/deals/123".
+		path := c.Param("path")
+		if strings.HasPrefix(path, "/rentals") {
+			reverseProxy(financialServiceURL)(c)
+			return
+		}
+		reverseProxy(dealServiceURL)(c)
+	}
 	r.Any("/api/v1/client-portal", reverseProxy(dealServiceURL))
-	r.Any("/api/v1/client-portal/*path", reverseProxy(dealServiceURL))
+	r.Any("/api/v1/client-portal/*path", clientPortalRouter)
 
 	// Comm Service
 	r.Any("/api/v1/messages", reverseProxy(commServiceURL))
@@ -388,6 +408,13 @@ func main() {
 	// Option 1: Map Core specific resources explicitly
 	r.Any("/api/v1/properties", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/properties/*path", reverseProxy(coreServiceURL))
+	// Phase 3.4 — captação aggregator. POST /api/v1/captacao creates the
+	// Property + owners + capturing_brokers atomically and emits
+	// `property.captured`. Same target as /properties since the handler
+	// lives in toca-core. See toca-core/internal/api/v1/handlers/
+	// captacao_handler.go.
+	r.Any("/api/v1/captacao", reverseProxy(coreServiceURL))
+	r.Any("/api/v1/captacao/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/partnerships", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/partnerships/*path", reverseProxy(coreServiceURL))
 	r.Any("/api/v1/company-settings", reverseProxy(coreServiceURL))

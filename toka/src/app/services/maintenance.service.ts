@@ -43,7 +43,7 @@ export interface UpdateMaintenanceTicketDTO extends Partial<CreateMaintenanceTic
 class MaintenanceService {
  private readonly baseUrl = '/maintenance';
 
- async getAll(params?: { status?: string; propertyId?: string }) {
+ async getAll(params?: { status?: string; propertyId?: string; rental_id?: string; requester_lead_id?: string }) {
  const response = await api.get<{ data: MaintenanceTicket[], meta: any }>(this.baseUrl, { params });
  return response.data;
  }

@@ -36,6 +36,22 @@ func (r *leadPostgresRepository) GetInterest(ctx context.Context, tenantID, id s
 	return json.RawMessage(raw), nil
 }
 
+// Exists checks whether a non-deleted lead with the given id exists in the
+// tenant. Used by DealService.Create to gate cross-tenant ID forgery.
+func (r *leadPostgresRepository) Exists(ctx context.Context, tenantID, id string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM crm.leads
+			WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+		)
+	`, id, tenantID).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
 // propertyPostgresRepository acts as a dummy/stub repository reading directly from core.properties schema for the pilot.
 type propertyPostgresRepository struct {
 	db *database.PostgresDB

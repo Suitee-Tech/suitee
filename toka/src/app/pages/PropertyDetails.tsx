@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useParams, useNavigate, Link } from "react-router";
 import {
  ArrowLeft,
  MapPin,
@@ -22,7 +22,9 @@ import {
  ChevronsUpDown,
  Check,
  Plus,
- Trash2
+ Trash2,
+ Handshake,
+ ExternalLink
 } from "lucide-react";
 import { PropertyStatus, Property, formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
@@ -70,14 +72,47 @@ const statuses: PropertyStatus[] = [
 import { useCRM } from "../context/CRMContext";
 import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 import { formatCep, parseCep } from "../utils/masks";
+import { useQuery } from "@tanstack/react-query";
+import { propertyService, type PropertyDTO } from "../services/property.service";
+import { unwrapApiData } from "../services/api";
+import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 
 export function PropertyDetails() {
  const { id } = useParams();
  const navigate = useNavigate();
- const { properties, leads, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
+ const { properties, leads, deals, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
  const { user } = useAuth();
 
- const originalProperty = React.useMemo(() => properties.find(p => p.id === id), [properties, id]);
+ // Phase 4.3 — deals tied to this property (any stage). Used for the
+ // "Negócios em andamento" card. Filtering via the in-memory CRM state
+ // (already loaded for the kanban) avoids an extra request; future
+ // refactor can use dealService.list({ property_id }) directly.
+ const propertyDeals = React.useMemo(() => {
+   if (!id) return [];
+   return deals.filter(d => d.propertyId === id);
+ }, [deals, id]);
+
+ const fromContext = React.useMemo(() => properties.find(p => p.id === id), [properties, id]);
+
+ // Phase 7.0 — fallback fetch. CRM context is loaded once per session and
+ // doesn't include properties created mid-session (e.g. via the captação
+ // wizard). When the requested id isn't in the in-memory list, fetch
+ // directly via the service so the page renders correctly. The query is
+ // scoped (`enabled: !fromContext && !!id`) so we only pay the network
+ // cost on the cache-miss path.
+ const fallbackQuery = useQuery({
+   queryKey: ["property-fallback", id],
+   queryFn: async () => {
+     if (!id) return null;
+     const res = await propertyService.getById(id);
+     const dto = unwrapApiData<PropertyDTO>(res);
+     return mapPropertyDtoToProperty(dto);
+   },
+   enabled: !!id && !fromContext,
+   staleTime: 30_000,
+ });
+
+ const originalProperty = fromContext ?? fallbackQuery.data ?? null;
 
  const [isEditing, setIsEditing] = useState(false);
  const [property, setProperty] = useState<Property | null>(originalProperty || null);
@@ -109,6 +144,16 @@ export function PropertyDetails() {
 
  const interestedLeads = React.useMemo(() => property ? leads.filter(l => l.property === property.id || l.property === property.title) : [], [leads, property]);
  const formatCurrency = React.useCallback((val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val), []);
+
+ // Distinguish "still loading via fallback" from "truly not found" so we
+ // don't flash the empty state before the fallback fetch resolves.
+ if (!property && fallbackQuery.isLoading) {
+ return (
+ <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
+ <p className="text-sm text-muted-foreground">Carregando imóvel…</p>
+ </div>
+ );
+ }
 
  if (!property) {
  return (
@@ -716,6 +761,49 @@ export function PropertyDetails() {
  </button>
  </div>
 
+ {/* Phase 4.3 — Negócios em andamento card. Renders only when there's
+     at least one deal tied to this property; otherwise stays hidden so
+     the sidebar isn't cluttered for newly-listed properties. */}
+ {propertyDeals.length > 0 && (
+   <div className="bg-card rounded-3xl border border-border shadow-sm p-6">
+     <div className="flex items-center justify-between mb-4">
+       <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+         <Handshake className="w-4 h-4 text-primary" />
+         Negócios
+       </h3>
+       <span className="px-2 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-md">
+         {propertyDeals.length}
+       </span>
+     </div>
+     <div className="space-y-2">
+       {propertyDeals.slice(0, 5).map(deal => (
+         <Link
+           key={deal.id}
+           to={`/esteira/deals/${deal.id}`}
+           className="block p-3 rounded-xl border border-border hover:border-primary-200 hover:bg-primary-50/30 transition-all group"
+         >
+           <div className="flex items-center justify-between gap-2">
+             <div className="min-w-0">
+               <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary-700 transition-colors">
+                 {deal.client || 'Sem cliente'}
+               </p>
+               <p className="text-xs text-muted-foreground truncate">
+                 {deal.type} • {deal.stage}
+               </p>
+             </div>
+             <ExternalLink className="w-3.5 h-3.5 text-muted-foreground opacity-0 group-hover:opacity-70 transition-opacity shrink-0" />
+           </div>
+         </Link>
+       ))}
+       {propertyDeals.length > 5 && (
+         <p className="text-xs text-muted-foreground text-center pt-1">
+           +{propertyDeals.length - 5} outros negócios
+         </p>
+       )}
+     </div>
+   </div>
+ )}
+
  {/* Marketing / Portal Stats */}
  <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-3xl p-6 text-white shadow-md relative overflow-hidden">
  <div className="absolute top-0 right-0 p-4 opacity-10">
@@ -843,8 +931,18 @@ export function PropertyDetails() {
  <>
  {ownerLead && (
  <>
+ {/* Phase 4.3 — owner shown read-only with link to lead detail
+     instead of just plain text (was gap 7.10). Hover reveals
+     ExternalLink icon to signal it's navigable. */}
  <p className="text-sm font-bold text-status-warning flex items-center justify-between">
- {ownerLead.name}
+ <Link
+   to={`/leads/${ownerLead.id}`}
+   className="group inline-flex items-center gap-1 hover:text-status-warning/80 transition-colors"
+   title="Ver perfil do proprietário"
+ >
+   {ownerLead.name}
+   <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-70 transition-opacity" />
+ </Link>
  {ownerData.percentage && <span className="text-xs bg-status-warning-soft px-1.5 rounded text-status-warning">{ownerData.percentage}%</span>}
  </p>
  {ownerLead.phone && <p className="text-xs text-status-warning">{ownerLead.phone}</p>}

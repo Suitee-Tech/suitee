@@ -56,7 +56,7 @@ func TestPropertyMedia_UploadImage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	st := &storageMock{}
-	h := NewPropertyHandler(nil, st)
+	h := NewPropertyHandler(nil, st, nil)
 
 	r := gin.New()
 	r.POST("/properties/:id/media/images", h.UploadImage)
@@ -115,7 +115,7 @@ func TestPropertyMedia_DeleteImage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	st := &storageMock{}
-	h := NewPropertyHandler(nil, st)
+	h := NewPropertyHandler(nil, st, nil)
 
 	r := gin.New()
 	r.DELETE("/properties/:id/media/images", h.DeleteImage)
@@ -139,7 +139,7 @@ func TestPropertyMedia_DeleteImage_InvalidPrefix(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	st := &storageMock{}
-	h := NewPropertyHandler(nil, st)
+	h := NewPropertyHandler(nil, st, nil)
 
 	r := gin.New()
 	r.DELETE("/properties/:id/media/images", h.DeleteImage)

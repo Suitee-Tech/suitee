@@ -15,6 +15,7 @@ import {
   Wrench,
   MessageSquareText,
   Heart,
+  Home,
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -344,6 +345,19 @@ export function PortalDashboard() {
       <section className="px-5 mt-8">
         <h2 className="text-title-lg font-bold text-foreground mb-4">Acesso rápido</h2>
         <div className="grid grid-cols-2 gap-3">
+          {/* Phase 5.5 — direct access to consolidated rentals + owner-side
+              properties. Placed first so they're discoverable as soon as
+              the user lands on the dashboard; the rest of the quick-access
+              tiles already covered transactional flows (boletos, chamado,
+              IA, agendar visita). */}
+          <Link to="/portal/locacao" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+            <Home className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Minhas locações</span>
+          </Link>
+          <Link to="/portal/imoveis" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+            <Briefcase className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Meus imóveis</span>
+          </Link>
           <Link to="/portal/buscar" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
             <CalendarDays className="w-5 h-5 text-muted-foreground mb-3" />
             <span className="text-sm font-medium text-foreground">Agendar visita</span>

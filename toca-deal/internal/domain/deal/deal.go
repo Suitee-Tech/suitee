@@ -131,10 +131,20 @@ type Deal struct {
 	Status    Status `json:"status" bson:"status" validate:"required"`
 
 	PropertyID string `json:"property_id" bson:"property_id" validate:"required"`
-	OwnerID    string `json:"owner_id" bson:"owner_id" validate:"required"`
-	CustomerID string `json:"customer_id" bson:"customer_id" validate:"required"` // Buyer or Tenant (Lead/Client ID)
-	LeadID     string `json:"lead_id,omitempty" bson:"lead_id,omitempty"`         // Explicit lead reference (same as CustomerID when customer is a lead)
-	BrokerID   string `json:"broker_id" bson:"broker_id" validate:"required"`     // Primary responsible broker
+	// OwnerID is the lead.id of the property owner (lead with role='owner').
+	// It does NOT change after lead→client conversion — `account_id` is a
+	// projection layered onto the same lead, not a replacement for the id.
+	OwnerID string `json:"owner_id" bson:"owner_id" validate:"required"`
+	// CustomerID is ALWAYS the lead.id of the buyer or tenant. Stays constant
+	// across the lead→client lifecycle. To get the portal account, look up
+	// the lead's `account_id` field via toca-crm — don't reuse this column
+	// for that purpose.
+	CustomerID string `json:"customer_id" bson:"customer_id" validate:"required"`
+	// LeadID is kept for explicit lead↔customer separation. Defaults to
+	// CustomerID; in pre-conversion deals they're identical. Useful when a
+	// deal is later transferred between leads (rare).
+	LeadID   string `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
+	BrokerID string `json:"broker_id" bson:"broker_id" validate:"required"` // Primary responsible broker
 
 	Value      float64 `json:"value" bson:"value" validate:"gt=0"`
 	Commission float64 `json:"commission" bson:"commission"`
