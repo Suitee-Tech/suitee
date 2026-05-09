@@ -331,15 +331,6 @@ func currentIndex(cfg *lead.RouletteConfig, stage string) int {
 	return cfg.LastIndex
 }
 
-func contains(arr []string, val string) bool {
-	for _, a := range arr {
-		if a == val {
-			return true
-		}
-	}
-	return false
-}
-
 // pickBroker applies the 4 algorithms and 4 filters
 func (s *LeadRouletteService) pickBroker(ctx context.Context, tenantID string, cfg *lead.RouletteConfig, l *lead.Lead, excludeBrokerID string) (string, int, lead.DistMethod, error) {
 	return s.pickBrokerWithRng(ctx, tenantID, cfg, l, excludeBrokerID, nil)

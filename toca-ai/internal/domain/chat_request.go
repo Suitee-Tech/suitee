@@ -1,9 +1,9 @@
 package domain
 
 type ChatRequest struct {
-	ConversationID string `json:"conversation_id,omitempty"`
-	Message        string `json:"message,omitempty"`
-	ScreenContext  any    `json:"screen_context,omitempty"`
+	ConversationID string                `json:"conversation_id,omitempty"`
+	Message        string                `json:"message,omitempty"`
+	ScreenContext  any                   `json:"screen_context,omitempty"`
 	Confirm        *ActionConfirmRequest `json:"confirm,omitempty"`
 }
 
@@ -19,9 +19,9 @@ type ToolEvent struct {
 }
 
 type ToolEndEvent struct {
-	ToolCallID     string `json:"tool_call_id"`
-	ResultPreview  string `json:"result_preview"`
-	HasError       bool   `json:"has_error,omitempty"`
+	ToolCallID    string `json:"tool_call_id"`
+	ResultPreview string `json:"result_preview"`
+	HasError      bool   `json:"has_error,omitempty"`
 }
 
 type MessageStartEvent struct {

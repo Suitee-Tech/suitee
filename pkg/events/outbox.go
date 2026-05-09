@@ -21,10 +21,6 @@ type outboxEventDoc struct {
 	LastError   string     `json:"last_error,omitempty"`
 }
 
-func (b *RabbitMQEventBus) ensureOutboxIndexes() {
-	// Not implemented in postgres pilot
-}
-
 func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (string, error) {
 	if b == nil || b.pgDB == nil {
 		return "", fmt.Errorf("outbox not configured or pgDB is nil")

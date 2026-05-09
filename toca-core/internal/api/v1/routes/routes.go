@@ -2,19 +2,19 @@ package routes
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-core/internal/api/v1/handlers"
+	"github.com/oginoino/toca-core/internal/api/v1/middleware"
+	"github.com/oginoino/toca-core/internal/app"
+	"github.com/oginoino/toca-core/internal/service"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca-core/internal/api/v1/middleware"
-	"github.com/oginoino/toca-core/internal/api/v1/handlers"
-	"github.com/oginoino/toca-core/internal/app"
-	"github.com/oginoino/toca-core/internal/service"
 
+	_ "github.com/oginoino/toca-core/docs"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
-	_ "github.com/oginoino/toca-core/docs"
 )
 
 func SetupRouter(
@@ -44,7 +44,7 @@ func SetupRouter(
 	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
 	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 	r.Use(metrics.GinMiddleware("toca-core"))
-	
+
 	// Authentication Middleware
 	// Applied globally but skips public endpoints via whitelist check inside the middleware
 	// Alternatively, we can apply it to specific groups. Here we apply globally for simplicity and security by default.
@@ -56,13 +56,13 @@ func SetupRouter(
 	healthHandler := handlers.NewHealthHandler()
 	settingsHandler := handlers.NewSettingsHandler(settingsService)
 	permissionsHandler := handlers.NewPermissionsHandler(settingsService)
-	
+
 	permissionAdapter := middleware.NewPermissionAdapter(settingsService)
 
 	// API Versioning
-        // Health check (no auth)
-        r.Any("/health", healthHandler.HealthCheck)
-		r.GET("/metrics", metrics.Handler())
+	// Health check (no auth)
+	r.Any("/health", healthHandler.HealthCheck)
+	r.GET("/metrics", metrics.Handler())
 
 	v1 := r.Group("/api/v1")
 	{
@@ -71,7 +71,7 @@ func SetupRouter(
 
 		// Health check (compatibilidade com Gateway: /api/v1/health)
 		v1.Any("/health", healthHandler.HealthCheck)
-		
+
 		// This route must have auth middleware explicitly, or be inside a group with auth middleware if it relies on JWT context
 		v1.GET("/me/permissions", pkgAuth.RequirePermission(permissionAdapter, ""), permissionsHandler.GetMyPermissions)
 
@@ -111,18 +111,18 @@ func SetupRouter(
 
 			companySettings.GET("/appearance", settingsHandler.GetAppearance)
 			companySettings.PUT("/appearance", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UpdateAppearance)
-			
+
 			companySettings.GET("/permissions", settingsHandler.GetPermissions)
 			companySettings.PUT("/permissions", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.UpdatePermissions)
-			
+
 			companySettings.GET("/notifications", settingsHandler.GetNotifications)
 			companySettings.PUT("/notifications", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_notifications"), settingsHandler.UpdateNotifications)
-			
+
 			companySettings.POST("/webhooks", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.CreateWebhook)
 			companySettings.GET("/webhooks", settingsHandler.ListWebhooks)
 			companySettings.PUT("/webhooks/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.UpdateWebhook)
 			companySettings.DELETE("/webhooks/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.DeleteWebhook)
-			
+
 			companySettings.POST("/api-keys", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.CreateAPIKey)
 			companySettings.GET("/api-keys", settingsHandler.ListAPIKeys)
 			companySettings.DELETE("/api-keys/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.RevokeAPIKey)

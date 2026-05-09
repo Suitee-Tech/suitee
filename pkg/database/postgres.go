@@ -60,6 +60,13 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	// auth.jwt() see the correct tenant. This runs for every connection pulled
 	// from the pool, including connections later used by sqlx (see
 	// stdlib.OpenDBFromPool below), so repository queries are also gated.
+	//
+	// staticcheck flags BeforeAcquire as deprecated (suggests PrepareConn), but
+	// PrepareConn only runs ONCE when a connection is prepared, while
+	// BeforeAcquire runs on every Acquire — required here because each acquire
+	// is for a different tenant context. Keep BeforeAcquire until pgx exposes
+	// a per-acquire equivalent.
+	//nolint:staticcheck // SA1019: BeforeAcquire is the right semantic here
 	poolConfig.BeforeAcquire = applyJWTClaimsHook
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)

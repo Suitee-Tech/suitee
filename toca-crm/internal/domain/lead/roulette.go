@@ -91,7 +91,7 @@ type RouletteConfig struct {
 	NotifChannels    []NotifChannel   `bson:"notif_channels"`
 
 	// Qualification Forms
-	QualFields []QualField `bson:"qual_fields"`
+	QualFields  []QualField        `bson:"qual_fields"`
 	QualRouting *QualRoutingConfig `bson:"qual_routing,omitempty"`
 
 	GlobalBusinessHours *broker.BusinessHours `bson:"global_business_hours,omitempty"`
@@ -113,7 +113,7 @@ type UpdateRouletteConfigDTO struct {
 	Escalation       []EscalationStep `json:"escalation"`
 	NotifChannels    []NotifChannel   `json:"notifChannels"`
 
-	QualFields []QualField `json:"qualFields"`
+	QualFields  []QualField        `json:"qualFields"`
 	QualRouting *QualRoutingConfig `json:"qualRouting,omitempty"`
 
 	GlobalBusinessHours *broker.BusinessHours `json:"globalBusinessHours,omitempty"`

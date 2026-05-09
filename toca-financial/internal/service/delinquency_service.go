@@ -48,8 +48,8 @@ type DelinquencyService struct {
 
 // DelinquencyDashboard contains all dashboard data for the frontend
 type DelinquencyDashboard struct {
-	Stats           *charge.DelinquencyStats   `json:"stats"`
-	AgingReport     []charge.AgingBucket       `json:"aging_report"`
+	Stats           *charge.DelinquencyStats    `json:"stats"`
+	AgingReport     []charge.AgingBucket        `json:"aging_report"`
 	CollectionStats *collection.CollectionStats `json:"collection_stats"`
 }
 
@@ -192,11 +192,9 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 	}
 
 	// 2. Process each charge
-	overdueIDs := make([]string, 0)
 	for _, c := range pendingCharges {
 		// Mark as overdue
-		c.MarkOverdue()
-		overdueIDs = append(overdueIDs, c.ID)
+		_ = c.MarkOverdue()
 		result.ChargesMarkedOverdue++
 
 		// Calculate late fees
@@ -395,7 +393,7 @@ func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID 
 
 	for _, c := range overdueCharges {
 		if c.Status == charge.StatusPending {
-			c.MarkOverdue()
+			_ = c.MarkOverdue()
 			result.ChargesMarkedOverdue++
 		}
 

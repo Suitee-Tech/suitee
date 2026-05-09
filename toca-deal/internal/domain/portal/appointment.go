@@ -11,7 +11,7 @@ type Appointment struct {
 	Type        string    `json:"type"`
 	Status      string    `json:"status"`
 	Description string    `json:"description,omitempty"`
-	Property     string    `json:"property,omitempty"`
+	Property    string    `json:"property,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -23,4 +23,3 @@ type CreateAppointmentRequest struct {
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
 }
-

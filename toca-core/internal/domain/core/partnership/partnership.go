@@ -2,6 +2,7 @@ package partnership
 
 import (
 	"time"
+
 	"github.com/oginoino/toca/pkg/validation"
 )
 
@@ -23,10 +24,10 @@ const (
 )
 
 type FinancialConfig struct {
-	RoyaltyPercentage      float64 `json:"royalty_percentage" bson:"royalty_percentage" validate:"gte=0,lte=100"`
-	AdminFee               float64 `json:"admin_fee" bson:"admin_fee" validate:"gte=0"`
-	CommissionSplit        string  `json:"commission_split" bson:"commission_split" validate:"required"` // e.g. "50/50"
-	TransactionFee         float64 `json:"transaction_fee" bson:"transaction_fee" validate:"gte=0"`
+	RoyaltyPercentage float64 `json:"royalty_percentage" bson:"royalty_percentage" validate:"gte=0,lte=100"`
+	AdminFee          float64 `json:"admin_fee" bson:"admin_fee" validate:"gte=0"`
+	CommissionSplit   string  `json:"commission_split" bson:"commission_split" validate:"required"` // e.g. "50/50"
+	TransactionFee    float64 `json:"transaction_fee" bson:"transaction_fee" validate:"gte=0"`
 }
 
 type PermissionScope string
@@ -58,16 +59,16 @@ type AuditLog struct {
 }
 
 type Partnership struct {
-	ID              string             `json:"id" bson:"_id,omitempty"`
-	RequesterID     string             `json:"requester_id" bson:"requester_id" validate:"required"` // Franchisor or Initiator
-	TargetID        string             `json:"target_id" bson:"target_id" validate:"required"`       // Franchisee or Partner
-	Type            PartnershipType    `json:"type" bson:"type" validate:"required"`
-	Status          PartnershipStatus  `json:"status" bson:"status" validate:"required"`
-	FinancialConfig FinancialConfig    `json:"financial_config" bson:"financial_config"`
-	Permissions     []Permission       `json:"permissions" bson:"permissions"`
-	AuditLogs       []AuditLog         `json:"audit_logs,omitempty" bson:"audit_logs,omitempty"`
-	CreatedAt       time.Time          `json:"created_at" bson:"created_at"`
-	UpdatedAt       time.Time          `json:"updated_at" bson:"updated_at"`
+	ID              string            `json:"id" bson:"_id,omitempty"`
+	RequesterID     string            `json:"requester_id" bson:"requester_id" validate:"required"` // Franchisor or Initiator
+	TargetID        string            `json:"target_id" bson:"target_id" validate:"required"`       // Franchisee or Partner
+	Type            PartnershipType   `json:"type" bson:"type" validate:"required"`
+	Status          PartnershipStatus `json:"status" bson:"status" validate:"required"`
+	FinancialConfig FinancialConfig   `json:"financial_config" bson:"financial_config"`
+	Permissions     []Permission      `json:"permissions" bson:"permissions"`
+	AuditLogs       []AuditLog        `json:"audit_logs,omitempty" bson:"audit_logs,omitempty"`
+	CreatedAt       time.Time         `json:"created_at" bson:"created_at"`
+	UpdatedAt       time.Time         `json:"updated_at" bson:"updated_at"`
 }
 
 func (p *Partnership) Validate() error {

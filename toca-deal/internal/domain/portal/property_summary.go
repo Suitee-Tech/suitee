@@ -15,4 +15,3 @@ type PropertySummary struct {
 	TotalAreaM2   float64 `json:"total_area_m2,omitempty" bson:"total_area_m2,omitempty"`
 	ListingType   string  `json:"listing_type,omitempty" bson:"listing_type,omitempty"`
 }
-

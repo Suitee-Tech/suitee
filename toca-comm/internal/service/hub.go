@@ -98,14 +98,14 @@ func (h *Hub) triggerWebhook(tenantID string, userID string, msg *message.Messag
 			"message":   msg,
 		}
 		data, _ := json.Marshal(payload)
-		
+
 		client := &http.Client{Timeout: 5 * time.Second}
 		req, err := http.NewRequest("POST", h.WebhookURL, bytes.NewBuffer(data))
 		if err != nil {
 			return
 		}
 		req.Header.Set("Content-Type", "application/json")
-		
+
 		// Ignore response in fire-and-forget
 		resp, err := client.Do(req)
 		if err == nil {
@@ -280,22 +280,22 @@ func (c *Client) WritePump() {
 		if err != nil {
 			return
 		}
-		w.Write(message)
+		_, _ = w.Write(message)
 
 		// Add queued chat messages to the current websocket message
 		n := len(c.Send)
 		for i := 0; i < n; i++ {
-			w.Write([]byte{'\n'})
-			w.Write(<-c.Send)
+			_, _ = w.Write([]byte{'\n'})
+			_, _ = w.Write(<-c.Send)
 		}
 
 		if err := w.Close(); err != nil {
 			return
 		}
 	}
-	
+
 	// If the channel is closed, send a close message to the websocket
-	c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+	_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
 }
 
 // Read pump for a client (mainly to handle ping/pong and disconnects)

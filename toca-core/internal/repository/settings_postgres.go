@@ -24,7 +24,7 @@ func (r *companySettingsPostgresRepository) GetByTenantID(ctx context.Context, t
 		return nil, nil
 	}
 	var s settings.CompanySettings
-	json.Unmarshal(metadata, &s)
+	_ = json.Unmarshal(metadata, &s)
 	return &s, nil
 }
 

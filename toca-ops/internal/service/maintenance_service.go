@@ -14,7 +14,7 @@ type simpleEvent struct {
 	eventPayload interface{}
 }
 
-func (e *simpleEvent) Name() string        { return e.eventName }
+func (e *simpleEvent) Name() string         { return e.eventName }
 func (e *simpleEvent) Payload() interface{} { return e.eventPayload }
 
 type MaintenanceService struct {

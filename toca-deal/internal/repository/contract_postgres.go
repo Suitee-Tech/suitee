@@ -36,7 +36,7 @@ func (r *contractPostgresRepository) GetByID(ctx context.Context, tenantID, id s
 		return nil, fmt.Errorf("contract not found: %w", err)
 	}
 	var c contract.Contract
-	json.Unmarshal(metadata, &c)
+	_ = json.Unmarshal(metadata, &c)
 	return &c, nil
 }
 

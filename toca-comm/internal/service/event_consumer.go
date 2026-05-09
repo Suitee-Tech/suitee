@@ -248,7 +248,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			Category          string `json:"category"`
 		}
 		b, _ := json.Marshal(evt.Payload())
-		json.Unmarshal(b, &payload)
+		_ = json.Unmarshal(b, &payload)
 
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
 		for _, ch := range channels {
@@ -256,7 +256,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID}
-						c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel("maintenance"), payload.Category), "/chamados", data)
+						_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel("maintenance"), payload.Category), "/chamados", data)
 					}
 				}
 			}
@@ -392,7 +392,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			CustomerAccountID string `json:"customer_account_id"`
 		}
 		b, _ := json.Marshal(evt.Payload())
-		json.Unmarshal(b, &payload)
+		_ = json.Unmarshal(b, &payload)
 
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
 		for _, ch := range channels {
@@ -400,7 +400,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-						c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Visita Solicitada", fmt.Sprintf("Visita solicitada para %s", payload.Date), "/agenda", data)
+						_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Visita Solicitada", fmt.Sprintf("Visita solicitada para %s", payload.Date), "/agenda", data)
 					}
 				}
 			}
@@ -536,7 +536,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			CustomerAccountID string `json:"customer_account_id"`
 		}
 		b, _ := json.Marshal(evt.Payload())
-		json.Unmarshal(b, &payload)
+		_ = json.Unmarshal(b, &payload)
 
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
 		for _, ch := range channels {
@@ -544,7 +544,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-						c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Documento Enviado", fmt.Sprintf("Documento enviado: %s", payload.FileName), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+						_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Documento Enviado", fmt.Sprintf("Documento enviado: %s", payload.FileName), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
 					}
 				}
 			}
@@ -559,14 +559,14 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 	err = c.eventBus.SubscribeWithQueue("comm_lead_assigned", "lead.assigned", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			LeadID   string   `json:"lead_id"`
-			TenantID string   `json:"tenant_id"`
-			BrokerID string   `json:"broker_id"`
-			Channels []string `json:"channels"`
-			Stage    string   `json:"stage"`
-			Method   string   `json:"method"`
-			Tags     []string `json:"tags"`
-			MessageID string  `json:"message_id,omitempty"`
+			LeadID    string   `json:"lead_id"`
+			TenantID  string   `json:"tenant_id"`
+			BrokerID  string   `json:"broker_id"`
+			Channels  []string `json:"channels"`
+			Stage     string   `json:"stage"`
+			Method    string   `json:"method"`
+			Tags      []string `json:"tags"`
+			MessageID string   `json:"message_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {

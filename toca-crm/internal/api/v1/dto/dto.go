@@ -9,81 +9,81 @@ import (
 
 // LeadResponse represents the DTO for lead.Lead
 type LeadResponse struct {
-	ID               string              `json:"id"`
-	DisplayID        string              `json:"display_id,omitempty"`
-	Name             string              `json:"name"`
-	Email            string              `json:"email"`
-	Phone            string              `json:"phone"`
-	Avatar           string              `json:"avatar,omitempty"`
-	Source           string              `json:"source"`
-	Status           string              `json:"status"`
-	CreatedAt        time.Time           `json:"created_at"`
-	UpdatedAt        time.Time           `json:"updated_at"`
-	LastInteraction  *time.Time          `json:"last_interaction,omitempty"`
-	PropertyInterest *lead.LeadProperty  `json:"property_interest,omitempty"`
-	PropertyIDs      []string            `json:"property_ids,omitempty"`
-	AssignedBrokerID string              `json:"assigned_broker_id,omitempty"`
-	History          []LeadHistory       `json:"history,omitempty"`
-	IsClient         bool                `json:"is_client,omitempty"`
-	Role             string              `json:"role,omitempty"`
-	AccountID        string              `json:"account_id,omitempty"`
-	CaptacaoPropertyID string            `json:"captacao_property_id,omitempty"`
-	OwnerLeadID      string              `json:"owner_lead_id,omitempty"`
-	ContractID       string              `json:"contract_id,omitempty"`
-	SLARetries       map[string]int      `json:"sla_retries,omitempty"`
-	Qualification    map[string]interface{} `json:"qualification,omitempty"`
+	ID                 string                 `json:"id"`
+	DisplayID          string                 `json:"display_id,omitempty"`
+	Name               string                 `json:"name"`
+	Email              string                 `json:"email"`
+	Phone              string                 `json:"phone"`
+	Avatar             string                 `json:"avatar,omitempty"`
+	Source             string                 `json:"source"`
+	Status             string                 `json:"status"`
+	CreatedAt          time.Time              `json:"created_at"`
+	UpdatedAt          time.Time              `json:"updated_at"`
+	LastInteraction    *time.Time             `json:"last_interaction,omitempty"`
+	PropertyInterest   *lead.LeadProperty     `json:"property_interest,omitempty"`
+	PropertyIDs        []string               `json:"property_ids,omitempty"`
+	AssignedBrokerID   string                 `json:"assigned_broker_id,omitempty"`
+	History            []LeadHistory          `json:"history,omitempty"`
+	IsClient           bool                   `json:"is_client,omitempty"`
+	Role               string                 `json:"role,omitempty"`
+	AccountID          string                 `json:"account_id,omitempty"`
+	CaptacaoPropertyID string                 `json:"captacao_property_id,omitempty"`
+	OwnerLeadID        string                 `json:"owner_lead_id,omitempty"`
+	ContractID         string                 `json:"contract_id,omitempty"`
+	SLARetries         map[string]int         `json:"sla_retries,omitempty"`
+	Qualification      map[string]interface{} `json:"qualification,omitempty"`
 }
 
 type LeadHistory struct {
-	ID             string     `json:"id"`
-	Action         string     `json:"action"`
-	Timestamp      time.Time  `json:"timestamp"`
-	PreviousStatus *string    `json:"previous_status,omitempty"`
-	NewStatus      *string    `json:"new_status,omitempty"`
-	Details        string     `json:"details,omitempty"`
-	UserID         string     `json:"user_id,omitempty"`
+	ID             string    `json:"id"`
+	Action         string    `json:"action"`
+	Timestamp      time.Time `json:"timestamp"`
+	PreviousStatus *string   `json:"previous_status,omitempty"`
+	NewStatus      *string   `json:"new_status,omitempty"`
+	Details        string    `json:"details,omitempty"`
+	UserID         string    `json:"user_id,omitempty"`
 }
 
 // BrokerResponse represents the DTO for broker.Broker
 type BrokerResponse struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Role           string    `json:"role"`
-	Email          string    `json:"email,omitempty"`
-	Avatar         string    `json:"avatar,omitempty"`
-	Active         bool      `json:"active"`
-	MaxActiveLeads int       `json:"max_active_leads,omitempty"`
-	Specialties    []string  `json:"specialties,omitempty"`
-	Regions        []string  `json:"regions,omitempty"`
-	Weight         float64   `json:"weight,omitempty"`
-	IsPriority     bool      `json:"is_priority,omitempty"`
-	Paused         bool      `json:"paused,omitempty"`
+	ID             string                `json:"id"`
+	Name           string                `json:"name"`
+	Role           string                `json:"role"`
+	Email          string                `json:"email,omitempty"`
+	Avatar         string                `json:"avatar,omitempty"`
+	Active         bool                  `json:"active"`
+	MaxActiveLeads int                   `json:"max_active_leads,omitempty"`
+	Specialties    []string              `json:"specialties,omitempty"`
+	Regions        []string              `json:"regions,omitempty"`
+	Weight         float64               `json:"weight,omitempty"`
+	IsPriority     bool                  `json:"is_priority,omitempty"`
+	Paused         bool                  `json:"paused,omitempty"`
 	BusinessHours  *broker.BusinessHours `json:"business_hours,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	CreatedAt      time.Time             `json:"created_at"`
+	UpdatedAt      time.Time             `json:"updated_at"`
 }
 
 // RouletteConfigResponse represents the DTO for lead.RouletteConfig
 type RouletteConfigResponse struct {
-	Enabled          bool                   `json:"enabled"`
-	ActiveBrokers    []string               `json:"active_brokers"`
-	LastIndex        int                    `json:"last_index"`
-	UpdatedAt        time.Time              `json:"updated_at"`
-	UpdatedBy        string                 `json:"updatedBy,omitempty"`
-	StageBrokerPools map[string][]string    `json:"stage_broker_pools,omitempty"`
-	StageLastIndex   map[string]int         `json:"stage_last_index,omitempty"`
-	DistMethod       string                 `json:"distMethod"`
-	RespectSpecialty bool                   `json:"respectSpecialty"`
-	RespectRegion    bool                   `json:"respectRegion"`
-	RespectSchedule  bool                   `json:"respectSchedule"`
-	AutoCapLimit     bool                   `json:"autoCapLimit"`
-	SLATiers         []lead.SLATier         `json:"slaTiers"`
-	Escalation       []lead.EscalationStep  `json:"escalation"`
-	NotifChannels    []lead.NotifChannel    `json:"notifChannels"`
-	QualFields       []lead.QualField       `json:"qualFields"`
-	QualRouting      *lead.QualRoutingConfig `json:"qualRouting,omitempty"`
-	GlobalBusinessHours *broker.BusinessHours `json:"globalBusinessHours,omitempty"`
-	SimulationSeed      int64                 `json:"simulationSeed,omitempty"`
+	Enabled             bool                    `json:"enabled"`
+	ActiveBrokers       []string                `json:"active_brokers"`
+	LastIndex           int                     `json:"last_index"`
+	UpdatedAt           time.Time               `json:"updated_at"`
+	UpdatedBy           string                  `json:"updatedBy,omitempty"`
+	StageBrokerPools    map[string][]string     `json:"stage_broker_pools,omitempty"`
+	StageLastIndex      map[string]int          `json:"stage_last_index,omitempty"`
+	DistMethod          string                  `json:"distMethod"`
+	RespectSpecialty    bool                    `json:"respectSpecialty"`
+	RespectRegion       bool                    `json:"respectRegion"`
+	RespectSchedule     bool                    `json:"respectSchedule"`
+	AutoCapLimit        bool                    `json:"autoCapLimit"`
+	SLATiers            []lead.SLATier          `json:"slaTiers"`
+	Escalation          []lead.EscalationStep   `json:"escalation"`
+	NotifChannels       []lead.NotifChannel     `json:"notifChannels"`
+	QualFields          []lead.QualField        `json:"qualFields"`
+	QualRouting         *lead.QualRoutingConfig `json:"qualRouting,omitempty"`
+	GlobalBusinessHours *broker.BusinessHours   `json:"globalBusinessHours,omitempty"`
+	SimulationSeed      int64                   `json:"simulationSeed,omitempty"`
 }
 
 // RouletteHistoryResponse represents the DTO for lead.RouletteHistory
@@ -209,23 +209,23 @@ func MapRouletteConfigToDTO(r *lead.RouletteConfig) *RouletteConfigResponse {
 		return nil
 	}
 	return &RouletteConfigResponse{
-		Enabled:          r.Enabled,
-		ActiveBrokers:    r.ActiveBrokers,
-		LastIndex:        r.LastIndex,
-		UpdatedAt:        r.UpdatedAt,
-		UpdatedBy:        r.UpdatedBy,
-		StageBrokerPools: r.StageBrokerPools,
-		StageLastIndex:   r.StageLastIndex,
-		DistMethod:       string(r.DistMethod),
-		RespectSpecialty: r.RespectSpecialty,
-		RespectRegion:    r.RespectRegion,
-		RespectSchedule:  r.RespectSchedule,
-		AutoCapLimit:     r.AutoCapLimit,
-		SLATiers:         r.SLATiers,
-		Escalation:       r.Escalation,
-		NotifChannels:    r.NotifChannels,
-		QualFields:       r.QualFields,
-		QualRouting:      r.QualRouting,
+		Enabled:             r.Enabled,
+		ActiveBrokers:       r.ActiveBrokers,
+		LastIndex:           r.LastIndex,
+		UpdatedAt:           r.UpdatedAt,
+		UpdatedBy:           r.UpdatedBy,
+		StageBrokerPools:    r.StageBrokerPools,
+		StageLastIndex:      r.StageLastIndex,
+		DistMethod:          string(r.DistMethod),
+		RespectSpecialty:    r.RespectSpecialty,
+		RespectRegion:       r.RespectRegion,
+		RespectSchedule:     r.RespectSchedule,
+		AutoCapLimit:        r.AutoCapLimit,
+		SLATiers:            r.SLATiers,
+		Escalation:          r.Escalation,
+		NotifChannels:       r.NotifChannels,
+		QualFields:          r.QualFields,
+		QualRouting:         r.QualRouting,
 		GlobalBusinessHours: r.GlobalBusinessHours,
 		SimulationSeed:      r.SimulationSeed,
 	}

@@ -23,7 +23,7 @@ func (r *permissionsPostgresRepository) GetByTenantID(ctx context.Context, tenan
 		return nil, nil
 	}
 	var s settings.RolePermissions
-	json.Unmarshal(metadata, &s)
+	_ = json.Unmarshal(metadata, &s)
 	return &s, nil
 }
 

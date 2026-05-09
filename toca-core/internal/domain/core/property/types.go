@@ -3,20 +3,20 @@ package property
 type PropertyStatus string
 
 const (
-	PropertyStatusProspecting  PropertyStatus = "prospecting"   // Em Captação
-	PropertyStatusInPortfolio  PropertyStatus = "in_portfolio"  // Em Portfólio
-	PropertyStatusPublished    PropertyStatus = "published"     // Anunciado
-	PropertyStatusAttending    PropertyStatus = "attending"     // Em Atendimento
-	PropertyStatusNegotiating  PropertyStatus = "negotiating"   // Em Negociação
-	PropertyStatusProposal     PropertyStatus = "proposal"      // Em Proposta
-	PropertyStatusAnalysis     PropertyStatus = "analysis"      // Em Análise
-	PropertyStatusContract     PropertyStatus = "contract"      // Em Contrato
-	PropertyStatusRented       PropertyStatus = "rented"        // Alugado
-	PropertyStatusSold         PropertyStatus = "sold"          // Vendido
-	PropertyStatusAdministered PropertyStatus = "administered"  // Em Administração
-	PropertyStatusRescission   PropertyStatus = "rescission"    // Em Rescisão
-	PropertyStatusAvailable    PropertyStatus = "available"     // Disponível
-	PropertyStatusInactive     PropertyStatus = "inactive"      // Inativo
+	PropertyStatusProspecting  PropertyStatus = "prospecting"  // Em Captação
+	PropertyStatusInPortfolio  PropertyStatus = "in_portfolio" // Em Portfólio
+	PropertyStatusPublished    PropertyStatus = "published"    // Anunciado
+	PropertyStatusAttending    PropertyStatus = "attending"    // Em Atendimento
+	PropertyStatusNegotiating  PropertyStatus = "negotiating"  // Em Negociação
+	PropertyStatusProposal     PropertyStatus = "proposal"     // Em Proposta
+	PropertyStatusAnalysis     PropertyStatus = "analysis"     // Em Análise
+	PropertyStatusContract     PropertyStatus = "contract"     // Em Contrato
+	PropertyStatusRented       PropertyStatus = "rented"       // Alugado
+	PropertyStatusSold         PropertyStatus = "sold"         // Vendido
+	PropertyStatusAdministered PropertyStatus = "administered" // Em Administração
+	PropertyStatusRescission   PropertyStatus = "rescission"   // Em Rescisão
+	PropertyStatusAvailable    PropertyStatus = "available"    // Disponível
+	PropertyStatusInactive     PropertyStatus = "inactive"     // Inativo
 )
 
 type PublicationStatus string
@@ -47,9 +47,9 @@ const (
 type BrokerRole string
 
 const (
-	BrokerRoleCaptador  BrokerRole = "captador"   // Capturing broker
-	BrokerRoleVisitador BrokerRole = "visitador"  // Visiting broker
-	BrokerRoleFechamento BrokerRole = "fechamento" // Closing broker
+	BrokerRoleCaptador   BrokerRole = "captador"    // Capturing broker
+	BrokerRoleVisitador  BrokerRole = "visitador"   // Visiting broker
+	BrokerRoleFechamento BrokerRole = "fechamento"  // Closing broker
 	BrokerRoleCoCaptador BrokerRole = "co_captador" // Co-capturing broker
 )
 

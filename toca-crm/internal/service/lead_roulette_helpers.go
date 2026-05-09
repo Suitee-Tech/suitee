@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"strings"
 )
 
@@ -81,14 +80,6 @@ func regionMatches(regions []string, preferredLocation string) bool {
 		}
 	}
 	return false
-}
-
-func mustJSON(v interface{}) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "{}"
-	}
-	return string(b)
 }
 
 func extractQualificationValues(q map[string]interface{}, fieldIDs []string) []string {

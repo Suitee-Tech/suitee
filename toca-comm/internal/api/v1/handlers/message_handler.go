@@ -335,20 +335,20 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 	}
 
 	if senderName != "" {
-		ctx = context.WithValue(ctx, "sender_name", senderName)
+		ctx = context.WithValue(ctx, service.CtxSenderName, senderName)
 	}
 	if avatarURL, ok := c.Get("avatar_url"); ok && avatarURL != "" {
-		ctx = context.WithValue(ctx, "sender_avatar_url", avatarURL.(string))
+		ctx = context.WithValue(ctx, service.CtxSenderAvatarURL, avatarURL.(string))
 	}
 
 	if req.ReplyToID != "" {
-		ctx = context.WithValue(ctx, "reply_to_id", req.ReplyToID)
+		ctx = context.WithValue(ctx, service.CtxReplyToID, req.ReplyToID)
 	}
 	if req.ContentType != "" {
-		ctx = context.WithValue(ctx, "content_type", req.ContentType)
+		ctx = context.WithValue(ctx, service.CtxContentType, req.ContentType)
 	}
 	if len(req.Attachments) > 0 {
-		ctx = context.WithValue(ctx, "attachments", req.Attachments)
+		ctx = context.WithValue(ctx, service.CtxAttachments, req.Attachments)
 	}
 
 	msg, err := h.service.SendMessage(ctx, channelID, req.Content)

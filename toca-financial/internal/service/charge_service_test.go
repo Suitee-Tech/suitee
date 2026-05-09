@@ -12,14 +12,14 @@ import (
 )
 
 type mockChargeRepo struct {
-	createErr   error
-	getErr      error
-	updateErr   error
-	listErr     error
-	ch          *charge.Charge
-	charges     []*charge.Charge
-	total       int64
-	overdueErr  error
+	createErr  error
+	getErr     error
+	updateErr  error
+	listErr    error
+	ch         *charge.Charge
+	charges    []*charge.Charge
+	total      int64
+	overdueErr error
 }
 
 func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {

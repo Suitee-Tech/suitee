@@ -40,7 +40,7 @@ func (r *maintenancePostgresRepository) GetByID(ctx context.Context, id string) 
 		return nil, fmt.Errorf("maintenance not found: %w", err)
 	}
 	var m maintenance.MaintenanceTicket
-	json.Unmarshal(metadata, &m)
+	_ = json.Unmarshal(metadata, &m)
 	return &m, nil
 }
 
@@ -178,7 +178,7 @@ func (r *keyPostgresRepository) GetByID(ctx context.Context, id string) (*key.Ke
 		return nil, fmt.Errorf("key not found: %w", err)
 	}
 	var k key.Key
-	json.Unmarshal(metadata, &k)
+	_ = json.Unmarshal(metadata, &k)
 	return &k, nil
 }
 
@@ -303,7 +303,7 @@ func (r *inspectionPostgresRepository) GetByID(ctx context.Context, id string) (
 		return nil, fmt.Errorf("inspection not found: %w", err)
 	}
 	var i inspection.Inspection
-	json.Unmarshal(metadata, &i)
+	_ = json.Unmarshal(metadata, &i)
 	return &i, nil
 }
 
@@ -398,7 +398,7 @@ func (r *ticketPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 		return nil, fmt.Errorf("ticket not found: %w", err)
 	}
 	var t ticket.Ticket
-	json.Unmarshal(metadata, &t)
+	_ = json.Unmarshal(metadata, &t)
 	return &t, nil
 }
 

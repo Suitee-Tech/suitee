@@ -20,4 +20,3 @@ func main() {
 
 	fmt.Println("Not implemented in Postgres pilot")
 }
-

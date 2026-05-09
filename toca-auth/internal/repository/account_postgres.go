@@ -41,7 +41,7 @@ func (r *accountPostgresRepository) GetByID(ctx context.Context, id string) (*ac
 		return nil, nil
 	}
 	var acc account.Account
-	json.Unmarshal(metadata, &acc)
+	_ = json.Unmarshal(metadata, &acc)
 	return &acc, nil
 }
 

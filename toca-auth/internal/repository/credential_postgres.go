@@ -45,7 +45,7 @@ func (r *credentialPostgresRepository) GetByEmail(ctx context.Context, email str
 		return nil, nil
 	}
 	var cred auth.Credential
-	json.Unmarshal(metadata, &cred)
+	_ = json.Unmarshal(metadata, &cred)
 	return &cred, nil
 }
 
@@ -56,7 +56,7 @@ func (r *credentialPostgresRepository) GetByAccountID(ctx context.Context, accou
 		return nil, nil
 	}
 	var cred auth.Credential
-	json.Unmarshal(metadata, &cred)
+	_ = json.Unmarshal(metadata, &cred)
 	return &cred, nil
 }
 
