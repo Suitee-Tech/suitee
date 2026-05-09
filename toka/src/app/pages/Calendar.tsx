@@ -1024,7 +1024,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
 
  {/* Info grid */}
  <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Data</p>
  <p className="text-sm font-bold text-foreground capitalize">{format(parseISO(apt.date), "EEEE, d 'de' MMMM", { locale: ptBR })}</p>
@@ -1316,7 +1316,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  {/* Type selector */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-2">Tipo de Evento *</label>
- <div className="grid grid-cols-3 gap-2">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
  {ALL_TYPES.map(t => {
  const cfg = TYPE_CONFIG[t];
  const Icon = cfg.icon;
@@ -1489,7 +1489,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  </div>
 
  {/* Date & Time */}
- <div className="grid grid-cols-3 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Data *</label>
  <input
@@ -1551,7 +1551,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  </div>
 
  {/* Priority & Status */}
- <div className="grid grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Prioridade</label>
  <div className="flex gap-2">
@@ -1659,7 +1659,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  {/* Links */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-2">Vinculos <span className="text-muted-foreground font-normal">(opcional)</span></label>
- <div className="grid grid-cols-2 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div>
  <label className="block text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">Negócio / Esteira</label>
  {!selectedDeal ? (

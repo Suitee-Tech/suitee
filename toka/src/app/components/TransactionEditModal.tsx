@@ -260,7 +260,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  </div>
 
  {/* Value + Due Date */}
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor (R$)</label>
  <div className="relative">
@@ -328,7 +328,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <p className="text-xs font-bold text-status-ok uppercase tracking-wider flex items-center gap-2">
  <CheckCircle2 className="w-3.5 h-3.5" /> Dados do Pagamento
  </p>
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-xs font-bold text-foreground mb-1">Metodo de Pagamento</label>
  <select
@@ -386,7 +386,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  {/* Deductions */}
  <div className="space-y-3">
  <p className="text-sm font-bold text-foreground">Deducoes</p>
- <div className="grid grid-cols-3 gap-3">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Taxa Admin. (R$)</label>
  <input
@@ -505,7 +505,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <p className="text-xs font-bold text-status-ok uppercase tracking-wider flex items-center gap-2">
  <CheckCircle2 className="w-3.5 h-3.5" /> Dados do Pagamento
  </p>
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label className="block text-xs font-bold text-foreground mb-1">Metodo</label>
  <select

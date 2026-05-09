@@ -105,7 +105,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
 
           <div className="p-5">
           {latestProposal ? (
-            <dl className="grid grid-cols-2 gap-px rounded-xl border border-border bg-border overflow-hidden">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-px rounded-xl border border-border bg-border overflow-hidden">
               <div className="px-4 py-3 bg-card flex flex-col gap-1">
                 <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Valor Ofertado</dt>
                 <dd className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(latestProposal.value)}</dd>
