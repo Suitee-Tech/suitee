@@ -308,10 +308,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
       .finally(() => setIsLoadingSuggestions(false));
   }, [contextLabel, open, messages.length, showSuggestions, location.pathname]);
 
-  const parseSuiteeActions = (content: string): { cleaned: string; actions: SuiteeAction[] } => {
+  const parseSuiteeActions = (content: string | undefined | null): { cleaned: string; actions: SuiteeAction[] } => {
     const actions: SuiteeAction[] = [];
+    const safe = typeof content === "string" ? content : "";
     const re = /```suitee_action\s*([\s\S]*?)```/g;
-    const cleaned = content.replace(re, (full, jsonText) => {
+    const cleaned = safe.replace(re, (full, jsonText) => {
       try {
         const parsed = JSON.parse(String(jsonText).trim());
         if (parsed && typeof parsed === "object" && typeof parsed.title === "string") {
@@ -325,10 +326,11 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     return { cleaned: cleaned.trim(), actions };
   };
 
-  const parseSuiteeCards = (content: string): { cleaned: string; blocks: SuiteeCardsBlock[] } => {
+  const parseSuiteeCards = (content: string | undefined | null): { cleaned: string; blocks: SuiteeCardsBlock[] } => {
     const blocks: SuiteeCardsBlock[] = [];
+    const safe = typeof content === "string" ? content : "";
     const re = /```suitee_cards\s*([\s\S]*?)```/g;
-    const cleaned = content.replace(re, (full, jsonText) => {
+    const cleaned = safe.replace(re, (full, jsonText) => {
       try {
         const parsed = JSON.parse(String(jsonText).trim());
         if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) {
@@ -342,13 +344,14 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
     return { cleaned: cleaned.trim(), blocks };
   };
 
-  const getRenderableAssistantContent = (content: string, streaming?: boolean) => {
-    if (!streaming) return content;
-    const start = content.indexOf("```suitee_");
-    if (start < 0) return content;
-    const end = content.indexOf("```", start + 3);
-    if (end < 0) return content.slice(0, start).trim();
-    return content;
+  const getRenderableAssistantContent = (content: string | undefined | null, streaming?: boolean) => {
+    const safe = typeof content === "string" ? content : "";
+    if (!streaming) return safe;
+    const start = safe.indexOf("```suitee_");
+    if (start < 0) return safe;
+    const end = safe.indexOf("```", start + 3);
+    if (end < 0) return safe.slice(0, start).trim();
+    return safe;
   };
 
   const scrollToBottom = () => {
@@ -1090,7 +1093,7 @@ export function AIChat({ isOpen, onClose, mode = "panel" }: AIChatProps) {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gradient-to-b from-background to-muted/20">
           {messages.map((msg) => {
-            const raw = msg.role === "assistant" ? getRenderableAssistantContent(msg.content, msg.streaming) : msg.content;
+            const raw = msg.role === "assistant" ? getRenderableAssistantContent(msg.content, msg.streaming) : (msg.content ?? "");
             const actionsParsed =
               msg.role === "assistant" && !msg.streaming ? parseSuiteeActions(raw) : { cleaned: raw, actions: [] as SuiteeAction[] };
             const cardsParsed =

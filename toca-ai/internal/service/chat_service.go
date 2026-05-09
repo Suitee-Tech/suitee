@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -467,9 +468,20 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 				args := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), req.ScreenContext)
 
+				// Per-tool timeout — when DeepSeek fans out N parallel tool calls
+				// (e.g. one get_broker_performance per broker), a single hung
+				// downstream call must NOT block wg.Wait() forever and freeze
+				// the whole SSE stream. 60s is generous for any single MCP→
+				// gateway round-trip.
+				callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 				start := time.Now()
-				out, hasError, _ := s.mcp.CallTool(ctx, session, tc.Function.Name, args)
+				out, hasError, _ := s.mcp.CallTool(callCtx, session, tc.Function.Name, args)
+				cancel()
 				duration := time.Since(start)
+				if errors.Is(callCtx.Err(), context.DeadlineExceeded) && (out == "" || !hasError) {
+					out = fmt.Sprintf("tool %s timed out after 60s", tc.Function.Name)
+					hasError = true
+				}
 				preview := strings.TrimSpace(out)
 				if len(preview) > 200 {
 					preview = preview[:200]
