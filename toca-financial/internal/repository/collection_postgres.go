@@ -33,7 +33,7 @@ func (r *collectionPostgresRepository) GetByID(ctx context.Context, tenantID, id
 		return nil, fmt.Errorf("collection not found: %w", err)
 	}
 	var c collection.Collection
-	json.Unmarshal(metadata, &c)
+	_ = json.Unmarshal(metadata, &c)
 	return &c, nil
 }
 

@@ -262,4 +262,3 @@ func (q *JSONBQuery) filterExpr(f Filter) (string, error) {
 	}
 	return f.Field, nil
 }
-

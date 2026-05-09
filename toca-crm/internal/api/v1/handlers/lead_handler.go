@@ -33,14 +33,14 @@ func NewLeadHandler(service *service.LeadService, rouletteService *service.LeadR
 }
 
 type CreateLeadRequest struct {
-	Name             string             `json:"name" binding:"required"`
-	Email            string             `json:"email" binding:"required,email"`
-	Phone            string             `json:"phone" binding:"required"`
-	Avatar           string             `json:"avatar"`
-	Source           lead.LeadSource    `json:"source" binding:"required"`
-	Status           lead.LeadStatus    `json:"status"`
-	PropertyInterest *lead.LeadProperty `json:"property_interest"`
-	AssignedBrokerID string             `json:"assigned_broker_id"`
+	Name             string                 `json:"name" binding:"required"`
+	Email            string                 `json:"email" binding:"required,email"`
+	Phone            string                 `json:"phone" binding:"required"`
+	Avatar           string                 `json:"avatar"`
+	Source           lead.LeadSource        `json:"source" binding:"required"`
+	Status           lead.LeadStatus        `json:"status"`
+	PropertyInterest *lead.LeadProperty     `json:"property_interest"`
+	AssignedBrokerID string                 `json:"assigned_broker_id"`
 	Qualification    map[string]interface{} `json:"qualification,omitempty"`
 	// Client segmentation
 	Role     lead.ClientRole `json:"role,omitempty"`
@@ -119,14 +119,14 @@ func (h *LeadHandler) Create(c *gin.Context) {
 }
 
 type UpdateLeadRequest struct {
-	Name             *string            `json:"name"`
-	Email            *string            `json:"email"`
-	Phone            *string            `json:"phone"`
-	Source           *lead.LeadSource   `json:"source"`
-	Status           *lead.LeadStatus   `json:"status"`
-	AssignedBrokerID *string            `json:"assigned_broker_id"`
-	PropertyInterest *lead.LeadProperty `json:"property_interest"`
-	Role             *lead.ClientRole   `json:"role,omitempty"`
+	Name             *string                `json:"name"`
+	Email            *string                `json:"email"`
+	Phone            *string                `json:"phone"`
+	Source           *lead.LeadSource       `json:"source"`
+	Status           *lead.LeadStatus       `json:"status"`
+	AssignedBrokerID *string                `json:"assigned_broker_id"`
+	PropertyInterest *lead.LeadProperty     `json:"property_interest"`
+	Role             *lead.ClientRole       `json:"role,omitempty"`
 	Qualification    map[string]interface{} `json:"qualification,omitempty"`
 	// Captação fields — updatable so the lead can be linked to a property after creation
 	CaptacaoPropertyID *string `json:"captacao_property_id,omitempty"`

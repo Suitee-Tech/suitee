@@ -35,27 +35,27 @@ const (
 )
 
 type Appointment struct {
-	ID          string   `json:"id" bson:"_id"`
-	DisplayID   string   `json:"display_id" bson:"display_id"`
-	TenantID    string   `json:"tenant_id" bson:"tenant_id"`
-	Title       string   `json:"title" bson:"title"`
-	Date        string   `json:"date" bson:"date"`               // YYYY-MM-DD
-	Time        string   `json:"time" bson:"time"`               // HH:MM
-	EndTime     string   `json:"end_time" bson:"end_time"`       // HH:MM
-	Type        Type     `json:"type" bson:"type"`
-	Priority    Priority `json:"priority" bson:"priority"`
-	Client      string   `json:"client" bson:"client"`
-	LeadID      string   `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
-	Property    string   `json:"property" bson:"property"`
-	PropertyID  string   `json:"property_id,omitempty" bson:"property_id,omitempty"`
-	Agent       string   `json:"agent" bson:"agent"`
-	AgentID     string    `json:"agent_id,omitempty" bson:"agent_id,omitempty"`
-	DealID      string    `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
-	CustomerAccountID string `json:"customer_account_id,omitempty" bson:"customer_account_id,omitempty"`
-	Status      Status    `json:"status" bson:"status"`
-	Description string   `json:"description,omitempty" bson:"description,omitempty"`
-	CreatedAt   time.Time `json:"created_at" bson:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at" bson:"updated_at"`
+	ID                string    `json:"id" bson:"_id"`
+	DisplayID         string    `json:"display_id" bson:"display_id"`
+	TenantID          string    `json:"tenant_id" bson:"tenant_id"`
+	Title             string    `json:"title" bson:"title"`
+	Date              string    `json:"date" bson:"date"`         // YYYY-MM-DD
+	Time              string    `json:"time" bson:"time"`         // HH:MM
+	EndTime           string    `json:"end_time" bson:"end_time"` // HH:MM
+	Type              Type      `json:"type" bson:"type"`
+	Priority          Priority  `json:"priority" bson:"priority"`
+	Client            string    `json:"client" bson:"client"`
+	LeadID            string    `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
+	Property          string    `json:"property" bson:"property"`
+	PropertyID        string    `json:"property_id,omitempty" bson:"property_id,omitempty"`
+	Agent             string    `json:"agent" bson:"agent"`
+	AgentID           string    `json:"agent_id,omitempty" bson:"agent_id,omitempty"`
+	DealID            string    `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
+	CustomerAccountID string    `json:"customer_account_id,omitempty" bson:"customer_account_id,omitempty"`
+	Status            Status    `json:"status" bson:"status"`
+	Description       string    `json:"description,omitempty" bson:"description,omitempty"`
+	CreatedAt         time.Time `json:"created_at" bson:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at" bson:"updated_at"`
 }
 
 func New(tenantID, title, date, startTime, endTime string, apptType Type, priority Priority, client, agent string) *Appointment {

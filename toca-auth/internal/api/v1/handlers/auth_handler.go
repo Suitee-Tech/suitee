@@ -1084,9 +1084,9 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 		return
 	}
 
-	// Always return success to avoid user enumeration
+	// Always return success to avoid user enumeration; log internally on failure.
 	if err := h.passwordService.ForgotPassword(c.Request.Context(), &req); err != nil {
-		// Log error internally
+		logger.FromContext(c.Request.Context()).Warn("ForgotPassword failed (silent to client to avoid enumeration)", "error", err)
 	}
 
 	response.Success(c, "If the email exists, a reset link has been sent", nil)

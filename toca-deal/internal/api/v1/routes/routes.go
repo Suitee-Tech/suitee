@@ -24,7 +24,7 @@ import (
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{ "error": err.Error() })
+		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
 	_ = validation.InitGin()

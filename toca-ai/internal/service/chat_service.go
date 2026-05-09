@@ -51,16 +51,6 @@ func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBui
 	}
 }
 
-func (s *ChatService) emitPersistenceError(emit SSEEmitter, conversationID string) {
-	if emit == nil {
-		return
-	}
-	_ = emit("error", domain.ErrorEvent{Message: "Não consegui salvar o histórico desta conversa. Tente novamente."})
-	if strings.TrimSpace(conversationID) != "" {
-		_ = emit("done", map[string]any{"conversation_id": conversationID})
-	}
-}
-
 func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, conv *domain.Conversation) error {
 	if err := s.repo.CreateConversation(ctx, conv); err != nil {
 		tenantID, _ := appCtx.GetTenantID(ctx)
@@ -266,6 +256,11 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	}
 
 	for iteration := 0; iteration < s.maxIterations; iteration++ {
+		// Always sanitize before hitting DeepSeek — protects against orphan
+		// tool_calls / tool messages from any source (trim boundaries, abandoned
+		// confirmations, partial executions). Cheap O(n) scan.
+		messages = sanitizeHistoryForDeepseek(messages)
+
 		var streamed strings.Builder
 		assistant, usage, err := s.deepseek.ChatStream(ctx, messages, tools, s.maxTokens, func(text string) {
 			if strings.TrimSpace(text) == "" {
@@ -543,6 +538,16 @@ func toDeepseekMessage(m domain.Message) DeepseekMessage {
 	return msg
 }
 
+// trimHistory keeps the tail of the conversation up to `max` messages while
+// preserving tool-call atomicity. A naive `in[len(in)-max:]` can place the
+// cut in the middle of an `assistant(tool_calls) → tool → tool` block, leaving
+// either an orphan tool response at the start or an assistant with unmatched
+// tool_calls — both produce DeepSeek 400 ("insufficient tool messages...").
+//
+// We never cut inside such a block: the start index is moved BACK to include
+// the assistant message that preceded any tool messages at the boundary. If a
+// pending assistant(tool_calls) is included but its tool responses were already
+// trimmed away, it gets dropped by sanitizeHistoryForDeepseek before send.
 func trimHistory(in []domain.Message, max int) []domain.Message {
 	if max <= 0 {
 		return in
@@ -550,23 +555,109 @@ func trimHistory(in []domain.Message, max int) []domain.Message {
 	if len(in) <= max {
 		return in
 	}
-	return in[len(in)-max:]
+	start := len(in) - max
+	// If the tentative start is a `tool` message, walk backward to include the
+	// preceding assistant(tool_calls). Then keep walking back while the new
+	// start is itself a tool message tail of an earlier assistant.
+	for start > 0 && in[start].Role == domain.RoleTool {
+		start--
+	}
+	// At this point start may sit on an assistant. If that assistant has
+	// tool_calls and the tail of the slice still contains its tool responses,
+	// we keep it; otherwise sanitizeHistoryForDeepseek will drop it later.
+	return in[start:]
 }
 
-func isFirstTurn(history []domain.Message) bool {
-	userCount := 0
-	assistantCount := 0
-	for _, m := range history {
-		switch m.Role {
-		case domain.RoleUser:
-			userCount++
-		case domain.RoleAssistant:
-			if strings.TrimSpace(m.Content) != "" {
-				assistantCount++
-			}
-		}
+// sanitizeHistoryForDeepseek removes any structural inconsistency from the
+// message list before it goes to the DeepSeek API. It enforces the OpenAI tool
+// calling contract:
+//
+//   - every `tool` message must follow an assistant message in the same slice
+//     whose tool_calls include the matching tool_call_id;
+//   - every assistant message with `tool_calls` must be followed by a `tool`
+//     message for EACH tool_call_id before any further assistant/user content.
+//
+// We drop messages that violate these rules instead of failing — better to send
+// a slightly shorter context than to refuse the call. This protects against:
+//  1. trimHistory boundaries that lost some tool responses;
+//  2. abandoned conversations where the user closed the chat before confirming
+//     a write tool, leaving an orphan assistant(tool_calls);
+//  3. partial executions in tryExecutePendingToolCall that resolved only one
+//     of multiple tool_calls.
+func sanitizeHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
+	if len(messages) == 0 {
+		return messages
 	}
-	return userCount == 1 && assistantCount == 0
+
+	out := make([]DeepseekMessage, 0, len(messages))
+
+	// First pass: index assistant messages with tool_calls so we can decide
+	// up-front whether each one has all of its tool responses present.
+	for i := 0; i < len(messages); i++ {
+		m := messages[i]
+
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			// Collect required IDs.
+			required := make(map[string]bool, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				required[tc.ID] = true
+			}
+			// Walk forward until we hit another assistant/user/system message,
+			// collecting tool responses by id.
+			seen := make(map[string]bool, len(m.ToolCalls))
+			j := i + 1
+			for j < len(messages) {
+				nxt := messages[j]
+				if nxt.Role != "tool" {
+					break
+				}
+				if nxt.ToolCallID != "" && required[nxt.ToolCallID] {
+					seen[nxt.ToolCallID] = true
+				}
+				j++
+			}
+			complete := len(seen) == len(required)
+			if !complete {
+				// Drop this assistant entry AND any partial tool responses it
+				// produced; jump i past them.
+				missing := make([]string, 0, len(required)-len(seen))
+				for id := range required {
+					if !seen[id] {
+						missing = append(missing, id)
+					}
+				}
+				logger.Warn(
+					"sanitizeHistoryForDeepseek: dropping orphan assistant tool_calls",
+					"required_count", len(required),
+					"seen_count", len(seen),
+					"missing_ids", missing,
+				)
+				i = j - 1
+				continue
+			}
+			// Keep the assistant + all matching tool responses; emit them now
+			// and advance.
+			out = append(out, m)
+			for k := i + 1; k < j; k++ {
+				if messages[k].Role == "tool" && required[messages[k].ToolCallID] {
+					out = append(out, messages[k])
+				}
+			}
+			i = j - 1
+			continue
+		}
+
+		if m.Role == "tool" {
+			// Orphan tool message (no preceding assistant with matching id, or
+			// preceded one that we already emitted/dropped above). The matching
+			// case is already handled inside the assistant branch via the inner
+			// j-loop, so reaching here means orphan — skip it.
+			continue
+		}
+
+		out = append(out, m)
+	}
+	return out
 }
 
 func screenFieldsFromContext(screenContext any) (string, string) {
@@ -742,15 +833,6 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		}
 	}
 	return m
-}
-
-func isConfirmationMessage(msg string) bool {
-	m := strings.TrimSpace(msg)
-	if m == "" {
-		return false
-	}
-	m = strings.ToUpper(m)
-	return strings.HasPrefix(m, "CONFIRMAR")
 }
 
 func shouldAttemptAutoToolRouting(assistantContent string) bool {
@@ -1276,6 +1358,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 			"Responda diretamente com o resultado e próximos passos objetivos. Não cumprimente e não descreva capacidades.",
 	})
 
+	messages = sanitizeHistoryForDeepseek(messages)
 	assistant, usage, err := s.deepseek.ChatNoTools(ctx, messages, s.maxTokens)
 	if err != nil {
 		if emit != nil {
@@ -1348,14 +1431,6 @@ func findPendingToolCalls(history []domain.Message, toolIndex map[string]Deepsee
 		return w.ToolCalls
 	}
 	return nil
-}
-
-func mustJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "{}"
-	}
-	return string(b)
 }
 
 func parseToolArgs(raw string) any {
@@ -1529,7 +1604,7 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 		return "Não consegui interpretar a resposta da ferramenta. Tente novamente.", true
 	}
 
-	data, _ := obj["data"]
+	data := obj["data"]
 	meta, _ := obj["meta"].(map[string]any)
 	listWanted := userExplicitlyRequestsList(userMessage)
 
@@ -1554,13 +1629,13 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			Title: "Deal",
 			Items: []suiteeCardItem{
 				{
-					Key:         dealID,
-					Title:       "Deal criado",
-					Subtitle:    "ID " + dealID,
-					Badges:      []string{fmt.Sprintf("%d operações", opsCount)},
-					StatusColor: "green",
-					OpenPath:    "/esteira/deals/" + dealID,
-					Copy:        dealID,
+					Key:          dealID,
+					Title:        "Deal criado",
+					Subtitle:     "ID " + dealID,
+					Badges:       []string{fmt.Sprintf("%d operações", opsCount)},
+					StatusColor:  "green",
+					OpenPath:     "/esteira/deals/" + dealID,
+					Copy:         dealID,
 					ActionPrompt: "Sugira os próximos passos imediatos para este deal (checklist, proposta e pendências).",
 				},
 			},
@@ -1634,16 +1709,16 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 
 			block.Items = append(block.Items, suiteeCardItem{
-				Key:         id,
-				Title:       strings.TrimSpace(name),
-				Subtitle:    sub,
-				Badges:      badges,
-				StatusColor: statusColorFromStatus(status),
-				OpenPath:    openPath,
-				Copy:        copyText,
+				Key:          id,
+				Title:        strings.TrimSpace(name),
+				Subtitle:     sub,
+				Badges:       badges,
+				StatusColor:  statusColorFromStatus(status),
+				OpenPath:     openPath,
+				Copy:         copyText,
 				ActionPrompt: actionPrompt,
-				Metadata:    metadata,
-				Details:     details,
+				Metadata:     metadata,
+				Details:      details,
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1727,16 +1802,16 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			}
 
 			block.Items = append(block.Items, suiteeCardItem{
-				Key:         id,
-				Title:       strings.TrimSpace(title),
-				Subtitle:    sub,
-				Badges:      badges,
-				StatusColor: statusColorFromStatus(status),
-				OpenPath:    openPath,
-				Copy:        copyText,
+				Key:          id,
+				Title:        strings.TrimSpace(title),
+				Subtitle:     sub,
+				Badges:       badges,
+				StatusColor:  statusColorFromStatus(status),
+				OpenPath:     openPath,
+				Copy:         copyText,
 				ActionPrompt: actionPrompt,
-				Metadata:    metadata,
-				Details:     details,
+				Metadata:     metadata,
+				Details:      details,
 			})
 		}
 		if len(block.Items) == 0 {
@@ -1797,13 +1872,13 @@ func summarizeToolResult(toolName, output, userMessage string) (string, bool) {
 			actionPrompt := "Sugira a próxima ação mais provável para avançar este deal: \"" + strings.TrimSpace(title) + "\"."
 
 			block.Items = append(block.Items, suiteeCardItem{
-				Key:         id,
-				Title:       strings.TrimSpace(title),
-				Subtitle:    sub,
-				Badges:      badges,
-				StatusColor: statusColorFromStatus(stage),
-				OpenPath:    openPath,
-				Copy:        copyText,
+				Key:          id,
+				Title:        strings.TrimSpace(title),
+				Subtitle:     sub,
+				Badges:       badges,
+				StatusColor:  statusColorFromStatus(stage),
+				OpenPath:     openPath,
+				Copy:         copyText,
 				ActionPrompt: actionPrompt,
 				Metadata: func() []suiteeCardMetadata {
 					if valueFmt == "" {
@@ -2032,9 +2107,9 @@ func isPipelineAggregate(items []any) bool {
 
 func formatPipelineMarkdown(items []any) string {
 	type row struct {
-		stage string
-		count int
-		value string
+		stage    string
+		count    int
+		value    string
 		isClosed bool
 	}
 	rows := make([]row, 0, len(items))
@@ -2082,9 +2157,9 @@ func formatPipelineMarkdown(items []any) string {
 			}
 		}
 		rows = append(rows, row{
-			stage: stageHuman,
-			count: count,
-			value: valStr,
+			stage:    stageHuman,
+			count:    count,
+			value:    valStr,
 			isClosed: isClosed,
 		})
 	}
@@ -2241,16 +2316,16 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 	items := make([]suiteeCardItem, 0, 10)
 	if dealID != "" {
 		items = append(items, suiteeCardItem{
-			Key:         dealID,
-			Title:       title,
-			Subtitle:    sub,
-			Badges:      badges,
-			StatusColor: statusColorFromStatus(status),
-			OpenPath:    "/esteira/deals/" + dealID,
-			Copy:        title,
+			Key:          dealID,
+			Title:        title,
+			Subtitle:     sub,
+			Badges:       badges,
+			StatusColor:  statusColorFromStatus(status),
+			OpenPath:     "/esteira/deals/" + dealID,
+			Copy:         title,
 			ActionPrompt: "Sugira os próximos passos imediatos para avançar este deal, considerando status e checklist.",
-			Metadata:    meta,
-			Details:     details,
+			Metadata:     meta,
+			Details:      details,
 		})
 	}
 
@@ -2338,16 +2413,16 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 				title = "Item " + fmt.Sprintf("%d", i+1)
 			}
 			items = append(items, suiteeCardItem{
-				Key:         itemID,
-				Title:       title,
-				Subtitle:    strings.TrimSpace(humanizeChecklistCategory(category)),
-				Badges:      b,
-				StatusColor: checklistStatusColor(st),
-				OpenPath:    "/esteira/deals/" + dealID,
-				Copy:        title + " — " + strings.TrimSpace(humanizeChecklistStatus(st)),
+				Key:          itemID,
+				Title:        title,
+				Subtitle:     strings.TrimSpace(humanizeChecklistCategory(category)),
+				Badges:       b,
+				StatusColor:  checklistStatusColor(st),
+				OpenPath:     "/esteira/deals/" + dealID,
+				Copy:         title + " — " + strings.TrimSpace(humanizeChecklistStatus(st)),
 				ActionPrompt: "Sugira o próximo passo objetivo para este item do checklist (" + title + ") considerando o status atual.",
-				Metadata:    meta,
-				Details:     det,
+				Metadata:     meta,
+				Details:      det,
 			})
 		}
 	}
@@ -2611,14 +2686,14 @@ func firstString(m map[string]any, keys ...string) string {
 }
 
 type suiteeCardItem struct {
-	Key          string   `json:"key,omitempty"`
-	Title        string   `json:"title"`
-	Subtitle     string   `json:"subtitle,omitempty"`
-	Badges       []string `json:"badges,omitempty"`
-	StatusColor  string   `json:"status_color,omitempty"`
-	OpenPath     string   `json:"open_path,omitempty"`
-	Copy         string   `json:"copy,omitempty"`
-	ActionPrompt string   `json:"action_prompt,omitempty"`
+	Key          string               `json:"key,omitempty"`
+	Title        string               `json:"title"`
+	Subtitle     string               `json:"subtitle,omitempty"`
+	Badges       []string             `json:"badges,omitempty"`
+	StatusColor  string               `json:"status_color,omitempty"`
+	OpenPath     string               `json:"open_path,omitempty"`
+	Copy         string               `json:"copy,omitempty"`
+	ActionPrompt string               `json:"action_prompt,omitempty"`
 	Metadata     []suiteeCardMetadata `json:"metadata,omitempty"`
 	Details      []suiteeCardDetail   `json:"details,omitempty"`
 }
@@ -2634,7 +2709,7 @@ type suiteeCardDetail struct {
 }
 
 type suiteeCardsBlock struct {
-	Title string          `json:"title,omitempty"`
+	Title string           `json:"title,omitempty"`
 	Items []suiteeCardItem `json:"items"`
 }
 

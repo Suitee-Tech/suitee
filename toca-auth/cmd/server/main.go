@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-	"github.com/oginoino/toca/pkg/tracing"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca-auth/internal/api/v1/routes"
 	"github.com/oginoino/toca-auth/internal/app"
@@ -46,7 +47,7 @@ func main() {
 	// Initialize OpenTelemetry
 	shutdown, err := tracing.InitProvider("toca-auth")
 	if err == nil {
-		defer shutdown(context.Background())
+		defer func() { _ = shutdown(context.Background()) }()
 	} else {
 		logger.Error("Failed to initialize OpenTelemetry", "error", err)
 	}

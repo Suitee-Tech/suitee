@@ -22,9 +22,11 @@ func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
 	m.created = c
 	return nil
 }
-func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) { return nil, nil }
-func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error             { return nil }
-func (m *mockChargeRepo) Delete(ctx context.Context, id string) error                    { return nil }
+func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error { return nil }
+func (m *mockChargeRepo) Delete(ctx context.Context, id string) error        { return nil }
 func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
@@ -96,7 +98,7 @@ func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Trans
 	return nil, nil
 }
 func (m *mockTxRepo) Update(ctx context.Context, t *transaction.Transaction) error { return nil }
-func (m *mockTxRepo) Delete(ctx context.Context, id string, tenantID string) error                  { return nil }
+func (m *mockTxRepo) Delete(ctx context.Context, id string, tenantID string) error { return nil }
 func (m *mockTxRepo) List(ctx context.Context, tenantID string, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
 	return nil, 0, nil
 }
@@ -112,7 +114,7 @@ type mockEvent struct {
 	payload interface{}
 }
 
-func (m mockEvent) Name() string       { return m.name }
+func (m mockEvent) Name() string         { return m.name }
 func (m mockEvent) Payload() interface{} { return m.payload }
 
 func TestContractSignedEventHandler(t *testing.T) {

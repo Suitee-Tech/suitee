@@ -8,17 +8,17 @@ import (
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
 type SearchFilter struct {
-	ContractID   string
-	Category     string
-	Type         string
-	MinAmount    *float64
-	MaxAmount    *float64
-	DateFrom     *time.Time
-	DateTo       *time.Time
-	Status       string
-	Description  string
-	Limit        int64
-	Offset       int64
+	ContractID  string
+	Category    string
+	Type        string
+	MinAmount   *float64
+	MaxAmount   *float64
+	DateFrom    *time.Time
+	DateTo      *time.Time
+	Status      string
+	Description string
+	Limit       int64
+	Offset      int64
 }
 
 type RepositoryInterface interface {

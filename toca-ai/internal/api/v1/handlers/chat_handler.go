@@ -175,9 +175,9 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"mcp_connected":      true,
-		"tools":              tools,
-		"mcp_endpoint":       endpoint,
+		"mcp_connected":       true,
+		"tools":               tools,
+		"mcp_endpoint":        endpoint,
 		"mcp_server_url_used": h.mcp.SanitizedServerURL(),
 	})
 }

@@ -8,23 +8,23 @@ type TimeWindow struct {
 }
 
 type BusinessHours struct {
-	Timezone string               `json:"timezone,omitempty" bson:"timezone,omitempty"`
+	Timezone string                `json:"timezone,omitempty" bson:"timezone,omitempty"`
 	Windows  map[string]TimeWindow `json:"windows,omitempty" bson:"windows,omitempty"`
 }
 
 type CompanySettings struct {
-	ID            interface{} `json:"id" bson:"_id,omitempty"`
-	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
-	CRECI         string      `json:"creci" bson:"creci"`
-	Website       string      `json:"website" bson:"website"`
-	OpeningHours  string      `json:"horarioAbertura" bson:"horario_abertura"`
-	ClosingHours  string      `json:"horarioFechamento" bson:"horario_fechamento"`
-	OperatingDays []string    `json:"diasOperacao" bson:"dias_operacao"`
+	ID            interface{}    `json:"id" bson:"_id,omitempty"`
+	TenantID      string         `json:"tenant_id" bson:"tenant_id"`
+	CRECI         string         `json:"creci" bson:"creci"`
+	Website       string         `json:"website" bson:"website"`
+	OpeningHours  string         `json:"horarioAbertura" bson:"horario_abertura"`
+	ClosingHours  string         `json:"horarioFechamento" bson:"horario_fechamento"`
+	OperatingDays []string       `json:"diasOperacao" bson:"dias_operacao"`
 	BusinessHours *BusinessHours `json:"businessHours,omitempty" bson:"business_hours,omitempty"`
-	LogoURL       string      `json:"logoPreview" bson:"logo_url"`
-	Currency      string      `json:"currency" bson:"currency"`
-	AutoSave      bool        `json:"autoSave" bson:"auto_save"`
-	CompactTables bool        `json:"compactTables" bson:"compact_tables"`
+	LogoURL       string         `json:"logoPreview" bson:"logo_url"`
+	Currency      string         `json:"currency" bson:"currency"`
+	AutoSave      bool           `json:"autoSave" bson:"auto_save"`
+	CompactTables bool           `json:"compactTables" bson:"compact_tables"`
 }
 
 type AppearanceSettings struct {
@@ -44,10 +44,10 @@ type AppearanceSettings struct {
 }
 
 type Permission struct {
-	ID      string          `json:"id" bson:"id"`
-	Label   string          `json:"label" bson:"label"`
-	Module  string          `json:"module" bson:"module"`
-	Roles   map[string]bool `json:"roles" bson:"roles"`
+	ID     string          `json:"id" bson:"id"`
+	Label  string          `json:"label" bson:"label"`
+	Module string          `json:"module" bson:"module"`
+	Roles  map[string]bool `json:"roles" bson:"roles"`
 }
 
 type CustomRole struct {

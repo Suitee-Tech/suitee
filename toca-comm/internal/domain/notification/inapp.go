@@ -9,9 +9,9 @@ import (
 type InAppType string
 
 const (
-	InAppTypeChatMessage   InAppType = "chat_message"
-	InAppTypeLeadAssigned  InAppType = "lead_assigned"
-	InAppTypeSystem        InAppType = "system"
+	InAppTypeChatMessage  InAppType = "chat_message"
+	InAppTypeLeadAssigned InAppType = "lead_assigned"
+	InAppTypeSystem       InAppType = "system"
 )
 
 type Priority string

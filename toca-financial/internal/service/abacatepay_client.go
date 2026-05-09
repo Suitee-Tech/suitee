@@ -47,20 +47,20 @@ type AbacateCustomer struct {
 }
 
 type CreateBillingRequest struct {
-	Frequency     AbacateFrequency         `json:"frequency"`
-	Methods       []AbacateBillingMethod   `json:"methods"`
-	ReturnURL     string                   `json:"returnUrl"`
-	CompletionURL string                   `json:"completionUrl"`
-	Products      []AbacateBillingProduct  `json:"products"`
-	Customer      *AbacateCustomer         `json:"customer,omitempty"`
+	Frequency     AbacateFrequency        `json:"frequency"`
+	Methods       []AbacateBillingMethod  `json:"methods"`
+	ReturnURL     string                  `json:"returnUrl"`
+	CompletionURL string                  `json:"completionUrl"`
+	Products      []AbacateBillingProduct `json:"products"`
+	Customer      *AbacateCustomer        `json:"customer,omitempty"`
 }
 
 type CreateBillingResponse struct {
 	Data struct {
-		ID        string `json:"id"`
-		PublicID  string `json:"publicId"`
-		URL       string `json:"url"`
-		Status    string `json:"status"`
+		ID       string `json:"id"`
+		PublicID string `json:"publicId"`
+		URL      string `json:"url"`
+		Status   string `json:"status"`
 	} `json:"data"`
 	Error string `json:"error,omitempty"`
 }

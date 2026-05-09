@@ -6,7 +6,7 @@ import "time"
 // Supports multiple owners with ownership percentage.
 type OwnerRef struct {
 	ID         string    `json:"id" bson:"id"`
-	Type       string    `json:"type" bson:"type"`                                  // "person", "company"
+	Type       string    `json:"type" bson:"type"`                                 // "person", "company"
 	Percentage float64   `json:"percentage,omitempty" bson:"percentage,omitempty"` // ownership share (0–100)
 	Since      time.Time `json:"since,omitempty" bson:"since,omitempty"`
 }
@@ -21,7 +21,7 @@ type BrokerRef struct {
 type CapturingBrokerRef struct {
 	ID         string     `json:"id" bson:"id"`
 	Creci      string     `json:"creci,omitempty" bson:"creci,omitempty"`
-	Role       BrokerRole `json:"role" bson:"role"`              // captador, co_captador, etc.
+	Role       BrokerRole `json:"role" bson:"role"` // captador, co_captador, etc.
 	CapturedAt time.Time  `json:"captured_at" bson:"captured_at"`
 }
 

@@ -36,7 +36,7 @@ func (r *templatePostgresRepository) GetTemplateByID(ctx context.Context, tenant
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
 	var tpl contract.ContractTemplate
-	json.Unmarshal(metadata, &tpl)
+	_ = json.Unmarshal(metadata, &tpl)
 	return &tpl, nil
 }
 

@@ -9,10 +9,10 @@ import (
 type Type string
 
 const (
-	TypeReceita   Type = "receita"
-	TypeDespesa   Type = "despesa"
-	TypeRepasse   Type = "repasse"
-	TypeComissao  Type = "comissao"
+	TypeReceita  Type = "receita"
+	TypeDespesa  Type = "despesa"
+	TypeRepasse  Type = "repasse"
+	TypeComissao Type = "comissao"
 )
 
 type Status string
@@ -24,25 +24,25 @@ const (
 )
 
 type Transaction struct {
-	ID                   string     `json:"id" bson:"_id"`
-	ContractID           string     `json:"contract_id" bson:"contract_id"`
-	Type                 Type       `json:"type" bson:"type"`
-	Description          string     `json:"description" bson:"description"`
-	Value                float64    `json:"value" bson:"value"`
-	Date                 time.Time  `json:"date" bson:"date"`
-	Status               Status     `json:"status" bson:"status"`
-	DueDate              *time.Time `json:"due_date,omitempty" bson:"due_date,omitempty"`
-	PaymentDate          *time.Time `json:"payment_date,omitempty" bson:"payment_date,omitempty"`
-	PaymentMethod        string     `json:"payment_method,omitempty" bson:"payment_method,omitempty"`
-	Category             string     `json:"category,omitempty" bson:"category,omitempty"`
-	Month                string     `json:"month,omitempty" bson:"month,omitempty"`
-	GrossValue           *float64   `json:"gross_value,omitempty" bson:"gross_value,omitempty"`
-	AdminFee             *float64   `json:"admin_fee,omitempty" bson:"admin_fee,omitempty"`
-	MaintenanceDeductions *float64  `json:"maintenance_deductions,omitempty" bson:"maintenance_deductions,omitempty"`
-	UtilityDeductions    *float64   `json:"utility_deductions,omitempty" bson:"utility_deductions,omitempty"`
-	TenantID             string     `json:"tenant_id" bson:"tenant_id"`
-	CreatedAt            time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at" bson:"updated_at"`
+	ID                    string     `json:"id" bson:"_id"`
+	ContractID            string     `json:"contract_id" bson:"contract_id"`
+	Type                  Type       `json:"type" bson:"type"`
+	Description           string     `json:"description" bson:"description"`
+	Value                 float64    `json:"value" bson:"value"`
+	Date                  time.Time  `json:"date" bson:"date"`
+	Status                Status     `json:"status" bson:"status"`
+	DueDate               *time.Time `json:"due_date,omitempty" bson:"due_date,omitempty"`
+	PaymentDate           *time.Time `json:"payment_date,omitempty" bson:"payment_date,omitempty"`
+	PaymentMethod         string     `json:"payment_method,omitempty" bson:"payment_method,omitempty"`
+	Category              string     `json:"category,omitempty" bson:"category,omitempty"`
+	Month                 string     `json:"month,omitempty" bson:"month,omitempty"`
+	GrossValue            *float64   `json:"gross_value,omitempty" bson:"gross_value,omitempty"`
+	AdminFee              *float64   `json:"admin_fee,omitempty" bson:"admin_fee,omitempty"`
+	MaintenanceDeductions *float64   `json:"maintenance_deductions,omitempty" bson:"maintenance_deductions,omitempty"`
+	UtilityDeductions     *float64   `json:"utility_deductions,omitempty" bson:"utility_deductions,omitempty"`
+	TenantID              string     `json:"tenant_id" bson:"tenant_id"`
+	CreatedAt             time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt             time.Time  `json:"updated_at" bson:"updated_at"`
 }
 
 func New(contractID string, txType Type, description string, value float64, date time.Time, tenantID string) *Transaction {

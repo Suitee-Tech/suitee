@@ -5,7 +5,7 @@ import "context"
 type ListFilters struct {
 	Status             string
 	Type               string
-	AssigneeID          string
+	AssigneeID         string
 	RequesterAccountID string
 	DealID             string
 	Limit              int64

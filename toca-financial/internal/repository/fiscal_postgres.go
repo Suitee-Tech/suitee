@@ -139,7 +139,7 @@ func (r *fiscalPostgresRepository) GetDimobByID(ctx context.Context, tenantID, i
 		return nil, fmt.Errorf("dimob not found: %w", err)
 	}
 	var d fiscal.DimobReport
-	json.Unmarshal(metadata, &d)
+	_ = json.Unmarshal(metadata, &d)
 	return &d, nil
 }
 
@@ -200,7 +200,7 @@ func (r *fiscalPostgresRepository) GetInformeByID(ctx context.Context, tenantID,
 		return nil, fmt.Errorf("informe not found: %w", err)
 	}
 	var i fiscal.Informe
-	json.Unmarshal(metadata, &i)
+	_ = json.Unmarshal(metadata, &i)
 	return &i, nil
 }
 

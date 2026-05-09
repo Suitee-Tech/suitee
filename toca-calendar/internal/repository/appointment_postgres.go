@@ -37,7 +37,7 @@ func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) 
 		return nil, fmt.Errorf("appointment not found: %w", err)
 	}
 	var a appointment.Appointment
-	json.Unmarshal(metadata, &a)
+	_ = json.Unmarshal(metadata, &a)
 	return &a, nil
 }
 
