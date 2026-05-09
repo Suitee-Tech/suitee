@@ -29,9 +29,10 @@ import {
  Focus,
  Slash,
  Sparkles,
+ UserCog,
  Plus
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { clsx } from "clsx";
 import suiteeLogo from "../../assets/logo.png";
 import { useTheme } from "../context/ThemeContext";
@@ -41,7 +42,9 @@ import { CompanyLogo } from "./CompanyLogo";
 import { UserAvatar } from "./UserAvatar";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./ui/tooltip";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "./ui/command";
+import { useGlobalSearch } from "../hooks/useGlobalSearch";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -116,7 +119,8 @@ export function Layout() {
  const [sidebarOpen, setSidebarOpen] = useState(false);
  const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
  const [isScanning, setIsScanning] = useState(false);
- const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+ const [searchOpen, setSearchOpen] = useState(false);
+ const [searchQuery, setSearchQuery] = useState("");
  const { theme } = useTheme();
  const { user, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
@@ -125,15 +129,28 @@ export function Layout() {
  // Sidebar expansion is driven by theme sidebarStyle
  const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
 
+ const search = useGlobalSearch(searchQuery);
+
  useEffect(() => {
  setIsExpanded(theme.sidebarStyle === "default");
  }, [theme.sidebarStyle]);
 
  useEffect(() => {
    const onKeyDown = (e: KeyboardEvent) => {
-     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+     if (!(e.metaKey || e.ctrlKey)) return;
+     const key = e.key.toLowerCase();
+     // ⌘K — toggle global search palette.
+     if (key === "k") {
        e.preventDefault();
-       setIsAIPanelOpen(true);
+       setSearchOpen((prev) => !prev);
+       return;
+     }
+     // ⌘J — toggle Suitee Intelligence (AI panel). Moved off ⌘K to make room
+     // for the conventional Linear/Slack/Vercel command-palette shortcut.
+     if (key === "j") {
+       e.preventDefault();
+       setIsAIPanelOpen((prev) => !prev);
+       return;
      }
    };
    window.addEventListener("keydown", onKeyDown);
@@ -141,6 +158,23 @@ export function Layout() {
  }, []);
 
  const navigate = useNavigate();
+
+ const handleSearchOpenChange = useCallback((open: boolean) => {
+   setSearchOpen(open);
+   if (!open) setSearchQuery("");
+ }, []);
+
+ const handleSearchSelect = useCallback((route: string) => {
+   setSearchOpen(false);
+   setSearchQuery("");
+   navigate(route);
+ }, [navigate]);
+
+ const hasAnySearchResult =
+   search.groups.leads.length +
+   search.groups.properties.length +
+   search.groups.brokers.length +
+   search.groups.deals.length > 0;
 
  const isMinimal = theme.sidebarStyle === "minimal";
 
@@ -326,24 +360,39 @@ export function Layout() {
  <Menu className="w-5 h-5" />
  </button>
 
- <button
- className={clsx(
- "sm:hidden p-2 rounded-lg",
- "text-muted-foreground hover:bg-muted"
- )}
- onClick={() => setMobileSearchOpen(true)}
- >
- <Search className="w-5 h-5" />
- </button>
+ <TooltipProvider delayDuration={200}>
+   <Tooltip>
+     <TooltipTrigger asChild>
+       <button
+         type="button"
+         aria-label="Buscar"
+         className={clsx(
+           "sm:hidden p-2 rounded-lg",
+           "text-muted-foreground hover:bg-muted"
+         )}
+         onClick={() => setSearchOpen(true)}
+       >
+         <Search className="w-5 h-5" />
+       </button>
+     </TooltipTrigger>
+     <TooltipContent side="bottom" sideOffset={8}>Buscar (⌘K)</TooltipContent>
+   </Tooltip>
+ </TooltipProvider>
 
- <div className="hidden sm:flex items-center max-w-md w-full relative">
- <Search className="w-4 h-4 text-muted-foreground absolute left-3" />
- <input
- type="text"
- placeholder="Buscar leads, imoveis, contatos..."
- className="w-full pl-10 pr-4 py-2 border-transparent rounded-lg text-sm outline-none transition-all bg-muted text-foreground placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/30"
- />
- </div>
+ <button
+   type="button"
+   onClick={() => setSearchOpen(true)}
+   className="hidden sm:flex items-center max-w-md w-full relative text-left"
+   aria-label="Abrir busca geral"
+ >
+   <Search className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+   <span className="w-full pl-10 pr-16 py-2 border-transparent rounded-lg text-sm bg-muted text-muted-foreground hover:bg-muted/80 transition-colors truncate">
+     Buscar leads, imóveis, corretores, negócios...
+   </span>
+   <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted-foreground">
+     ⌘K
+   </kbd>
+ </button>
  </div>
 
  <div className="flex items-center gap-2 sm:gap-4">
@@ -384,7 +433,7 @@ export function Layout() {
  </button>
  </TooltipTrigger>
  <TooltipContent side="bottom" sideOffset={8}>
- {isScanning ? 'Analisando tela...' : 'Suitee Intelligence'}
+ {isScanning ? 'Analisando tela...' : 'Suitee Intelligence (⌘J)'}
  </TooltipContent>
  </Tooltip>
  </TooltipProvider>
@@ -420,20 +469,121 @@ export function Layout() {
  </div>
  </header>
 
-      <Dialog open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Buscar</DialogTitle>
+      <Dialog open={searchOpen} onOpenChange={handleSearchOpenChange}>
+        <DialogContent className="overflow-hidden p-0 sm:max-w-lg" data-testid="global-search-dialog">
+          <DialogHeader className="sr-only">
+            <DialogTitle>Busca geral</DialogTitle>
+            <DialogDescription>Busque por leads, imóveis, corretores e negócios</DialogDescription>
           </DialogHeader>
-          <div className="relative">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              autoFocus
-              placeholder="Buscar leads, imóveis, contatos..."
-              className="w-full pl-10 pr-4 py-2 rounded-lg text-sm outline-none transition-all bg-muted text-foreground placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/30"
+          {/* `shouldFilter={false}` — server already filtered by `search`/`q`,
+              so we let cmdk render the items as-is instead of re-filtering. */}
+          <Command
+            shouldFilter={false}
+            className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
+          >
+            <CommandInput
+              placeholder="Buscar leads, imóveis, corretores, negócios..."
+              value={searchQuery}
+              onValueChange={setSearchQuery}
             />
-          </div>
+            <CommandList className="max-h-[60vh] sm:max-h-[420px]">
+              {!search.enabled && (
+                <CommandEmpty>Digite ao menos 2 caracteres para buscar.</CommandEmpty>
+              )}
+              {search.enabled && search.isFetching && !hasAnySearchResult && (
+                <div className="py-6 text-center text-sm text-muted-foreground">Buscando…</div>
+              )}
+              {search.isEmpty && (
+                <CommandEmpty>
+                  Nenhum resultado para "{search.debouncedTerm}".
+                </CommandEmpty>
+              )}
+
+              {search.groups.leads.length > 0 && (
+                <CommandGroup heading="Leads">
+                  {search.groups.leads.map((r) => (
+                    <CommandItem
+                      key={`lead-${r.id}`}
+                      value={`lead-${r.id}`}
+                      onSelect={() => handleSearchSelect(r.route)}
+                    >
+                      <Users className="size-4 text-muted-foreground" />
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate">{r.title}</span>
+                        {r.subtitle && (
+                          <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                        )}
+                      </div>
+                      {r.badge && <CommandShortcut>{r.badge}</CommandShortcut>}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+
+              {search.groups.properties.length > 0 && (
+                <CommandGroup heading="Imóveis">
+                  {search.groups.properties.map((r) => (
+                    <CommandItem
+                      key={`property-${r.id}`}
+                      value={`property-${r.id}`}
+                      onSelect={() => handleSearchSelect(r.route)}
+                    >
+                      <Building2 className="size-4 text-muted-foreground" />
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate">{r.title}</span>
+                        {r.subtitle && (
+                          <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                        )}
+                      </div>
+                      {r.badge && <CommandShortcut>{r.badge}</CommandShortcut>}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+
+              {search.groups.brokers.length > 0 && (
+                <CommandGroup heading="Corretores">
+                  {search.groups.brokers.map((r) => (
+                    <CommandItem
+                      key={`broker-${r.id}`}
+                      value={`broker-${r.id}`}
+                      onSelect={() => handleSearchSelect(r.route)}
+                    >
+                      <UserCog className="size-4 text-muted-foreground" />
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate">{r.title}</span>
+                        {r.subtitle && (
+                          <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                        )}
+                      </div>
+                      {r.badge && <CommandShortcut>{r.badge}</CommandShortcut>}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+
+              {search.groups.deals.length > 0 && (
+                <CommandGroup heading="Negócios">
+                  {search.groups.deals.map((r) => (
+                    <CommandItem
+                      key={`deal-${r.id}`}
+                      value={`deal-${r.id}`}
+                      onSelect={() => handleSearchSelect(r.route)}
+                    >
+                      <Handshake className="size-4 text-muted-foreground" />
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate">{r.title}</span>
+                        {r.subtitle && (
+                          <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                        )}
+                      </div>
+                      {r.badge && <CommandShortcut>{r.badge}</CommandShortcut>}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+            </CommandList>
+          </Command>
         </DialogContent>
       </Dialog>
 
