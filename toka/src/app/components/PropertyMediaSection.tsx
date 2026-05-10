@@ -51,7 +51,12 @@ export function PropertyMediaSection({
     if (images[0]?.url) setValue("image", images[0].url, { shouldDirty: true });
   }, [images, setValue]);
 
-  const canUpload = Boolean(propertyId);
+  // Phase 8 — sempre permite escolher arquivos, mesmo sem propertyId.
+  // Quando o property ainda não foi criado (modo "Novo Imóvel"), os
+  // arquivos são bufferizados via `onAddPendingFile` e o upload acontece
+  // pós-save no `onSubmit` do parent. `isNew` controla apenas a mensagem
+  // informativa abaixo da label.
+  const isNew = !propertyId;
 
   const renderUrl = (raw: string) => {
     if (!raw) return raw;
@@ -93,14 +98,13 @@ export function PropertyMediaSection({
         <div className="flex items-center justify-between">
           <label className="text-sm font-bold text-foreground">Mídia</label>
           <div className="flex items-center gap-2">
-            <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium ${canUpload ? "cursor-pointer hover:bg-muted" : "opacity-50 cursor-not-allowed"} bg-card border-border text-foreground`}>
+            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium cursor-pointer hover:bg-muted bg-card border-border text-foreground">
               <UploadCloud className="w-4 h-4" />
               Upload
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 multiple
-                disabled={!canUpload}
                 className="hidden"
                 onChange={(e) => onSelectFiles(e.target.files)}
               />
@@ -108,9 +112,9 @@ export function PropertyMediaSection({
           </div>
         </div>
 
-        {!canUpload && (
+        {isNew && (
           <div className="text-xs text-muted-foreground">
-            Salve o imóvel primeiro para habilitar upload de imagens.
+            As imagens novas serão enviadas quando você criar o imóvel.
           </div>
         )}
 

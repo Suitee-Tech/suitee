@@ -17,7 +17,10 @@ type PropertiesContextValue = {
   properties: Property[];
   setProperties: React.Dispatch<React.SetStateAction<Property[]>>;
   fetchProperties: () => Promise<void>;
-  addProperty: (property: Omit<Property, "id">) => Promise<void>;
+  // Phase 8 fix — retorna a property criada para que PropertyModal/Wizards
+  // possam fazer upload deferred de imagens (precisam do id real). null
+  // quando a criação falha.
+  addProperty: (property: Omit<Property, "id">) => Promise<Property | null>;
   updateProperty: (id: string, updates: Partial<Property>) => Promise<void>;
   updatePropertyStatus: (id: string, status: Property["status"]) => Promise<void>;
 };
@@ -171,9 +174,11 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
         }
 
         toast.success("Imóvel criado com sucesso!");
+        return createdProp;
       } catch {
         setProperties((prev) => prev.filter((p) => p.id !== tempId));
         toast.error("Erro ao criar imóvel. Verifique os dados.");
+        return null;
       }
     },
     [leads, updateLead],
