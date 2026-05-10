@@ -76,6 +76,10 @@ import { useQuery } from "@tanstack/react-query";
 import { propertyService, type PropertyDTO } from "../services/property.service";
 import { unwrapApiData } from "../services/api";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
+import { useForm } from "react-hook-form";
+import { useRef } from "react";
+import { PropertyMediaSection } from "../components/PropertyMediaSection";
+import { toast } from "sonner";
 
 export function PropertyDetails() {
  const { id } = useParams();
@@ -129,6 +133,40 @@ export function PropertyDetails() {
  }
  }, [originalProperty, isEditing]);
 
+ // ─── Phase 9 — Mídia: form scoped + pending refs ──────────────────────────
+ // PropertyDetails usa state local em vez de react-hook-form para o form
+ // principal, mas PropertyMediaSection precisa de control/register/watch/
+ // setValue do RHF. Criamos um form *só para mídia* sincronizado com
+ // `property.images/videos` em ambas as direções.
+ const mediaForm = useForm<{ images: any[]; videos: any[] }>({
+ defaultValues: { images: property?.images ?? [], videos: property?.videos ?? [] },
+ });
+
+ // Reset quando a property muda de id (navegação entre imóveis).
+ useEffect(() => {
+ if (property?.id) {
+ mediaForm.reset({ images: property.images ?? [], videos: property.videos ?? [] });
+ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ }, [property?.id]);
+
+ // Sync form → state durante edição (form é source of truth).
+ const watchedImages = mediaForm.watch("images");
+ const watchedVideos = mediaForm.watch("videos");
+ useEffect(() => {
+ if (!isEditing) return;
+ setProperty(prev => {
+ if (!prev) return prev;
+ // Evita ciclo: só atualiza se realmente mudou.
+ if (prev.images === watchedImages && prev.videos === watchedVideos) return prev;
+ return { ...prev, images: watchedImages, videos: watchedVideos };
+ });
+ }, [watchedImages, watchedVideos, isEditing]);
+
+ // pendingFilesRef + pendingDeletesRef — mesmo padrão de PropertyModal.
+ const pendingFilesRef = useRef<Map<string, File>>(new Map());
+ const pendingDeletesRef = useRef<string[]>([]);
+
  const displayAgents = React.useMemo(() => {
  const currentAgents = Array.isArray(agents) ? [...agents] : [];
  if (user && !currentAgents.some(a => a.id === user.id || (a as any).email === user.email)) {
@@ -165,14 +203,75 @@ export function PropertyDetails() {
  }
 
  const handleSave = async () => {
- if (property) {
- await updateProperty(property.id, property);
+ if (!property) {
+ setIsEditing(false);
+ return;
+ }
+
+ // Phase 9 — antes de salvar, faz upload de pending files e marca-os com
+ // a URL/filename real retornado pelo backend. Em paralelo, mas com
+ // tracking de falhas para feedback ao usuário.
+ const sourceImages = property.images ?? [];
+ const uploadedImages: any[] = [];
+ let uploadFailures = 0;
+ for (const img of sourceImages) {
+ const fname = (img as any)?.filename;
+ if (typeof fname === "string" && fname.startsWith("pending:")) {
+ const f = pendingFilesRef.current.get(fname);
+ if (f) {
+ try {
+ const res = await propertyService.uploadImage(property.id, f);
+ uploadedImages.push({ ...img, url: res.url, filename: res.filename });
+ pendingFilesRef.current.delete(fname);
+ } catch (e) {
+ console.error("upload failed", fname, e);
+ uploadFailures++;
+ // Mantém o blob no array — usuário pode tentar de novo no próximo save.
+ uploadedImages.push(img);
+ }
+ } else {
+ uploadedImages.push(img);
+ }
+ } else {
+ uploadedImages.push(img);
+ }
+ }
+
+ const finalProperty = {
+ ...property,
+ images: uploadedImages,
+ image: uploadedImages[0]?.url ?? property.image,
+ };
+ await updateProperty(property.id, finalProperty);
+
+ // Phase 9 — limpa storage físico das imagens removidas. O backend (Phase
+ // 8.1) também remove de Media.Images[] mas como o updateProperty acima
+ // já sobrescreveu com a lista correta, a chamada serve só pra liberar
+ // o S3.
+ const deletes = [...pendingDeletesRef.current];
+ pendingDeletesRef.current = [];
+ for (const filename of deletes) {
+ try {
+ await propertyService.deleteImage(property.id, filename);
+ } catch (e) {
+ console.error("delete failed", filename, e);
+ }
+ }
+
+ if (uploadFailures > 0) {
+ toast.error(`${uploadFailures} imagem(ns) não foram enviadas. Tente novamente.`);
+ } else {
+ toast.success("Alterações salvas");
  }
  setIsEditing(false);
  };
 
  const handleCancel = () => {
  setProperty(originalProperty!);
+ // Phase 9 — limpar pending refs ao cancelar pra não persistir lixo no
+ // próximo save.
+ pendingFilesRef.current.clear();
+ pendingDeletesRef.current = [];
  setIsEditing(false);
  };
 
@@ -256,23 +355,9 @@ export function PropertyDetails() {
  <CarouselNext className="right-4 top-1/2 -translate-y-1/2" />
  </Carousel>
 
- {isEditing && (
- <div className="absolute inset-0 bg-foreground/40 flex items-center justify-center p-6 backdrop-blur-sm z-10">
- <div className="w-full max-w-sm bg-card p-4 rounded-xl shadow-xl">
- <label className="block text-xs font-bold text-muted-foreground uppercase mb-2">URL da Imagem de Capa</label>
- <input
- type="text"
- value={property.image}
- onChange={(e) => {
- const url = e.target.value;
- const nextImages = property.images && property.images.length > 0 ? [{ ...property.images[0], url }, ...property.images.slice(1)] : [{ url, order: 0 }];
- setProperty({ ...property, image: url, images: nextImages });
- }}
- className="w-full text-sm text-foreground bg-muted border border-border rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
- />
- </div>
- </div>
- )}
+ {/* Phase 9 — overlay legacy (URL-only) substituído por painel inline
+     abaixo do carousel quando isEditing=true. Ver bloco PropertyMediaSection
+     mais adiante. */}
 
  <div className="absolute top-4 left-4 z-20">
  <div className="relative">
@@ -473,6 +558,24 @@ export function PropertyDetails() {
  )}
  </div>
  </div>
+
+ {/* Phase 9 — painel inline de edição de mídia. Aparece só em isEditing,
+     abaixo do carousel. Substitui o overlay URL-only legacy. Suporta
+     upload de arquivos, URLs externas, reorder e delete. */}
+ {isEditing && property && (
+ <div className="bg-card rounded-3xl border border-border shadow-sm p-6">
+ <PropertyMediaSection
+ control={mediaForm.control}
+ register={mediaForm.register}
+ watch={mediaForm.watch}
+ setValue={mediaForm.setValue}
+ propertyId={property.id}
+ onAddPendingFile={(pid, f) => pendingFilesRef.current.set(pid, f)}
+ onRemovePendingFile={(pid) => pendingFilesRef.current.delete(pid)}
+ onMarkDeleteFilename={(fn) => pendingDeletesRef.current.push(fn)}
+ />
+ </div>
+ )}
 
  {/* Navigation Tabs */}
  <div className="flex items-center gap-2 border-b border-border pb-px overflow-x-auto scrollbar-hide">
