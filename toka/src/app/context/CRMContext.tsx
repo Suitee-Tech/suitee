@@ -144,7 +144,8 @@ interface CRMContextType {
  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
  deleteTransaction: (id: string) => Promise<void>;
  updatePropertyStatus: (id: string, status: Property['status']) => void;
- addProperty: (property: Omit<Property, 'id'>) => Promise<void>;
+ // Phase 8 fix — retorna a property criada para upload deferred de imagens.
+ addProperty: (property: Omit<Property, 'id'>) => Promise<Property | null>;
  updateProperty: (id: string, property: Partial<Property>) => Promise<void>;
  createContract: (data: CreateContractRequest) => Promise<void>;
  createContractFromDeal: (dealId: string, data: any) => Promise<Contract | void>;
@@ -264,7 +265,7 @@ const defaultContextValue: CRMContextType = {
  updateTransaction: async () => { },
  deleteTransaction: async () => { },
  updatePropertyStatus: noop,
- addProperty: async () => {},
+ addProperty: async () => null,
  updateProperty: async () => {},
  createContract: async () => { },
  createContractFromDeal: async () => { },

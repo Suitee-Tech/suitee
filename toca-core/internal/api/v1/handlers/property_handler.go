@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -277,10 +279,57 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	response.Created(c, "Property image uploaded successfully", gin.H{
+	// Phase 8.1 — persistir o URL em Property.Media.Images[] atomicamente.
+	// Antes desta mudança o handler retornava só {url, filename} e o front
+	// tinha que chamar Update separadamente; agora a property é atualizada
+	// na mesma request. Resposta inclui a property completa para o cliente
+	// usar como source-of-truth sem refetch.
+	updatedProp, persistErr := h.appendImageToProperty(c.Request.Context(), id, url, header.Filename)
+	resp := gin.H{
 		"url":      url,
 		"filename": filename,
+	}
+	if persistErr != nil {
+		// O upload físico funcionou — não falha o request por erro de
+		// persistência. Frontend antigo (que faz manual update) continua
+		// trabalhando; frontend novo recebe `property: null` e pode
+		// fallback para refetch.
+		resp["property"] = nil
+		resp["persist_error"] = persistErr.Error()
+	} else {
+		resp["property"] = updatedProp
+	}
+
+	response.Created(c, "Property image uploaded successfully", resp)
+}
+
+// appendImageToProperty fetches the property tenant-scoped, appends the
+// image URL to Media.Images[] (deduped), and persists. Returns the updated
+// property so the handler can echo it back.
+func (h *PropertyHandler) appendImageToProperty(ctx context.Context, propertyID, url, originalName string) (*property.Property, error) {
+	// Guard for tests that wire a nil service (only the storage layer is
+	// exercised in `property_media_test.go`).
+	if h.service == nil {
+		return nil, fmt.Errorf("property service not configured")
+	}
+	p, err := h.service.GetByID(ctx, propertyID)
+	if err != nil || p == nil {
+		return nil, fmt.Errorf("get property: %w", err)
+	}
+	for _, img := range p.Media.Images {
+		if img.URL == url {
+			return p, nil // idempotent — already there
+		}
+	}
+	p.Media.Images = append(p.Media.Images, property.Image{
+		URL:         url,
+		Description: originalName,
+		Order:       len(p.Media.Images),
 	})
+	if err := h.service.Update(ctx, p); err != nil {
+		return nil, fmt.Errorf("update property: %w", err)
+	}
+	return p, nil
 }
 
 func (h *PropertyHandler) DeleteImage(c *gin.Context) {
@@ -300,7 +349,47 @@ func (h *PropertyHandler) DeleteImage(c *gin.Context) {
 		return
 	}
 
+	// Phase 8.1 — remove the image from Media.Images[] atomically. We match
+	// by URL substring (the storage URL contains the filename path), since
+	// the frontend sends just the storage filename, not the full URL.
+	updatedProp, _ := h.removeImageFromProperty(c.Request.Context(), id, filename)
+	if updatedProp != nil {
+		response.Success(c, "Property image deleted successfully", gin.H{"property": updatedProp})
+		return
+	}
 	c.Status(204)
+}
+
+func (h *PropertyHandler) removeImageFromProperty(ctx context.Context, propertyID, filename string) (*property.Property, error) {
+	if h.service == nil {
+		return nil, nil
+	}
+	p, err := h.service.GetByID(ctx, propertyID)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	kept := make([]property.Image, 0, len(p.Media.Images))
+	for _, img := range p.Media.Images {
+		// A storage URL usually contains the filename as a substring (e.g.
+		// `https://.../toca-property-images/<id>/<uuid>.jpg`). We match on
+		// substring so this works across providers (S3 / Supabase / local).
+		if strings.Contains(img.URL, filename) {
+			continue
+		}
+		kept = append(kept, img)
+	}
+	if len(kept) == len(p.Media.Images) {
+		return p, nil // nothing matched — no-op
+	}
+	// Re-index Order so the carousel stays sequential.
+	for i := range kept {
+		kept[i].Order = i
+	}
+	p.Media.Images = kept
+	if err := h.service.Update(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // AddInterestedLead godoc

@@ -13,6 +13,7 @@ import { PropertyMediaSection } from "./PropertyMediaSection";
 import { propertyService } from "../services/property.service";
 import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 import { formatCep, parseCep } from "../utils/masks";
+import { toast } from "sonner";
 
 interface PropertyModalProps {
  isOpen: boolean;
@@ -164,8 +165,42 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  }
  }
  } else {
- const creatableImages = normalizedImages.filter(img => !String(img.url || '').startsWith('blob:'));
- await addProperty({ ...data, image: creatableImages[0]?.url || image, images: creatableImages, videos: normalizedVideos });
+ // Modo "Novo Imóvel" — Phase 8 fix.
+ //
+ // Antes: blob: URLs eram filtradas e os arquivos do upload ficavam
+ // perdidos (input file estava disabled mesmo). Agora: aceitamos
+ // arquivos via PropertyMediaSection (input habilitado), criamos a
+ // property primeiro com URLs externas, depois fazemos upload dos
+ // pending files agora que temos `created.id`.
+ const externalImages = normalizedImages.filter(img => !String(img.url || '').startsWith('blob:'));
+ const created = await addProperty({
+  ...data,
+  image: externalImages[0]?.url || image,
+  images: externalImages,
+  videos: normalizedVideos,
+ });
+ if (created?.id) {
+  // Upload deferred — Promise.allSettled tolera falhas individuais.
+  // Cada upload, com a Phase 8.1 do backend, persiste atomicamente
+  // em Property.Media.Images[].
+  const pendingUploads: Promise<unknown>[] = [];
+  for (const img of normalizedImages) {
+   if (img.filename && typeof img.filename === 'string' && img.filename.startsWith('pending:')) {
+    const f = pendingFilesRef.current.get(img.filename);
+    if (f) {
+     pendingUploads.push(propertyService.uploadImage(created.id, f));
+     pendingFilesRef.current.delete(img.filename);
+    }
+   }
+  }
+  if (pendingUploads.length > 0) {
+   const results = await Promise.allSettled(pendingUploads);
+   const failed = results.filter(r => r.status === 'rejected').length;
+   if (failed > 0) {
+    toast.error(`${failed} imagem(ns) não foram enviadas. Tente em PropertyDetails.`);
+   }
+  }
+ }
  }
 
  reset();

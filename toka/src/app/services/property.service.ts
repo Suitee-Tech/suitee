@@ -222,17 +222,29 @@ class PropertyService {
  return api.delete(`${this.baseUrl}/${id}`);
  }
 
- async uploadImage(propertyId: string, file: File): Promise<{ url: string; filename: string }> {
+ /**
+  * Phase 8.1 — backend agora retorna `{url, filename, property}`. O campo
+  * `property` é a versão atualizada com a imagem já no `media.images[]` —
+  * frontend pode usar como source-of-truth sem refetch. `property` pode
+  * vir null se a etapa de persistência falhou (upload físico ainda OK).
+  */
+ async uploadImage(propertyId: string, file: File): Promise<{ url: string; filename: string; property?: PropertyDTO | null; persist_error?: string }> {
  const fd = new FormData();
  fd.append('file', file);
  const res = await api.post(`${this.baseUrl}/${propertyId}/media/images`, fd, {
  headers: { 'Content-Type': 'multipart/form-data' },
  });
- return unwrapApiData<{ url: string; filename: string }>(res);
+ return unwrapApiData<{ url: string; filename: string; property?: PropertyDTO | null; persist_error?: string }>(res);
  }
 
- async deleteImage(propertyId: string, filename: string): Promise<void> {
- await api.delete(`${this.baseUrl}/${propertyId}/media/images`, { params: { filename } });
+ /**
+  * Backend retorna 200 com `{property}` em vez de 204 quando a remoção
+  * persiste com sucesso. Frontend pode atualizar lista local pela resposta.
+  */
+ async deleteImage(propertyId: string, filename: string): Promise<{ property?: PropertyDTO | null } | void> {
+ const res = await api.delete(`${this.baseUrl}/${propertyId}/media/images`, { params: { filename } });
+ if (res.status === 204) return;
+ return unwrapApiData<{ property?: PropertyDTO | null }>(res);
  }
 
  // ── Cross-entity linking (single source of truth) ──────────────────────────
