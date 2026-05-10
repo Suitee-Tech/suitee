@@ -9,6 +9,7 @@ import {
   Briefcase,
   Building2,
   Check,
+  Image as ImageIcon,
   Loader2,
   MapPin,
   Plus,
@@ -21,6 +22,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { PropertyPicker } from "./PropertyPicker";
+import { DeferredMediaSection } from "./DeferredMediaSection";
 import { useCRM } from "../context/CRMContext";
 import {
   captacaoService,
@@ -70,6 +72,15 @@ const captadorSchema = z.object({
   creci: z.string().optional(),
 });
 
+// Phase 8.3 — schema do array de imagens. `pending_file` é opcional (só
+// presente para uploads); `url` pode ser blob (preview) ou URL externa.
+// O wizard separa essas duas categorias no submit.
+const mediaImageSchema = z.object({
+  url: z.string().optional(),
+  pending_file: z.any().optional(),
+  description: z.string().optional(),
+});
+
 const captacaoSchema = z
   .object({
     origin: z.enum(ORIGIN),
@@ -93,6 +104,10 @@ const captacaoSchema = z
     address_state_code: z.string().optional(),
 
     capturing_brokers: z.array(captadorSchema).min(1, "Adicione ao menos um captador"),
+
+    // Phase 8.3 — opcional. Items podem ter `url` (externa ou blob preview)
+    // ou `pending_file` (será uploadado pós-submit).
+    images: z.array(mediaImageSchema).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.origin === "existente") {
@@ -142,7 +157,10 @@ const captacaoSchema = z
 
 type CaptacaoFormValues = z.infer<typeof captacaoSchema>;
 
-type Step = 1 | 2 | 3 | 4 | 5;
+// Phase 8.3 — wizard cresceu para 6 steps. O step 5 (Mídia) é opcional e
+// é pulado no modo "imóvel existente" (property já tem images via PropertyDetails).
+type Step = 1 | 2 | 3 | 4 | 5 | 6;
+const TOTAL_STEPS = 6;
 
 interface CaptacaoWizardProps {
   open: boolean;
@@ -168,6 +186,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       value_cents: 0,
       capturing_brokers: [{ broker_id: "", role: "captador", creci: "" }],
       address_state_code: "",
+      images: [],
     },
   });
 
@@ -203,6 +222,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         value_cents: 0,
         capturing_brokers: [{ broker_id: "", role: "captador", creci: "" }],
         address_state_code: "",
+        images: [],
       });
       setStep(1);
     }
@@ -215,6 +235,11 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   };
 
   const goNext = async () => {
+    // Phase 8.3 — wizard agora tem 6 steps:
+    //   1.Origem · 2.Owner · 3.Imóvel · 4.Endereço · 5.Mídia · 6.Captadores
+    // No modo "imóvel existente" pulamos 4 e 5 (a property já tem endereço
+    // e imagens cadastradas via PropertyDetails). Step 5 (Mídia) é
+    // sempre opcional — não há validação obrigatória.
     const fieldsByStep: Record<Step, (keyof CaptacaoFormValues)[]> = {
       1: ["origin"],
       2: ["owner_lead_id"],
@@ -227,19 +252,21 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
           "address_postal_code", "address_street", "address_number",
           "address_neighborhood", "address_city", "address_state_code",
         ],
-      5: ["capturing_brokers"],
+      5: [], // Mídia — opcional, sem campos required
+      6: ["capturing_brokers"],
     };
     const ok = await form.trigger(fieldsByStep[step]);
     if (!ok) return;
+    // Modo "existente": pula direto de 3 → 6 (sem endereço nem mídia).
     if (step === 3 && origin === "existente") {
-      setStep(5);
+      setStep(6);
       return;
     }
-    if (step < 5) setStep((step + 1) as Step);
+    if (step < TOTAL_STEPS) setStep((step + 1) as Step);
   };
 
   const goPrev = () => {
-    if (step === 5 && origin === "existente") {
+    if (step === 6 && origin === "existente") {
       setStep(3);
       return;
     }
@@ -284,6 +311,19 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         createdId = propId;
       } else {
         const valueAmount = (values.value_cents ?? 0) / 100;
+
+        // Phase 8.3 — separa images em URLs externas (vão no body do POST
+        // /captacao) e files pendentes (uploadados depois).
+        const images = values.images ?? [];
+        const externalImages = images
+          .filter(i => !i.pending_file && i.url && !i.url.startsWith("blob:"))
+          .map((img, idx) => ({
+            url: img.url!,
+            description: img.description ?? "",
+            order: idx,
+          }));
+        const pendingFiles = images.filter(i => i.pending_file).map(i => i.pending_file as File);
+
         const property: any = {
           title: values.title!.trim(),
           status: "prospecting",
@@ -307,11 +347,29 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
           pricing: values.listing_type === "rent"
             ? { rent_price: { current_amount: valueAmount, currency: "BRL" } }
             : { sale_price: { current_amount: valueAmount, currency: "BRL" } },
+          // URLs externas já entram no agregador. Files pendentes uploadam
+          // depois (precisam do property.id retornado).
+          ...(externalImages.length > 0 ? { media: { images: externalImages } } : {}),
         };
+
         const idemKey = `captacao-${values.owner_lead_id}-${Date.now()}`;
         const res = await captacaoService.criar({ property, owners, capturing_brokers }, idemKey);
         const created = unwrapApiData<PropertyDTO>(res);
         createdId = created?.id ?? null;
+
+        // Phase 8.3 — upload deferred dos pending_files. Cada upload, com
+        // a mudança de Phase 8.1 no backend, persiste atomicamente em
+        // Property.Media.Images[]. Toleramos falha individual: imagem
+        // que falhar fica logada mas o wizard segue.
+        if (createdId && pendingFiles.length > 0) {
+          const results = await Promise.allSettled(
+            pendingFiles.map(f => propertyService.uploadImage(createdId!, f)),
+          );
+          const failed = results.filter(r => r.status === "rejected").length;
+          if (failed > 0) {
+            toast.error(`${failed} imagem(ns) não foram enviadas. Tente novamente em PropertyDetails.`);
+          }
+        }
       }
 
       // Phase 7.5 dir2 — convert owner-lead to client (role=owner) so the
@@ -355,13 +413,14 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
             <div className="min-w-0">
               <h2 className="text-base font-bold text-foreground">Iniciar Captação</h2>
               <p className="text-xs text-muted-foreground">
-                Passo {step} de 5
+                Passo {step} de {TOTAL_STEPS}
                 {" — "}
                 {step === 1 && "Origem do imóvel"}
                 {step === 2 && "Proprietário"}
                 {step === 3 && (origin === "existente" ? "Selecionar imóvel" : "Imóvel: dados básicos")}
                 {step === 4 && "Endereço"}
-                {step === 5 && "Captadores"}
+                {step === 5 && "Mídia (opcional)"}
+                {step === 6 && "Captadores"}
               </p>
             </div>
           </div>
@@ -373,8 +432,9 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         {/* Stepper */}
         <div className="flex-none px-6 pt-4 pb-2 border-b border-border bg-muted/40">
           <div className="flex items-center gap-1.5">
-            {[1, 2, 3, 4, 5].map(n => {
-              const skip = origin === "existente" && n === 4;
+            {[1, 2, 3, 4, 5, 6].map(n => {
+              // Modo "existente" pula Endereço (4) e Mídia (5).
+              const skip = origin === "existente" && (n === 4 || n === 5);
               return (
                 <div key={n} className={clsx("flex items-center gap-1.5 flex-1", skip && "opacity-40")}>
                   <div
@@ -387,7 +447,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                   >
                     {step > n ? <Check className="w-3.5 h-3.5" /> : n}
                   </div>
-                  {n < 5 && (
+                  {n < TOTAL_STEPS && (
                     <div className={clsx("flex-1 h-0.5", step > n ? "bg-primary-600" : "bg-border")} />
                   )}
                 </div>
@@ -617,7 +677,22 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
             </section>
           )}
 
-          {step === 5 && (
+          {/* Phase 8.3 — Step 5: Mídia. Sempre opcional. Pulado no modo
+              "existente" (property já tem images via PropertyDetails). */}
+          {step === 5 && origin === "novo" && (
+            <section className="space-y-3">
+              <SectionTitle icon={ImageIcon} title="Mídia" subtitle="Fotos do imóvel. Pode pular e adicionar depois em PropertyDetails." />
+              <DeferredMediaSection
+                control={form.control}
+                register={form.register}
+                watch={form.watch}
+                setValue={form.setValue}
+                name="images"
+              />
+            </section>
+          )}
+
+          {step === 6 && (
             <section className="space-y-3">
               <SectionTitle icon={Users} title="Captadores" subtitle="Mínimo um (captador). Co-captadores e visitadores opcionais." />
               {capturingBrokers.map((_, idx) => (
@@ -699,7 +774,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
             {step === 1 ? <X className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
             {step === 1 ? "Cancelar" : "Voltar"}
           </button>
-          {step < 5 ? (
+          {step < TOTAL_STEPS ? (
             <button
               type="button"
               onClick={goNext}
