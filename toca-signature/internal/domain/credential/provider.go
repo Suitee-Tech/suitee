@@ -13,7 +13,15 @@ type Credentials struct {
 	AccessToken   string
 	WebhookSecret string
 	Environment   string // sandbox | production
+	// AuthScheme controla como o token é apresentado no header Authorization.
+	// "bearer" prefixa "Bearer " (default v3); "raw" envia o token como está.
+	AuthScheme string
 }
+
+const (
+	AuthSchemeBearer = "bearer"
+	AuthSchemeRaw    = "raw"
+)
 
 // CredentialProvider abstrai a fonte de credenciais para a Clicksign.
 // O parâmetro tenantID é aceito hoje mas pode ser ignorado por implementações

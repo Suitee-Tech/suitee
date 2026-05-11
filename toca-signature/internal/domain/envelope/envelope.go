@@ -172,6 +172,17 @@ func (e *SignatureEnvelope) MarkCanceled() {
 	e.UpdatedAt = time.Now()
 }
 
+// MarkExpired marca o envelope como EXPIRED. Disparado pelos webhooks
+// `deadline` e `expired` da Clicksign. FinishedAt permanece null porque o
+// envelope NÃO foi concluído — apenas atingiu o prazo.
+func (e *SignatureEnvelope) MarkExpired(at time.Time) {
+	e.Status = StatusExpired
+	if at.IsZero() {
+		at = time.Now()
+	}
+	e.UpdatedAt = at
+}
+
 func (e *SignatureEnvelope) MarkError(msg string) {
 	e.Status = StatusError
 	e.LastError = msg

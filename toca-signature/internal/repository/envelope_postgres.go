@@ -187,6 +187,38 @@ func (r *envelopePostgresRepository) MarkWebhookProcessed(ctx context.Context, w
 	return r.db.ExecService(ctx, query, webhookID, processError)
 }
 
+// ListWebhookEvents projeta as últimas linhas de signature.webhook_events
+// para um envelope. raw_body é INTENCIONALMENTE omitido — contém PII e nunca
+// deve sair via endpoint de operador. Pool service-role: a UI já valida o
+// tenant antes de chegar aqui via GetByID/GetByContractID.
+func (r *envelopePostgresRepository) ListWebhookEvents(ctx context.Context, externalEnvelopeID string) ([]envelope.WebhookEventRow, error) {
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT id, event_type, COALESCE(delivery_id, ''), processed,
+		       COALESCE(process_error, ''), received_at
+		  FROM signature.webhook_events
+		 WHERE external_envelope_id = $1
+		 ORDER BY received_at DESC
+		 LIMIT 200
+	`, externalEnvelopeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]envelope.WebhookEventRow, 0)
+	for rows.Next() {
+		var row envelope.WebhookEventRow
+		if err := rows.Scan(
+			&row.ID, &row.EventType, &row.DeliveryID,
+			&row.Processed, &row.ProcessError, &row.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
 func decodeEnvelope(metadata []byte) (*envelope.SignatureEnvelope, error) {
 	var e envelope.SignatureEnvelope
 	if err := json.Unmarshal(metadata, &e); err != nil {
