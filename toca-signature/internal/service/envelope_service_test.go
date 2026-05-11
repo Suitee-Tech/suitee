@@ -17,14 +17,15 @@ import (
 // ──────────────────────────── Fakes ──────────────────────────────
 
 type fakeRepo struct {
-	created     []*envelope.SignatureEnvelope
-	updated     []*envelope.SignatureEnvelope
-	byContract  map[string]*envelope.SignatureEnvelope
-	byID        map[string]*envelope.SignatureEnvelope
-	createCalls int32
-	updateCalls int32
-	createErr   error
-	updateErr   error
+	created       []*envelope.SignatureEnvelope
+	updated       []*envelope.SignatureEnvelope
+	byContract    map[string]*envelope.SignatureEnvelope
+	byID          map[string]*envelope.SignatureEnvelope
+	webhookEvents []envelope.WebhookEventRow
+	createCalls   int32
+	updateCalls   int32
+	createErr     error
+	updateErr     error
 }
 
 func newFakeRepo() *fakeRepo {
@@ -80,6 +81,10 @@ func (f *fakeRepo) MarkWebhookProcessed(_ context.Context, _ string, _ string) e
 	return nil
 }
 
+func (f *fakeRepo) ListWebhookEvents(_ context.Context, _ string) ([]envelope.WebhookEventRow, error) {
+	return f.webhookEvents, nil
+}
+
 func copyEnv(e *envelope.SignatureEnvelope) *envelope.SignatureEnvelope {
 	c := *e
 	c.Signers = append([]envelope.Signer(nil), e.Signers...)
@@ -93,14 +98,21 @@ type fakeClicksign struct {
 	reqCalls      int
 	activateCalls int
 	cancelCalls   int
+	getCalls      int
+	resendCalls   int
 
 	createErr   error
 	uploadErr   error
 	signerErr   error
 	reqErr      error
 	activateErr error
+	getErr      error
+	resendErr   error
 
 	signerKeys []string // returned in order from AddSigner
+
+	lastResendEnvelopeID string
+	lastResendSignerKey  string
 }
 
 func (f *fakeClicksign) CreateEnvelope(_ context.Context, _, _ string) (*clicksign.EnvelopeResource, error) {
@@ -158,6 +170,25 @@ func (f *fakeClicksign) ActivateEnvelope(_ context.Context, _, _ string) (*click
 func (f *fakeClicksign) CancelEnvelope(_ context.Context, _, _ string) error {
 	f.cancelCalls++
 	return nil
+}
+
+func (f *fakeClicksign) GetEnvelope(_ context.Context, _, envelopeID string) (*clicksign.EnvelopeResource, error) {
+	f.getCalls++
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	return &clicksign.EnvelopeResource{
+		ID:         envelopeID,
+		Type:       "envelopes",
+		Attributes: clicksign.EnvelopeAttributes{Status: "running"},
+	}, nil
+}
+
+func (f *fakeClicksign) ResendNotification(_ context.Context, _, envelopeID, signerKey string) error {
+	f.resendCalls++
+	f.lastResendEnvelopeID = envelopeID
+	f.lastResendSignerKey = signerKey
+	return f.resendErr
 }
 
 type fakeDeal struct {
@@ -336,6 +367,141 @@ func TestCreateForContract_NoSignatoriesRejected(t *testing.T) {
 	_, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err == nil {
 		t.Fatalf("expected error for empty signatories")
+	}
+}
+
+func TestResendNotification_EnvelopeWide(t *testing.T) {
+	repo := newFakeRepo()
+	env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+		{SignerID: "sig-1", Name: "n", Email: "e@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, ClicksignSignerKey: "cs-sig-1"},
+	})
+	env.Status = envelope.StatusRunning
+	env.ExternalEnvelopeID = "cs-env-1"
+	repo.byID[env.ID] = env
+
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+	if _, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cs.resendCalls != 1 {
+		t.Errorf("resendCalls = %d, want 1", cs.resendCalls)
+	}
+	if cs.lastResendSignerKey != "" {
+		t.Errorf("expected envelope-wide resend, got signer key %q", cs.lastResendSignerKey)
+	}
+	if cs.lastResendEnvelopeID != "cs-env-1" {
+		t.Errorf("envelopeID = %q, want cs-env-1", cs.lastResendEnvelopeID)
+	}
+}
+
+func TestResendNotification_PerSigner(t *testing.T) {
+	repo := newFakeRepo()
+	env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+		{SignerID: "sig-1", Name: "n", Email: "e@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, ClicksignSignerKey: "cs-sig-1"},
+		{SignerID: "sig-2", Name: "n2", Email: "e2@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, ClicksignSignerKey: "cs-sig-2"},
+	})
+	env.Status = envelope.StatusPartiallySigned
+	env.ExternalEnvelopeID = "cs-env-1"
+	repo.byID[env.ID] = env
+
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+	if _, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, "sig-2"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cs.lastResendSignerKey != "cs-sig-2" {
+		t.Errorf("signer key = %q, want cs-sig-2", cs.lastResendSignerKey)
+	}
+}
+
+func TestResendNotification_EnvelopeNotFound(t *testing.T) {
+	repo := newFakeRepo()
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+	_, err := svc.ResendNotification(context.Background(), "tenant-1", "missing", "")
+	if !errors.Is(err, service.ErrEnvelopeNotFound) {
+		t.Errorf("err = %v, want ErrEnvelopeNotFound", err)
+	}
+	if cs.resendCalls != 0 {
+		t.Errorf("clicksign should not be called when envelope is missing")
+	}
+}
+
+func TestResendNotification_SignerNotFound(t *testing.T) {
+	repo := newFakeRepo()
+	env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+		{SignerID: "sig-1", Name: "n", Email: "e@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, ClicksignSignerKey: "cs-sig-1"},
+	})
+	env.Status = envelope.StatusRunning
+	env.ExternalEnvelopeID = "cs-env-1"
+	repo.byID[env.ID] = env
+
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+	_, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, "ghost-signer")
+	if !errors.Is(err, service.ErrSignerNotFound) {
+		t.Errorf("err = %v, want ErrSignerNotFound", err)
+	}
+}
+
+func TestResendNotification_RejectsTerminalStatus(t *testing.T) {
+	terminal := []envelope.Status{
+		envelope.StatusFinished,
+		envelope.StatusCanceled,
+		envelope.StatusRefused,
+		envelope.StatusExpired,
+		envelope.StatusError,
+	}
+	for _, status := range terminal {
+		t.Run(string(status), func(t *testing.T) {
+			repo := newFakeRepo()
+			env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+				{SignerID: "sig-1", Name: "n", Email: "e@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, ClicksignSignerKey: "cs-sig-1"},
+			})
+			env.Status = status
+			env.ExternalEnvelopeID = "cs-env-1"
+			repo.byID[env.ID] = env
+
+			cs := &fakeClicksign{}
+			svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+			_, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, "")
+			if err == nil {
+				t.Fatalf("expected error for terminal status %s", status)
+			}
+			if cs.resendCalls != 0 {
+				t.Errorf("clicksign should not be called for terminal status %s", status)
+			}
+		})
+	}
+}
+
+func TestCancel_TerminatesEnvelope(t *testing.T) {
+	repo := newFakeRepo()
+	env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+		{SignerID: "sig-1", Name: "n", Email: "e@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}},
+	})
+	env.Status = envelope.StatusRunning
+	env.ExternalEnvelopeID = "cs-env-1"
+	repo.byID[env.ID] = env
+
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+	got, err := svc.Cancel(context.Background(), "tenant-1", env.ID)
+	if err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if got.Status != envelope.StatusCanceled {
+		t.Errorf("status = %s, want CANCELED", got.Status)
+	}
+	if cs.cancelCalls != 1 {
+		t.Errorf("clicksign Cancel calls = %d, want 1", cs.cancelCalls)
 	}
 }
 
