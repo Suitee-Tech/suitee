@@ -148,10 +148,33 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			return err
 		}
 
+	case "deadline", "expired":
+		// Both events terminate the envelope as EXPIRED. We surface a
+		// `signature.refused` with a distinct reason so toca-deal can
+		// release the lock through the same subscriber. A dedicated
+		// SignatureExpiredEvent is a follow-up (requires changes in
+		// pkg/events/contracts + a new toca-deal subscriber).
+		env.MarkExpired(occurredAt)
+		if err := s.repo.Update(ctx, env); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
+		}
+		if err := s.publishRefused(ctx, env, "", "envelope expired (deadline)", occurredAt, deliveryID); err != nil {
+			return err
+		}
+
+	case "upload", "add_signer", "signature_started", "request_signature", "update_envelope", "update_signer":
+		// Informational events. They are persisted to webhook_events for
+		// audit and acked here with an explicit note so the process_error
+		// column doubles as "no-op reason" (queryable later).
+		return s.repo.MarkWebhookProcessed(ctx, webhookID,
+			fmt.Sprintf("no domain action for event=%s", payload.Event.Name))
+
 	default:
-		// Other events (upload, add_signer, signature_started, deadline,
-		// etc.) are logged for audit but don't translate to domain events
-		// today.
+		// Unknown event type — persist with a marker so operators can spot
+		// new Clicksign events that we haven't taught the service yet.
+		return s.repo.MarkWebhookProcessed(ctx, webhookID,
+			fmt.Sprintf("unhandled event=%s", payload.Event.Name))
 	}
 
 	return s.repo.MarkWebhookProcessed(ctx, webhookID, "")

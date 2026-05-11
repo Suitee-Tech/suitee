@@ -3,7 +3,10 @@
 // in client.go take care of the wrapping.
 package clicksign
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // EnvelopeAttributes is the subset of envelope fields we need for create/patch.
 // The Clicksign API supports many more (default_subject, locale, deadline_at,
@@ -155,4 +158,45 @@ type WebhookSigner struct {
 	SignAt          *string `json:"sign_at,omitempty"`
 	RefusedReason   string  `json:"refused_reason,omitempty"`
 	EvidenceURL     string  `json:"evidence_url,omitempty"`
+}
+
+// APIError é o erro tipado retornado pelo client quando a Clicksign responde
+// com status >= 400. Implementa `error` e suporta `errors.As`. RawBody é
+// mantido para o caso de o corpo não vir no shape JSON:API esperado.
+type APIError struct {
+	Method  string
+	Path    string
+	Status  int
+	Errors  []ClicksignAPIError
+	RawBody string
+}
+
+// ClicksignAPIError espelha o objeto dentro do array `errors` retornado pela
+// Clicksign no padrão JSON:API.
+//
+//	{
+//	  "errors": [
+//	    {"code":"...", "title":"...", "detail":"...", "source":{"pointer":"..."}}
+//	  ]
+//	}
+type ClicksignAPIError struct {
+	Code   string            `json:"code,omitempty"`
+	Title  string            `json:"title,omitempty"`
+	Detail string            `json:"detail,omitempty"`
+	Status string            `json:"status,omitempty"`
+	Source map[string]string `json:"source,omitempty"`
+}
+
+// Error compõe uma linha de log diagnóstica. Mantém o status + path para
+// rastreio rápido e inclui o primeiro erro tipado se houver.
+func (e *APIError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if len(e.Errors) > 0 {
+		first := e.Errors[0]
+		return fmt.Sprintf("clicksign %s %s status=%d code=%q title=%q detail=%q",
+			e.Method, e.Path, e.Status, first.Code, first.Title, first.Detail)
+	}
+	return fmt.Sprintf("clicksign %s %s status=%d body=%s", e.Method, e.Path, e.Status, e.RawBody)
 }

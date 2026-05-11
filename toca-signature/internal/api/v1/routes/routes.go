@@ -49,7 +49,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-signature"})
 	})
 
-	envelopeHandler := handlers.NewEnvelopeHandler(deps.Repo)
+	envelopeHandler := handlers.NewEnvelopeHandler(deps.Repo, deps.EnvelopeService)
 	webhookHandler := handlers.NewWebhookHandler(deps.WebhookService, deps.Creds, parseAllowedIPs())
 	configHandler := handlers.NewConfigHandler(deps.Creds)
 
@@ -83,6 +83,15 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		signature.GET("/envelopes/by-contract/:contractId",
 			auth.RequirePermission(permissionProvider, "contracts:read"),
 			envelopeHandler.GetByContract)
+		signature.GET("/envelopes/:id/events",
+			auth.RequirePermission(permissionProvider, "contracts:read"),
+			envelopeHandler.ListEvents)
+		signature.POST("/envelopes/:id/cancel",
+			auth.RequirePermission(permissionProvider, "contracts:write"),
+			envelopeHandler.Cancel)
+		signature.POST("/envelopes/:id/resend",
+			auth.RequirePermission(permissionProvider, "contracts:write"),
+			envelopeHandler.Resend)
 	}
 
 	return r

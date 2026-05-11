@@ -7,15 +7,22 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	"github.com/oginoino/toca/toca-signature/internal/pdf"
+)
+
+// Sentinel errors so handlers can map domain failures to specific HTTP codes
+// (404 vs 409 vs 400) via errors.Is.
+var (
+	ErrEnvelopeNotFound = errors.New("envelope not found")
+	ErrSignerNotFound   = errors.New("signer not found")
 )
 
 // PDFFetcher is kept as a tiny alias around pdf.Renderer so the rest of the
@@ -128,10 +135,16 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		return env, err
 	}
 
-	logf := func(format string, args ...interface{}) {
-		log.Printf("[envelope %s contract=%s] "+format, append([]interface{}{env.ID, contractID}, args...)...)
-	}
-	logf("starting Clicksign pipeline (signers=%d, environment=%s)", len(env.Signers), creds.Environment)
+	log := logger.With(
+		"component", "envelope_service",
+		"envelope_id", env.ID,
+		"contract_id", contractID,
+		"tenant_id", tenantID,
+	)
+	log.Info("clicksign pipeline starting",
+		"signers", len(env.Signers),
+		"environment", creds.Environment,
+	)
 
 	// 6. Create envelope on Clicksign. On success persist the local row
 	// before any subsequent step so a webhook arriving mid-pipeline can
@@ -139,19 +152,20 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	envName := envelopeName(contract)
 	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, envName)
 	if err != nil {
-		logf("CreateEnvelope FAILED: %v", err)
+		log.Error("create envelope failed", "error", err)
 		env.MarkError(fmt.Sprintf("create envelope: %v", err))
 		_ = s.repo.Create(ctx, env)
 		return env, err
 	}
 	env.ExternalEnvelopeID = csEnv.ID
 	env.Status = envelope.StatusDraft
-	logf("CreateEnvelope OK: external_id=%s", csEnv.ID)
+	log.Info("create envelope ok", "external_id", csEnv.ID)
 	if err := s.repo.Create(ctx, env); err != nil {
 		// We have a leaked envelope on Clicksign, but no local row to
 		// retry from. Best we can do is propagate the error; an operator
 		// will see the leak through the Clicksign dashboard.
-		logf("persist envelope FAILED (Clicksign envelope %s leaked): %v", csEnv.ID, err)
+		log.Error("persist envelope failed (clicksign envelope leaked)",
+			"external_id", csEnv.ID, "error", err)
 		return nil, fmt.Errorf("persist envelope: %w", err)
 	}
 
@@ -159,12 +173,12 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	docReq := DocumentRequest(contract.ID, pdfBytes)
 	doc, err := s.clicksign.UploadDocument(ctx, tenantID, csEnv.ID, docReq)
 	if err != nil {
-		logf("UploadDocument FAILED: %v", err)
+		log.Error("upload document failed", "error", err)
 		env.MarkError(fmt.Sprintf("upload document: %v", err))
 		_ = s.repo.Update(ctx, env)
 		return env, err
 	}
-	logf("UploadDocument OK: document_key=%s size=%d bytes", doc.ID, len(pdfBytes))
+	log.Info("upload document ok", "document_key", doc.ID, "size_bytes", len(pdfBytes))
 	env.Document = &envelope.Document{
 		ClicksignDocumentKey: doc.ID,
 		SHA256:               sha256Hex(pdfBytes),
@@ -175,16 +189,21 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	// 8. Add signers + qualification + authentication requirements.
 	for i := range env.Signers {
 		signerReq := signerRequest(env.Signers[i])
+		signerID := env.Signers[i].SignerID
 		csSigner, err := s.clicksign.AddSigner(ctx, tenantID, csEnv.ID, signerReq)
 		if err != nil {
-			logf("AddSigner FAILED for %s: %v", env.Signers[i].Email, err)
-			env.MarkError(fmt.Sprintf("add signer %s: %v", env.Signers[i].Email, err))
+			log.Error("add signer failed", "signer_id", signerID, "error", err)
+			env.MarkError(fmt.Sprintf("add signer %s: %v", signerID, err))
 			_ = s.repo.Update(ctx, env)
 			return env, err
 		}
 		env.Signers[i].ClicksignSignerKey = csSigner.ID
 		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
-		logf("AddSigner OK: %s -> signer_key=%s request_key=%s", env.Signers[i].Email, csSigner.ID, csSigner.Attributes.RequestSignatureKey)
+		log.Info("add signer ok",
+			"signer_id", signerID,
+			"signer_key", csSigner.ID,
+			"has_request_key", csSigner.Attributes.RequestSignatureKey != "",
+		)
 
 		// Qualification (role).
 		if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
@@ -197,8 +216,9 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 				Signer:   signerRel(csSigner.ID),
 			},
 		); err != nil {
-			logf("AddRequirement(qualification role=%s) FAILED for %s: %v", env.Signers[i].Role, env.Signers[i].Email, err)
-			env.MarkError(fmt.Sprintf("add qualification req for %s: %v", env.Signers[i].Email, err))
+			log.Error("add qualification requirement failed",
+				"signer_id", signerID, "role", env.Signers[i].Role, "error", err)
+			env.MarkError(fmt.Sprintf("add qualification req for %s: %v", signerID, err))
 			_ = s.repo.Update(ctx, env)
 			return env, err
 		}
@@ -211,7 +231,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 			// Fail loud — a signer without any auth requirement won't get
 			// notified by Clicksign at all (this is the "documento não
 			// chega" failure mode).
-			logf("WARNING: signer %s has no auth methods — Clicksign will NOT notify", env.Signers[i].Email)
+			log.Warn("signer has no auth methods (clicksign will not notify)", "signer_id", signerID)
 		}
 		for _, authVal := range authAtoms {
 			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
@@ -224,20 +244,21 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 					Signer:   signerRel(csSigner.ID),
 				},
 			); err != nil {
-				logf("AddRequirement(auth=%s) FAILED for %s: %v", authVal, env.Signers[i].Email, err)
-				env.MarkError(fmt.Sprintf("add %s auth req for %s: %v", authVal, env.Signers[i].Email, err))
+				log.Error("add auth requirement failed",
+					"signer_id", signerID, "auth", authVal, "error", err)
+				env.MarkError(fmt.Sprintf("add %s auth req for %s: %v", authVal, signerID, err))
 				_ = s.repo.Update(ctx, env)
 				return env, err
 			}
-			logf("AddRequirement(auth=%s) OK for %s", authVal, env.Signers[i].Email)
+			log.Info("add auth requirement ok", "signer_id", signerID, "auth", authVal)
 		}
 	}
 
 	// 9. Activate envelope. This is the step that triggers Clicksign to
 	// dispatch notifications to every signer (email/whatsapp/sms tokens).
-	logf("Activating envelope (status=running) — Clicksign will notify signers now")
+	log.Info("activating envelope (clicksign will notify signers)")
 	if _, err := s.clicksign.ActivateEnvelope(ctx, tenantID, csEnv.ID); err != nil {
-		logf("ActivateEnvelope FAILED: %v", err)
+		log.Error("activate envelope failed", "error", err)
 		env.MarkError(fmt.Sprintf("activate envelope: %v", err))
 		_ = s.repo.Update(ctx, env)
 		return env, err
@@ -247,8 +268,52 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	if err := s.repo.Update(ctx, env); err != nil {
 		return env, fmt.Errorf("persist running envelope: %w", err)
 	}
-	logf("Envelope RUNNING — pipeline complete (%d signers notified)", len(env.Signers))
+	log.Info("envelope running — pipeline complete", "signers_notified", len(env.Signers))
 
+	return env, nil
+}
+
+// ResendNotification asks Clicksign to re-send the signing notification for
+// either a specific signer (signerID != "") or every pending signer in the
+// envelope. Only valid for active envelopes — finished/canceled/refused/
+// expired envelopes are rejected before any network call.
+func (s *EnvelopeService) ResendNotification(ctx context.Context, tenantID, envelopeID, signerID string) (*envelope.SignatureEnvelope, error) {
+	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil {
+		return nil, ErrEnvelopeNotFound
+	}
+	if env.ExternalEnvelopeID == "" {
+		return nil, fmt.Errorf("envelope has not been created on clicksign yet")
+	}
+	// Resend only makes sense while signers can still act — that is, after
+	// activation (RUNNING/PARTIALLY_SIGNED). DRAFT/PENDING means the pipeline
+	// hasn't activated yet; FINISHED/CANCELED/REFUSED/EXPIRED/ERROR are
+	// terminal.
+	if env.Status != envelope.StatusRunning && env.Status != envelope.StatusPartiallySigned {
+		return nil, fmt.Errorf("envelope status %s does not allow resend", env.Status)
+	}
+
+	signerKey := ""
+	if signerID != "" {
+		s := env.SignerByID(signerID)
+		if s == nil {
+			return nil, ErrSignerNotFound
+		}
+		if s.Status == envelope.SignerStatusSigned {
+			return env, fmt.Errorf("signer %s has already signed", signerID)
+		}
+		signerKey = s.ClicksignSignerKey
+		if signerKey == "" {
+			return env, fmt.Errorf("signer %s has no clicksign key (not yet added)", signerID)
+		}
+	}
+
+	if err := s.clicksign.ResendNotification(ctx, tenantID, env.ExternalEnvelopeID, signerKey); err != nil {
+		return env, fmt.Errorf("resend notification: %w", err)
+	}
 	return env, nil
 }
 
