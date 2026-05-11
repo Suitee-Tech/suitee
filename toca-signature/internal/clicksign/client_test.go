@@ -169,6 +169,9 @@ func TestClient_ResendNotification_EnvelopeWide(t *testing.T) {
 		if data["type"] != "notifications" {
 			t.Errorf("body type = %v, want notifications", data["type"])
 		}
+		if _, ok := data["attributes"].(map[string]any); !ok {
+			t.Errorf("body attributes = %T, want object", data["attributes"])
+		}
 		w.Header().Set("Content-Type", "application/vnd.api+json")
 		_, _ = w.Write([]byte(`{"data":{"id":"notif-1","type":"notifications"}}`))
 	}))
