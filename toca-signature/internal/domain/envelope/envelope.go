@@ -1,0 +1,190 @@
+package envelope
+
+import (
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Status do envelope local. RUNNING/PARTIALLY_SIGNED/FINISHED/REFUSED espelham
+// transições da Clicksign; PENDING e ERROR são estados puramente locais.
+type Status string
+
+const (
+	StatusPending         Status = "PENDING"
+	StatusDraft           Status = "DRAFT"
+	StatusRunning         Status = "RUNNING"
+	StatusPartiallySigned Status = "PARTIALLY_SIGNED"
+	StatusFinished        Status = "FINISHED"
+	StatusRefused         Status = "REFUSED"
+	StatusCanceled        Status = "CANCELED"
+	StatusExpired         Status = "EXPIRED"
+	StatusError           Status = "ERROR"
+)
+
+// AuthMethod é o catálogo de métodos de autenticação suportados no MVP.
+// Cada item é mapeado para o campo "auth" da Clicksign no client layer.
+type AuthMethod string
+
+const (
+	AuthEmailToken    AuthMethod = "email"
+	AuthWhatsApp      AuthMethod = "whatsapp"
+	AuthSMS           AuthMethod = "sms"
+	AuthSelfie        AuthMethod = "selfie"
+	AuthICPBrasil     AuthMethod = "icp_brasil"
+	AuthSelfiePlusDoc AuthMethod = "selfie+document"
+)
+
+type SignerRole string
+
+const (
+	SignerRoleSign    SignerRole = "sign"
+	SignerRoleWitness SignerRole = "witness"
+)
+
+type SignerStatus string
+
+const (
+	SignerStatusPending SignerStatus = "PENDING"
+	SignerStatusViewed  SignerStatus = "VIEWED"
+	SignerStatusSigned  SignerStatus = "SIGNED"
+	SignerStatusRefused SignerStatus = "REFUSED"
+)
+
+type Signer struct {
+	SignerID            string       `json:"signer_id"`
+	ClicksignSignerKey  string       `json:"clicksign_signer_key,omitempty"`
+	Name                string       `json:"name"`
+	Email               string       `json:"email"`
+	PhoneNumber         string       `json:"phone_number,omitempty"`
+	Documentation       string       `json:"documentation,omitempty"`
+	Birthday            string       `json:"birthday,omitempty"`
+	Role                SignerRole   `json:"role"`
+	Auth                []AuthMethod `json:"auth"`
+	Status              SignerStatus `json:"status"`
+	SignedAt            *time.Time   `json:"signed_at,omitempty"`
+	RequestSignatureKey string       `json:"request_signature_key,omitempty"`
+}
+
+type Document struct {
+	ClicksignDocumentKey string `json:"clicksign_document_key,omitempty"`
+	SHA256               string `json:"sha256,omitempty"`
+	SizeBytes            int64  `json:"size_bytes,omitempty"`
+	Filename             string `json:"filename,omitempty"`
+}
+
+type SignatureEnvelope struct {
+	ID                 string     `json:"id"`
+	TenantID           string     `json:"tenant_id"`
+	ContractID         string     `json:"contract_id"`
+	DealID             string     `json:"deal_id,omitempty"`
+	ExternalEnvelopeID string     `json:"external_envelope_id,omitempty"`
+	Environment        string     `json:"environment"`
+	Status             Status     `json:"status"`
+	Signers            []Signer   `json:"signers"`
+	Document           *Document  `json:"document,omitempty"`
+	LastError          string     `json:"last_error,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	FinishedAt         *time.Time `json:"finished_at,omitempty"`
+}
+
+// New cria um envelope local com Status=PENDING. Os signers chegam apenas com
+// SignerID/Name/Email/Role/Auth preenchidos — ClicksignSignerKey só vem após
+// o POST /signers retornar.
+func New(tenantID, contractID, dealID, environment string, signers []Signer) (*SignatureEnvelope, error) {
+	if tenantID == "" || contractID == "" {
+		return nil, errors.New("tenant_id and contract_id are required")
+	}
+	if len(signers) == 0 {
+		return nil, errors.New("at least one signer is required")
+	}
+	if environment == "" {
+		environment = "sandbox"
+	}
+	now := time.Now()
+	for i := range signers {
+		if signers[i].Status == "" {
+			signers[i].Status = SignerStatusPending
+		}
+	}
+	return &SignatureEnvelope{
+		ID:          uuid.NewString(),
+		TenantID:    tenantID,
+		ContractID:  contractID,
+		DealID:      dealID,
+		Environment: environment,
+		Status:      StatusPending,
+		Signers:     signers,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}, nil
+}
+
+// MarkSignerSigned localiza o signer pela ClicksignSignerKey e o marca como
+// SIGNED. Retorna o signer atualizado e se TODOS já assinaram.
+func (e *SignatureEnvelope) MarkSignerSigned(clicksignKey string, signedAt time.Time) (*Signer, bool) {
+	var sig *Signer
+	allSigned := true
+	for i := range e.Signers {
+		if e.Signers[i].ClicksignSignerKey == clicksignKey {
+			e.Signers[i].Status = SignerStatusSigned
+			e.Signers[i].SignedAt = &signedAt
+			sig = &e.Signers[i]
+		}
+		if e.Signers[i].Status != SignerStatusSigned {
+			allSigned = false
+		}
+	}
+	if sig != nil {
+		if allSigned {
+			e.Status = StatusFinished
+			e.FinishedAt = &signedAt
+		} else {
+			e.Status = StatusPartiallySigned
+		}
+		e.UpdatedAt = time.Now()
+	}
+	return sig, allSigned
+}
+
+// MarkRefused marca o envelope inteiro como REFUSED e o signer (se identificado)
+// como REFUSED. Se clicksignKey for vazio, apenas o envelope é marcado.
+func (e *SignatureEnvelope) MarkRefused(clicksignKey, _ string) *Signer {
+	var sig *Signer
+	now := time.Now()
+	if clicksignKey != "" {
+		for i := range e.Signers {
+			if e.Signers[i].ClicksignSignerKey == clicksignKey {
+				e.Signers[i].Status = SignerStatusRefused
+				sig = &e.Signers[i]
+			}
+		}
+	}
+	e.Status = StatusRefused
+	e.UpdatedAt = now
+	return sig
+}
+
+func (e *SignatureEnvelope) MarkCanceled() {
+	e.Status = StatusCanceled
+	e.UpdatedAt = time.Now()
+}
+
+func (e *SignatureEnvelope) MarkError(msg string) {
+	e.Status = StatusError
+	e.LastError = msg
+	e.UpdatedAt = time.Now()
+}
+
+// SignerByID returns a pointer to the signer with the given internal SignerID,
+// or nil if not found.
+func (e *SignatureEnvelope) SignerByID(signerID string) *Signer {
+	for i := range e.Signers {
+		if e.Signers[i].SignerID == signerID {
+			return &e.Signers[i]
+		}
+	}
+	return nil
+}

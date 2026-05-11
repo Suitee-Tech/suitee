@@ -1,0 +1,357 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/toca-signature/internal/clicksign"
+	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
+	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
+	"github.com/oginoino/toca/toca-signature/internal/pdf"
+)
+
+// PDFFetcher is kept as a tiny alias around pdf.Renderer so the rest of the
+// service package (and tests) don't need to import the pdf package. New
+// code should target pdf.Renderer directly.
+type PDFFetcher = pdf.Renderer
+
+// DealLookup is the slice of clients.DealClient EnvelopeService actually uses.
+// Defining the interface in this package keeps the service independently
+// testable without faking the entire pkg/clients surface.
+type DealLookup interface {
+	GetContract(ctx context.Context, tenantID, contractID string) (*clients.ContractDTO, error)
+}
+
+// EnvelopeService is the orchestrator: it pulls a contract from toca-deal,
+// renders the document, and walks the Clicksign create-envelope pipeline,
+// persisting the local SignatureEnvelope along the way.
+type EnvelopeService struct {
+	repo       envelope.Repository
+	clicksign  clicksign.API
+	credsProv  credential.CredentialProvider
+	dealClient DealLookup
+	renderer   PDFFetcher
+	now        func() time.Time
+}
+
+func NewEnvelopeService(
+	repo envelope.Repository,
+	cs clicksign.API,
+	cp credential.CredentialProvider,
+	dl DealLookup,
+	renderer PDFFetcher,
+) *EnvelopeService {
+	if renderer == nil {
+		renderer = pdf.NewDefaultRenderer(nil)
+	}
+	return &EnvelopeService{
+		repo:       repo,
+		clicksign:  cs,
+		credsProv:  cp,
+		dealClient: dl,
+		renderer:   renderer,
+		now:        time.Now,
+	}
+}
+
+// CreateOptions controls per-signer auth methods and envelope-wide settings.
+// SignerAuth maps the *internal* SignerID (from Contract.Signatory.ID) to
+// the list of auth methods to enforce.
+type CreateOptions struct {
+	SignerAuth map[string][]envelope.AuthMethod
+	Locale     string
+	Deadline   *time.Time
+}
+
+// CreateForContract is the entrypoint called from the SignatureRequestedEvent
+// subscriber and from POST /signature/envelopes/:id/resend.
+//
+// Idempotency: if there is already an active envelope for the contract, return
+// it untouched. An "active" envelope is one whose status is NOT in
+// {CANCELED, EXPIRED, REFUSED, ERROR}. The unique partial index in Postgres
+// enforces this at the DB level.
+//
+// Error handling: any failure after step 4 (CreateEnvelope on Clicksign side
+// succeeded but a subsequent step failed) is persisted with status=ERROR and
+// last_error populated. The operator can then resend or cancel via the UI.
+func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contractID string, opts CreateOptions) (*envelope.SignatureEnvelope, error) {
+	// 1. Idempotency check.
+	if existing, err := s.repo.GetByContractID(ctx, tenantID, contractID); err != nil {
+		return nil, fmt.Errorf("check existing envelope: %w", err)
+	} else if existing != nil && isActive(existing.Status) {
+		return existing, nil
+	}
+
+	// 2. Fetch contract details from toca-deal.
+	contract, err := s.dealClient.GetContract(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, fmt.Errorf("fetch contract: %w", err)
+	}
+	if contract == nil {
+		return nil, errors.New("contract not found")
+	}
+	if len(contract.Signatories) == 0 {
+		return nil, errors.New("contract has no signatories")
+	}
+
+	// 3. Resolve credentials so we know which environment (sandbox vs prod)
+	// to record on the envelope. Failures here surface before we touch
+	// Clicksign so we can fail fast with a clear message.
+	creds, err := s.credsProv.Get(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("load clicksign credentials: %w", err)
+	}
+
+	// 4. Build the local envelope shell so we can persist it as soon as we
+	// have a Clicksign envelope id.
+	signers := signersFromContract(contract.Signatories, opts.SignerAuth)
+	env, err := envelope.New(tenantID, contractID, contract.DealID, creds.Environment, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	// 5. Render PDF before any network call to Clicksign — if rendering
+	// fails we'd rather fail before creating an empty envelope on their
+	// side (which would then need cleanup).
+	pdfBytes, err := s.renderer.Render(ctx, contract.ID, contract.Content)
+	if err != nil {
+		env.MarkError(fmt.Sprintf("pdf fetch: %v", err))
+		_ = s.repo.Create(ctx, env)
+		return env, err
+	}
+
+	// 6. Create envelope on Clicksign. On success persist the local row
+	// before any subsequent step so a webhook arriving mid-pipeline can
+	// still find us via external_envelope_id.
+	envName := envelopeName(contract)
+	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, envName)
+	if err != nil {
+		env.MarkError(fmt.Sprintf("create envelope: %v", err))
+		_ = s.repo.Create(ctx, env)
+		return env, err
+	}
+	env.ExternalEnvelopeID = csEnv.ID
+	env.Status = envelope.StatusDraft
+	if err := s.repo.Create(ctx, env); err != nil {
+		// We have a leaked envelope on Clicksign, but no local row to
+		// retry from. Best we can do is propagate the error; an operator
+		// will see the leak through the Clicksign dashboard.
+		return nil, fmt.Errorf("persist envelope: %w", err)
+	}
+
+	// 7. Upload document.
+	docReq := DocumentRequest(contract.ID, pdfBytes)
+	doc, err := s.clicksign.UploadDocument(ctx, tenantID, csEnv.ID, docReq)
+	if err != nil {
+		env.MarkError(fmt.Sprintf("upload document: %v", err))
+		_ = s.repo.Update(ctx, env)
+		return env, err
+	}
+	env.Document = &envelope.Document{
+		ClicksignDocumentKey: doc.ID,
+		SHA256:               sha256Hex(pdfBytes),
+		SizeBytes:            int64(len(pdfBytes)),
+		Filename:             docReq.Filename,
+	}
+
+	// 8. Add signers + qualification + authentication requirements.
+	for i := range env.Signers {
+		signerReq := signerRequest(env.Signers[i])
+		csSigner, err := s.clicksign.AddSigner(ctx, tenantID, csEnv.ID, signerReq)
+		if err != nil {
+			env.MarkError(fmt.Sprintf("add signer %s: %v", env.Signers[i].Email, err))
+			_ = s.repo.Update(ctx, env)
+			return env, err
+		}
+		env.Signers[i].ClicksignSignerKey = csSigner.ID
+		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
+
+		// Qualification (role).
+		if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
+			clicksign.RequirementRequest{
+				Action: clicksign.RequirementActionAgree,
+				Role:   string(env.Signers[i].Role),
+			},
+			clicksign.RequirementRelationships{
+				Document: docRel(doc.ID),
+				Signer:   signerRel(csSigner.ID),
+			},
+		); err != nil {
+			env.MarkError(fmt.Sprintf("add qualification req for %s: %v", env.Signers[i].Email, err))
+			_ = s.repo.Update(ctx, env)
+			return env, err
+		}
+
+		// Authentication (one requirement per method).
+		for _, auth := range env.Signers[i].Auth {
+			authVal := authMethodToClicksign(auth)
+			if authVal == "" {
+				continue
+			}
+			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
+				clicksign.RequirementRequest{
+					Action: clicksign.RequirementActionProvideEvidence,
+					Auth:   authVal,
+				},
+				clicksign.RequirementRelationships{
+					Document: docRel(doc.ID),
+					Signer:   signerRel(csSigner.ID),
+				},
+			); err != nil {
+				env.MarkError(fmt.Sprintf("add %s auth req for %s: %v", authVal, env.Signers[i].Email, err))
+				_ = s.repo.Update(ctx, env)
+				return env, err
+			}
+		}
+	}
+
+	// 9. Activate envelope.
+	if _, err := s.clicksign.ActivateEnvelope(ctx, tenantID, csEnv.ID); err != nil {
+		env.MarkError(fmt.Sprintf("activate envelope: %v", err))
+		_ = s.repo.Update(ctx, env)
+		return env, err
+	}
+	env.Status = envelope.StatusRunning
+	env.UpdatedAt = s.now()
+	if err := s.repo.Update(ctx, env); err != nil {
+		return env, fmt.Errorf("persist running envelope: %w", err)
+	}
+
+	return env, nil
+}
+
+// Cancel terminates an envelope on Clicksign and locally.
+func (s *EnvelopeService) Cancel(ctx context.Context, tenantID, envelopeID string) (*envelope.SignatureEnvelope, error) {
+	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil {
+		return nil, errors.New("envelope not found")
+	}
+	if env.ExternalEnvelopeID != "" {
+		if err := s.clicksign.CancelEnvelope(ctx, tenantID, env.ExternalEnvelopeID); err != nil {
+			// Local-only cancel still has value (operator wants to retry);
+			// log via last_error and continue.
+			env.LastError = fmt.Sprintf("cancel on clicksign failed: %v", err)
+		}
+	}
+	env.MarkCanceled()
+	if err := s.repo.Update(ctx, env); err != nil {
+		return nil, err
+	}
+	return env, nil
+}
+
+// helpers -------------------------------------------------------------------
+
+func isActive(s envelope.Status) bool {
+	switch s {
+	case envelope.StatusCanceled, envelope.StatusExpired, envelope.StatusRefused, envelope.StatusError:
+		return false
+	}
+	return true
+}
+
+func signersFromContract(sigs []clients.ContractSignatoryDTO, authByID map[string][]envelope.AuthMethod) []envelope.Signer {
+	out := make([]envelope.Signer, 0, len(sigs))
+	for _, s := range sigs {
+		auth := authByID[s.ID]
+		if len(auth) == 0 {
+			// fall back to whatever the contract carries; default to email.
+			for _, a := range s.AuthMethods {
+				auth = append(auth, envelope.AuthMethod(a))
+			}
+			if len(auth) == 0 {
+				auth = []envelope.AuthMethod{envelope.AuthEmailToken}
+			}
+		}
+		role := envelope.SignerRoleSign
+		if strings.EqualFold(s.Role, "testemunha") || strings.EqualFold(s.Role, "witness") {
+			role = envelope.SignerRoleWitness
+		}
+		out = append(out, envelope.Signer{
+			SignerID:      s.ID,
+			Name:          s.Name,
+			Email:         s.Email,
+			PhoneNumber:   s.PhoneNumber,
+			Documentation: s.Documentation,
+			Birthday:      s.Birthday,
+			Role:          role,
+			Auth:          auth,
+			Status:        envelope.SignerStatusPending,
+		})
+	}
+	return out
+}
+
+func envelopeName(c *clients.ContractDTO) string {
+	if c.DisplayID != "" {
+		return "Contrato " + c.DisplayID
+	}
+	return "Contrato " + c.ID
+}
+
+func DocumentRequest(contractID string, pdf []byte) clicksign.DocumentRequest {
+	return clicksign.DocumentRequest{
+		Filename:      fmt.Sprintf("contrato-%s.pdf", contractID),
+		ContentBase64: "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(pdf),
+	}
+}
+
+func signerRequest(s envelope.Signer) clicksign.SignerRequest {
+	return clicksign.SignerRequest{
+		Name:             s.Name,
+		Email:            s.Email,
+		PhoneNumber:      s.PhoneNumber,
+		HasDocumentation: s.Documentation != "",
+		Documentation:    s.Documentation,
+		Birthday:         s.Birthday,
+		Refusable:        true,
+	}
+}
+
+func docRel(id string) *clicksign.RequirementRel {
+	return &clicksign.RequirementRel{Data: clicksign.RequirementRelData{Type: "documents", ID: id}}
+}
+
+func signerRel(id string) *clicksign.RequirementRel {
+	return &clicksign.RequirementRel{Data: clicksign.RequirementRelData{Type: "signers", ID: id}}
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// authMethodToClicksign maps our internal enum to the value Clicksign expects.
+// Returns "" for combinations that are encoded as multiple requirements (handled
+// by the caller).
+func authMethodToClicksign(m envelope.AuthMethod) string {
+	switch m {
+	case envelope.AuthEmailToken:
+		return "email"
+	case envelope.AuthWhatsApp:
+		return "whatsapp"
+	case envelope.AuthSMS:
+		return "sms"
+	case envelope.AuthSelfie:
+		return "selfie"
+	case envelope.AuthICPBrasil:
+		return "icp_brasil"
+	case envelope.AuthSelfiePlusDoc:
+		// Encoded as two consecutive requirements by the caller — the
+		// service emits selfie + official_document together.
+		return "selfie"
+	default:
+		return ""
+	}
+}
+

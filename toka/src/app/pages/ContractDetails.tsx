@@ -21,9 +21,11 @@ import {
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
+import { signatureService } from "../services/signature.service";
 import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } from "../services/document.service";
 import { unwrapApiData } from "../services/api";
-import { Contract, ContractStatus } from "../types";
+import { Contract, ContractStatus, SignatureEnvelope, SignatureSignerStatus } from "../types";
+import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
 import { toast } from "sonner";
 
 // Removed MOCK_INSTALLMENTS
@@ -46,16 +48,48 @@ export function ContractDetails() {
  const [documents, setDocuments] = useState<DocumentDTO[]>([]);
  const [loading, setLoading] = useState(true);
  const [activeTab, setActiveTab] = useState<"geral" | "financeiro" | "documentos">("geral");
- const [signing, setSigning] = useState(false);
  const [showAddDoc, setShowAddDoc] = useState(false);
  const [addingDoc, setAddingDoc] = useState(false);
  const [newDoc, setNewDoc] = useState<CreateDocumentDTO>({ contract_id: '', name: '', category: 'outros', file_type: 'application/pdf' });
+ // Signature integration (toca-signature / Clicksign).
+ const [showSendModal, setShowSendModal] = useState(false);
+ const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
 
  useEffect(() => {
  if (id) {
  loadContract(id);
  }
  }, [id]);
+
+ // Refresh envelope status while the contract is awaiting external signature.
+ // Polls every 15s; backend cost is a single GET against toca-signature. We
+ // bail out as soon as the envelope is in a terminal state (FINISHED/REFUSED/
+ // CANCELED/EXPIRED/ERROR) — the UI re-render reflects the new contract status.
+ useEffect(() => {
+ if (!contract || contract.status !== ContractStatus.PENDING_SIGNATURE) return;
+ let cancelled = false;
+ const tick = async () => {
+ try {
+ const env = await signatureService.getByContract(contract.id);
+ if (cancelled) return;
+ setEnvelope(env);
+ // If the envelope finished/refused, refetch the contract to pick up
+ // the new Status from the backend (which updated via the webhook flow).
+ if (env && ["FINISHED", "REFUSED", "CANCELED", "EXPIRED"].includes(env.status)) {
+ loadContract(contract.id);
+ }
+ } catch (err) {
+ // Silent — polling shouldn't spam toasts.
+ console.warn("envelope poll failed", err);
+ }
+ };
+ tick();
+ const interval = window.setInterval(tick, 15000);
+ return () => {
+ cancelled = true;
+ window.clearInterval(interval);
+ };
+ }, [contract?.id, contract?.status]);
 
  const loadContract = async (contractId: string) => {
  try {
@@ -139,32 +173,37 @@ export function ContractDetails() {
  cancelado: { bg: 'bg-status-critical-soft', text: 'text-status-critical', border: 'border-status-critical/30' },
  };
 
- const handleSign = async () => {
+ const handleSendForSignature = async (
+ req: { signer_auth: Record<string, any[]>; locale?: string },
+ patches: Record<string, { documentation?: string; birthday?: string; phone_number?: string }>,
+ ) => {
  if (!contract) return;
-
- // In a real app, we would identify the current user. 
- // Here we'll simulate signing as the first unsigned signatory.
- const signatory = contract.signatories.find(s => !s.signed_at);
-
- if (!signatory) {
- toast.info("Todos os signatários já assinaram este contrato.");
- return;
- }
-
- try {
- setSigning(true);
- await contractService.sign(contract.id, {
- signatory_id: signatory.id,
- signature: `Signed by ${signatory.name}` // Simulated signature
+ // If the operator filled missing CPF/birthday/phone in the modal (required
+ // by selfie+document or whatsapp/sms), persist them on the contract first
+ // so the signature service receives the up-to-date values via the existing
+ // GetByIDInternal endpoint. We re-build the signatories array because the
+ // backend Update endpoint replaces it wholesale.
+ if (Object.keys(patches).length > 0) {
+ const updatedSignatories = contract.signatories.map((s) => {
+ const p = patches[s.id];
+ if (!p) return s;
+ return {
+ ...s,
+ documentation: p.documentation ?? s.documentation,
+ birthday: p.birthday ?? s.birthday,
+ phone_number: p.phone_number ?? s.phone_number,
+ };
  });
- toast.success("Contrato assinado com sucesso!");
- loadContract(contract.id);
- } catch (error) {
- console.error("Failed to sign contract", error);
- toast.error("Erro ao assinar contrato");
- } finally {
- setSigning(false);
+ await contractService.update(contract.id, {
+ signatories: updatedSignatories,
+ } as any);
  }
+ // Backend returns the updated contract immediately; the envelope is created
+ // asynchronously via the signature.requested event and shows up on the
+ // next poll tick.
+ await contractService.sendForSignature(contract.id, req as any);
+ toast.success("Contrato enviado para Clicksign — aguardando assinaturas.");
+ loadContract(contract.id);
  };
 
  if (loading) {
@@ -263,15 +302,7 @@ export function ContractDetails() {
  </button>
  {contract.status === ContractStatus.DRAFT && (
  <button
- onClick={async () => {
- try {
- await contractService.update(contract.id, { status: ContractStatus.PENDING_SIGNATURE } as any);
- toast.success("Contrato enviado para assinatura!");
- loadContract(contract.id);
- } catch (e) {
- toast.error("Erro ao enviar contrato.");
- }
- }}
+ onClick={() => setShowSendModal(true)}
  className="px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-colors flex items-center gap-2"
  >
  <PenTool className="w-4 h-4" />
@@ -279,14 +310,10 @@ export function ContractDetails() {
  </button>
  )}
  {contract.status === ContractStatus.PENDING_SIGNATURE && (
- <button
- onClick={handleSign}
- disabled={signing}
- className="px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-colors flex items-center gap-2 disabled:opacity-50"
- >
- <PenTool className="w-4 h-4" />
- {signing ? "Assinando..." : "Assinar Contrato"}
- </button>
+ <span className="px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg font-medium flex items-center gap-2">
+ <Clock className="w-4 h-4" />
+ Aguardando assinaturas
+ </span>
  )}
  </div>
  </div>
@@ -390,27 +417,62 @@ export function ContractDetails() {
  <User className="w-5 h-5 text-primary-600" />
  Partes Envolvidas (Signatários)
  </h3>
+ {envelope && (
+ <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-100 bg-primary-50 p-3 text-sm">
+ <div>
+ <span className="font-medium text-primary-900">Clicksign · {envelope.environment}</span>
+ <span className="ml-2 text-primary-800">Status do envelope: {envelope.status}</span>
+ {envelope.last_error && (
+ <span className="ml-2 text-red-700">· {envelope.last_error}</span>
+ )}
+ </div>
+ {envelope.signed_document_url || contract.signed_document_url ? (
+ <a
+ href={envelope.signed_document_url || contract.signed_document_url}
+ target="_blank"
+ rel="noreferrer"
+ className="text-primary-700 underline"
+ >
+ Baixar PDF assinado
+ </a>
+ ) : null}
+ </div>
+ )}
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
- {contract.signatories.map((sig) => (
+ {contract.signatories.map((sig) => {
+ const envSigner = envelope?.signers.find((s) => s.signer_id === sig.id);
+ const status: SignatureSignerStatus | undefined = envSigner?.status;
+ return (
  <div key={sig.id} className="p-4 border border-border rounded-lg bg-muted">
  <span className="text-xs font-semibold text-primary-600 bg-primary-50 px-2 py-1 rounded uppercase tracking-wider mb-2 inline-block">{sig.role}</span>
  <p className="font-bold text-foreground text-lg">{sig.name}</p>
  <p className="text-sm text-muted-foreground">Email: {sig.email}</p>
+ {sig.auth_methods && sig.auth_methods.length > 0 && (
+ <p className="mt-1 text-xs text-muted-foreground">
+ Auth: {sig.auth_methods.join(", ")}
+ </p>
+ )}
  <div className="mt-3 pt-3 border-t border-border">
- {sig.signed_at ? (
+ {sig.signed_at || status === "SIGNED" ? (
  <p className="text-xs text-green-600 flex items-center gap-1 font-medium">
  <CheckCircle2 className="w-3 h-3" />
- Assinado em {new Date(sig.signed_at).toLocaleString('pt-BR')}
+ Assinado{sig.signed_at ? ` em ${new Date(sig.signed_at).toLocaleString('pt-BR')}` : ""}
+ </p>
+ ) : status === "REFUSED" ? (
+ <p className="text-xs text-red-600 flex items-center gap-1 font-medium">
+ <X className="w-3 h-3" />
+ Recusou assinar
  </p>
  ) : (
  <p className="text-xs text-status-warning flex items-center gap-1 font-medium">
  <Clock className="w-3 h-3" />
- Aguardando assinatura
+ {status === "VIEWED" ? "Visualizou — aguardando assinatura" : "Aguardando assinatura"}
  </p>
  )}
  </div>
  </div>
- ))}
+ );
+ })}
  </div>
  </div>
  </div>
@@ -682,6 +744,15 @@ export function ContractDetails() {
 
  </div>
  </div>
+
+ {contract && (
+ <SendForSignatureModal
+ open={showSendModal}
+ onClose={() => setShowSendModal(false)}
+ contract={contract}
+ onSubmit={handleSendForSignature}
+ />
+ )}
  </div>
  );
 }
