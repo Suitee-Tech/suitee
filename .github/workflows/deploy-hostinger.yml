@@ -108,8 +108,29 @@ jobs:
       - name: Lowercase image name
         run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> ${GITHUB_ENV}
 
+      # GHCR ocasionalmente devolve 502 no push. docker/build-push-action não
+      # tem retry nativo (input `retry:` não existe), então fazemos a primeira
+      # tentativa com continue-on-error e disparamos uma segunda gated pelo
+      # outcome. Buildx cacheia as layers, então o "rebuild" no retry é só re-push.
       - name: Build and Push (Backend Services)
+        id: backend_push
         if: matrix.service != 'frontend'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:${{ github.sha }}
+        continue-on-error: true
+
+      - name: Wait before backend retry
+        if: matrix.service != 'frontend' && steps.backend_push.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry Build and Push (Backend Services)
+        if: matrix.service != 'frontend' && steps.backend_push.outcome == 'failure'
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -120,7 +141,28 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:${{ github.sha }}
 
       - name: Build and Push (Frontend)
+        id: frontend_push
         if: matrix.service == 'frontend'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./toka
+          file: toka/Dockerfile
+          build-args: |
+            VITE_API_URL=https://api.suitee.com.br/api/v1
+            VITE_MEDIA_URL=https://api.suitee.com.br
+            VITE_MULTI_PARTY_UI=true
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:${{ github.sha }}
+        continue-on-error: true
+
+      - name: Wait before frontend retry
+        if: matrix.service == 'frontend' && steps.frontend_push.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry Build and Push (Frontend)
+        if: matrix.service == 'frontend' && steps.frontend_push.outcome == 'failure'
         uses: docker/build-push-action@v5
         with:
           context: ./toka
