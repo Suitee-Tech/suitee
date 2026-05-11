@@ -176,7 +176,10 @@ func (c *Client) ResendNotification(ctx context.Context, tenantID, envelopeID, s
 		path = fmt.Sprintf("/api/v3/envelopes/%s/signers/%s/notifications", envelopeID, signerKey)
 	}
 	body := map[string]any{
-		"data": map[string]any{"type": "notifications"},
+		"data": map[string]any{
+			"type":       "notifications",
+			"attributes": map[string]any{},
+		},
 	}
 	_, err = doJSON[notificationResource](ctx, tc.http, http.MethodPost, path, body)
 	return err

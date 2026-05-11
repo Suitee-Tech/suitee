@@ -264,8 +264,11 @@ func TestCreateForContract_HappyPath(t *testing.T) {
 	if env.Document == nil || env.Document.ClicksignDocumentKey != "cs-doc-1" {
 		t.Errorf("document not persisted: %+v", env.Document)
 	}
-	if cs.createCalls != 1 || cs.uploadCalls != 1 || cs.signerCalls != 2 || cs.activateCalls != 1 {
+	if cs.createCalls != 1 || cs.uploadCalls != 1 || cs.signerCalls != 2 || cs.activateCalls != 1 || cs.resendCalls != 1 {
 		t.Errorf("clicksign call counts unexpected: %+v", cs)
+	}
+	if cs.lastResendEnvelopeID != "cs-env-1" || cs.lastResendSignerKey != "" {
+		t.Errorf("notification target = envelope %q signer %q, want envelope-wide cs-env-1", cs.lastResendEnvelopeID, cs.lastResendSignerKey)
 	}
 	// sig-1: 1 qualification + 1 auth (email) = 2.
 	// sig-2: 1 qualification + 2 auths (email, whatsapp) = 3.
@@ -355,6 +358,26 @@ func TestCreateForContract_ClicksignFailureLeavesError(t *testing.T) {
 	}
 	if env.ExternalEnvelopeID != "cs-env-1" {
 		t.Errorf("external id should still be set after partial failure")
+	}
+}
+
+func TestCreateForContract_NotificationFailureLeavesError(t *testing.T) {
+	repo := newFakeRepo()
+	cs := &fakeClicksign{resendErr: errors.New("notification endpoint down")}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+
+	env, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
+	if err == nil {
+		t.Fatalf("expected error from notification send")
+	}
+	if env.Status != envelope.StatusError {
+		t.Errorf("status = %s, want ERROR", env.Status)
+	}
+	if env.LastError == "" {
+		t.Errorf("last_error should be populated")
+	}
+	if cs.activateCalls != 1 || cs.resendCalls != 1 {
+		t.Errorf("activate/resend calls = %d/%d, want 1/1", cs.activateCalls, cs.resendCalls)
 	}
 }
 
