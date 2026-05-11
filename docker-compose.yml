@@ -207,6 +207,12 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - REDIS_URI=${REDIS_URI}
+      # Refresh-token cookie attributes. In prod with frontend on a different
+      # subdomain than the API, set REFRESH_COOKIE_SAMESITE=none and
+      # REFRESH_COOKIE_DOMAIN=.suitee.com.br so the cookie is sent on
+      # cross-origin XHR. Defaults to None+Secure in non-dev environments.
+      - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE}
+      - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN}
     depends_on:
       redis:
         condition: service_healthy
