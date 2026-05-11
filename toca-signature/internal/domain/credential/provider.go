@@ -14,7 +14,9 @@ type Credentials struct {
 	WebhookSecret string
 	Environment   string // sandbox | production
 	// AuthScheme controla como o token é apresentado no header Authorization.
-	// "bearer" prefixa "Bearer " (default v3); "raw" envia o token como está.
+	// A doc oficial Clicksign v3 (docs/signature/signature.md) usa o token cru,
+	// sem prefixo: `Authorization: $access_token`. Por isso o default é "raw".
+	// Mantemos "bearer" como opção para tenants que precisem do prefixo.
 	AuthScheme string
 }
 
