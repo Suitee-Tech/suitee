@@ -138,6 +138,48 @@ func TestGotenbergRenderer_PostsHTMLAsMultipart(t *testing.T) {
 	}
 }
 
+func TestGotenbergRenderer_PostsDOCXToLibreOffice(t *testing.T) {
+	rawDocx := []byte("fake-docx-bytes")
+	docxDataURL := "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64," +
+		base64.StdEncoding.EncodeToString(rawDocx)
+	var receivedFile string
+	var receivedBody []byte
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/forms/libreoffice/convert" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		mr, err := r.MultipartReader()
+		if err != nil {
+			t.Fatalf("multipart reader: %v", err)
+		}
+		part, err := mr.NextPart()
+		if err != nil {
+			t.Fatalf("part: %v", err)
+		}
+		receivedFile = part.FileName()
+		receivedBody, _ = io.ReadAll(part)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("%PDF-from-libreoffice"))
+	}))
+	defer srv.Close()
+
+	r := pdf.NewGotenbergRenderer(srv.URL)
+	out, err := r.Render(context.Background(), "c1", docxDataURL)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if string(out) != "%PDF-from-libreoffice" {
+		t.Errorf("body mismatch: %q", out)
+	}
+	if receivedFile != "contrato-c1.docx" {
+		t.Errorf("expected contrato-c1.docx, got %q", receivedFile)
+	}
+	if string(receivedBody) != string(rawDocx) {
+		t.Errorf("server didn't see docx bytes, got %q", receivedBody)
+	}
+}
+
 func TestGotenbergRenderer_PropagatesErrorBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
