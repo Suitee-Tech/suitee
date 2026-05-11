@@ -165,6 +165,7 @@ type WebhookSigner struct {
 // mantido para o caso de o corpo não vir no shape JSON:API esperado.
 type APIError struct {
 	Method  string
+	URL     string // host+path efetivamente requisitado (após redirects), usado em logs
 	Path    string
 	Status  int
 	Errors  []ClicksignAPIError
@@ -187,16 +188,21 @@ type ClicksignAPIError struct {
 	Source map[string]string `json:"source,omitempty"`
 }
 
-// Error compõe uma linha de log diagnóstica. Mantém o status + path para
-// rastreio rápido e inclui o primeiro erro tipado se houver.
+// Error compõe uma linha de log diagnóstica. Inclui o URL completo (host+path)
+// quando disponível — sem ele um openresty 405 vindo de um host errado fica
+// impossível de diagnosticar só pelo path.
 func (e *APIError) Error() string {
 	if e == nil {
 		return ""
 	}
+	target := e.URL
+	if target == "" {
+		target = e.Path
+	}
 	if len(e.Errors) > 0 {
 		first := e.Errors[0]
 		return fmt.Sprintf("clicksign %s %s status=%d code=%q title=%q detail=%q",
-			e.Method, e.Path, e.Status, first.Code, first.Title, first.Detail)
+			e.Method, target, e.Status, first.Code, first.Title, first.Detail)
 	}
-	return fmt.Sprintf("clicksign %s %s status=%d body=%s", e.Method, e.Path, e.Status, e.RawBody)
+	return fmt.Sprintf("clicksign %s %s status=%d body=%s", e.Method, target, e.Status, e.RawBody)
 }

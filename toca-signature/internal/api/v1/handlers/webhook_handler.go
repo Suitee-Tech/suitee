@@ -40,8 +40,16 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
+	// Log toda chegada antes de qualquer gate. Sem isso, quando Clicksign não
+	// atinge o handler (URL errada no painel, IP allowlist, gateway), o
+	// silêncio nos logs é indistinguível de webhook nunca enviado.
+	log.Printf("clicksign webhook received ip=%s bytes=%d hmac_present=%t delivery_id=%q xff=%q",
+		c.ClientIP(), len(body), c.GetHeader("Content-Hmac") != "",
+		c.GetHeader("X-Delivery-Id"), c.GetHeader("X-Forwarded-For"))
+
 	if !h.ipAllowed(c.ClientIP()) {
-		log.Printf("clicksign webhook rejected: ip %s not in allowlist", c.ClientIP())
+		log.Printf("clicksign webhook rejected: ip %s not in allowlist (allowed=%v)",
+			c.ClientIP(), h.allowedIPs)
 		response.Forbidden(c, "source ip not allowed")
 		return
 	}

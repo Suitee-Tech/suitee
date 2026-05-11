@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 )
 
@@ -84,6 +85,15 @@ func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, e
 	c.mu.Lock()
 	c.cache[tenantID] = tc
 	c.mu.Unlock()
+	// Logamos uma vez por tenant para que `base_url` apareça nos logs do
+	// serviço — sem isso, um BaseURL errado (apontando pra outro host com
+	// openresty na frente) só dá pra detectar entrando no container.
+	logger.Info("clicksign client initialized",
+		"tenant_id", tenantID,
+		"base_url", cred.BaseURL,
+		"environment", cred.Environment,
+		"auth_scheme", cred.AuthScheme,
+	)
 	return tc, nil
 }
 
@@ -223,7 +233,11 @@ func doJSON[T any](ctx context.Context, hc *clients.HTTPClient, method, path str
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, parseError(method, path, resp.StatusCode, raw)
+		fullURL := ""
+		if resp.Request != nil && resp.Request.URL != nil {
+			fullURL = resp.Request.URL.String()
+		}
+		return nil, parseError(method, path, fullURL, resp.StatusCode, raw)
 	}
 	if len(raw) == 0 {
 		var empty T
@@ -241,9 +255,12 @@ func doJSON[T any](ctx context.Context, hc *clients.HTTPClient, method, path str
 // parseError tries to decode the Clicksign JSON:API errors envelope and
 // returns a typed *APIError. When the body isn't valid JSON or doesn't
 // contain an `errors` array, RawBody is populated so logs stay debuggable.
-func parseError(method, path string, status int, raw []byte) error {
+// fullURL is the actual URL hit (after redirects), useful when the BaseURL
+// is misconfigured and the response is from an unexpected host/proxy.
+func parseError(method, path, fullURL string, status int, raw []byte) error {
 	apiErr := &APIError{
 		Method:  method,
+		URL:     fullURL,
 		Path:    path,
 		Status:  status,
 		RawBody: string(raw),
