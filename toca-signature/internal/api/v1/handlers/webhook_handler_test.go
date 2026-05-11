@@ -244,7 +244,7 @@ func TestWebhook_RefusalEvent_PublishesRefused(t *testing.T) {
 	}
 }
 
-func TestWebhook_DeadlineEvent_MarksExpiredAndPublishesRefused(t *testing.T) {
+func TestWebhook_DeadlineEvent_MarksExpiredAndPublishesExpired(t *testing.T) {
 	env := envelopeWithSigners("cs-env-1", "cs-sig-1", "cs-sig-2")
 	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{"cs-env-1": env}}
 	bus := &stubBus{}
@@ -258,16 +258,19 @@ func TestWebhook_DeadlineEvent_MarksExpiredAndPublishesRefused(t *testing.T) {
 		t.Errorf("envelope status = %s, want EXPIRED", env.Status)
 	}
 	got := bus.names()
-	if len(got) != 1 || got[0] != "signature.refused" {
-		t.Fatalf("expected signature.refused for deadline, got %v", got)
+	if len(got) != 1 || got[0] != "signature.expired" {
+		t.Fatalf("expected signature.expired for deadline, got %v", got)
 	}
-	refused := bus.published[0].Payload().(pkgevents.SignatureRefusedEventPayload)
-	if refused.Reason != "envelope expired (deadline)" {
-		t.Errorf("reason = %q, want 'envelope expired (deadline)'", refused.Reason)
+	expired := bus.published[0].Payload().(pkgevents.SignatureExpiredEventPayload)
+	if expired.ExpiredAt == "" {
+		t.Errorf("expired_at should be populated, got empty")
+	}
+	if expired.ContractID != env.ContractID || expired.ExternalEnvelopeID != env.ExternalEnvelopeID {
+		t.Errorf("payload identifiers wrong: %+v", expired)
 	}
 }
 
-func TestWebhook_ExpiredEvent_MarksExpiredAndPublishesRefused(t *testing.T) {
+func TestWebhook_ExpiredEvent_MarksExpiredAndPublishesExpired(t *testing.T) {
 	env := envelopeWithSigners("cs-env-1", "cs-sig-1")
 	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{"cs-env-1": env}}
 	bus := &stubBus{}
@@ -280,8 +283,8 @@ func TestWebhook_ExpiredEvent_MarksExpiredAndPublishesRefused(t *testing.T) {
 	if env.Status != envelope.StatusExpired {
 		t.Errorf("envelope status = %s, want EXPIRED", env.Status)
 	}
-	if got := bus.names(); len(got) != 1 || got[0] != "signature.refused" {
-		t.Fatalf("expected signature.refused for expired, got %v", got)
+	if got := bus.names(); len(got) != 1 || got[0] != "signature.expired" {
+		t.Fatalf("expected signature.expired for expired event, got %v", got)
 	}
 }
 

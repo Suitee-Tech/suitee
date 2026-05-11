@@ -149,17 +149,16 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		}
 
 	case "deadline", "expired":
-		// Both events terminate the envelope as EXPIRED. We surface a
-		// `signature.refused` with a distinct reason so toca-deal can
-		// release the lock through the same subscriber. A dedicated
-		// SignatureExpiredEvent is a follow-up (requires changes in
-		// pkg/events/contracts + a new toca-deal subscriber).
+		// Both events terminate the envelope as EXPIRED. A dedicated
+		// SignatureExpiredEvent makes the distinction observable downstream
+		// (metrics by termination reason) while toca-deal applies the same
+		// "back to DRAFT + release lock" recovery as for refusal.
 		env.MarkExpired(occurredAt)
 		if err := s.repo.Update(ctx, env); err != nil {
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
-		if err := s.publishRefused(ctx, env, "", "envelope expired (deadline)", occurredAt, deliveryID); err != nil {
+		if err := s.publishExpired(ctx, env, occurredAt, deliveryID); err != nil {
 			return err
 		}
 
@@ -213,6 +212,23 @@ func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envel
 			ExternalEnvelopeID: env.ExternalEnvelopeID,
 			FinishedAt:         at.UTC().Format(time.RFC3339),
 			SignedDocumentURL:  signedDoc,
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *WebhookService) publishExpired(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureExpiredEvent{
+		EventIDVal: deliveryID + ":expired",
+		Data: pkgevents.SignatureExpiredEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			ExpiredAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
 	})

@@ -128,3 +128,32 @@ func (e SignatureRefusedEvent) EventID() string {
 
 func (e SignatureRefusedEvent) Name() string         { return "signature.refused" }
 func (e SignatureRefusedEvent) Payload() interface{} { return e.Data }
+
+// SignatureExpiredEventPayload é publicado quando o envelope atinge o prazo
+// (webhook `deadline` ou `expired` da Clicksign) sem ter todos os signatários
+// assinado. Tratado pelo toca-deal de forma análoga à recusa (contrato volta
+// para DRAFT, lock liberado), mas distinto como evento para observabilidade
+// (métricas por motivo de não-conclusão).
+type SignatureExpiredEventPayload struct {
+	TenantID           string `json:"tenant_id"`
+	ContractID         string `json:"contract_id"`
+	EnvelopeID         string `json:"envelope_id"`
+	ExternalEnvelopeID string `json:"external_envelope_id"`
+	ExpiredAt          string `json:"expired_at"`
+	Timestamp          string `json:"timestamp"`
+}
+
+type SignatureExpiredEvent struct {
+	EventIDVal string                       `json:"event_id"`
+	Data       SignatureExpiredEventPayload `json:"payload"`
+}
+
+func (e SignatureExpiredEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e SignatureExpiredEvent) Name() string         { return "signature.expired" }
+func (e SignatureExpiredEvent) Payload() interface{} { return e.Data }
