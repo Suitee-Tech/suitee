@@ -254,12 +254,20 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		}
 	}
 
-	// 9. Activate envelope. This is the step that triggers Clicksign to
-	// dispatch notifications to every signer (email/whatsapp/sms tokens).
-	log.Info("activating envelope (clicksign will notify signers)")
+	// 9. Activate envelope, then explicitly trigger notifications. In
+	// Clicksign v3, `status=running` makes the envelope actionable, but the
+	// signing invitations are sent by POST /notifications.
+	log.Info("activating envelope")
 	if _, err := s.clicksign.ActivateEnvelope(ctx, tenantID, csEnv.ID); err != nil {
 		log.Error("activate envelope failed", "error", err)
 		env.MarkError(fmt.Sprintf("activate envelope: %v", err))
+		_ = s.repo.Update(ctx, env)
+		return env, err
+	}
+	log.Info("sending clicksign notifications")
+	if err := s.clicksign.ResendNotification(ctx, tenantID, csEnv.ID, ""); err != nil {
+		log.Error("send notifications failed", "error", err)
+		env.MarkError(fmt.Sprintf("send notifications: %v", err))
 		_ = s.repo.Update(ctx, env)
 		return env, err
 	}
@@ -459,4 +467,3 @@ func expandAuthMethods(methods []envelope.AuthMethod) []string {
 	}
 	return out
 }
-
