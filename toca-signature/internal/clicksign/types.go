@@ -1,0 +1,158 @@
+// Package clicksign wraps the Clicksign API v3 (JSON:API). Every request body
+// follows the shape {"data":{"type":"<resource>","attributes":{...}}}; helpers
+// in client.go take care of the wrapping.
+package clicksign
+
+import "time"
+
+// EnvelopeAttributes is the subset of envelope fields we need for create/patch.
+// The Clicksign API supports many more (default_subject, locale, deadline_at,
+// etc.) — they can be added when callers need them.
+type EnvelopeAttributes struct {
+	Name       string  `json:"name,omitempty"`
+	Status     string  `json:"status,omitempty"` // "running" to activate
+	Locale     string  `json:"locale,omitempty"`
+	AutoClose  *bool   `json:"auto_close,omitempty"`
+	DeadlineAt *string `json:"deadline_at,omitempty"`
+}
+
+type EnvelopeResource struct {
+	ID         string             `json:"id"`
+	Type       string             `json:"type"`
+	Attributes EnvelopeAttributes `json:"attributes"`
+}
+
+// DocumentRequest is what we send when uploading a document. ContentBase64
+// must already be a data URL (e.g. "data:application/pdf;base64,JVBER...").
+type DocumentRequest struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"content_base64"`
+}
+
+type DocumentAttributes struct {
+	Filename string `json:"filename,omitempty"`
+}
+
+type DocumentResource struct {
+	ID         string             `json:"id"`
+	Type       string             `json:"type"`
+	Attributes DocumentAttributes `json:"attributes"`
+}
+
+// SignerRequest is the payload sent to POST /envelopes/:id/signers. The
+// Clicksign field is `has_documentation` — when true, `documentation` (CPF)
+// becomes mandatory for some auth methods (biometric, pix, ICP-Brasil).
+type SignerRequest struct {
+	Name             string `json:"name"`
+	Email            string `json:"email"`
+	PhoneNumber      string `json:"phone_number,omitempty"`
+	HasDocumentation bool   `json:"has_documentation"`
+	Documentation    string `json:"documentation,omitempty"`
+	Birthday         string `json:"birthday,omitempty"` // YYYY-MM-DD
+	// Refusable controls whether the signer can refuse via the Clicksign UI.
+	// Default true — operators almost always want this.
+	Refusable          bool   `json:"refusable"`
+	CommunicateEvents  string `json:"communicate_events,omitempty"`
+	HandwrittenEnabled *bool  `json:"handwritten_enabled,omitempty"`
+}
+
+type SignerAttributes struct {
+	Name                string `json:"name"`
+	Email               string `json:"email"`
+	PhoneNumber         string `json:"phone_number,omitempty"`
+	Documentation       string `json:"documentation,omitempty"`
+	Birthday            string `json:"birthday,omitempty"`
+	HasDocumentation    bool   `json:"has_documentation"`
+	RequestSignatureKey string `json:"request_signature_key,omitempty"`
+}
+
+type SignerResource struct {
+	ID         string           `json:"id"`
+	Type       string           `json:"type"`
+	Attributes SignerAttributes `json:"attributes"`
+}
+
+// RequirementAction is one of "agree" | "provide_evidence" | "sign". For our
+// MVP we only emit "agree" (qualification — defines the signer's role) and
+// "provide_evidence" (authentication — defines the auth method).
+type RequirementAction string
+
+const (
+	RequirementActionAgree           RequirementAction = "agree"
+	RequirementActionProvideEvidence RequirementAction = "provide_evidence"
+	RequirementActionSign            RequirementAction = "sign"
+)
+
+// RequirementRequest is the payload sent to POST /envelopes/:id/requirements.
+// Both "qualification" (role) and "authentication" (auth method) requirements
+// share this same shape — what differs is `action` and `auth`/`role`.
+type RequirementRequest struct {
+	Action RequirementAction `json:"action"`
+	Auth   string            `json:"auth,omitempty"` // email|whatsapp|sms|selfie|...
+	Role   string            `json:"role,omitempty"` // sign|witness|...
+}
+
+// RequirementRelationships links a requirement to the document and signer it
+// applies to. Clicksign uses JSON:API relationships at the top level of the
+// payload (not inside attributes).
+type RequirementRelationships struct {
+	Document *RequirementRel `json:"document,omitempty"`
+	Signer   *RequirementRel `json:"signer,omitempty"`
+}
+
+type RequirementRel struct {
+	Data RequirementRelData `json:"data"`
+}
+
+type RequirementRelData struct {
+	Type string `json:"type"` // "documents" | "signers"
+	ID   string `json:"id"`
+}
+
+type RequirementResource struct {
+	ID            string                   `json:"id"`
+	Type          string                   `json:"type"`
+	Attributes    RequirementRequest       `json:"attributes"`
+	Relationships RequirementRelationships `json:"relationships,omitempty"`
+}
+
+// WebhookPayload mirrors the structure Clicksign POSTs to our callback URL.
+// Field names follow the snake_case JSON delivered. We are conservative about
+// types — anything the platform may include that we don't act on is left out.
+type WebhookPayload struct {
+	Event WebhookEvent `json:"event"`
+	// Document and Signer are populated for envelope-level events. The
+	// Clicksign payload nests these under top-level keys (not under event).
+	Document *WebhookDocument `json:"document,omitempty"`
+	Signer   *WebhookSigner   `json:"signer,omitempty"`
+	Envelope *WebhookEnvelope `json:"envelope,omitempty"`
+}
+
+type WebhookEvent struct {
+	Name       string    `json:"name"`         // "sign", "auto_close", "refusal", ...
+	OccurredAt time.Time `json:"occurred_at"`  // RFC3339
+	DeliveryID string    `json:"delivery_id"`  // optional dedup key
+	Data       any       `json:"data,omitempty"`
+}
+
+type WebhookEnvelope struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+type WebhookDocument struct {
+	Key             string `json:"key"`
+	Filename        string `json:"filename,omitempty"`
+	DownloadURL     string `json:"download_url,omitempty"`
+	SignedFileURL   string `json:"signed_file_url,omitempty"`
+	OriginalFileURL string `json:"original_file_url,omitempty"`
+}
+
+type WebhookSigner struct {
+	Key             string  `json:"key"`             // matches our ClicksignSignerKey
+	Email           string  `json:"email,omitempty"`
+	Name            string  `json:"name,omitempty"`
+	SignAt          *string `json:"sign_at,omitempty"`
+	RefusedReason   string  `json:"refused_reason,omitempty"`
+	EvidenceURL     string  `json:"evidence_url,omitempty"`
+}

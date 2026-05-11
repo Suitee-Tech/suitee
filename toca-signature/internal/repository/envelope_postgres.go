@@ -1,0 +1,196 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
+)
+
+type envelopePostgresRepository struct {
+	db *database.PostgresDB
+}
+
+func NewEnvelopePostgresRepository(db *database.PostgresDB) envelope.Repository {
+	return &envelopePostgresRepository{db: db}
+}
+
+func (r *envelopePostgresRepository) Create(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	if e.ID == "" {
+		e.ID = uuid.NewString()
+	}
+	now := time.Now()
+	if e.CreatedAt.IsZero() {
+		e.CreatedAt = now
+	}
+	e.UpdatedAt = now
+	metadata, err := json.Marshal(e)
+	if err != nil {
+		return fmt.Errorf("marshal envelope: %w", err)
+	}
+	query := `
+		INSERT INTO signature.envelopes
+		    (id, tenant_id, contract_id, deal_id, external_envelope_id, environment, status, metadata, last_error, created_at, updated_at, finished_at)
+		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, $11, $12)
+	`
+	_, err = r.db.ExecContext(ctx, query,
+		e.ID, e.TenantID, e.ContractID, e.DealID, e.ExternalEnvelopeID, e.Environment,
+		string(e.Status), string(metadata), e.LastError, e.CreatedAt, e.UpdatedAt, e.FinishedAt,
+	)
+	return err
+}
+
+func (r *envelopePostgresRepository) Update(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	e.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(e)
+	if err != nil {
+		return fmt.Errorf("marshal envelope: %w", err)
+	}
+	query := `
+		UPDATE signature.envelopes
+		   SET external_envelope_id = NULLIF($1, ''),
+		       status = $2,
+		       metadata = $3,
+		       last_error = NULLIF($4, ''),
+		       finished_at = $5,
+		       updated_at = $6
+		 WHERE id = $7 AND tenant_id = $8
+	`
+	res, err := r.db.ExecContext(ctx, query,
+		e.ExternalEnvelopeID, string(e.Status), string(metadata), e.LastError,
+		e.FinishedAt, e.UpdatedAt, e.ID, e.TenantID,
+	)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("envelope %s not found", e.ID)
+	}
+	return nil
+}
+
+func (r *envelopePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*envelope.SignatureEnvelope, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx,
+		`SELECT metadata FROM signature.envelopes WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+		id, tenantID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return decodeEnvelope(metadata)
+}
+
+func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenantID, contractID string) (*envelope.SignatureEnvelope, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		  FROM signature.envelopes
+		 WHERE tenant_id = $1
+		   AND contract_id = $2
+		   AND deleted_at IS NULL
+		 ORDER BY created_at DESC
+		 LIMIT 1
+	`, tenantID, contractID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return decodeEnvelope(metadata)
+}
+
+// GetByExternalID usa o pool service-role (bypass RLS) porque o webhook handler
+// chega sem JWT. Caller é responsável por propagar o tenant_id retornado para
+// o ctx antes de qualquer Update().
+func (r *envelopePostgresRepository) GetByExternalID(ctx context.Context, externalEnvelopeID string) (*envelope.SignatureEnvelope, error) {
+	row := r.db.QueryServiceRow(ctx, `
+		SELECT metadata
+		  FROM signature.envelopes
+		 WHERE external_envelope_id = $1 AND deleted_at IS NULL
+		 ORDER BY created_at DESC
+		 LIMIT 1
+	`, externalEnvelopeID)
+	var metadata []byte
+	if err := row.Scan(&metadata); err != nil {
+		// pgx returns its own no-rows sentinel; treat as not found.
+		return nil, nil
+	}
+	return decodeEnvelope(metadata)
+}
+
+func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID string, status *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
+	args := []any{tenantID}
+	query := `
+		SELECT metadata
+		  FROM signature.envelopes
+		 WHERE tenant_id = $1 AND deleted_at IS NULL
+	`
+	if status != nil && *status != "" {
+		query += ` AND status = $2`
+		args = append(args, string(*status))
+	}
+	query += ` ORDER BY created_at DESC`
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*envelope.SignatureEnvelope, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		env, err := decodeEnvelope(metadata)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, env)
+	}
+	return out, rows.Err()
+}
+
+func (r *envelopePostgresRepository) AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error) {
+	id := uuid.NewString()
+	query := `
+		INSERT INTO signature.webhook_events
+		    (id, external_envelope_id, event_type, delivery_id, raw_body, signature_header, source_ip)
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), NULLIF($7, ''))
+	`
+	if err := r.db.ExecService(ctx, query, id, externalEnvelopeID, eventType, deliveryID, string(body), sigHeader, sourceIP); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func (r *envelopePostgresRepository) MarkWebhookProcessed(ctx context.Context, webhookID string, processError string) error {
+	query := `
+		UPDATE signature.webhook_events
+		   SET processed = TRUE,
+		       process_error = NULLIF($2, '')
+		 WHERE id = $1
+	`
+	return r.db.ExecService(ctx, query, webhookID, processError)
+}
+
+func decodeEnvelope(metadata []byte) (*envelope.SignatureEnvelope, error) {
+	var e envelope.SignatureEnvelope
+	if err := json.Unmarshal(metadata, &e); err != nil {
+		return nil, fmt.Errorf("decode envelope metadata: %w", err)
+	}
+	return &e, nil
+}

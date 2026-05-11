@@ -21,7 +21,13 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) *gin.Engine {
+// Services exposes the wired service layer to main.go so it can register
+// EventBus subscribers without duplicating the construction graph.
+type Services struct {
+	Contract *service.ContractService
+}
+
+func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) (*gin.Engine, Services) {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -182,6 +188,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.PUT("/:id", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Update)
 		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
 		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
+		contracts.POST("/:id/send-for-signature", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.SendForSignature)
 	}
 
 	templates := v1.Group("/contract-templates")
@@ -217,5 +224,5 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
 	}
 
-	return r
+	return r, Services{Contract: contractService}
 }

@@ -16,6 +16,7 @@ build:
 	$(DOCKER_COMPOSE) build toca-ops
 	$(DOCKER_COMPOSE) build toca-calendar
 	$(DOCKER_COMPOSE) build toca-portal
+	$(DOCKER_COMPOSE) build toca-signature
 
 build-experimental: build
 	$(DOCKER_COMPOSE) --profile experimental build toca-mcp

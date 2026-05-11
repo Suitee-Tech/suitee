@@ -65,6 +65,20 @@ type Contract struct {
 	AutoAdjust     bool         `json:"auto_adjust" bson:"auto_adjust"`
 	NextAdjustment string       `json:"next_adjustment,omitempty" bson:"next_adjustment,omitempty"`
 
+	// External signature integration (Clicksign today; provider-agnostic).
+	// Populated when SendForSignature is called; cleared after a successful
+	// cancel/refusal so the contract is editable again.
+	ExternalEnvelopeID string     `json:"external_envelope_id,omitempty" bson:"external_envelope_id,omitempty"`
+	SignatureProvider  string     `json:"signature_provider,omitempty" bson:"signature_provider,omitempty"` // e.g. "clicksign"
+	SentForSignatureAt *time.Time `json:"sent_for_signature_at,omitempty" bson:"sent_for_signature_at,omitempty"`
+	// SignatureLockedAt blocks edits while an envelope is in flight. Cleared
+	// when the envelope is canceled or refused. SIGNED contracts stay locked
+	// permanently — that's intentional, you can't edit a signed contract.
+	SignatureLockedAt *time.Time `json:"signature_locked_at,omitempty" bson:"signature_locked_at,omitempty"`
+	// SignedDocumentURL is the URL of the final signed PDF, populated by
+	// MarkSignedExternally from the SignatureEnvelopeFinishedEvent.
+	SignedDocumentURL string `json:"signed_document_url,omitempty" bson:"signed_document_url,omitempty"`
+
 	CreatedAt time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
 	TenantID  string    `json:"tenant_id" bson:"tenant_id"`
@@ -97,6 +111,18 @@ type Signatory struct {
 	Role      SignatoryRole `json:"role" bson:"role"` // Buyer, Seller, Witness
 	SignedAt  *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
 	Signature string        `json:"signature,omitempty" bson:"signature,omitempty"` // Digital signature hash
+
+	// Optional contact + identification used by the signature provider
+	// (Clicksign requires CPF for some auth methods like icp_brasil/biometric).
+	PhoneNumber   string `json:"phone_number,omitempty" bson:"phone_number,omitempty"`
+	Documentation string `json:"documentation,omitempty" bson:"documentation,omitempty"` // CPF/CNPJ
+	Birthday      string `json:"birthday,omitempty" bson:"birthday,omitempty"`           // YYYY-MM-DD
+
+	// External signature integration. Populated by EnvelopeService.CreateForContract
+	// (via the Clicksign client) and updated by MarkSignerSignedExternally.
+	ClicksignSignerKey string   `json:"clicksign_signer_key,omitempty" bson:"clicksign_signer_key,omitempty"`
+	AuthMethods        []string `json:"auth_methods,omitempty" bson:"auth_methods,omitempty"` // selected by the operator
+	EvidenceURL        string   `json:"evidence_url,omitempty" bson:"evidence_url,omitempty"`
 }
 
 // ValidateSignatories checks if the provided signatories have valid roles for the given contract type.

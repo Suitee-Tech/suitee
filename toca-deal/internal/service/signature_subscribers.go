@@ -1,0 +1,110 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+)
+
+// NewSignerSignedHandler returns the EventBus handler for signature.signer_signed.
+// The wire payload (see pkg/events/contracts/signature_events.go
+// SignatureSignerSignedEventPayload) arrives as map[string]interface{} —
+// json.Unmarshal of an arbitrary payload into interface{}.
+func NewSignerSignedHandler(svc *ContractService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.signer_signed: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		signerID := stringField(payload, "signer_id")
+		if tenantID == "" || contractID == "" || signerID == "" {
+			log.Printf("signature.signer_signed: missing required fields, payload=%v", payload)
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		signedAt := parseRFC3339(stringField(payload, "signed_at"))
+		evidence := stringField(payload, "evidence_url")
+		if err := svc.MarkSignerSignedExternally(ctx, tenantID, contractID, signerID, signedAt, evidence); err != nil {
+			return fmt.Errorf("mark signer signed for %s/%s: %w", contractID, signerID, err)
+		}
+		return nil
+	}
+}
+
+// NewEnvelopeFinishedHandler handles signature.envelope_finished. Flips the
+// contract to SIGNED and re-emits the existing ContractSignedEvent (which
+// toca-financial consumes to create the Rental aggregate).
+func NewEnvelopeFinishedHandler(svc *ContractService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.envelope_finished: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		externalID := stringField(payload, "external_envelope_id")
+		if tenantID == "" || contractID == "" {
+			log.Printf("signature.envelope_finished: missing required fields, payload=%v", payload)
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		finishedAt := parseRFC3339(stringField(payload, "finished_at"))
+		signedDoc := stringField(payload, "signed_document_url")
+		if _, err := svc.MarkSignedExternally(ctx, tenantID, contractID, externalID, finishedAt, signedDoc); err != nil {
+			return fmt.Errorf("mark contract %s signed externally: %w", contractID, err)
+		}
+		return nil
+	}
+}
+
+// NewSignatureRefusedHandler handles signature.refused. The contract goes
+// back to DRAFT with the lock cleared, so the operator can fix and resend.
+func NewSignatureRefusedHandler(svc *ContractService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.refused: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		if tenantID == "" || contractID == "" {
+			log.Printf("signature.refused: missing required fields, payload=%v", payload)
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		signerID := stringField(payload, "signer_id")
+		reason := stringField(payload, "reason")
+		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, signerID, reason); err != nil {
+			return fmt.Errorf("handle refusal for %s: %w", contractID, err)
+		}
+		return nil
+	}
+}
+
+func stringField(m map[string]interface{}, key string) string {
+	v, ok := m[key].(string)
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+func parseRFC3339(s string) time.Time {
+	if s == "" {
+		return time.Now()
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Now()
+	}
+	return t
+}

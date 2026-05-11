@@ -385,6 +385,73 @@ services:
     networks:
       - toca-network
 
+  toca-signature:
+    build:
+      context: .
+      dockerfile: toca-signature/Dockerfile
+    container_name: toca-signature
+    ports:
+      - "${SIGNATURE_PORT:-8093}:8093"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - PORT=8093
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_NAME=toca_signature
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-5}
+      - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
+      - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
+      - DEAL_SERVICE_URL=http://toca-deal:8085
+      - CORE_SERVICE_URL=http://toca-core:8082
+      - CLICKSIGN_BASE_URL=${CLICKSIGN_BASE_URL:-https://sandbox.clicksign.com}
+      - CLICKSIGN_ACCESS_TOKEN=${CLICKSIGN_ACCESS_TOKEN}
+      - CLICKSIGN_WEBHOOK_SECRET=${CLICKSIGN_WEBHOOK_SECRET}
+      - CLICKSIGN_ENVIRONMENT=${CLICKSIGN_ENVIRONMENT:-sandbox}
+      - CLICKSIGN_WEBHOOK_ALLOWED_IPS=${CLICKSIGN_WEBHOOK_ALLOWED_IPS:-3.232.199.65,34.204.113.69}
+      # Used to derive the public webhook URL the operator registers in
+      # Clicksign. Override via WEBHOOK_PUBLIC_URL only if there's something
+      # in front of the gateway (CDN, custom domain).
+      - PUBLIC_GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
+      - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL}
+      - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      gotenberg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8093/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - toca-network
+
+  # Gotenberg renders HTML contracts to PDF before they go to Clicksign. The
+  # toca-signature service hits POST /forms/chromium/convert/html with the
+  # contract HTML; the response is the PDF bytes. v8 is the current major;
+  # the API has been stable since v7.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: toca-gotenberg
+    command:
+      - "gotenberg"
+      - "--api-port=3000"
+      - "--api-timeout=60s"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - toca-network
+
   toca-comm:
     build:
       context: .
@@ -559,6 +626,7 @@ services:
       - OPS_SERVICE_URL=http://toca-ops:8087
       - CALENDAR_SERVICE_URL=http://toca-calendar:8088
       - PORTAL_SERVICE_URL=http://toca-portal:8089
+      - SIGNATURE_SERVICE_URL=http://toca-signature:8093
 
     depends_on:
       toca-auth:
@@ -578,6 +646,8 @@ services:
       toca-calendar:
         condition: service_healthy
       toca-portal:
+        condition: service_healthy
+      toca-signature:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
