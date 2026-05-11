@@ -19,11 +19,18 @@ const acceptHeader = "application/vnd.api+json"
 // server. The concrete *Client below is the only production implementation.
 type API interface {
 	CreateEnvelope(ctx context.Context, tenantID, name string) (*EnvelopeResource, error)
+	GetEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error)
 	UploadDocument(ctx context.Context, tenantID, envelopeID string, req DocumentRequest) (*DocumentResource, error)
 	AddSigner(ctx context.Context, tenantID, envelopeID string, req SignerRequest) (*SignerResource, error)
 	AddRequirement(ctx context.Context, tenantID, envelopeID string, req RequirementRequest, rels RequirementRelationships) (*RequirementResource, error)
 	ActivateEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error)
 	CancelEnvelope(ctx context.Context, tenantID, envelopeID string) error
+	// ResendNotification triggers Clicksign to re-send the signing
+	// notification. When signerKey is empty the notification fires for every
+	// pending signer in the envelope; otherwise it targets the specific
+	// signer. Endpoint: POST /api/v3/envelopes/{id}/notifications (envelope)
+	// or POST /api/v3/envelopes/{id}/signers/{signer_key}/notifications.
+	ResendNotification(ctx context.Context, tenantID, envelopeID, signerKey string) error
 }
 
 // Client uses pkg/clients.HTTPClient under the hood (circuit breaker + retries
@@ -60,9 +67,13 @@ func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, e
 	if err != nil {
 		return nil, err
 	}
+	authValue := cred.AccessToken
+	if cred.AuthScheme != credential.AuthSchemeRaw {
+		authValue = "Bearer " + cred.AccessToken
+	}
 	httpC := clients.NewHTTPClient(cred.BaseURL,
 		clients.WithHeaders(func(h http.Header) {
-			h.Set("Authorization", cred.AccessToken)
+			h.Set("Authorization", authValue)
 			h.Set("Accept", acceptHeader)
 			h.Set("Content-Type", acceptHeader)
 		}),
@@ -140,6 +151,46 @@ func (c *Client) CancelEnvelope(ctx context.Context, tenantID, envelopeID string
 	return err
 }
 
+// GetEnvelope reads back the current Clicksign envelope state — useful for
+// reconciliation when a webhook is missed (status drift between local DB and
+// the source of truth).
+func (c *Client) GetEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error) {
+	tc, err := c.httpFor(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return doJSON[EnvelopeResource](ctx, tc.http, http.MethodGet,
+		fmt.Sprintf("/api/v3/envelopes/%s", envelopeID), nil)
+}
+
+// ResendNotification asks Clicksign to deliver the signing token again.
+// Empty signerKey ⇒ envelope-wide remind-all; non-empty ⇒ targets a single
+// signer (operator UX: "resend to João").
+func (c *Client) ResendNotification(ctx context.Context, tenantID, envelopeID, signerKey string) error {
+	tc, err := c.httpFor(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	path := fmt.Sprintf("/api/v3/envelopes/%s/notifications", envelopeID)
+	if signerKey != "" {
+		path = fmt.Sprintf("/api/v3/envelopes/%s/signers/%s/notifications", envelopeID, signerKey)
+	}
+	body := map[string]any{
+		"data": map[string]any{"type": "notifications"},
+	}
+	_, err = doJSON[notificationResource](ctx, tc.http, http.MethodPost, path, body)
+	return err
+}
+
+// notificationResource is a placeholder for the notification resource returned
+// by Clicksign. We don't surface any field today — the success of the POST is
+// the only signal callers care about.
+type notificationResource struct {
+	ID         string         `json:"id,omitempty"`
+	Type       string         `json:"type,omitempty"`
+	Attributes map[string]any `json:"attributes,omitempty"`
+}
+
 // wrap produces a JSON:API top-level envelope: {"data": {"type", "id"?, "attributes"}}.
 // id is omitted (empty string) for POSTs and required for PATCHs.
 func wrap(typeName, id string, attrs any) map[string]any {
@@ -154,8 +205,9 @@ func wrap(typeName, id string, attrs any) map[string]any {
 }
 
 // doJSON executes the request and unwraps the {data: T} envelope. Non-2xx
-// responses are reported with status code + raw body so failures are
-// debuggable from a single log line.
+// responses are translated to *APIError so callers can `errors.As` and surface
+// typed information (status, code, title, detail). Falls back to RawBody when
+// the response isn't the standard JSON:API errors shape.
 func doJSON[T any](ctx context.Context, hc *clients.HTTPClient, method, path string, body any) (*T, error) {
 	resp, err := hc.Do(ctx, method, path, body)
 	if err != nil {
@@ -164,7 +216,11 @@ func doJSON[T any](ctx context.Context, hc *clients.HTTPClient, method, path str
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("clicksign %s %s status=%d body=%s", method, path, resp.StatusCode, string(raw))
+		return nil, parseError(method, path, resp.StatusCode, raw)
+	}
+	if len(raw) == 0 {
+		var empty T
+		return &empty, nil
 	}
 	var wrap struct {
 		Data T `json:"data"`
@@ -173,4 +229,26 @@ func doJSON[T any](ctx context.Context, hc *clients.HTTPClient, method, path str
 		return nil, fmt.Errorf("clicksign decode %s %s: %w body=%s", method, path, err, string(raw))
 	}
 	return &wrap.Data, nil
+}
+
+// parseError tries to decode the Clicksign JSON:API errors envelope and
+// returns a typed *APIError. When the body isn't valid JSON or doesn't
+// contain an `errors` array, RawBody is populated so logs stay debuggable.
+func parseError(method, path string, status int, raw []byte) error {
+	apiErr := &APIError{
+		Method:  method,
+		Path:    path,
+		Status:  status,
+		RawBody: string(raw),
+	}
+	if len(raw) == 0 {
+		return apiErr
+	}
+	var envelope struct {
+		Errors []ClicksignAPIError `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err == nil && len(envelope.Errors) > 0 {
+		apiErr.Errors = envelope.Errors
+	}
+	return apiErr
 }

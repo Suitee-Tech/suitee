@@ -1,21 +1,25 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
+	"github.com/oginoino/toca/toca-signature/internal/service"
 )
 
-// EnvelopeHandler exposes read-only endpoints over the local SignatureEnvelope
-// state. The actual creation pipeline lives in EnvelopeService and is driven by
-// the SignatureRequestedEvent subscriber (or POST /resend in PR 2).
+// EnvelopeHandler exposes endpoints over the local SignatureEnvelope state.
+// Reads come from the repository directly; writes (cancel, resend) go through
+// EnvelopeService so the Clicksign side and local state stay in sync.
 type EnvelopeHandler struct {
 	repo envelope.Repository
+	svc  *service.EnvelopeService
 }
 
-func NewEnvelopeHandler(repo envelope.Repository) *EnvelopeHandler {
-	return &EnvelopeHandler{repo: repo}
+func NewEnvelopeHandler(repo envelope.Repository, svc *service.EnvelopeService) *EnvelopeHandler {
+	return &EnvelopeHandler{repo: repo, svc: svc}
 }
 
 // List godoc
@@ -91,6 +95,113 @@ func (h *EnvelopeHandler) GetByContract(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Envelope retrieved successfully", env)
+}
+
+// Cancel godoc
+// @Summary  Cancel an active signature envelope
+// @Tags     signature
+// @Security BearerAuth
+// @Produce  json
+// @Param    id path string true "Envelope ID"
+// @Success  200 {object} response.Response
+// @Failure  404 {object} response.Response
+// @Router   /signature/envelopes/{id}/cancel [post]
+func (h *EnvelopeHandler) Cancel(c *gin.Context) {
+	tenantID, err := pkgctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	env, err := h.svc.Cancel(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		if errors.Is(err, service.ErrEnvelopeNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Envelope canceled", env)
+}
+
+// Resend godoc
+// @Summary  Resend signing notification to all or a single signer
+// @Tags     signature
+// @Security BearerAuth
+// @Produce  json
+// @Param    id        path  string true  "Envelope ID"
+// @Param    signer_id query string false "Internal signer id; empty resends to every pending signer"
+// @Success  200 {object} response.Response
+// @Failure  400 {object} response.Response
+// @Failure  404 {object} response.Response
+// @Router   /signature/envelopes/{id}/resend [post]
+func (h *EnvelopeHandler) Resend(c *gin.Context) {
+	tenantID, err := pkgctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	signerID := c.Query("signer_id")
+	if signerID == "" {
+		// Allow body { "signer_id": "..." } as an alternative — convenient
+		// for clients that prefer JSON over query strings.
+		var body struct {
+			SignerID string `json:"signer_id"`
+		}
+		_ = c.ShouldBindJSON(&body)
+		signerID = body.SignerID
+	}
+	env, err := h.svc.ResendNotification(c.Request.Context(), tenantID, c.Param("id"), signerID)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrEnvelopeNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrSignerNotFound):
+			response.NotFound(c, err.Error())
+		default:
+			// State-conflict: envelope already finished/canceled, signer
+			// already signed, etc. Surface as 409.
+			response.Conflict(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Notification resent", env)
+}
+
+// ListEvents godoc
+// @Summary  List webhook events received for an envelope (audit trail)
+// @Tags     signature
+// @Security BearerAuth
+// @Produce  json
+// @Param    id path string true "Envelope ID"
+// @Success  200 {object} response.Response
+// @Failure  404 {object} response.Response
+// @Router   /signature/envelopes/{id}/events [get]
+func (h *EnvelopeHandler) ListEvents(c *gin.Context) {
+	tenantID, err := pkgctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	env, err := h.repo.GetByID(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	if env == nil {
+		response.NotFound(c, "envelope not found")
+		return
+	}
+	if env.ExternalEnvelopeID == "" {
+		response.Success(c, "Envelope has no Clicksign events yet", []envelope.WebhookEventRow{})
+		return
+	}
+	events, err := h.repo.ListWebhookEvents(c.Request.Context(), env.ExternalEnvelopeID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Events retrieved successfully", events)
 }
 
 // GetByContractInternal is the X-Internal-Key variant used by toca-deal

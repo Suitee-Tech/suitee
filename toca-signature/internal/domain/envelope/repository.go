@@ -1,6 +1,21 @@
 package envelope
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+// WebhookEventRow é a projeção pública de signature.webhook_events. raw_body
+// é OMITIDO intencionalmente — contém PII (email, nome do signatário) e não
+// deve sair do serviço através de endpoints de operador.
+type WebhookEventRow struct {
+	ID           string    `json:"id"`
+	EventType    string    `json:"event_type"`
+	DeliveryID   string    `json:"delivery_id,omitempty"`
+	Processed    bool      `json:"processed"`
+	ProcessError string    `json:"process_error,omitempty"`
+	ReceivedAt   time.Time `json:"received_at"`
+}
 
 // Repository é a interface de persistência do agregado SignatureEnvelope.
 // As implementações devem respeitar tenant_id em queries que recebem tenantID,
@@ -24,4 +39,10 @@ type Repository interface {
 	// registro criado para que MarkWebhookProcessed possa ser chamado depois.
 	AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error)
 	MarkWebhookProcessed(ctx context.Context, webhookID string, processError string) error
+
+	// ListWebhookEvents retorna os últimos eventos webhook recebidos para
+	// um envelope externo (Clicksign), ordenados do mais recente para o mais
+	// antigo. Service-scope: não filtra por tenant (auditoria operacional).
+	// O cap interno previne resultados ilimitados.
+	ListWebhookEvents(ctx context.Context, externalEnvelopeID string) ([]WebhookEventRow, error)
 }

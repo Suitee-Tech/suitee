@@ -31,10 +31,15 @@ func (p *EnvCredentialProvider) Get(_ context.Context, _ string) (*Credentials, 
 	if env == "" {
 		env = "sandbox"
 	}
+	scheme := strings.ToLower(strings.TrimSpace(os.Getenv("CLICKSIGN_AUTH_SCHEME")))
+	if scheme != AuthSchemeRaw {
+		scheme = AuthSchemeBearer
+	}
 	return &Credentials{
 		BaseURL:       strings.TrimRight(base, "/"),
 		AccessToken:   token,
 		WebhookSecret: strings.TrimSpace(os.Getenv("CLICKSIGN_WEBHOOK_SECRET")),
 		Environment:   env,
+		AuthScheme:    scheme,
 	}, nil
 }
