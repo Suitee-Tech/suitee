@@ -61,6 +61,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	internal.Use(auth.RequireInternalKey())
 	{
 		internal.GET("/envelopes/by-contract/:contractId", envelopeHandler.GetByContractInternal)
+		internal.POST("/envelopes/by-contract/:contractId", envelopeHandler.CreateForContractInternal)
 	}
 
 	v1 := r.Group("/api/v1")
