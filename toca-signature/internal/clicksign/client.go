@@ -67,8 +67,10 @@ func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, e
 	if err != nil {
 		return nil, err
 	}
+	// Doc oficial (docs/signature/signature.md) usa o token cru — default raw.
+	// Tenants que precisem do prefixo setam CLICKSIGN_AUTH_SCHEME=bearer.
 	authValue := cred.AccessToken
-	if cred.AuthScheme != credential.AuthSchemeRaw {
+	if cred.AuthScheme == credential.AuthSchemeBearer {
 		authValue = "Bearer " + cred.AccessToken
 	}
 	httpC := clients.NewHTTPClient(cred.BaseURL,
@@ -175,8 +177,13 @@ func (c *Client) ResendNotification(ctx context.Context, tenantID, envelopeID, s
 	if signerKey != "" {
 		path = fmt.Sprintf("/api/v3/envelopes/%s/signers/%s/notifications", envelopeID, signerKey)
 	}
+	// Doc oficial (docs/signature/signature.md §8) inclui `attributes: {}` no
+	// payload. Mantemos a forma exata para evitar validações JSON:API estritas.
 	body := map[string]any{
-		"data": map[string]any{"type": "notifications"},
+		"data": map[string]any{
+			"type":       "notifications",
+			"attributes": map[string]any{},
+		},
 	}
 	_, err = doJSON[notificationResource](ctx, tc.http, http.MethodPost, path, body)
 	return err

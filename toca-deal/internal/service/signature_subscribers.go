@@ -90,6 +90,31 @@ func NewSignatureRefusedHandler(svc *ContractService) events.EventHandler {
 	}
 }
 
+// NewSignatureExpiredHandler handles signature.expired (envelope deadline
+// reached on Clicksign). Same recovery as a refusal — contract returns to
+// DRAFT with the lock cleared — but distinct as an event so dashboards can
+// distinguish "rejected by signer" from "ran out of time".
+func NewSignatureExpiredHandler(svc *ContractService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.expired: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		if tenantID == "" || contractID == "" {
+			log.Printf("signature.expired: missing required fields, payload=%v", payload)
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, "", "envelope expired (deadline)"); err != nil {
+			return fmt.Errorf("handle expiration for %s: %w", contractID, err)
+		}
+		return nil
+	}
+}
+
 func stringField(m map[string]interface{}, key string) string {
 	v, ok := m[key].(string)
 	if !ok {

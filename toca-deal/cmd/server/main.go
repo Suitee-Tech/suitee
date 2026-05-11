@@ -113,6 +113,13 @@ func main() {
 			log.Println("Subscribed to signature.refused")
 		}
 
+		expiredHandler := service.NewSignatureExpiredHandler(services.Contract)
+		if err := rb.SubscribeWithQueue("toca-deal.signature.expired", "signature.expired", expiredHandler); err != nil {
+			log.Printf("Failed to subscribe to signature.expired: %v", err)
+		} else {
+			log.Println("Subscribed to signature.expired")
+		}
+
 		rb.StartDLQConsumers()
 	}
 
