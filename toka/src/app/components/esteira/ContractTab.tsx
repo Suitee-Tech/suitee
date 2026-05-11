@@ -799,7 +799,7 @@ export function ContractTab({
       toast.success("Contrato enviado para Clicksign. Aguardando assinaturas.");
       onRefresh();
     } catch (error: any) {
-      toast.error(error?.response?.data?.error || "Erro ao enviar para assinatura.");
+      toast.error(error?.response?.data?.message || error?.response?.data?.error || "Erro ao enviar para assinatura.");
     } finally {
       setSendingForSignature(false);
     }
