@@ -1,0 +1,304 @@
+package handlers_test
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/events"
+	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-signature/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-signature/internal/clicksign"
+	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
+	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
+	"github.com/oginoino/toca/toca-signature/internal/service"
+)
+
+func init() {
+	gin.SetMode(gin.TestMode)
+}
+
+const testSecret = "shared-test-secret"
+
+// ──────────────────────────── Fakes ──────────────────────────────
+
+type stubCreds struct{}
+
+func (stubCreds) Get(_ context.Context, _ string) (*credential.Credentials, error) {
+	return &credential.Credentials{
+		BaseURL:       "https://sandbox.clicksign.com",
+		AccessToken:   "tok",
+		WebhookSecret: testSecret,
+		Environment:   "sandbox",
+	}, nil
+}
+
+type stubBus struct {
+	mu        sync.Mutex
+	published []events.Event
+}
+
+func (b *stubBus) Publish(_ context.Context, e events.Event) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.published = append(b.published, e)
+	return nil
+}
+
+func (b *stubBus) Subscribe(_ string, _ events.EventHandler) error { return nil }
+
+func (b *stubBus) SubscribeWithQueue(_ string, _ string, _ events.EventHandler) error {
+	return nil
+}
+
+func (b *stubBus) names() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, 0, len(b.published))
+	for _, e := range b.published {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+type fakeRepo struct {
+	envByExternal map[string]*envelope.SignatureEnvelope
+	updates       []*envelope.SignatureEnvelope
+	webhooks      []string
+}
+
+func (f *fakeRepo) Create(_ context.Context, _ *envelope.SignatureEnvelope) error { return nil }
+func (f *fakeRepo) Update(_ context.Context, e *envelope.SignatureEnvelope) error {
+	f.updates = append(f.updates, e)
+	f.envByExternal[e.ExternalEnvelopeID] = e
+	return nil
+}
+func (f *fakeRepo) GetByID(_ context.Context, _, _ string) (*envelope.SignatureEnvelope, error) {
+	return nil, nil
+}
+func (f *fakeRepo) GetByContractID(_ context.Context, _, _ string) (*envelope.SignatureEnvelope, error) {
+	return nil, nil
+}
+func (f *fakeRepo) GetByExternalID(_ context.Context, externalID string) (*envelope.SignatureEnvelope, error) {
+	return f.envByExternal[externalID], nil
+}
+func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
+	return nil, nil
+}
+func (f *fakeRepo) AppendWebhookEvent(_ context.Context, externalID, eventType, deliveryID string, _ []byte, _, _ string) (string, error) {
+	id := externalID + ":" + eventType + ":" + deliveryID
+	f.webhooks = append(f.webhooks, id)
+	return id, nil
+}
+func (f *fakeRepo) MarkWebhookProcessed(_ context.Context, _ string, _ string) error { return nil }
+
+// ──────────────────────────── Helpers ──────────────────────────────
+
+func loadFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	wd, _ := os.Getwd()
+	// handlers package lives at toca-signature/internal/api/v1/handlers — go up four levels.
+	root := filepath.Join(wd, "..", "..", "..", "..")
+	body, err := os.ReadFile(filepath.Join(root, "testdata", "clicksign-webhooks", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	return body
+}
+
+func newRouter(t *testing.T, repo *fakeRepo, bus events.EventBus, allowedIPs []string) *gin.Engine {
+	t.Helper()
+	svc := service.NewWebhookService(repo, bus)
+	h := handlers.NewWebhookHandler(svc, stubCreds{}, allowedIPs)
+	r := gin.New()
+	r.POST("/webhooks/clicksign", h.Receive)
+	return r
+}
+
+func envelopeWithSigners(externalID string, signerKeys ...string) *envelope.SignatureEnvelope {
+	e := &envelope.SignatureEnvelope{
+		ID:                 "local-env-1",
+		TenantID:           "tenant-1",
+		ContractID:         "contract-1",
+		DealID:             "deal-1",
+		ExternalEnvelopeID: externalID,
+		Environment:        "sandbox",
+		Status:             envelope.StatusRunning,
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
+	}
+	for _, k := range signerKeys {
+		e.Signers = append(e.Signers, envelope.Signer{
+			SignerID:           "internal-" + k,
+			ClicksignSignerKey: k,
+			Email:              k + "@example.com",
+			Status:             envelope.SignerStatusPending,
+			Auth:               []envelope.AuthMethod{envelope.AuthEmailToken},
+			Role:               envelope.SignerRoleSign,
+		})
+	}
+	return e
+}
+
+func doWebhookRequest(t *testing.T, r *gin.Engine, body []byte, opts ...func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/clicksign", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Hmac", clicksign.SignBody(body, testSecret))
+	for _, opt := range opts {
+		opt(req)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// ──────────────────────────── Tests ──────────────────────────────
+
+func TestWebhook_SignEvent_PublishesSignerSigned(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{
+		"cs-env-1": envelopeWithSigners("cs-env-1", "cs-sig-1", "cs-sig-2"),
+	}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign.json"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if got := bus.names(); len(got) != 1 || got[0] != "signature.signer_signed" {
+		t.Errorf("expected single signature.signer_signed event, got %v", got)
+	}
+}
+
+func TestWebhook_AutoCloseEvent_PublishesEnvelopeFinished(t *testing.T) {
+	env := envelopeWithSigners("cs-env-1", "cs-sig-1", "cs-sig-2")
+	now := time.Now()
+	for i := range env.Signers {
+		env.Signers[i].Status = envelope.SignerStatusSigned
+		env.Signers[i].SignedAt = &now
+	}
+	env.Status = envelope.StatusFinished
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{"cs-env-1": env}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "auto_close.json"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	got := bus.names()
+	if len(got) != 1 || got[0] != "signature.envelope_finished" {
+		t.Errorf("expected signature.envelope_finished, got %v", got)
+	}
+	// Verify the SignedDocumentURL made it through.
+	finished := bus.published[0].Payload().(pkgevents.SignatureEnvelopeFinishedEventPayload)
+	if finished.SignedDocumentURL == "" {
+		t.Errorf("expected signed document URL to be propagated")
+	}
+}
+
+func TestWebhook_SignEvent_AllSigned_PublishesBoth(t *testing.T) {
+	env := envelopeWithSigners("cs-env-1", "cs-sig-1")
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{"cs-env-1": env}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign.json"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	names := bus.names()
+	if len(names) != 2 || names[0] != "signature.signer_signed" || names[1] != "signature.envelope_finished" {
+		t.Errorf("expected signer_signed + envelope_finished, got %v", names)
+	}
+}
+
+func TestWebhook_RefusalEvent_PublishesRefused(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{
+		"cs-env-1": envelopeWithSigners("cs-env-1", "cs-sig-1", "cs-sig-2"),
+	}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "refusal.json"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	got := bus.names()
+	if len(got) != 1 || got[0] != "signature.refused" {
+		t.Errorf("expected signature.refused, got %v", got)
+	}
+}
+
+func TestWebhook_BadHMAC_Returns401(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	body := loadFixture(t, "sign.json")
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/clicksign", bytes.NewReader(body))
+	req.Header.Set("Content-Hmac", "sha256=wrong")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", w.Code)
+	}
+	if len(bus.published) != 0 {
+		t.Errorf("no events should be published on bad HMAC")
+	}
+}
+
+func TestWebhook_IPNotAllowed_Returns403(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, []string{"203.0.113.1"})
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign.json"))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", w.Code)
+	}
+}
+
+func TestWebhook_OrphanEnvelope_StillReturns200(t *testing.T) {
+	// envByExternal is empty — webhook arrives for an envelope we don't
+	// know about. Should still return 200 to prevent Clicksign retries.
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign.json"))
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", w.Code)
+	}
+	if len(bus.published) != 0 {
+		t.Errorf("no events should be published for orphan envelope")
+	}
+}
+
+func TestWebhook_MalformedBody_Returns400(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	body := []byte(`not json`)
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/clicksign", bytes.NewReader(body))
+	req.Header.Set("Content-Hmac", clicksign.SignBody(body, testSecret))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", w.Code)
+	}
+}

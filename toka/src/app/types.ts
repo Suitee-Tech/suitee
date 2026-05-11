@@ -15,6 +15,14 @@ export interface Signatory {
  role: string;
  signed_at?: string;
  signature?: string;
+ // Optional contact + identification used by the signature provider.
+ phone_number?: string;
+ documentation?: string; // CPF/CNPJ
+ birthday?: string; // YYYY-MM-DD
+ // External signature integration (Clicksign).
+ clicksign_signer_key?: string;
+ auth_methods?: SignerAuthMethod[];
+ evidence_url?: string;
 }
 
 export interface Contract {
@@ -39,6 +47,76 @@ export interface Contract {
  created_at: string;
  updated_at: string;
  tenant_id: string;
+ // External signature integration.
+ external_envelope_id?: string;
+ signature_provider?: string;
+ sent_for_signature_at?: string;
+ signature_locked_at?: string;
+ signed_document_url?: string;
+}
+
+// Signature envelope (Clicksign integration via toca-signature service).
+
+export type SignerAuthMethod =
+ | 'email'
+ | 'whatsapp'
+ | 'sms'
+ | 'selfie'
+ | 'icp_brasil'
+ | 'selfie+document';
+
+export type SignatureEnvelopeStatus =
+ | 'PENDING'
+ | 'DRAFT'
+ | 'RUNNING'
+ | 'PARTIALLY_SIGNED'
+ | 'FINISHED'
+ | 'REFUSED'
+ | 'CANCELED'
+ | 'EXPIRED'
+ | 'ERROR';
+
+export type SignatureSignerStatus = 'PENDING' | 'VIEWED' | 'SIGNED' | 'REFUSED';
+
+export interface SignatureEnvelopeSigner {
+ signer_id: string;
+ clicksign_signer_key?: string;
+ name: string;
+ email: string;
+ phone_number?: string;
+ documentation?: string;
+ birthday?: string;
+ role: 'sign' | 'witness';
+ auth: SignerAuthMethod[];
+ status: SignatureSignerStatus;
+ signed_at?: string;
+ request_signature_key?: string;
+}
+
+export interface SignatureEnvelope {
+ id: string;
+ tenant_id: string;
+ contract_id: string;
+ deal_id?: string;
+ external_envelope_id?: string;
+ environment: 'sandbox' | 'production';
+ status: SignatureEnvelopeStatus;
+ signers: SignatureEnvelopeSigner[];
+ document?: {
+ clicksign_document_key?: string;
+ sha256?: string;
+ size_bytes?: number;
+ filename?: string;
+ };
+ last_error?: string;
+ created_at: string;
+ updated_at: string;
+ finished_at?: string;
+}
+
+export interface SendForSignatureRequest {
+ signer_auth: Record<string, SignerAuthMethod[]>;
+ locale?: string;
 }
 
 export interface CreateContractRequest {
