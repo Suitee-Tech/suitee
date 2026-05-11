@@ -32,8 +32,8 @@ func (p *EnvCredentialProvider) Get(_ context.Context, _ string) (*Credentials, 
 		env = "sandbox"
 	}
 	scheme := strings.ToLower(strings.TrimSpace(os.Getenv("CLICKSIGN_AUTH_SCHEME")))
-	if scheme != AuthSchemeRaw {
-		scheme = AuthSchemeBearer
+	if scheme != AuthSchemeBearer {
+		scheme = AuthSchemeRaw
 	}
 	return &Credentials{
 		BaseURL:       strings.TrimRight(base, "/"),
