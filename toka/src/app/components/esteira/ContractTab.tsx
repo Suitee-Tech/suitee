@@ -14,7 +14,7 @@ import { rentalChargeConfigService } from "../../services/rentalChargeConfig.ser
 import { propertyService, PropertyDTO } from "../../services/property.service";
 import { brokerService, BrokerDTO } from "../../services/broker.service";
 import { templateService, ContractTemplate } from "../../services/template.service";
-import { Contract, ContractStatus, CreateContractRequest, FirstChargeType } from "../../types";
+import { Contract, CreateContractRequest, FirstChargeType, SignerAuthMethod } from "../../types";
 import { unwrapApiData } from "../../services/api";
 import { fillDocxTemplate, base64ToFile } from "../../utils/docx";
 import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../utils/format";
@@ -120,6 +120,7 @@ export function ContractTab({
 
   const [contract, setContract] = useState<Contract | null>(null);
   const [property, setProperty] = useState<PropertyDTO | null>(null);
+  const [sendingForSignature, setSendingForSignature] = useState(false);
   const todayDate = new Date().toISOString().split("T")[0];
   const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
   const [rentalEndDate, setRentalEndDate] = useState<string>("");
@@ -781,6 +782,29 @@ export function ContractTab({
     }
   };
 
+  const handleSendForSignature = async () => {
+    if (!contract) return;
+
+    setSendingForSignature(true);
+    try {
+      const signerAuth: Record<string, SignerAuthMethod[]> = {};
+      for (const signatory of contract.signatories) {
+        signerAuth[signatory.id] = signatory.auth_methods?.length ? signatory.auth_methods : ["email"];
+      }
+
+      const updated = await contractService.sendForSignature(contract.id, {
+        signer_auth: signerAuth,
+      });
+      setContract(updated);
+      toast.success("Contrato enviado para Clicksign. Aguardando assinaturas.");
+      onRefresh();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Erro ao enviar para assinatura.");
+    } finally {
+      setSendingForSignature(false);
+    }
+  };
+
   const handleAddSigner = async () => {
     if (!dealDetails) return;
     try {
@@ -1194,20 +1218,15 @@ export function ContractTab({
                 </button>
                 {contract.status === "DRAFT" && (
                   <button
-                    onClick={async () => {
-                      try {
-                        const updated = await contractService.update(contract.id, {
-                          ...({} as any),
-                        });
-                        setContract({ ...contract, status: ContractStatus.PENDING_SIGNATURE });
-                        toast.success("Contrato enviado para assinatura!");
-                      } catch {
-                        toast.error("Erro ao enviar para assinatura.");
-                      }
-                    }}
-                    className="text-xs font-bold text-white bg-status-ok/90 px-3 py-1.5 rounded-lg hover:bg-status-ok/85 flex items-center gap-1.5"
+                    disabled={sendingForSignature}
+                    onClick={handleSendForSignature}
+                    className={clsx(
+                      "text-xs font-bold text-white bg-status-ok/90 px-3 py-1.5 rounded-lg hover:bg-status-ok/85 flex items-center gap-1.5",
+                      sendingForSignature && "opacity-60 cursor-not-allowed hover:bg-status-ok/90",
+                    )}
                   >
-                    <Send className="w-3.5 h-3.5" /> Enviar para Assinatura
+                    {sendingForSignature ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    {sendingForSignature ? "Enviando..." : "Enviar para Assinatura"}
                   </button>
                 )}
               </div>
