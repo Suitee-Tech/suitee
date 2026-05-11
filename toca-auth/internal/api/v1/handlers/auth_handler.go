@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -132,31 +133,84 @@ const refreshTokenCookieName = "refresh_token"
 const portalRefreshTokenCookieName = "portal_refresh_token"
 const refreshTokenCookiePath = "/api/v1/auth"
 
+// resolveCookieAttrs picks the right (SameSite, Secure, Domain) for the
+// refresh-token cookie based on env + request, with safe defaults.
+//
+//   - In development we keep SameSite=Lax + Secure=false so cookies work over
+//     plain http://localhost.
+//   - In production we default to SameSite=None + Secure=true, which is what
+//     modern browsers require to send the cookie on cross-origin XHR (the
+//     frontend at https://app.suitee.com.br calling the API at
+//     https://api.suitee.com.br is a cross-origin request even though they
+//     share an eTLD+1).
+//   - REFRESH_COOKIE_SAMESITE / REFRESH_COOKIE_DOMAIN can override the
+//     defaults if the deployment topology is different (single-origin behind
+//     a single host, custom CDN setup, etc.).
+func (h *AuthHandler) resolveCookieAttrs(c *gin.Context) (sameSite http.SameSite, secure bool, domain string) {
+	isDev := h.config.AppEnv == "development"
+	httpsCtx := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	secure = !isDev && httpsCtx
+
+	// SameSite: env override wins; otherwise None in prod / Lax in dev.
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("REFRESH_COOKIE_SAMESITE"))) {
+	case "none":
+		sameSite = http.SameSiteNoneMode
+	case "lax":
+		sameSite = http.SameSiteLaxMode
+	case "strict":
+		sameSite = http.SameSiteStrictMode
+	default:
+		if isDev {
+			sameSite = http.SameSiteLaxMode
+		} else {
+			sameSite = http.SameSiteNoneMode
+		}
+	}
+
+	// SameSite=None requires Secure=true per spec — browsers will silently
+	// drop the cookie otherwise. In dev we don't have HTTPS so force Lax.
+	if sameSite == http.SameSiteNoneMode && !secure {
+		if isDev {
+			sameSite = http.SameSiteLaxMode
+		} else {
+			// Production but the request didn't come in over HTTPS — force
+			// Secure so the cookie at least exists; the client will retry
+			// over HTTPS in front of the gateway.
+			secure = true
+		}
+	}
+
+	domain = strings.TrimSpace(os.Getenv("REFRESH_COOKIE_DOMAIN"))
+	return
+}
+
 // setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
 func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string, isPortal bool) {
 	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
-	secure := h.config.AppEnv != "development" && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
-	c.SetSameSite(http.SameSiteLaxMode)
+	sameSite, secure, domain := h.resolveCookieAttrs(c)
+	c.SetSameSite(sameSite)
 
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
 
-	c.SetCookie(cookieName, refreshToken, maxAge, refreshTokenCookiePath, "", secure, true)
+	c.SetCookie(cookieName, refreshToken, maxAge, refreshTokenCookiePath, domain, secure, true)
 }
 
-// clearRefreshTokenCookie removes the refresh token cookie.
+// clearRefreshTokenCookie removes the refresh token cookie. Must mirror the
+// SameSite/Secure/Domain attributes used to set it — otherwise browsers won't
+// match the cookie to be deleted.
 func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
-	secure := h.config.AppEnv != "development" && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
-	c.SetSameSite(http.SameSiteLaxMode)
+	sameSite, secure, domain := h.resolveCookieAttrs(c)
+	c.SetSameSite(sameSite)
 
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
 
-	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, "", secure, true)
+	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, domain, secure, true)
 }
 
 // getRefreshToken reads the refresh token from cookie (priority) or request body (legacy fallback).
