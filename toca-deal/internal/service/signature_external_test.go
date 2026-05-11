@@ -32,6 +32,23 @@ func (b *recordingBus) SubscribeWithQueue(_ string, _ string, _ events.EventHand
 	return nil
 }
 
+// stubEvent satisfies events.Event with the literal name/payload supplied by
+// the test, so we can drive subscribers directly without an actual bus.
+type stubEvent struct {
+	name    string
+	payload interface{}
+	id      string
+}
+
+func (e stubEvent) EventID() string {
+	if e.id == "" {
+		return "evt-" + e.name
+	}
+	return e.id
+}
+func (e stubEvent) Name() string         { return e.name }
+func (e stubEvent) Payload() interface{} { return e.payload }
+
 func sampleSignedContract() *contract.Contract {
 	return &contract.Contract{
 		ID:        "contract-1",
@@ -228,5 +245,52 @@ func TestHandleSignatureRefused_UnlocksContract(t *testing.T) {
 	}
 	if repo.c.SignatureLockedAt != nil {
 		t.Errorf("lock should be cleared after refusal")
+	}
+}
+
+func TestNewSignatureExpiredHandler_UnlocksContract(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusPending
+	now := time.Now()
+	c.SignatureLockedAt = &now
+	bus := &recordingBus{}
+	svc, repo := newSvc(t, c, bus)
+
+	handler := service.NewSignatureExpiredHandler(svc)
+	evt := stubEvent{
+		name: "signature.expired",
+		payload: map[string]interface{}{
+			"tenant_id":            "tenant-1",
+			"contract_id":          "contract-1",
+			"envelope_id":          "local-env-1",
+			"external_envelope_id": "ext-env-123",
+			"expired_at":           time.Now().UTC().Format(time.RFC3339),
+			"timestamp":            time.Now().UTC().Format(time.RFC3339),
+		},
+	}
+	if err := handler(context.Background(), evt); err != nil {
+		t.Fatalf("handler returned error: %v", err)
+	}
+	if repo.c.Status != contract.StatusDraft {
+		t.Errorf("status = %s, want DRAFT after expired", repo.c.Status)
+	}
+	if repo.c.SignatureLockedAt != nil {
+		t.Errorf("lock should be cleared after expiration")
+	}
+}
+
+func TestNewSignatureExpiredHandler_IgnoresMissingFields(t *testing.T) {
+	c := sampleSignedContract()
+	bus := &recordingBus{}
+	svc, _ := newSvc(t, c, bus)
+
+	handler := service.NewSignatureExpiredHandler(svc)
+	// Missing contract_id → handler must log + return nil (no DLQ poisoning).
+	evt := stubEvent{
+		name:    "signature.expired",
+		payload: map[string]interface{}{"tenant_id": "tenant-1"},
+	}
+	if err := handler(context.Background(), evt); err != nil {
+		t.Fatalf("handler should not error on incomplete payload, got %v", err)
 	}
 }
