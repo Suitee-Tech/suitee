@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
@@ -319,16 +320,6 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		return nil, err
 	}
 
-	if s.eventBus != nil {
-		evt := buildSignatureRequestedEvent(c, req, now)
-		if err := s.eventBus.Publish(ctx, evt); err != nil {
-			// We've already persisted the locked contract — surface the
-			// publish failure so the operator can retry. The frontend
-			// /resend endpoint (or just calling SendForSignature again
-			// after the lock is cleared) is the recovery path.
-			return c, err
-		}
-	}
 	if s.signature != nil {
 		if _, err := s.signature.CreateForContract(ctx, tenantID, c.ID, clients.CreateSignatureEnvelopeRequest{
 			SignerAuth: req.SignerAuth,
@@ -340,6 +331,17 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 			c.UpdatedAt = time.Now()
 			_ = s.contractRepo.Update(ctx, c)
 			return c, err
+		}
+	}
+	if s.eventBus != nil {
+		evt := buildSignatureRequestedEvent(c, req, now)
+		if err := s.eventBus.Publish(ctx, evt); err != nil {
+			if s.signature == nil {
+				// Legacy async-only path: without direct signature service
+				// creation, the event is the only way to create the envelope.
+				return c, err
+			}
+			log.Printf("signature.requested publish failed after synchronous envelope creation: %v", err)
 		}
 	}
 

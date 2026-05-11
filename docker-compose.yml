@@ -259,6 +259,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+      toca-signature:
+        condition: service_healthy
     volumes:
       - uploads_data:/uploads
     healthcheck:
