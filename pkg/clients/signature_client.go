@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"strings"
+	"time"
 )
 
 // SignatureEnvelopeSignerDTO mirrors the public shape of an envelope signer.
@@ -39,8 +42,12 @@ type SignatureClient struct {
 }
 
 func NewSignatureClient() *SignatureClient {
+	baseClient := NewBaseClient(os.Getenv("SIGNATURE_SERVICE_URL"))
+	// Creating a Clicksign envelope renders the document and performs several
+	// provider calls. The generic 5s internal timeout is too aggressive here.
+	baseClient.HTTPClient.Timeout = 15 * time.Second
 	return &SignatureClient{
-		BaseClient: NewBaseClient(os.Getenv("SIGNATURE_SERVICE_URL")),
+		BaseClient: baseClient,
 	}
 }
 
@@ -59,7 +66,7 @@ func (c *SignatureClient) GetByContract(ctx context.Context, tenantID, contractI
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("signature service returned status: %d", resp.StatusCode)
+		return nil, signatureServiceError(resp)
 	}
 
 	var response struct {
@@ -84,7 +91,7 @@ func (c *SignatureClient) CreateForContract(ctx context.Context, tenantID, contr
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("signature service returned status: %d", resp.StatusCode)
+		return nil, signatureServiceError(resp)
 	}
 
 	var response struct {
@@ -94,4 +101,19 @@ func (c *SignatureClient) CreateForContract(ctx context.Context, tenantID, contr
 		return nil, err
 	}
 	return &response.Data, nil
+}
+
+func signatureServiceError(resp *http.Response) error {
+	raw, _ := io.ReadAll(resp.Body)
+	message := strings.TrimSpace(string(raw))
+	var response struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &response); err == nil && strings.TrimSpace(response.Message) != "" {
+		message = strings.TrimSpace(response.Message)
+	}
+	if message == "" {
+		return fmt.Errorf("signature service returned status: %d", resp.StatusCode)
+	}
+	return fmt.Errorf("signature service returned status %d: %s", resp.StatusCode, message)
 }
