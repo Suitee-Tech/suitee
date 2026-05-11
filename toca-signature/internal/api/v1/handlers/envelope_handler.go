@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	pkgctx "github.com/oginoino/toca/pkg/context"
@@ -16,6 +17,12 @@ import (
 type EnvelopeHandler struct {
 	repo envelope.Repository
 	svc  *service.EnvelopeService
+}
+
+type CreateEnvelopeForContractRequest struct {
+	SignerAuth map[string][]string `json:"signer_auth,omitempty"`
+	Locale     string              `json:"locale,omitempty"`
+	Deadline   string              `json:"deadline,omitempty"`
 }
 
 func NewEnvelopeHandler(repo envelope.Repository, svc *service.EnvelopeService) *EnvelopeHandler {
@@ -222,4 +229,49 @@ func (h *EnvelopeHandler) GetByContractInternal(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Envelope retrieved successfully", env)
+}
+
+// CreateForContractInternal is the synchronous X-Internal-Key path used by
+// toca-deal immediately after a user sends a contract for Clicksign. The
+// EnvelopeService is idempotent, so this returns an existing active envelope
+// when RabbitMQ already created one.
+func (h *EnvelopeHandler) CreateForContractInternal(c *gin.Context) {
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.ValidationError(c, "tenant_id query param required")
+		return
+	}
+
+	var req CreateEnvelopeForContractRequest
+	_ = c.ShouldBindJSON(&req)
+
+	opts := service.CreateOptions{
+		Locale:     req.Locale,
+		SignerAuth: make(map[string][]envelope.AuthMethod, len(req.SignerAuth)),
+	}
+	for signerID, methods := range req.SignerAuth {
+		for _, method := range methods {
+			if method != "" {
+				opts.SignerAuth[signerID] = append(opts.SignerAuth[signerID], envelope.AuthMethod(method))
+			}
+		}
+	}
+	if len(opts.SignerAuth) == 0 {
+		opts.SignerAuth = nil
+	}
+	if req.Deadline != "" {
+		deadline, err := time.Parse(time.RFC3339, req.Deadline)
+		if err != nil {
+			response.ValidationError(c, "deadline must be RFC3339")
+			return
+		}
+		opts.Deadline = &deadline
+	}
+
+	env, err := h.svc.CreateForContract(c.Request.Context(), tenantID, c.Param("contractId"), opts)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Created(c, "Envelope created successfully", env)
 }
